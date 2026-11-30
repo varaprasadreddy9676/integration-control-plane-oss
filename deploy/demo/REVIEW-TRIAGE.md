@@ -21,7 +21,7 @@ Independent review: `agy-demo-review-report.md` dated 2026-11-30. Findings below
 | M6 | REAL | Guide statements about password rotation, tags, private-network controls, and 2 GB build memory did not match implementation. Related fixes are above and the guide now states the supported behavior and constraints. | `cd77654` |
 | M7 | REAL | Seeded UI defaults and fixtures contained a personal/company address. Defaults now use disabled `alerts@example.com`; fixtures use `ops@example.com`. | `7c6fca0` |
 | M8 | REAL | Hospital names/domains and customer-named legacy scripts appeared in tests/compliance docs. Replaced with Northstar/example.com and neutral legacy script names; test fixtures were updated. | `7c6fca0` |
-| M9 | REAL | `frontend/verify-ui.js` embedded an `mdcs_` key. It now requires `VITE_API_KEY` from the environment and exits with an actionable message when absent. | `7c6fca0` |
+| M9 | REAL | `frontend/verify-ui.js` embedded a real API key. It now requires `VITE_API_KEY` from the environment and exits with an actionable message when absent. | `7c6fca0` |
 | L1 | REAL | Bootstrap generated an unscoped API key and duplicated the initial admin password. API key is scoped to org 100; password is stored only in `credentials-once.txt` (old duplicate is removed). | `cd77654` |
 | L2 | REAL | Deployment heading and review fixture output paths exposed the internal product label. They now use Integration Gateway naming. | `7c6fca0` |
 | L3 | REAL | IVF seed identifiers and a frontend test exposed an internal company label. Replaced with `icp.ivf.*`, `Sample Admin`, and `demo tenant`. | `7c6fca0` |

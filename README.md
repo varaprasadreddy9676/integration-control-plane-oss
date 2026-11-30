@@ -38,6 +38,12 @@ While there are other webhook services (like Svix) or API Gateways (like Kong), 
 - Includes an MCP server for governed external operations through supported MCP clients.
 - Provides realtime console updates over server-sent events, with MongoDB change streams and safe polling fallback.
 - Offers visual workflow stages, integration history, delivery traces, bulk recovery, and compliance evidence tooling.
+- Includes an Examples gallery with runnable integration patterns and guided detail views.
+- Guides new instances through a first-run setup wizard that creates the first administrator and organization without a host `.env` file.
+- Provides super-admin instance settings for security, retention, and encrypted backup/restore operations.
+- Streams realtime console invalidations over MongoDB change streams with a safety polling fallback.
+- Includes a benchmark matrix and chaos reports. The recorded one-host set has 20 runs: 7 passed per-event parity and 13 failed; it is diagnostic evidence, not production capacity.
+- The final full-catalog scenario run reported 112/112 API and 112/112 UI checks passing. The delayed-response crash and stage-runner interruption probes also passed after recovery fixes, with stable idempotency keys and one target request each.
 
 ## Implemented Feature Set (Code-Verified)
 
@@ -131,7 +137,7 @@ While there are other webhook services (like Svix) or API Gateways (like Kong), 
 
 ## Compliance Scope
 
-The project provides **compliance-ready controls** and evidence tooling for customer evaluation. It does not claim an external certification or attestation. The following capabilities are not implemented: SSO/MFA, retention and erasure workflows, backup/restore operations, internal TLS between services, and tamper-evident audit storage.
+The project provides **compliance-ready controls** and evidence tooling for customer evaluation. This describes implemented controls only and is not an external certification or attestation. The following capabilities are not implemented: SSO/MFA, retention and erasure workflows, backup/restore operations, internal TLS between services, and tamper-evident audit storage.
 
 ## Repository Layout
 
@@ -154,54 +160,17 @@ docker-compose.dev.yml      # Dev stack with hot reload
 
 ## Run With Docker (Recommended)
 
-You need Docker with Compose. The first build can take several minutes. Set `HTTP_PORT` and `API_PORT` to override the published console and API ports.
+You need Docker with Compose. The first build can take several minutes. No `.env` file is required. Set `HTTP_PORT` and `API_PORT` to override the published console and API ports.
 
-1. Clone the repository.
+1. Clone the repository: `git clone https://github.com/varaprasadreddy9676/integration-control-plane-oss.git && cd integration-control-plane-oss`.
+2. Start the app: `docker compose up -d`.
+3. Open `http://localhost:80/integration-gateway/setup` and complete the first-run wizard. It creates the first administrator, organization and event source. The wizard asks for the one-time setup code when setup traffic reaches the backend through the frontend proxy or from a non-loopback peer; retrieve it with `docker compose logs backend`. On a public IP, keep that code private and do not publish an uninitialized instance without restricting setup access.
 
-```bash
-git clone https://github.com/varaprasadreddy9676/integration-control-plane-oss.git
-cd integration-control-plane-oss
-```
+The default Docker stack runs MongoDB as a self-initialising, single-node replica set inside Docker and waits for it to become PRIMARY. Realtime console updates and worker change streams work by default; no MongoDB setup step is needed. MongoDB is not published to a host port.
 
-2. Generate `.env` with random secrets (JWT signing key, system API key, credential encryption key).
+The first run creates random secrets inside a named Docker volume; no host `.env` is needed. Back up the `local_secrets` volume with your other deployment data. In particular, `GATEWAY_SECRET_KEY` is required to decrypt stored credentials after restore. See [First-run setup](docs/guides/first-run-setup.md).
 
-```bash
-./scripts/init-env.sh
-```
-
-Keep `.env` private and backed up: `GATEWAY_SECRET_KEY` encrypts stored credentials, and they cannot be read with a different key.
-
-3. Start MongoDB, the backend and the console. Set a project name and optional host ports first.
-
-The bundled MongoDB runs as a single-member replica set so change streams can drive live console updates. MongoDB stays inside the Compose network and is not published to a host port.
-
-```bash
-export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-icp}
-export HTTP_PORT=${HTTP_PORT:-80}
-export API_PORT=${API_PORT:-3545}
-docker compose -p "$COMPOSE_PROJECT_NAME" up -d --build
-```
-
-4. Check that it is up.
-
-```bash
-docker compose -p "$COMPOSE_PROJECT_NAME" ps
-curl "http://localhost:${API_PORT}/"        # liveness: {"status":"ok"}
-curl "http://localhost:${API_PORT}/health"  # dependency health (may report "warning" for the first minute while workers start)
-```
-
-5. Create the first account, a super admin who can manage every organization.
-
-```bash
-docker compose -p "$COMPOSE_PROJECT_NAME" exec backend node scripts/create-user.js \
-  --email you@example.com \
-  --password 'ChangeMe123!' \
-  --role SUPER_ADMIN
-```
-
-6. Open `http://localhost:${HTTP_PORT}/integration-gateway/`, sign in, and create your first organization under **Org Directory** (only a name and code are needed). Integrations, logs and users all belong to an organization. Switch to it and its dashboard walks you through the rest: choosing an event source, adding event types and creating the first integration.
-
-The console calls the API through its own `/api` path, so the same setup works when you open it on a server's host name. The API is also published directly at `http://localhost:${API_PORT}/api/v1`. MongoDB is not exposed outside Docker; open a shell with `docker compose -p "$COMPOSE_PROJECT_NAME" exec mongodb mongosh integration_gateway`.
+For advanced CLI setup, `./scripts/init-env.sh` can still generate a host `.env`. Keep it private and backed up. The direct API is published at `http://localhost:3545/api/v1`; MongoDB remains internal to Compose.
 
 ### Sending events over HTTP
 
@@ -372,6 +341,7 @@ See the full [comparison with Svix, Convoy, Hookdeck, and building it yourself](
 ## Documentation
 
 - [docs/README.md](docs/README.md)
+- [Instance settings guide](docs/guides/instance-settings.md)
 - Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 - [docs/architecture/REPO_MAP.md](docs/architecture/REPO_MAP.md)
 - [docs/guides/GETTING-STARTED.md](docs/guides/GETTING-STARTED.md)

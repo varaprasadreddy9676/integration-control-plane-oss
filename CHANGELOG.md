@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Examples gallery with runnable integration patterns and detail guides.
+- First-run setup wizard for the initial administrator, organization, and event source; default Compose now creates persistent zero-file secrets and initializes MongoDB as a single-node replica set.
+- Super-admin instance settings for security, retention, and encrypted instance backup/restore.
+- Realtime console invalidation with a five-minute safety poll while change streams are healthy.
+- Benchmark profile/scenario matrix and chaos reports. The recorded one-host benchmark set has 20 runs, 7 parity passes and 13 failures; it is diagnostic evidence, not a capacity guarantee. The final full-catalog scenario suite reports 112/112 API and 112/112 UI checks passing; focused delayed-response and stage-runner interruption probes passed after recovery fixes.
+
+### Changed
+- Delivery recovery now uses atomic retry claims, preserves event identity and accepted outcomes, and interleaves retry claims across tenants.
+- Demo bootstrap retains its generated one-time administrator while using the new shared secrets volume and authenticated replica-set startup.
+
+
 ### Removed
 - **Field mappings** (the `SIMPLE` transformation mode, with `mappings` and `staticFields`) are gone from the console,
   the API and the MCP tools: a transformation is a script. An integration with no script sends the payload as it is.

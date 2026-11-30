@@ -12,6 +12,12 @@ This guide covers running Integration Gateway with Docker Compose.
 
 `docker-compose.dev.yml` runs the same stack with hot reload for backend/frontend.
 
+Both compose files that include MongoDB start it as the `rs0` single-node
+replica set and wait for PRIMARY before dependent services start. The default
+stack initializes this automatically on fresh and existing data volumes, so
+realtime console updates and worker change streams need no manual setup. The
+default MongoDB service is internal to Docker and does not publish a host port.
+
 ## Prerequisites
 
 - Docker 20.10+
@@ -19,16 +25,9 @@ This guide covers running Integration Gateway with Docker Compose.
 
 ## Production-Style Local Run
 
-1. (Optional) create root `.env` overrides.
-
-```bash
-cat > .env <<'EOF'
-API_KEY=change_me_dev_key
-JWT_SECRET=change_me_dev_secret
-MONGODB_URI=mongodb://mongodb:27017/integration_gateway
-MONGODB_DATABASE=integration_gateway
-EOF
-```
+1. Start with no `.env` file. Compose creates random secrets in a named volume.
+   For an advanced host-file workflow, run `./scripts/init-env.sh` once; it
+   creates a private `.env` and never overwrites an existing file.
 
 2. Start services.
 
@@ -36,7 +35,7 @@ EOF
 docker compose up -d --build
 ```
 
-3. Verify.
+3. Verify the services and finish first-run setup.
 
 ```bash
 docker compose ps
@@ -44,7 +43,13 @@ curl http://localhost:3545/
 curl http://localhost:3545/health
 ```
 
-4. Open app.
+Open `http://localhost/integration-gateway/setup`, create the first
+administrator and organization, then select an event source. The wizard may
+request the one-time setup code from `docker compose logs backend`. The console
+defaults to port 80 and the direct API to port 3545; set `HTTP_PORT` or
+`API_PORT` to override them. MongoDB remains internal to Docker.
+
+4. Open the app.
 
 - Frontend: `http://localhost/integration-gateway/` (root `http://localhost` also works)
 - API: `http://localhost:3545/api/v1`
@@ -55,6 +60,11 @@ Health semantics:
 - `GET /health/delivery` -> authenticated, organization-scoped delivery summary for the console and MCP; always informational
 
 Keep Docker and Kubernetes probes on `/health` so a partner outage does not restart a healthy gateway. Delivery failures and circuit states belong in the dashboard or MCP `gateway_health` response.
+
+MongoDB authentication is off by default for the local stack. To enable it,
+set `MONGODB_AUTH_REQUIRED=true` before first startup; compose generates and
+persists a MongoDB keyfile with restrictive permissions and creates the root
+credentials in the secrets volume. Back up that volume with the database data.
 
 ## Development Run (Hot Reload)
 
@@ -114,7 +124,6 @@ MySQL is optional.
 ```bash
 lsof -nP -iTCP:3545 -sTCP:LISTEN
 lsof -nP -iTCP:80 -sTCP:LISTEN
-lsof -nP -iTCP:27017 -sTCP:LISTEN
 ```
 
 - Backend cannot reach MongoDB:

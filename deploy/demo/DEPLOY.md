@@ -32,7 +32,7 @@ Choose a 2–4 GB Ubuntu 22.04/24.04 VPS, 1–2 vCPU, `arm64` or `amd64`, with a
    bash bootstrap.sh
    ```
 
-   The script installs system packages, creates `/opt/icp`, generates random app/Mongo/API secrets and a first-use super-admin password, builds the images locally, starts the stack, and enables the nightly backup timer. Secrets are not printed to stdout. Read the first-use credentials as root from `/opt/icp/credentials-once.txt` (mode 600). Health checks test login/SSE only while the initial credentials still work; after password rotation they verify TLS and backend health and skip those checks. Keep them out of terminal recordings, shell history, support tickets, and git.
+   The script installs system packages, creates `/opt/icp`, generates random app/Mongo/API secrets and a first-use super-admin password, builds the images locally, starts the stack, bootstraps that administrator, and enables the nightly backup timer. It seeds the shared `local_secrets` volume with the generated authenticated replica-set URI, so the base zero-file initializer does not replace the demo app credentials. The generated administrator is retained as the first account; setup is complete when the wizard is opened. If using the base stack on a public IP without this bootstrap, the wizard requires the one-time setup code printed by the backend. Secrets are not printed to stdout. Read the first-use credentials as root from `/opt/icp/credentials-once.txt` (mode 600). Health checks test login/SSE only while the initial credentials still work; after password rotation they verify TLS and backend health and skip those checks. Keep them out of terminal recordings, shell history, support tickets, and git.
 
 3. Verify from a machine outside the VM:
 

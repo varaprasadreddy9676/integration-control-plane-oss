@@ -18,8 +18,8 @@ cleanup() {
   if [[ $status -ne 0 ]]; then
     echo 'Smoke failure context (frontend/backend containers):' >&2
     docker compose -p "$PROJECT" --env-file "$TMP/demo.env" -f "$ROOT/deploy/demo/docker-compose.demo.yml" \
-      logs --no-color --tail=50 frontend backend >&2 2>/dev/null || true
-    for service in frontend backend; do
+      logs --no-color --tail=50 secrets-init mongodb frontend backend >&2 2>/dev/null || true
+    for service in secrets-init mongodb frontend backend; do
       id=$(docker compose -p "$PROJECT" --env-file "$TMP/demo.env" -f "$ROOT/deploy/demo/docker-compose.demo.yml" ps -q "$service")
       if [[ -n $id ]]; then docker inspect --format "$service health={{json .State.Health}}" "$id" >&2 2>/dev/null || true; fi
     done
@@ -36,15 +36,21 @@ openssl rand -base64 756 | tr -d '\n' >"$TMP/mongo-keyfile"
 chmod 400 "$TMP/mongo-keyfile"
 docker run --rm -v "$TMP:/keys" alpine:3 sh -c 'chown 999:999 /keys/mongo-keyfile && chmod 400 /keys/mongo-keyfile'
 
+MONGO_ROOT_USERNAME="icp$(openssl rand -hex 6)"
+MONGO_ROOT_PASSWORD=$(openssl rand -hex 32)
+MONGO_APP_USERNAME="app$(openssl rand -hex 6)"
+MONGO_APP_PASSWORD=$(openssl rand -hex 32)
 cat >"$TMP/demo.env" <<EOF
 DEMO_DOMAIN=localhost
 DEMO_HTTP_PORT=6180
 DEMO_HTTPS_PORT=6143
-MONGO_ROOT_USERNAME=icp$(openssl rand -hex 6)
-MONGO_ROOT_PASSWORD=$(openssl rand -hex 32)
-MONGO_APP_USERNAME=app$(openssl rand -hex 6)
-MONGO_APP_PASSWORD=$(openssl rand -hex 32)
+MONGO_ROOT_USERNAME=$MONGO_ROOT_USERNAME
+MONGO_ROOT_PASSWORD=$MONGO_ROOT_PASSWORD
+MONGO_APP_USERNAME=$MONGO_APP_USERNAME
+MONGO_APP_PASSWORD=$MONGO_APP_PASSWORD
 MONGO_KEYFILE_PATH=$TMP/mongo-keyfile
+MONGODB_AUTH_REQUIRED=true
+MONGODB_URI=mongodb://$MONGO_APP_USERNAME:$MONGO_APP_PASSWORD@mongodb:27017/integration_gateway?replicaSet=rs0&authSource=integration_gateway
 MONGODB_DATABASE=integration_gateway
 JWT_SECRET=$(openssl rand -hex 48)
 GATEWAY_SECRET_KEY=$(openssl rand -hex 32)

@@ -2,6 +2,10 @@
 
 ## Runtime behavior
 
+- The default Docker Compose stack runs MongoDB as a self-initialising
+  single-node replica set (`rs0`) and marks it healthy only after it is PRIMARY.
+  Its generated `MONGODB_URI` selects `replicaSet=rs0`; no manual MongoDB
+  configuration is needed for realtime features.
 - `POST /api/v1/realtime/ticket` requires the normal bearer session and an
   organization context. It returns a single-use ticket valid for 30 seconds.
 - `GET /api/v1/realtime/stream?ticket=…` redeems the ticket once. The stream
@@ -17,6 +21,8 @@
 - The frontend keeps its current polling intervals until SSE opens. It retries
   with exponential backoff and switches back to polling on connection errors,
   expired auth, or a standalone MongoDB server.
+- Deployments using an external standalone MongoDB keep the polling fallback;
+  the Docker replica-set setup does not change those backend paths.
 
 ## Feature flags
 
@@ -25,7 +31,8 @@ default. Set either value to `false` to turn off that feature. Legacy installs
 that do not define the flags remain off-safe. With change streams disabled or
 unavailable, workers use their original cadence; when streams are healthy they
 retain 30-second safety passes, with the scheduler retaining its configured
-60-second safety pass. Atomic queue claims remain the source of truth.
+60-second safety pass. The console's realtime queries keep a five-minute safety
+poll while SSE is healthy. Atomic queue claims remain the source of truth.
 
 ## Reverse proxy requirements
 
