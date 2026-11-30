@@ -29,7 +29,7 @@ export default function Navigation({ onLoginClick }: NavigationProps) {
 
   return (
     <nav
-      className={`fixed top-0 left-0 right-0 z-[100] transition-all duration-300 ${
+      className={`fixed top-0 left-0 right-0 z-[100] transition-all duration-300 ${LANDING_PUBLIC_MODE ? 'public-landing-nav' : ''} ${
         scrolled
           ? 'bg-[var(--bg-primary)]/80 backdrop-blur-xl border-b border-[var(--card-border)] shadow-sm'
           : 'bg-transparent border-b border-transparent'
@@ -38,15 +38,16 @@ export default function Navigation({ onLoginClick }: NavigationProps) {
       <div className="flex items-center justify-between px-[4vw] py-4">
         {/* Logo */}
         <div className="flex items-center gap-2">
-          <span className="font-heading font-bold text-lg whitespace-nowrap landing-text-primary">
-            Integration Gateway
-          </span>
-          <span
-            className="hidden sm:inline ui-extracted-0214ce59e0"
-
-          >
-            BETA
-          </span>
+          {LANDING_PUBLIC_MODE ? (
+            <a className="public-landing-brand" href={import.meta.env.BASE_URL}>
+              <img src={`${import.meta.env.BASE_URL}favicon.svg`} width="24" height="24" alt="" /> ICPlane
+            </a>
+          ) : (
+            <>
+              <span className="font-heading font-bold text-lg whitespace-nowrap landing-text-primary">Integration Gateway</span>
+              <span className="hidden sm:inline ui-extracted-0214ce59e0">BETA</span>
+            </>
+          )}
         </div>
 
         {/* Nav Links */}
@@ -96,9 +97,11 @@ export default function Navigation({ onLoginClick }: NavigationProps) {
             {theme === 'light' ? <Icon name="MoonOutlined" size="md" /> : <Icon name="SunOutlined" size="md" />}
           </button>
 
-          <button className="btn-primary text-sm py-2 px-4 whitespace-nowrap" onClick={onLoginClick}>
-            Sign in
-          </button>
+          {LANDING_PUBLIC_MODE ? (
+            <Link to="/login" className="btn-primary text-sm py-2 px-4 whitespace-nowrap">Sign in</Link>
+          ) : (
+            <button className="btn-primary text-sm py-2 px-4 whitespace-nowrap" onClick={onLoginClick}>Sign in</button>
+          )}
         </div>
       </div>
     </nav>

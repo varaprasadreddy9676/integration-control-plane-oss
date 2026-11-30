@@ -43,6 +43,7 @@ import { TopNav } from '@astryxdesign/core/TopNav';
 import '../design-system/theme/responsive-dashboard.css';
 import { Button } from '../components/common/LegacyButton';
 import { Typography } from '../components/common/LegacyTypography';
+import { LANDING_PUBLIC_MODE } from '../features/landing/landing-config';
 
 // ── Lazy-loaded route chunks ────────────────────────────────────────────────
 // Each import() becomes a separate bundle chunk loaded only when first visited.
@@ -79,6 +80,7 @@ const n = <K extends string>(mod: Promise<Record<K, React.ComponentType>>, key: 
 };
 
 const DocsPage = lazy(() => n(import('../features/landing/DocsPage'), 'DocsPage'));
+const LandingPage = lazy(() => n(import('../features/landing/LandingPage'), 'LandingPage'));
 const LoginRoute = lazy(() => n(import('../features/auth/LoginRoute'), 'LoginRoute'));
 const SetupWizard = lazy(() => import('../features/setup/SetupWizard').then((m) => ({ default: m.SetupWizard })));
 const PortalLaunchRoute = lazy(() => n(import('../features/auth/PortalLaunchRoute'), 'PortalLaunchRoute'));
@@ -1092,13 +1094,13 @@ export const App = () => {
     </div>
   );
 
-  // The console opens directly to sign-in; public docs remain separately reachable.
   if (isSetupRoute) {
     return isAuthenticated && user?.role !== 'SUPER_ADMIN' ? <Navigate to="/dashboard" replace /> : <SetupWizard />;
   }
 
+  // Only public builds expose the marketing page; private builds open at sign-in.
   if (isLandingRoute && !isAuthenticated) {
-    return <LoginRoute />;
+    return LANDING_PUBLIC_MODE ? <LandingPage /> : <LoginRoute />;
   }
 
   // Public docs — no auth required
