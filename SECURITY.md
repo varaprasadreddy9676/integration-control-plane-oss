@@ -128,7 +128,7 @@ export JWT_SECRET="your_generated_secret_here"
 
 ```javascript
 // MongoDB connection with authentication
-mongodb://username:password@localhost:27017/integration_gateway?authSource=admin
+mongodb://mongodb:27017/integration_gateway
 ```
 
 #### MySQL (for event sources)

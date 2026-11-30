@@ -83,7 +83,7 @@ The requested URL was not found on this server.
 Example failing route:
 
 ```text
-https://gateway.example.com/integration-gateway/admin/orgs?orgId=812
+https://gateway.example.test/integration-gateway/admin/orgs?orgId=812
 ```
 
 Usually:

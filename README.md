@@ -36,6 +36,8 @@ While there are other webhook services (like Svix) or API Gateways (like Kong), 
 - Supports scheduled integrations and scheduled jobs (cron/interval).
 - Tracks logs, execution traces, audit trails, alert center, and daily reporting.
 - Includes an MCP server for governed external operations through supported MCP clients.
+- Provides realtime console updates over server-sent events, with MongoDB change streams and safe polling fallback.
+- Offers visual workflow stages, integration history, delivery traces, bulk recovery, and compliance evidence tooling.
 
 ## Implemented Feature Set (Code-Verified)
 
@@ -127,6 +129,10 @@ While there are other webhook services (like Svix) or API Gateways (like Kong), 
 - Uses the same authenticated backend APIs as the web console.
 - Supports governed inspection and operations without embedding a model provider in the gateway.
 
+## Compliance Scope
+
+The project provides **compliance-ready controls** and evidence tooling for customer evaluation. It does not claim an external certification or attestation. The following capabilities are not implemented: SSO/MFA, retention and erasure workflows, backup/restore operations, internal TLS between services, and tamper-evident audit storage.
+
 ## Repository Layout
 
 ```text
@@ -143,12 +149,12 @@ docker-compose.dev.yml      # Dev stack with hot reload
   - Node.js 26 (24 LTS also works)
   - MongoDB 9.0 (7.0 or later works). Docker sets `GLIBC_TUNABLES=glibc.pthread.rseq=1` so MongoDB starts on Linux kernels 6.19-7.0.13, which it otherwise refuses (SERVER-121912).
 - Optional, only if your use case needs them:
-  - MySQL (org-specific event source or scheduled SQL source)
-  - Kafka (org-specific event source)
+  - MySQL event source or scheduled SQL source
+  - Kafka event source
 
 ## Run With Docker (Recommended)
 
-You need Docker with Compose. The first build takes about four minutes.
+You need Docker with Compose. The first build can take several minutes. Set `HTTP_PORT` and `API_PORT` to override the published console and API ports.
 
 1. Clone the repository.
 
@@ -165,32 +171,35 @@ cd integration-control-plane-oss
 
 Keep `.env` private and backed up: `GATEWAY_SECRET_KEY` encrypts stored credentials, and they cannot be read with a different key.
 
-3. Start MongoDB, the backend and the console.
+3. Start MongoDB, the backend and the console. Set a project name and optional host ports first.
 
 ```bash
-docker compose up -d --build
+export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-icp}
+export HTTP_PORT=${HTTP_PORT:-80}
+export API_PORT=${API_PORT:-3545}
+docker compose -p "$COMPOSE_PROJECT_NAME" up -d --build
 ```
 
 4. Check that it is up.
 
 ```bash
-docker compose ps
-curl http://localhost:3545/        # liveness: {"status":"ok"}
-curl http://localhost:3545/health  # dependency health (may report "warning" for the first minute while workers start)
+docker compose -p "$COMPOSE_PROJECT_NAME" ps
+curl "http://localhost:${API_PORT}/"        # liveness: {"status":"ok"}
+curl "http://localhost:${API_PORT}/health"  # dependency health (may report "warning" for the first minute while workers start)
 ```
 
 5. Create the first account, a super admin who can manage every organization.
 
 ```bash
-docker compose exec backend node scripts/create-user.js \
+docker compose -p "$COMPOSE_PROJECT_NAME" exec backend node scripts/create-user.js \
   --email you@example.com \
   --password 'ChangeMe123!' \
   --role SUPER_ADMIN
 ```
 
-6. Open `http://localhost/integration-gateway/`, sign in, and create your first organization under **Org Directory** (only a name and code are needed). Integrations, logs and users all belong to an organization. Switch to it and its dashboard walks you through the rest: choosing an event source, adding event types and creating the first integration.
+6. Open `http://localhost:${HTTP_PORT}/integration-gateway/`, sign in, and create your first organization under **Org Directory** (only a name and code are needed). Integrations, logs and users all belong to an organization. Switch to it and its dashboard walks you through the rest: choosing an event source, adding event types and creating the first integration.
 
-The console calls the API through its own `/api` path, so the same setup works when you open it on a server's host name or IP. The API is also published directly at `http://localhost:3545/api/v1`. MongoDB is not exposed outside Docker; open a shell with `docker compose exec mongodb mongosh integration_gateway`.
+The console calls the API through its own `/api` path, so the same setup works when you open it on a server's host name. The API is also published directly at `http://localhost:${API_PORT}/api/v1`. MongoDB is not exposed outside Docker; open a shell with `docker compose -p "$COMPOSE_PROJECT_NAME" exec mongodb mongosh integration_gateway`.
 
 ### Sending events over HTTP
 

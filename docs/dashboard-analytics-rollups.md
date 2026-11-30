@@ -29,12 +29,12 @@ Defaults:
 - `DASHBOARD_ANALYTICS_ROLLUP_LOOKBACK_DAYS=100`
 - `DASHBOARD_ANALYTICS_ROLLUP_REFRESH_HOURS=48`
 - `DASHBOARD_ANALYTICS_ROLLUP_INTERVAL_MS=300000`
-- `DASHBOARD_ANALYTICS_ROLLUP_ORGS=100,200` (optional staged rollout; unset means every org)
+- `DASHBOARD_ANALYTICS_ROLLUP_ORGS=145,33` (optional staged rollout; unset means every org)
 
 For a controlled initial build, run from the backend directory:
 
 ```bash
-node src/scripts/backfill-dashboard-analytics-rollups.js --orgId=100 --days=100 --bucket=both
+node src/scripts/backfill-dashboard-analytics-rollups.js --orgId=145 --days=100 --bucket=both
 ```
 
 Omit `--orgId` to process every org. Run the backfill before enabling the

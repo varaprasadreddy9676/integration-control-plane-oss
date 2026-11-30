@@ -361,7 +361,7 @@ Props: `theme`, `active` (`integrations | events | templates | scheduled | logs 
 - Brand row: padding `18px 16px 14px`; 28 × 28 mark (radius 7, `#F1EEE7` fill,
   three-node glyph in `#1B1C20`); "Integration Gateway" 14 / 18 / 600 `#F1EEE7`.
 - Org switcher `button`: margin `0 12px 14px`, height 44, radius 8, border nav line;
-  "Demo Clinic" 13 / 500 and mono 11 "org 500 · production" muted; up/down chevron.
+  "Example Clinic" 13 / 500 and mono 11 "org 42 · production" muted; up/down chevron.
 - Items (`<a>`): height 36, padding `0 10px`, radius 7, gap 10, 18 px icon,
   13.5 px. Inactive `#C9C6BF` / 500. Active `#FFFFFF` / 600 with background
   `rgba(255,255,255,0.10)` (dark: `rgba(67,211,180,0.14)`). No left-border indicator.
@@ -549,13 +549,13 @@ must contain, so it can be checked or rebuilt.
 | 1 main | transform | Transform | Build the reminder | script · 14 lines | |
 | 2 main | http | HTTP request · Before send | Check patient consent | GET consent-api/patients/{id} | |
 | 3 main | gate | Gate · Before send | Consent granted? | skip() when consent is false | |
-| 4 main | send | Send | Send WhatsApp message | POST api.qikchat.in/v1/messages | |
+| 4 main | send | Send | Send WhatsApp message | POST api.example.test/v1/messages | |
 | 5 main | script | Gate · After the response | Read the provider reply | fail() when accepted is false | edited, **selected** |
 | 6 main | schedule | HTTP request · Later | Check delivery status | at 30 s · 5 m · 1 h · 24 h | |
 | 7 main | done | Outcome | Delivered | checks end at READ | |
 | 3 right | skipped | Outcome | Skipped | no consent · nothing sent | |
 | 4 right | retry | Reliability | Retry up to 3 attempts | 5xx · 429 · timeout; 4xx fails | |
-| 6 right | notify | Script · On failure | Notify the front desk | email desk@democlinic.example | |
+| 6 right | notify | Script · On failure | Notify the front desk | email notifications@example.test | |
 | 7 right | failedEnd | Outcome | Delivery failed | failed or abandoned | |
 
 - Labels: 7.3. Connectors: 7.2, all "configured" (10 dashed).
@@ -602,7 +602,7 @@ must contain, so it can be checked or rebuilt.
   `No`, `Error`, `Retry · new attempt`, `Exhausted`, `Rejected`.
 - Node states and metas: trigger ok `14:02:09`; transform ok `6 ms`; consent ok
   `212 ms`; gate ok `3 ms` (summary "consent: true → continue"); send ok `640 ms`
-  (eyebrow "Send · attempt 1", summary "POST api.qikchat.in → 200"); reply ok
+  (eyebrow "Send · attempt 1", summary "POST api.example.test → 200"); reply ok
   `4 ms` (summary "ACCEPTED · messageId wa-8f2c…"); schedule ok `READ`, **selected**
   (summary "3 checks · READ at the 1 h check"); delivered ok `Done` (summary "read 14:31 ·
   seen at 15:02"). Right column all `unvisited` (status "Not taken", summary "not taken" /
@@ -634,7 +634,7 @@ must contain, so it can be checked or rebuilt.
   selected** (eyebrow "Send · attempt 3 of 3", summary "no answer within 10 s"); reply,
   schedule, delivered, skipped `unvisited` ("not reached: no answer" / "not reached" /
   "not taken"); retry failed `Exhausted` ("retried 2× · then gave up"); notify ok
-  `1.1 s` ("emailed desk@democlinic.example"); delivery failed failed `Abandoned`
+  `1.1 s` ("emailed notifications@example.test"); delivery failed failed `Abandoned`
   ("ABANDONED after 3 attempts").
 - Drawer: chip "Abandoned · 3 attempts · 2 m 01 s"; rows Attempt 1–3 · send
   (danger bars, dashed backoff lines in `#B4570B`), Notify the front desk 1.1 s,
@@ -642,9 +642,9 @@ must contain, so it can be checked or rebuilt.
 - Inspector ("Runs · this delivery"):
   1. Cause callout (danger soft): "The provider never answered" / "All 3 attempts
      timed out after 10 s, so the delivery was abandoned and the front desk was
-     notified. A timed-out send may still have reached Qikchat: check before sending
+     notified. A timed-out send may still have reached Example Messaging API: check before sending
      again." Chips: `ETIMEDOUT`, `ABANDONED`, `7 others in the last hour`.
-  2. **What you can do**: primary "Check status, then replay" ("asks Qikchat
+  2. **What you can do**: primary "Check status, then replay" ("asks Example Messaging API
      first"); secondary "See the 7 others", "Adjust time limit".
   3. **Attempts** ("each one re-ran the stages before send"): three rows with
      time and "timeout · 10.0 s"; attempt 3 highlighted.
@@ -675,7 +675,7 @@ must contain, so it can be checked or rebuilt.
     HTTP request "Call an API and keep values for later steps"; URL check "Make sure
     the links in the message open"; disabled (60 % opacity, dashed tile) "Map an
     answer to a status" / "Only after the response: there is no answer yet here".
-  - TEMPLATES: disabled "Qikchat delivery status" / "Runs Later · add it from the
+  - TEMPLATES: disabled "Example Messaging API delivery status" / "Runs Later · add it from the
     Later group".
   - Footer hints: `↑↓ choose`, `↵ add`, `esc close`.
 - **"Where a step can go"** panel (right 24, top 72, 300 wide): Before send — skip,
@@ -687,7 +687,7 @@ must contain, so it can be checked or rebuilt.
 
 ### 8.5 Screen 5 — Larger integration (dark)
 
-- Header: title "Visit completed", subtitle "3 actions · Demo Clinic / org 500",
+- Header: title "Visit completed", subtitle "3 actions · Example Clinic / org 42",
   run "Last delivery: 3 of 3 actions delivered · 6 min ago".
 - Outline panel (264 wide, left of the canvas): "Outline · 14 steps"; search with
   value `desk`, "2 found"; tree: trigger; section "1 · EMAIL THE PATIENT" (Find the

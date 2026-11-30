@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-11-29T18:57:13.090Z",
+  "node": "v26.3.1",
+  "platform": "darwin/arm64",
+  "clients": 1000,
+  "burstEvents": 10000,
+  "polling": {
+    "model": "1000 clients issuing one authenticated HTTP poll per second for ten rounds",
+    "pollIntervalMs": 1000,
+    "updateVisibilityLatencyP95Ms": 950,
+    "requests": 10000,
+    "elapsedMs": 9848,
+    "cpuMs": 1460,
+    "rssBeforeBytes": 90144768,
+    "rssAfterBytes": 181616640,
+    "responseLatencyP50Ms": 4.71,
+    "responseLatencyP95Ms": 12.28
+  },
+  "sse": {
+    "model": "1000 open HTTP SSE sockets; 10000 same-view notifications coalesced to one frame per client",
+    "clients": 1000,
+    "burstEvents": 10000,
+    "coalescedFramesPerClient": 1,
+    "connectMs": 155,
+    "connectCpuMs": 262,
+    "rssBeforeConnectBytes": 181616640,
+    "rssWithConnectionsBytes": 228540416,
+    "burstElapsedMs": 1030,
+    "cpuMs": 44,
+    "rssBeforeBytes": 228540416,
+    "rssAfterBytes": 228868096,
+    "eventLatencyP50Ms": 1024.57,
+    "eventLatencyP95Ms": 1029.61,
+    "eventLatencyMaxMs": 1030.1
+  }
+}

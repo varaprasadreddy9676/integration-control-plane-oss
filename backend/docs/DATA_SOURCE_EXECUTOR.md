@@ -400,7 +400,7 @@ mongodb://localhost:27017
 
 **With Auth**:
 ```
-mongodb://username:password@host:27017
+mongodb://mongodb:27017/integration_gateway
 ```
 
 **With Database**:
@@ -415,7 +415,7 @@ mongodb://host1:27017,host2:27017,host3:27017/?replicaSet=rs0
 
 **With Variables**:
 ```
-mongodb://{{env.MONGO_USER}}:{{env.MONGO_PASS}}@{{env.MONGO_HOST}}:27017
+mongodb://mongodb:27017/integration_gateway
 ```
 
 ### Return Value
@@ -430,7 +430,7 @@ Array<any>  // Array of aggregation result documents
 ```javascript
 {
   type: 'MONGODB',
-  connectionString: 'mongodb://user:pass@external-host:27017',
+  connectionString: 'mongodb://mongodb:27017/integration_gateway',
   database: 'clinic_db',
   collection: 'appointments',
   pipeline: [

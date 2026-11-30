@@ -39,7 +39,7 @@ Open:
 Health semantics:
 
 - `GET /` is liveness.
-- `GET /health` reports dependency/system health and may return non-200 when degraded.
+- `GET /health` reports dependency and worker readiness. Customer delivery failures are available separately at authenticated `/health/delivery?orgId=<id>` and do not make `/health` critical.
 
 ---
 

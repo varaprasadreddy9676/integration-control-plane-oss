@@ -52,7 +52,7 @@ async function provision() {
   let credentials = {};
   if (fs.existsSync(CREDENTIALS_FILE)) credentials = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf8'));
   const name = process.env.BENCH_ORG_NAME || 'icp-qa benchmark';
-  const code = process.env.BENCH_ORG_CODE || 'ICPTEST-BENCH';
+  const code = process.env.BENCH_ORG_CODE || 'ICP-QA-BENCH';
   let orgId = prior.orgId;
   if (!orgId) {
     const existing = await request(baseUrl, bootstrapToken, '/api/v1/admin/orgs/summary');

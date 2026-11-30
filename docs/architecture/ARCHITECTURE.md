@@ -124,7 +124,7 @@ Integration Gateway is a bi-directional integration platform for multi-tenant Sa
 **Key Features**:
 - Single-page application (SPA) with React Router
 - Server state management with React Query (TanStack)
-- Real-time updates (polling-based, 30s intervals)
+- Realtime query invalidation over SSE, with automatic polling fallback
 - Responsive design with mobile support
 - Dark mode support
 - Role-based UI rendering
@@ -659,6 +659,32 @@ Integration Gateway is a bi-directional integration platform for multi-tenant Sa
 
 ## Worker Architecture
 
+### Realtime Console And Queue Wakeups
+
+The console opens one authenticated Server-Sent Events connection for the
+current signed-in organization. It exchanges its normal bearer token for a
+short-lived, single-use ticket because browser `EventSource` cannot attach
+authorization headers. The stream sends only view invalidation hints; the
+console refetches through its existing authenticated API queries. Events are
+scoped to `orgId` on the server, carry IDs for `Last-Event-ID` replay, and are
+coalesced to one update per view per second. The server sends heartbeat
+comments every 15 seconds, closes streams when the session expires, and limits
+per-org and total connections. `X-Accel-Buffering: no` and proxy-specific
+streaming configuration are covered in [Realtime operations](../operations/realtime.md).
+
+The stream is available only after the backend change stream connects. A
+standalone MongoDB deployment or a change-stream error makes the ticket
+endpoint unavailable, so the frontend returns to the existing polling
+intervals. `REALTIME_SSE` and `REALTIME_CHANGE_STREAMS` are on in Docker stack
+files and off when unset in legacy installs.
+
+MongoDB change streams wake the HTTP push, pending-delivery, retry, scheduler,
+follow-up, and stage-job workers. Notifications do not perform claims. Workers
+still use durable queue queries and atomic `findOneAndUpdate` claims, and keep
+30–60 second safety polls plus stale-lease repair. Resume tokens are stored in
+`realtime_checkpoints`; a missing or unusable token is recovered through queue
+catch-up and polling. Standalone MongoDB keeps the prior polling cadence.
+
 ### Delivery Worker Design
 
 **Process Model**: Single-threaded event loop (Node.js)
@@ -999,7 +1025,7 @@ Schedule next execution (for CRON)
 
    // External MongoDB
    {
-     connectionString: 'mongodb://user:pass@host:27017',
+     connectionString: 'mongodb://mongodb:27017/integration_gateway',
      database: 'external_db',
      collection: 'appointments',
      pipeline: [...]

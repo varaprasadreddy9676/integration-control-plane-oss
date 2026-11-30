@@ -537,7 +537,7 @@ services:
       - "3545:3545"
     environment:
       - NODE_ENV=production
-      - MONGODB_URI=mongodb://admin:changeme@mongodb:27017/integration_gateway?authSource=admin
+      - MONGODB_URI=mongodb://mongodb:27017/integration_gateway
       - API_KEY=${API_KEY}
       - JWT_SECRET=${JWT_SECRET}
     volumes:

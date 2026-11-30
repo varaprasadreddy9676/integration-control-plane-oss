@@ -2,6 +2,16 @@
 
 Use this index to find the right guide quickly.
 
+## Design
+
+- `docs/design/redesign-direction.md` - Visual contract: tokens, type, motion, themes, what was removed
+- `docs/design/redesign-progress.md` - What shipped, round by round, and the fixes the audits produced
+- `docs/design/redesign-cutover.md` - Measured definition of done, accepted exceptions, rollout and rollback
+- `docs/design/redesign-plan.md` - Engineering plan for the redesign
+- `docs/guides/BRANDING.md` - Product name, wordmark, logo, themes, density, corners and action colour
+- `docs/design/workflow-canvas/README.md` - Workflow canvas specification
+- `docs/design/redesign/shots/live/` - Captures of the running console (one per reviewed screen)
+
 ## Architecture
 
 - `docs/architecture/ARCHITECTURE.md` - System overview and component design
@@ -12,9 +22,9 @@ Use this index to find the right guide quickly.
 
 - `docs/guides/GETTING-STARTED.md` - Quick setup checklist
 - `docs/guides/SETUP.md` - Detailed setup and deployment steps
-- `docs/guides/DEPLOYMENT.md` - Production deployment guide
-- `docs/DEPLOYMENT.md` - Deploying to the validation and production servers (`scripts/deploy.sh`, paths, troubleshooting)
+- `docs/guides/DOCKER.md` - Local and containerized run guide
 - `docs/guides/APACHE-SPA-TROUBLESHOOTING.md` - Apache symlink and SPA refresh troubleshooting for frontend releases
+- `docs/guides/clickhouse-log-store.md` - Optional ClickHouse store for delivery logs: enabling, retention, rollback, tests
 - `docs/guides/DOCKER.md` - Docker build/deploy guide
 
 ## Security, RBAC, and Permissions
@@ -24,7 +34,6 @@ Use this index to find the right guide quickly.
 - `docs/guides/PERMISSIONS-SUMMARY.md` - Permission matrix
 - `docs/guides/AUDIT-SEARCH-GUIDE.md` - Audit and search usage
 - `docs/guides/WEBHOOK-SECURITY.md` - Outbound signing, inbound HMAC verification, request policy, SSRF protection
-- `docs/guides/SECRETS-AND-RECOVERY.md` - Credential masking and encryption, the encryption key, and how to recover from key or server loss
 
 ## Features
 

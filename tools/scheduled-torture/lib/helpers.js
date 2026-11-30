@@ -633,7 +633,7 @@ async function fetchExecutionEvidence(ctx, integrationId, { orgId = ctx.orgId, t
   return { executionLogs, traceReads };
 }
 
-async function verifyAllIcptestHealthy(apiBase) {
+async function verifyAllIcpQaHealthy(apiBase) {
   const services = [
     'icp-qa-backend-1',
     'icp-qa-mongodb-1',
@@ -705,5 +705,5 @@ module.exports = {
   waitUntil,
   waitForEvent,
   fetchExecutionEvidence,
-  verifyAllIcptestHealthy,
+  verifyAllIcpQaHealthy,
 };

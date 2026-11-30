@@ -1,0 +1,1200 @@
+schemaVersion: "1.0"
+product: Integration Control Plane (Integration Gateway)
+auditBaselineDate: "2026-11-28"
+checkoutAssessedDate: "2026-11-29"
+notes: >
+  Machine-readable single source of truth for compliance readiness controls.
+  Statuses reflect the actual implementation in this git checkout (not target
+  designs). Never claim accreditation or formal attestation; state gaps
+  honestly.
+
+controls:
+  - id: CTRL-01
+    title: Unique User and Service Identities
+    category: Identity & Access
+    frameworks:
+      hipaa: ["164.312(a)(2)(i)"]
+      soc2: ["CC6.1", "CC6.2"]
+      iso27001: ["A.5.16", "A.8.5"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V2.1"]
+    status: partial
+    summary: >
+      Interactive users have unique MongoDB IDs and normalized emails, and
+      per-user/per-org personal access tokens exist in api_keys. Shared static
+      API_KEY has no default fallback, though when configured it shares one
+      synthetic identity, and portal launch sessions share profile identities.
+    gaps:
+      - "Configured static API_KEY authenticates callers under shared identity id 'api-key' (backend/src/middleware/auth.js)."
+      - "Portal launch sessions share synthetic identities (portal_session_<orgId> / portal_<profileId>) across URL holders (backend/src/routes/auth.js)."
+      - "POST /api/v1/auth/impersonate without userId retains req.user.id rather than issuing a distinct delegated identity."
+    evidence:
+      files:
+        - backend/src/routes/auth.js
+        - backend/src/data/users.js
+        - backend/src/routes/api-keys.js
+        - backend/src/middleware/auth.js
+        - backend/src/config.js
+      tests:
+        - file: backend/test/tests/routes-api-keys.test.js
+          name: POST /api/v1/api-keys
+        - file: backend/test/tests/middleware-auth-shared-key-orgs.test.js
+          name: shared system API key org allowlist
+    policy: docs/compliance/policies/access-control.md
+    evidenceCommandId: routes-authz
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-02
+    title: Multi-Factor Authentication (MFA / 2FA)
+    category: Identity & Access
+    frameworks:
+      hipaa: ["164.312(d)"]
+      soc2: ["CC6.1"]
+      iso27001: ["A.8.5"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V2.8"]
+    status: missing
+    summary: >
+      Login issues a JWT immediately after bcrypt password verification. No
+      TOTP, WebAuthn/FIDO2, or out-of-band second factor exists for interactive
+      or privileged accounts.
+    gaps:
+      - "No MFA enrollment, verification challenge, or role-based MFA enforcement in backend or frontend."
+      - "SUPER_ADMIN and ORG_ADMIN accounts authenticate with password only."
+    evidence:
+      files:
+        - backend/src/routes/auth.js
+        - SECURITY.md
+      tests:
+        - file: backend/test/tests/auth.test.js
+          name: Webhook Authentication
+    policy: docs/compliance/policies/authentication-and-session.md
+    evidenceCommandId: live-api
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-03
+    title: Password Policy and Brute-Force Lockout
+    category: Identity & Access
+    frameworks:
+      hipaa: ["164.308(a)(5)(ii)(D)"]
+      soc2: ["CC6.1"]
+      iso27001: ["A.5.17"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V2.1", "V2.2"]
+    status: missing
+    summary: >
+      Passwords are hashed with bcryptjs (cost 10), but minimum length and
+      complexity rules are absent on user creation (6-char check on password
+      change only) and there is no account lockout or login-specific throttle.
+    gaps:
+      - "POST /api/v1/users and CLI user creation accept weak/short passwords without complexity or breached-password checks."
+      - "PUT /api/v1/users/:id/password only enforces length >= 6."
+      - "No per-account failed-login counter, temporary lockout, or dedicated /auth/login rate limiter."
+      - "No self-service password reset workflow."
+    evidence:
+      files:
+        - backend/src/routes/users.js
+        - backend/src/routes/admin.js
+        - backend/scripts/create-user.js
+      tests:
+        - file: backend/test/tests/routes-users.test.js
+          name: Users Routes
+    policy: docs/compliance/policies/authentication-and-session.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-04
+    title: Session Timeout, Revocation, and Token Storage
+    category: Identity & Access
+    frameworks:
+      hipaa: ["164.312(a)(2)(iii)"]
+      soc2: ["CC6.1", "CC6.2"]
+      iso27001: ["A.8.5"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V3.2", "V3.3", "V3.5"]
+    status: missing
+    summary: >
+      User JWTs expire in 12h and portal access tokens in 1h, and disabled
+      users are rejected after up to 30s cache TTL, but there is no server-side
+      logout revocation, idle timeout, or httpOnly cookie storage.
+    gaps:
+      - "No POST /auth/logout endpoint or tokenVersion revocation on password/role changes."
+      - "No idle session timeout."
+      - "isUserActive caches for 30s and fails open on database errors (backend/src/middleware/auth.js)."
+      - "Portal access tokens are not checked against profile.isActive or tokenVersion during API requests."
+      - "Frontend stores JWTs and refresh tokens in browser localStorage (frontend/src/utils/auth-storage.ts)."
+    evidence:
+      files:
+        - backend/src/config.js
+        - backend/src/middleware/auth.js
+        - backend/src/routes/auth.js
+        - frontend/src/utils/auth-storage.ts
+        - frontend/src/app/auth-context.tsx
+      tests:
+        - file: backend/test/tests/middleware-auth-inactive-user.test.js
+          name: inactive users
+    policy: docs/compliance/policies/authentication-and-session.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-05
+    title: Role-Based Access Control (RBAC) and Least Privilege
+    category: Identity & Access
+    frameworks:
+      hipaa: ["164.308(a)(4)", "164.312(a)(1)"]
+      soc2: ["CC6.1", "CC6.3"]
+      iso27001: ["A.5.15", "A.5.18", "A.8.2"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V4.1", "V4.2"]
+    status: partial
+    summary: >
+      Centralized authorizeRouter boundaries now protect 22 core routers,
+      ORG_ADMIN privilege escalation on user/permission creation is blocked,
+      system-logs and checkpoint routes require SUPER_ADMIN, and sensitive
+      integration exports are disabled. Custom role overrides via rbac/features
+      remain unwired and remaining routers enforce permissions individually.
+    gaps:
+      - "backend/src/rbac/features.js is not mounted by routes, so custom role feature edits in roles.js are unenforced."
+      - "Routers outside the 22 authorizeRouter modules still rely on per-handler guards rather than registry verification."
+    evidence:
+      files:
+        - backend/src/routes/route-authorization.js
+        - backend/src/rbac/permissions.js
+        - backend/src/middleware/permission.js
+        - backend/src/routes/users.js
+        - backend/src/routes/import-export.js
+        - backend/src/routes/system-logs.js
+        - backend/src/routes/gateway-secrets.js
+        - backend/src/routes/connection-profiles.js
+      tests:
+        - file: backend/test/tests/security-route-matrix.test.js
+          name: route authorization matrix
+        - file: backend/test/tests/role-guards.test.js
+          name: requireSuperAdmin and requireAdmin
+    policy: docs/compliance/policies/access-control.md
+    evidenceCommandId: routes-authz
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-06
+    title: Per-Tenant Isolation
+    category: Identity & Access
+    frameworks:
+      hipaa: ["164.308(a)(4)", "164.312(a)(1)"]
+      soc2: ["CC6.1", "C1.1"]
+      iso27001: ["A.8.3"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V4.2"]
+    status: partial
+    summary: >
+      Middleware blocks foreign ?orgId= queries, duplicate orgId arrays, and
+      tenantId parameters; API_KEY_ORG_IDS constrains shared keys when set;
+      cleanup jobs, event imports, gateway secrets, and portal tag scopes now
+      enforce orgId scoping. Shared database collections and optional fallback
+      env flags remain deployment-dependent.
+    gaps:
+      - "Optional INBOUND_FALLBACK_ORG_ID setting in backend/src/routes/integrations.js can route unmapped inbound requests if explicitly configured."
+      - "Tenants share underlying MongoDB collections and ClickHouse tables with logical orgId filtering rather than physical isolation."
+    evidence:
+      files:
+        - backend/src/middleware/auth.js
+        - backend/src/utils/org-context.js
+        - backend/src/routes/events.js
+        - backend/src/routes/logs.js
+        - backend/src/data/delivery.js
+        - backend/src/data/execution-logs.js
+        - backend/src/routes/gateway-secrets.js
+      tests:
+        - file: backend/test/tests/portal-log-tenant-scope.test.js
+          name: portal log integration scope
+        - file: backend/test/tests/tenant-cleanup-scope.test.js
+          name: tenant cleanup functions
+        - file: backend/test/tests/org-context-scoped.test.js
+          name: resolveScopedOrgId
+        - file: backend/test/tests/routes-events-test-notification-queue.test.js
+          name: POST /api/v1/events/test-notification-queue
+        - file: backend/test/tests/event-audit-org-scope.test.js
+          name: event audit without an org
+    policy: docs/compliance/policies/access-control.md
+    evidenceCommandId: routes-authz
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-07
+    title: Audit Trail Completeness and Integrity
+    category: Logging & Operations
+    frameworks:
+      hipaa: ["164.312(b)"]
+      soc2: ["CC7.2", "CC7.3"]
+      iso27001: ["A.8.15"]
+      gdpr: ["Art. 30", "Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V7.1"]
+    status: partial
+    summary: >
+      audit_logs captures actor, action, resource, diffs, IP, UA, and outcome
+      for auth logins, impersonation, credential reveals, and mutations, with
+      CSV/JSON export via /admin/audit/export. However, audit records lack
+      tamper-evident chaining, GET PHI reads are not audited, and X-Forwarded-For
+      is trusted directly in audit middleware.
+    gaps:
+      - "No cryptographic hash chaining, HMAC signing, or WORM/SIEM shipping on audit_logs; admin_audit and event_audit allow updates."
+      - "auditMiddleware skips GET reads (log/trace PHI views are not recorded in audit_logs) and lacks logout events."
+      - "backend/src/middleware/audit.js reads X-Forwarded-For regardless of TRUST_PROXY; routes/ops.js queries createdAt instead of timestamp."
+      - "backend/src/routes/credentials.js passes req.body to logMcpAudit."
+    evidence:
+      files:
+        - backend/src/services/audit-logger.js
+        - backend/src/middleware/audit.js
+        - backend/src/routes/audit.js
+        - backend/src/services/mcp-audit.js
+        - backend/src/routes/ops.js
+      tests:
+        - file: backend/test/tests/routes-audit-export.test.js
+          name: audit export route
+    policy: docs/compliance/policies/logging-and-audit.md
+    evidenceCommandId: live-api
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-08
+    title: PHI and PII Minimisation and Log Masking
+    category: Data Protection
+    frameworks:
+      hipaa: ["164.502(b)", "164.312(b)"]
+      soc2: ["C1.1", "P4.1"]
+      iso27001: ["A.8.11"]
+      gdpr: ["Art. 5(1)(c)", "Art. 25", "Art. 32"]
+      dpdp: ["Sec. 8"]
+      asvs: ["V7.1", "V7.4"]
+    status: partial
+    summary: >
+      Stage HTTP recording masks credentials (stages/mask.js) and supports
+      org- and integration-level field redaction (stages/redaction.js), which
+      is also applied before storing execution_logs and delivery_attempts, with
+      replay blocked on redacted logs. Redaction remains opt-in (empty by
+      default) and secondary collections/stdout logs still capture raw payloads.
+    gaps:
+      - "Org/integration redaction policies default to empty unless configured in ui_config or integration config."
+      - "event_audit, failed_deliveries, scheduled_integrations, held_outbound_deliveries, pending_events, and pending_deliveries bypass redactForStorage."
+      - "Live outbound requestHeaders and raw patient fields in searchableText/stdout logs/CSV exports are not uniformly stripped."
+    evidence:
+      files:
+        - backend/src/stages/mask.js
+        - backend/src/stages/redaction.js
+        - backend/src/data/execution-logs.js
+        - backend/src/data/logs.js
+        - backend/src/utils/integration-secrets.js
+        - backend/src/routes/logs.js
+      tests:
+        - file: backend/test/tests/stages/stage-redaction.test.js
+          name: "contract: a redacted path never reaches a recorded body, result, log or cURL"
+        - file: backend/test/tests/stages/stage-redaction-storage.test.js
+          name: redactForStorage
+        - file: backend/test/tests/logger-masks-secrets.test.js
+          name: logger
+    policy: docs/compliance/policies/data-classification-and-handling.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-09
+    title: Encryption in Transit (TLS)
+    category: Data Protection
+    frameworks:
+      hipaa: ["164.312(e)(1)"]
+      soc2: ["CC6.7"]
+      iso27001: ["A.8.24"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V9.1", "V9.2"]
+    status: missing
+    summary: >
+      HL7 MLLP enforces TLS 1.2+ with certificate verification by default, and
+      ClickHouse supports HTTPS. However, the Express server and Nginx frontend
+      container listen on plain HTTP (relying on an external TLS proxy),
+      enforceHttps defaults to false, and internal DB links do not require TLS.
+    gaps:
+      - "backend/src/index.js and frontend/nginx.conf serve HTTP; TLS termination depends on external reverse proxy/ALB configuration."
+      - "config.security.enforceHttps defaults to false and is not enforced on inbound requests or outbound connectors."
+      - "Default docker-compose*.yml MongoDB, ClickHouse, MySQL, and Kafka links do not require TLS."
+    evidence:
+      files:
+        - backend/src/services/hl7/tls-options.js
+        - backend/src/config.js
+        - frontend/nginx.conf
+        - docker-compose.prod.yml
+        - docker-compose.clickhouse.yml
+      tests:
+        - file: backend/test/tests/hl7-mllp-client.test.js
+          name: HL7 MLLP client
+    policy: docs/compliance/policies/cryptography-and-key-management.md
+    evidenceCommandId: config-baseline
+    owner: Infrastructure Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-10
+    title: Encryption at Rest
+    category: Data Protection
+    frameworks:
+      hipaa: ["164.312(a)(2)(iv)"]
+      soc2: ["CC6.1", "C1.1"]
+      iso27001: ["A.8.24"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V6.2"]
+    status: partial
+    summary: >
+      Application-layer AES-256-GCM encrypts integration credentials,
+      revisions, gateway_secrets, alert_channels, and credential_placeholders,
+      with production refusing missing GATEWAY_SECRET_KEY. Event payloads,
+      logs, backups, and several secondary credential fields remain plaintext.
+    gaps:
+      - "PHI/PII payloads in MongoDB collections, ClickHouse tables, and /app/logs are stored without application or volume encryption."
+      - "Plaintext credentials remain in integration_configs.signingSecret/signingSecrets, communication_sender_profiles, event_source_configs, and system_config.db."
+      - "MongoDB encrypted storage engine or host disk encryption is not enforced by compose packaging."
+    evidence:
+      files:
+        - backend/src/utils/secret-crypto.js
+        - backend/src/utils/secrets-at-rest.js
+        - backend/src/services/gateway-secrets.js
+        - backend/src/data/alert-channels.js
+        - backend/src/data/credentials.js
+        - backend/src/mongodb.js
+      tests:
+        - file: backend/test/tests/secrets-at-rest.test.js
+          name: encryptSecretFields / decryptSecrets
+        - file: backend/test/tests/gateway-secret-key-health.test.js
+          name: gateway secret key health
+    policy: docs/compliance/policies/cryptography-and-key-management.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-11
+    title: Key Management and Rotation
+    category: Data Protection
+    frameworks:
+      hipaa: ["164.312(a)(2)(iv)"]
+      soc2: ["CC6.1"]
+      iso27001: ["A.8.24"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V6.4"]
+    status: partial
+    summary: >
+      Production startup validates 64-hex GATEWAY_SECRET_KEY and >=32-byte
+      JWT_SECRET (failing closed if absent), and rotate-gateway-secret-key.js
+      supports dry-run and re-encryption across core credential collections.
+      External KMS/HSM and zero-downtime JWT rotation are absent.
+    gaps:
+      - "Keys are managed via .env files and host files rather than an external KMS or HSM."
+      - "backend/src/data/credentials.js uses a separate CREDENTIAL_ENCRYPTION_KEY/JWT_SECRET derivation not covered by rotate-gateway-secret-key.js."
+      - "No dual-key JWT_SECRET rotation window; key rotation requires brief service restart and leaves backup collections."
+    evidence:
+      files:
+        - backend/src/config.js
+        - backend/src/utils/secret-crypto.js
+        - backend/src/scripts/rotate-gateway-secret-key.js
+        - backend/src/data/credentials.js
+      tests:
+        - file: backend/test/tests/security-hardening.test.js
+          name: security hardening regressions
+    policy: docs/compliance/policies/cryptography-and-key-management.md
+    evidenceCommandId: test-inventory
+    owner: Infrastructure Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-12
+    title: Data Retention and Automatic Deletion per Organization
+    category: Data Protection
+    frameworks:
+      hipaa: ["164.316(b)(2)(i)"]
+      soc2: ["C1.2", "P4.3"]
+      iso27001: ["A.8.10"]
+      gdpr: ["Art. 5(1)(e)"]
+      dpdp: ["Sec. 8(7)"]
+      asvs: []
+    status: missing
+    summary: >
+      Global hardcoded TTL indexes exist on secondary collections and
+      ClickHouse (30d column / 13mo row TTL), but primary PHI stores
+      (execution_logs, event_audit) explicitly drop TTL indexes, cleanupOldData
+      is a no-op, and per-org retention policies do not exist.
+    gaps:
+      - "backend/src/mongodb.js explicitly drops ttl_idx on execution_logs and event_audit."
+      - "cleanupOldData() in backend/src/data/delivery.js is a no-op."
+      - "organizations schema has no per-org retention settings; held_outbound_deliveries, pending_deliveries, scheduled_integrations, and audit_logs lack TTLs."
+    evidence:
+      files:
+        - backend/src/mongodb.js
+        - backend/src/data/delivery.js
+        - backend/src/log-store/clickhouse/schema.js
+        - backend/src/data/organizations.js
+      tests:
+        - file: backend/test/tests/clickhouse-writer.test.js
+          name: ""
+    policy: docs/compliance/policies/data-retention-and-deletion.md
+    evidenceCommandId: manual-org-process
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-13
+    title: Right-to-Erasure and Subject Data Portability
+    category: Governance & Privacy
+    frameworks:
+      hipaa: []
+      soc2: ["P4.3", "P6.1"]
+      iso27001: ["A.8.10"]
+      gdpr: ["Art. 17", "Art. 20"]
+      dpdp: ["Sec. 12"]
+      asvs: []
+    status: missing
+    summary: >
+      Org-level operational exports and org-record deletion exist (refusing
+      deletion while active users/integrations remain unless force=true), but
+      there is no data-subject erasure or portability API across log/event
+      stores and ClickHouse does not propagate MongoDB deletes.
+    gaps:
+      - "No subject-level (patient MRN/phone/email) export or erasure/anonymization endpoint across MongoDB collections and ClickHouse."
+      - "deleteOrganization (backend/src/data/organizations.js) only removes organizations and org_units, leaving historical logs and secrets."
+      - "ClickHouse log shipper (backend/src/log-store/shipper.js) does not propagate MongoDB delete events."
+    evidence:
+      files:
+        - backend/src/data/organizations.js
+        - backend/src/routes/admin.js
+        - backend/src/log-store/shipper.js
+        - backend/src/routes/users.js
+      tests:
+        - file: backend/test/tests/routes-admin-org-delete.test.js
+          name: DELETE /api/v1/admin/orgs/:orgId
+        - file: backend/test/tests/data-organization-dependents.test.js
+          name: ""
+    policy: docs/compliance/policies/data-retention-and-deletion.md
+    evidenceCommandId: manual-org-process
+    owner: Data Protection Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-14
+    title: Backup, Restore, and Disaster Recovery Evidence
+    category: Logging & Operations
+    frameworks:
+      hipaa: ["164.308(a)(7)(ii)(A)", "164.308(a)(7)(ii)(B)"]
+      soc2: ["A1.2", "A1.3"]
+      iso27001: ["A.8.13", "A.5.30"]
+      gdpr: ["Art. 32(1)(c)"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: []
+    status: missing
+    summary: >
+      An architecture specification for encrypted backups and weekly test
+      restores exists in docs/design/deployment-and-data-protection.md, and
+      manual recovery steps are documented, but automated backup/restore
+      scripts are not implemented and production backup gaps remain open.
+    gaps:
+      - "automated backup and restore workflows have not been implemented or tested."
+      - "Designed scripts/backup.sh, scripts/restore.sh, and automated scratch restore verification are not yet implemented."
+      - "No automated DR drill logs or measured RTO/RPO evidence exist."
+    evidence:
+      files:
+        - docs/design/deployment-and-data-protection.md
+      tests: []
+    policy: docs/compliance/policies/backup-and-disaster-recovery.md
+    evidenceCommandId: config-baseline
+    owner: Infrastructure Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-15
+    title: Payload and Record Integrity Controls
+    category: Data Protection
+    frameworks:
+      hipaa: ["164.312(c)(1)"]
+      soc2: ["PI1.4"]
+      iso27001: ["A.8.24"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V1", "V14"]
+    status: partial
+    summary: >
+      Outbound webhooks support HMAC-SHA256 signing with a 300s timestamp
+      replay guard and constant-time comparison, and inbound events compute a
+      SHA-256 payloadHash on ingest. Audit logs, execution logs, and config
+      revisions lack tamper-evident chaining or periodic verification.
+    gaps:
+      - "No cryptographic chaining or integrity verification on audit_logs, admin_audit, execution_logs, or integration_revisions."
+      - "event_audit.payloadHash is not re-verified during reads or replays."
+      - "integration_configs.signingSecret is stored unencrypted in MongoDB."
+    evidence:
+      files:
+        - backend/src/services/integration-signing.js
+        - backend/src/data/event-audit.js
+        - backend/src/services/integration-contract.js
+      tests:
+        - file: backend/test/tests/integration-signing.test.js
+          name: integration-signing service
+    policy: docs/compliance/policies/cryptography-and-key-management.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-16
+    title: Secure Defaults and Fail-Closed Startup
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: ["164.312(a)(1)"]
+      soc2: ["CC6.6", "CC7.1"]
+      iso27001: ["A.8.9"]
+      gdpr: ["Art. 25", "Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V14.1"]
+    status: partial
+    summary: >
+      Production startup now validates non-default JWT_SECRET (>=32 bytes),
+      64-hex GATEWAY_SECRET_KEY, FRONTEND_URL, and authenticated MONGODB_URI
+      when required; compose configs require generated secrets and ClickHouse
+      credentials; STAGE_ALLOW_UNISOLATED defaults false in production. Some
+      defaults and compose setups remain permissive.
+    gaps:
+      - "docker-compose.yml runs bundled MongoDB without authentication inside the private bridge network."
+      - "enforceHttps defaults to false and STAGE_ISOLATION defaults to 'none' in backend/src/config.js when not set by compose."
+      - "isUserActive and rate limiters fail open on database read errors."
+    evidence:
+      files:
+        - backend/src/config.js
+        - backend/src/index.js
+        - docker-compose.yml
+        - docker-compose.prod.yml
+        - docker-compose.clickhouse.yml
+        - scripts/init-env.sh
+      tests:
+        - file: backend/test/tests/security-hardening.test.js
+          name: production startup guard exits non-zero when required secrets are absent
+    policy: docs/compliance/policies/information-security.md
+    evidenceCommandId: config-baseline
+    owner: Infrastructure Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-17
+    title: Secrets Handling and Anti-Leakage
+    category: Data Protection
+    frameworks:
+      hipaa: ["164.312(a)(2)(iv)"]
+      soc2: ["CC6.1", "CC6.7"]
+      iso27001: ["A.5.17", "A.8.11"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V6.4", "V14.3"]
+    status: partial
+    summary: >
+      Tracked production dumps were removed from artifacts/ and gitignored,
+      sensitive integration exports are blocked, {{env.*}} process.env
+      interpolation was replaced by org-scoped {{secret.*}}, ClickHouse auth
+      moved to headers, and CI runs leak-audit. Hardcoded passwords remain in
+      two utility scripts and no git secret scanner runs in CI/pre-commit.
+    gaps:
+      - "Literal credentials remain in backend/src/scripts/seed-agdiagnostics-org10001.js and backend/src/scripts/update-unity-email-profiles.js."
+      - "Prior git history still contains older dump commits unless history rewrite is executed."
+      - "Static API_KEY comparison in backend/src/middleware/auth.js uses === rather than timingSafeEqual."
+      - "No automated secret scanner (e.g. gitleaks) in .husky/pre-commit or .github/workflows/ci.yml."
+    evidence:
+      files:
+        - .gitignore
+        - backend/src/routes/import-export.js
+        - backend/src/services/data-source-executor.js
+        - backend/src/log-store/clickhouse/client.js
+        - tools/leak-audit/audit.mjs
+      tests:
+        - file: backend/test/tests/import-export-credential-safety.test.js
+          name: exporting an integration masks every credential field, not just a fixed list
+        - file: backend/test/tests/clickhouse-client.test.js
+          name: createClickHouseClient
+        - file: backend/test/tests/security-hardening.test.js
+          name: does not resolve env placeholders from the process environment
+    policy: docs/compliance/policies/secrets-management.md
+    evidenceCommandId: test-inventory
+    owner: Security & Compliance Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-18
+    title: Dependency Vulnerability Management
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: ["164.308(a)(1)(ii)(B)"]
+      soc2: ["CC7.1"]
+      iso27001: ["A.8.8"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V14.2"]
+    status: partial
+    summary: >
+      npm audit reported zero vulnerabilities in backend and frontend lockfiles
+      on 2026-11-29. CI blocks high and critical production dependency findings,
+      and production runs in the Node 26 container image. Automated container
+      image scanning and SBOM generation are still absent.
+    gaps:
+      - "Automated container image vulnerability scanning and SBOM generation are absent from docker-image.yml."
+    evidence:
+      files:
+        - .github/workflows/ci.yml
+        - .github/workflows/docker-image.yml
+        - backend/package.json
+        - frontend/package.json
+      tests: []
+    policy: docs/compliance/policies/vulnerability-and-patch-management.md
+    evidenceCommandId: dependency-audit
+    owner: Infrastructure Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-19
+    title: Secure SDLC and CI/CD Controls
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: ["164.308(a)(8)"]
+      soc2: ["CC8.1"]
+      iso27001: ["A.8.25", "A.8.28", "A.8.32"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V1.14", "V14.1"]
+    status: partial
+    summary: >
+      CI runs backend/frontend unit tests, Biome lint, and credential leak-audit,
+      supported by CODEOWNERS, PR templates,
+      and Husky pre-commit hooks. Typechecking in frontend builds, pinned action
+      SHAs, SAST, and artifact-based production deploys remain incomplete.
+    gaps:
+      - "frontend/Dockerfile skips tsc and ci.yml does not enforce tsc --noEmit."
+      - "GitHub Actions use mutable major tags (@v4/@v5) instead of commit SHAs, and no SAST (CodeQL/Semgrep) runs."
+      - "Release automation should use reviewed build artifacts and must not deploy uncommitted source."
+    evidence:
+      files:
+        - .github/workflows/ci.yml
+        - .github/workflows/docker-image.yml
+        - .github/CODEOWNERS
+        - .github/PULL_REQUEST_TEMPLATE.md
+        - .husky/pre-commit
+        - frontend/Dockerfile
+      tests: []
+    policy: docs/compliance/policies/secure-development-and-change-management.md
+    evidenceCommandId: docs-index
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-20
+    title: Rate Limiting and Abuse Throttling
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: []
+      soc2: ["CC6.6", "A1.2"]
+      iso27001: ["A.8.6"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V11.1", "V2.2"]
+    status: partial
+    summary: >
+      Mongo-backed global rate limiting (100 req/60s), per-integration rate
+      limiters, and an in-memory portal launch limiter exist. However, the
+      global limiter trusts X-Forwarded-For directly regardless of TRUST_PROXY
+      and no dedicated login brute-force throttle exists.
+    gaps:
+      - "backend/src/middleware/rate-limit.js reads req.headers['x-forwarded-for'] directly, allowing header-spoofing bypass."
+      - "No dedicated per-IP+account rate limit on POST /api/v1/auth/login."
+      - "Rate limiters fail open on MongoDB errors; portal launch Map lacks size eviction."
+    evidence:
+      files:
+        - backend/src/middleware/rate-limit.js
+        - backend/src/middleware/rate-limiter.js
+        - backend/src/routes/auth.js
+      tests:
+        - file: backend/test/tests/middleware-rate-limit.test.js
+          name: Global Rate Limit Middleware
+    policy: docs/compliance/policies/information-security.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-21
+    title: Input Validation, Safe Evaluation, and Injection Defense
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: []
+      soc2: ["CC6.1", "PI1.2"]
+      iso27001: ["A.8.26", "A.8.28"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V5.1", "V5.2", "V5.3", "V5.5"]
+    status: partial
+    summary: >
+      Unsafe new Function() condition evaluation was replaced with a strict
+      non-executing parser blocking prototype/constructor access, and
+      docker-compose.yml runs a network-none read-only stage-runner sidecar.
+      General request schema validation, SQL identifier hardening, and
+      script-job/VM isolation remain incomplete.
+    gaps:
+      - "No central request schema validation middleware (e.g., zod/joi) across Express routes."
+      - "backend/src/utils/secure-vm.js relies on Node vm and node-script-runner.js lacks container isolation; docker-compose.prod.yml omits stage-runner."
+      - "MysqlEventSource.js and data-source-executor.js (allowUnsafeQuery) permit SQL interpolation in configured sources; users.js uses unescaped $regex."
+    evidence:
+      files:
+        - backend/src/processor/condition-evaluator.js
+        - backend/src/utils/secure-vm.js
+        - backend/src/services/node-script-runner.js
+        - backend/src/adapters/MysqlEventSource.js
+        - backend/src/services/data-source-executor.js
+        - docker-compose.yml
+      tests:
+        - file: backend/test/tests/security-hardening.test.js
+          name: evaluates repository condition syntax without executing JavaScript
+        - file: backend/test/tests/stages/stage-isolation.test.js
+          name: runners reached through the sidecar socket
+    policy: docs/compliance/policies/secure-development-and-change-management.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-22
+    title: Server-Side Request Forgery (SSRF) Protection
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: []
+      soc2: ["CC6.6"]
+      iso27001: ["A.8.20"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V5.2", "V10.3"]
+    status: partial
+    summary: >
+      Stage HTTP client and destination-policy enforce DNS resolution,
+      private/loopback/link-local/metadata IP blocking, socket pinning, and
+      redirect re-validation; url-check.js and data-source-executor.js now
+      use these checks. Several legacy outbound paths still bypass stageHttp.
+    gaps:
+      - "backend/src/services/ai/url-fetcher.js uses raw http/https with redirect following without destination-policy checks."
+      - "Inbound runtime proxy (routes/integrations.js), auth-helper.js, and notification plugins still use axios/fetch/http directly in legacy branches."
+    evidence:
+      files:
+        - backend/src/stages/http/destination-policy.js
+        - backend/src/stages/http/client.js
+        - backend/src/utils/url-check.js
+        - backend/src/services/data-source-executor.js
+        - backend/src/services/ai/url-fetcher.js
+        - backend/src/processor/auth-helper.js
+      tests:
+        - file: backend/test/tests/stages/destination-policy.test.js
+          name: isBlockedAddress
+        - file: backend/test/tests/stages/stage-http-client.test.js
+          name: stage HTTP client
+        - file: backend/test/tests/security-hardening.test.js
+          name: stage HTTP client blocks metadata, localhost DNS, and non-HTTP MongoDB destinations before connecting
+    policy: docs/compliance/policies/information-security.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-23
+    title: Error Handling and Information Leakage Prevention
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: []
+      soc2: ["CC6.1"]
+      iso27001: ["A.8.28"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V7.4"]
+    status: partial
+    summary: >
+      Central error middleware suppresses stack traces and file paths outside
+      explicit DEBUG_ENVIRONMENTS, but unhandled 500s and several route catch
+      blocks still return raw err.message strings in responses.
+    gaps:
+      - "backend/src/middleware/error-handler.js returns raw err.message for unexpected 500 errors in production."
+      - "Individual route catch blocks (e.g., gateway-secrets.js, connection-profiles.js, integrations.js) forward raw driver/network error messages."
+    evidence:
+      files:
+        - backend/src/middleware/error-handler.js
+        - backend/src/routes/gateway-secrets.js
+        - backend/src/routes/connection-profiles.js
+      tests:
+        - file: backend/test/tests/error-handler-stack-exposure.test.js
+          name: error handler stack exposure
+    policy: docs/compliance/policies/secure-development-and-change-management.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-24
+    title: Security Headers and Content Security Policy (CSP)
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: []
+      soc2: ["CC6.6"]
+      iso27001: ["A.8.20"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V14.4"]
+    status: partial
+    summary: >
+      Backend middleware sets X-Content-Type-Options, Referrer-Policy,
+      X-Frame-Options: DENY, strict API CSP, and conditional HSTS. Frontend
+      Nginx now includes security headers across all location blocks and blocks
+      console framing, though CSP is currently Report-Only and /portal/launch
+      uses frame-ancestors *.
+    gaps:
+      - "frontend/nginx.conf emits Content-Security-Policy-Report-Only (with style-src 'unsafe-inline') rather than enforcing mode."
+      - "frontend/nginx.conf allows frame-ancestors * on /portal/launch because per-profile allowed origins are dynamic."
+    evidence:
+      files:
+        - backend/src/config.js
+        - backend/src/index.js
+        - frontend/nginx.conf
+      tests:
+        - file: backend/test/tests/security-hardening.test.js
+          name: security header middleware sets required headers and adds HSTS only for HTTPS requests
+    policy: docs/compliance/policies/information-security.md
+    evidenceCommandId: config-baseline
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-25
+    title: Cross-Origin Resource Sharing (CORS) Allowlist
+    category: Infrastructure & AppSec
+    frameworks:
+      hipaa: []
+      soc2: ["CC6.6"]
+      iso27001: ["A.8.20"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V14.5"]
+    status: met
+    summary: >
+      Express CORS middleware validates incoming Origin headers against an
+      allowlist derived from FRONTEND_URL (origin normalized) and
+      CORS_ALLOWED_ORIGINS, omitting Access-Control-Allow-Origin for unlisted
+      origins and failing closed in production when FRONTEND_URL is unset.
+    gaps: []
+    evidence:
+      files:
+        - backend/src/config.js
+        - backend/src/index.js
+      tests:
+        - file: backend/test/tests/security-hardening.test.js
+          name: CORS middleware omits ACAO for an evil origin
+    policy: docs/compliance/policies/information-security.md
+    evidenceCommandId: test-inventory
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-26
+    title: Privileged Admin and Break-Glass Access Logging
+    category: Logging & Operations
+    frameworks:
+      hipaa: ["164.308(a)(4)(ii)(C)", "164.312(b)"]
+      soc2: ["CC6.2", "CC6.3"]
+      iso27001: ["A.8.2", "A.8.15"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V7.1"]
+    status: partial
+    summary: >
+      SUPER_ADMIN impersonation and credential reveal actions are written to
+      audit_logs, MCP credential writes require a reason field, and sensitive
+      integration exports are blocked and audited. Impersonation still lacks
+      mandatory ticket justification, reduced TTL, and real-time alerting.
+    gaps:
+      - "POST /api/v1/auth/impersonate issues a full 12h JWT without mandatory reason/ticket metadata or real-time notification."
+      - "GET /api/v1/admin/audit/logs is accessible to ORG_ADMIN within org scope without external SIEM forwarding."
+    evidence:
+      files:
+        - backend/src/routes/auth.js
+        - backend/src/routes/outbound-integrations.js
+        - backend/src/routes/integrations.js
+        - backend/src/routes/credentials.js
+        - backend/src/routes/import-export.js
+      tests:
+        - file: backend/test/tests/routes-outbound-integrations-secrets.test.js
+          name: outbound integration credentials over the API
+    policy: docs/compliance/policies/access-control.md
+    evidenceCommandId: live-api
+    owner: Security & Compliance Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-27
+    title: Breach-Detection and Security Alerting
+    category: Logging & Operations
+    frameworks:
+      hipaa: ["164.308(a)(1)(ii)(D)", "164.400"]
+      soc2: ["CC7.2", "CC7.3"]
+      iso27001: ["A.5.24", "A.8.16"]
+      gdpr: ["Art. 33"]
+      dpdp: ["Sec. 8(6)"]
+      asvs: []
+    status: missing
+    summary: >
+      Operational health watchers alert on delivery failures, DLQ backlogs, and
+      stage dead letters, and an on-demand auth-canary endpoint detects
+      unusable/decryption-broken credentials. Automated real-time security
+      alerting for brute-force, 401/403 spikes, cross-tenant probes, and
+      credential reveals is absent.
+    gaps:
+      - "No real-time alerting for failed login bursts, 401/403 anomalies, cross-tenant attempts, impersonation, or bulk exports."
+      - "Auth canary (backend/src/services/auth-canary.js) is manually invoked per integration rather than scheduled fleet-wide."
+    evidence:
+      files:
+        - backend/src/services/auth-canary.js
+        - backend/src/services/delivery-failure-health.js
+        - backend/src/services/dlq-backlog-health.js
+        - backend/src/stages/alerts.js
+      tests:
+        - file: backend/test/tests/auth-canary.test.js
+          name: probeIntegration
+    policy: docs/compliance/policies/incident-response.md
+    evidenceCommandId: test-inventory
+    owner: Security & Compliance Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-28
+    title: Security Incident Response Plan and Tabletop Exercises
+    category: Governance & Privacy
+    frameworks:
+      hipaa: ["164.308(a)(6)", "164.400"]
+      soc2: ["CC7.3", "CC7.4", "CC7.5"]
+      iso27001: ["A.5.24", "A.5.25", "A.5.26", "A.5.28"]
+      gdpr: ["Art. 33"]
+      dpdp: ["Sec. 8(6)"]
+      asvs: []
+    status: org-process
+    summary: >
+      Incident response policy, severity matrix, statutory notification SLAs
+      (HIPAA 60d, GDPR 72h, DPDP), and tabletop template are documented under
+      docs/compliance/policies/incident-response.md alongside key-loss recovery
+      guides and past RCA records; regular tabletop drills and on-call sign-off
+      are ongoing organizational processes.
+    gaps:
+      - "Periodic tabletop drill execution logs and signed on-call escalation rosters must be maintained per review cycle."
+    evidence:
+      files:
+        - docs/compliance/policies/incident-response.md
+      tests: []
+    policy: docs/compliance/policies/incident-response.md
+    evidenceCommandId: docs-index
+    owner: Security & Compliance Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-29
+    title: Records of Processing Activities (GDPR Art. 30 RoPA)
+    category: Governance & Privacy
+    frameworks:
+      hipaa: []
+      soc2: ["P1.1"]
+      iso27001: ["A.5.34"]
+      gdpr: ["Art. 30"]
+      dpdp: ["Sec. 8"]
+      asvs: []
+    status: org-process
+    summary: >
+      A code-grounded RoPA template mapping MongoDB collections, ClickHouse
+      tables, MySQL queue tables, data categories, purposes, recipients, and
+      current retention state exists at docs/compliance/records/ropa.md.
+      Ongoing per-customer completion and DPO review are organizational processes.
+    gaps:
+      - "Customer-specific lawful basis determinations and quarterly RoPA sign-offs must be completed per deployment."
+    evidence:
+      files:
+        - docs/compliance/records/ropa.md
+        - backend/src/mongodb.js
+        - backend/src/log-store/clickhouse/schema.js
+      tests: []
+    policy: docs/compliance/policies/privacy.md
+    evidenceCommandId: docs-index
+    owner: Data Protection Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-30
+    title: Vendor and Sub-Processor Management
+    category: Governance & Privacy
+    frameworks:
+      hipaa: ["164.308(b)(1)"]
+      soc2: ["CC9.2"]
+      iso27001: ["A.5.19", "A.5.20", "A.5.21", "A.5.22"]
+      gdpr: ["Art. 28", "Art. 30"]
+      dpdp: ["Sec. 8"]
+      asvs: []
+    status: org-process
+    summary: >
+      A sub-processor register template distinguishing customer-configured
+      providers (MSG91, Meta WhatsApp, Qikchat, SMTP, FCM, Slack, AI endpoints)
+      from operator-managed infrastructure is maintained alongside vendor
+      management policy. Executed DPAs/BAAs and annual reviews are org processes.
+    gaps:
+      - "Executed DPAs/BAAs and annual SOC 2/ISO vendor security reviews must be archived per active deployment."
+    evidence:
+      files:
+        - docs/compliance/records/subprocessors.md
+        - docs/compliance/policies/vendor-and-subprocessor-management.md
+        - backend/src/services/communication/adapters/sms-msg91.js
+        - backend/src/services/communication/adapters/whatsapp-meta.js
+        - backend/src/services/communication/adapters/email-smtp.js
+        - backend/src/services/communication/adapters/push-fcm.js
+        - backend/src/services/delivery-follow-up-presets.js
+      tests: []
+    policy: docs/compliance/policies/vendor-and-subprocessor-management.md
+    evidenceCommandId: docs-index
+    owner: Security & Compliance Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-31
+    title: Consent and Purpose Limitation Enforcement
+    category: Governance & Privacy
+    frameworks:
+      hipaa: []
+      soc2: ["P2.1", "P3.2"]
+      iso27001: ["A.5.34"]
+      gdpr: ["Art. 5(1)(b)", "Art. 6", "Art. 7"]
+      dpdp: ["Sec. 4", "Sec. 5", "Sec. 6"]
+      asvs: []
+    status: missing
+    summary: >
+      CONSENT_RECEIVED appears only as a sample event schema/guide example;
+      there is no platform-level consent ledger, lawful-basis tagging, or
+      automated outbound suppression on consent withdrawal.
+    gaps:
+      - "No subject_consents store or purpose/lawful-basis enforcement hook in delivery-engine.js."
+      - "Organizations schema lacks consentPolicy or allowedPurposes validation."
+    evidence:
+      files:
+        - backend/src/data/seed-ivf-event-schemas.js
+        - backend/src/stages/authoring-guide.js
+        - backend/src/data/organizations.js
+      tests: []
+    policy: docs/compliance/policies/privacy.md
+    evidenceCommandId: manual-org-process
+    owner: Data Protection Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-32
+    title: Data Residency and Cross-Border Transfer Guardrails
+    category: Governance & Privacy
+    frameworks:
+      hipaa: []
+      soc2: ["C1.1", "P1.1"]
+      iso27001: ["A.5.34"]
+      gdpr: ["Art. 44", "Art. 45", "Art. 46"]
+      dpdp: ["Sec. 16"]
+      asvs: []
+    status: missing
+    summary: >
+      organizations.region and org_units.region are descriptive metadata fields
+      only. All tenants share a single MongoDB, ClickHouse, and log directory
+      without geographic pinning or cross-border transfer blocks.
+    gaps:
+      - "No region-pinned storage routing or outbound destination country/region restriction."
+      - "Cross-border transfers rely on customer/operator deployment placement and contractual mechanisms."
+    evidence:
+      files:
+        - backend/src/data/organizations.js
+      tests: []
+    policy: docs/compliance/policies/privacy.md
+    evidenceCommandId: manual-org-process
+    owner: Data Protection Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-33
+    title: Availability, Health Monitoring, and Graceful Drain
+    category: Logging & Operations
+    frameworks:
+      hipaa: ["164.308(a)(7)"]
+      soc2: ["A1.1", "A1.2", "A1.3"]
+      iso27001: ["A.8.13", "A.8.14"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V1"]
+    status: partial
+    summary: >
+      Health endpoints (/ and /health), worker heartbeats, MemoryMonitor,
+      SIGTERM graceful draining, and container healthchecks are implemented.
+      However, /health is unauthenticated, MEMORY_GRACEFUL_SHUTDOWN defaults
+      false in production, and compose omits container CPU/memory limits.
+    gaps:
+      - "GET /health is unauthenticated and exposes internal worker, MySQL, and ClickHouse shipper topology."
+      - "The default Compose stack does not configure multi-node failover or CPU/memory limits."
+      - "Health status does not fully represent stored-credential decryption health."
+    evidence:
+      files:
+        - backend/src/index.js
+        - backend/src/services/health-monitor.js
+        - backend/src/services/memory-monitor.js
+        - backend/src/worker-heartbeat.js
+      tests:
+        - file: backend/test/tests/routes-health.test.js
+          name: GET /health
+    policy: docs/compliance/policies/business-continuity.md
+    evidenceCommandId: config-baseline
+    owner: Infrastructure Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-34
+    title: Change Management and Configuration History
+    category: Logging & Operations
+    frameworks:
+      hipaa: ["164.308(a)(8)"]
+      soc2: ["CC8.1"]
+      iso27001: ["A.8.32"]
+      gdpr: ["Art. 32"]
+      dpdp: ["Sec. 8(5)"]
+      asvs: ["V1.14"]
+    status: partial
+    summary: >
+      Integration edits snapshot revisions in integration_revisions, PRs use
+      CODEOWNERS and CI test/lint gates, and reviewed CI builds provide traceability; runtime-stored scripts and mutable deployment configuration reduce strict control.
+    gaps:
+      - "Release automation should publish immutable artifacts built from reviewed commits."
+      - "Scheduled job scripts reside in MongoDB outside git version control."
+      - "integration_revisions lacks cryptographic integrity signatures."
+    evidence:
+      files:
+        - backend/src/data/integration-revisions.js
+        - .github/CODEOWNERS
+        - .github/PULL_REQUEST_TEMPLATE.md
+        - .github/workflows/ci.yml
+      tests: []
+    policy: docs/compliance/policies/secure-development-and-change-management.md
+    evidenceCommandId: git-info
+    owner: Engineering Lead
+    reviewDate: "2027-02-28"
+
+  - id: CTRL-35
+    title: Vulnerability Disclosure Policy (SECURITY.md)
+    category: Governance & Privacy
+    frameworks:
+      hipaa: []
+      soc2: ["CC7.1"]
+      iso27001: ["A.5.24", "A.8.8"]
+      gdpr: []
+      dpdp: []
+      asvs: ["V14"]
+    status: partial
+    summary: >
+      SECURITY.md defines private vulnerability reporting, response SLAs (24h
+      ack, 72h triage, 30d critical target fix), and severity criteria.
+      PGP encryption key remains pending and several technical statements in
+      SECURITY.md lag behind current implementation reality.
+    gaps:
+      - "PGP key is listed as '(Coming soon)' in SECURITY.md."
+      - "SECURITY.md contains outdated technical descriptions (e.g., httpOnly cookies, Node 18 Dockerfile, plaintext webhook note)."
+    evidence:
+      files:
+        - SECURITY.md
+      tests: []
+    policy: docs/compliance/policies/vulnerability-and-patch-management.md
+    evidenceCommandId: docs-index
+    owner: Security & Compliance Lead
+    reviewDate: "2027-02-28"

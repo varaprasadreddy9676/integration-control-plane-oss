@@ -1,12 +1,12 @@
 # Console Redesign — Implementation Plan
 
-Status: **proposed (revision 2)** · Branch `medics` · Owner decision: agent decides, owner reviews the pilot.
+Status: **proposed (revision 2)** · Branch `integration` · Owner decision: agent decides, owner reviews the pilot.
 Companion docs: [redesign-direction.md](redesign-direction.md) (visual contract) and
 [redesign-cutover.md](redesign-cutover.md) (measured definition of done). The prototype that once
 lived in `redesign/` has been removed; the implemented console replaces it.
 
 > Scope: **frontend-only plus one small backend addition** (appearance preference storage). No API
-> contract changes except the small additions in §9. Promotion stays behind `scripts/deploy.sh`.
+> contract changes except the small additions in §9. Promotion stays behind the approved release process.
 
 ### Revision 2 — corrections from a re-audit
 
@@ -61,15 +61,15 @@ or below budget, and the acceptance tasks in §8 pass on real data.
 
 Tokens are defined in **three parallel places**, and dark mode is resolved in two:
 
-1. **Astryx theme** — `design-system/theme/medics-theme.ts` (182) → built to `medics-console.js` +
-   `medics-theme.css`. This is the correct source; `useThemeColors()` already resolves colours from it
-   via `resolveThemeTokens(medicsTheme, { mode })`.
+1. **Astryx theme** — `design-system/theme/integration-theme.ts` (182) → built to `integration-console.js` +
+   `integration-theme.css`. This is the correct source; `useThemeColors()` already resolves colours from it
+   via `resolveThemeTokens(integrationTheme, { mode })`.
 2. **TS token constants** — `design-system/tokens/*.ts` (spacing, colors, typography, shadows, borders,
    breakpoints, transitions, animations, zIndex). Live: imported by `useDesignTokens()`, which ~80 files
    use. `useDesignTokens` also layers antd `theme.useToken()` and `useThemeColors()` — three lookups in
    one hook.
 3. **CSS aliases** — `--color-*`, `--console-*`, `--ant-*` in `product-foundations.css` (5,872) and
-   `global.css` (1,883), plus the 80-entry `legacyColorAliases` in `medics-theme.ts`.
+   `global.css` (1,883), plus the 80-entry `legacyColorAliases` in `integration-theme.ts`.
 
 Dark-mode mechanisms: Astryx `mode` (`app/theme-provider.tsx`, console) and `html.dark`
 (`hooks/useTheme.tsx`, default **dark**, used only by the landing page). The landing and the console do
@@ -90,7 +90,7 @@ Dead or orphaned material (verified):
 |---|---|---|
 | `components/ui/*` (shadcn) | 6,084 | 0 consumers → delete |
 | `lib/utils.ts` (shadcn `cn`) | 6 | only imported by `components/ui` → delete with it |
-| `themes/medics-refresh/*` (abandoned 2nd theme) | ~600 | self-referencing → delete (proves multi-theme mechanism exists) |
+| `themes/integration-refresh/*` (abandoned 2nd theme) | ~600 | self-referencing → delete (proves multi-theme mechanism exists) |
 | `components/dashboard/DashboardHeaderImproved.tsx` | 173 | orphaned duplicate of `features/dashboard/components/DashboardHeader.tsx` → delete |
 | `design-system/spotlight.ts` | — | unused → delete |
 | `design-system/delight.ts` | — | used (`dissolve`) → keep |
@@ -186,7 +186,7 @@ Consolidations (not deletions): `design-system/tokens/*.ts` and `useDesignTokens
 semantic token layer; `legacyColorAliases` is removed; `--color-*`/`--console-*` CSS aliases migrate to
 semantic vars as their consumers move.
 
-Deletions: `components/ui/*`, `lib/utils.ts`, `themes/medics-refresh/*`,
+Deletions: `components/ui/*`, `lib/utils.ts`, `themes/integration-refresh/*`,
 `components/dashboard/DashboardHeaderImproved.tsx`, `design-system/spotlight.ts`,
 `components/common/LegacyButton.tsx`, `LegacyTypography.tsx`, `LegacySpace.tsx` (once callers migrate).
 
@@ -217,7 +217,7 @@ Sizing: S (1–2 files), M (3–5), L (6–8). Each family is one task with acce
 - [ ] **Task 0.1 — Land the visual contract** (S). Commit `redesign-direction.md` + the `redesign/`
   prototype to a branch. No app code.
 - [ ] **Task 0.2 — Delete dead weight** (M). Remove `components/ui/*`, `lib/utils.ts`,
-  `themes/medics-refresh/*`, `components/dashboard/DashboardHeaderImproved.tsx`,
+  `themes/integration-refresh/*`, `components/dashboard/DashboardHeaderImproved.tsx`,
   `design-system/spotlight.ts`; verify no imports break.
   - AC: `tsc --noEmit`, `npm test`, `npm run build`, `ui:ratchet` green.
 - [ ] **Task 0.3 — Fix landmines** (S). Rename the `__KEEP_*` sentinels, fix the `/versions/:name/compare`
@@ -289,7 +289,7 @@ delete the family's CSS, capture + ratchet + task check.
 - [ ] **Task 4.5 — Verification** (M). Full gates, full capture (5 packs × light/dark × 1440/390), task
   tests, keyboard walkthrough; update `redesign-direction.md` + this plan to reflect reality.
 
-**Checkpoint 4** — done. Promotion is a separate, owner-authorized step via `scripts/deploy.sh`.
+**Checkpoint 4** — done. Promotion is a separate, owner-authorized step through the approved release process.
 
 ---
 
@@ -330,7 +330,7 @@ budgets (CSS lines, `!important`).
 | Per-user appearance | new `user.appearance` (or `ui_config`) | **new** `GET/PUT /me/appearance` |
 | Org default appearance | `organizations.appearance` (or `ui_config`) | **new** admin `PUT /admin/orgs/:id/appearance` |
 
-Backend additions are a single small preference document — trivial on Node 14, no migration beyond an
+Backend additions are a single small preference document — no migration beyond an
 optional index. If org-default is descoped for v1, only `user.appearance` is required.
 
 ---

@@ -55,11 +55,12 @@ Place a Layer 7 Load Balancer (like AWS ALB, Nginx, or HAProxy) in front of the 
 ### Health Checks
 Configure your orchestrator (Kubernetes, ECS, Docker Swarm) to use the built-in health endpoints:
 - **Backend liveness**: `HTTP GET /` (expect non-5xx)
-- **Backend dependency health**: `HTTP GET /health` (may return non-200 when degraded)
+- **Backend dependency readiness**: `HTTP GET /health` (MongoDB, enabled ClickHouse, stage runner, workers, and queue lag; customer delivery failures do not affect the response)
+- **Backend delivery summary**: authenticated `HTTP GET /health/delivery?orgId=<orgId>` for informational, organization-scoped delivery outcomes
 - **Backend runtime status**: `HTTP GET /api/v1/system-status?orgId=<orgId>`
 - **Frontend**: `HTTP GET /health` (expect 200)
 
-Use `/` for restart/liveness decisions and `/health` for monitoring/alerting.
+Use `/` for process liveness and `/health` for dependency readiness. Show customer delivery failures in the dashboard or MCP `gateway_health`; do not wire them into container restart probes.
 
 ## 4. Resource Limits & Tuning
 

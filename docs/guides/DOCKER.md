@@ -50,8 +50,11 @@ curl http://localhost:3545/health
 - API: `http://localhost:3545/api/v1`
 
 Health semantics:
-- `GET /` -> liveness endpoint (used by container health checks)
-- `GET /health` -> dependency/system health and may return non-200 when degraded
+- `GET /` -> process liveness
+- `GET /health` -> dependency readiness for MongoDB, enabled ClickHouse, the stage runner, workers, and queue lag; customer endpoint failures do not change its status
+- `GET /health/delivery` -> authenticated, organization-scoped delivery summary for the console and MCP; always informational
+
+Keep Docker and Kubernetes probes on `/health` so a partner outage does not restart a healthy gateway. Delivery failures and circuit states belong in the dashboard or MCP `gateway_health` response.
 
 ## Development Run (Hot Reload)
 

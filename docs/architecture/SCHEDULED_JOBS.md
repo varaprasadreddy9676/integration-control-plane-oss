@@ -188,7 +188,7 @@ Schedule next execution (for CRON jobs)
 ```javascript
 {
   type: 'MONGODB',
-  connectionString: 'mongodb://user:password@external-host:27017',
+  connectionString: 'mongodb://mongodb:27017/integration_gateway',
   database: 'external_db',
   collection: 'appointments',
   pipeline: [
@@ -985,7 +985,7 @@ WHERE entity_rid = {{config.orgId}}
   AND DATE(created_at) = {{date.today()}}
 
 // MongoDB connection string
-mongodb://{{env.MONGO_USER}}:{{env.MONGO_PASS}}@external-host:27017
+mongodb://mongodb:27017/integration_gateway
 
 // API URL
 http://localhost:3545/api/v1/reports?date={{date.today()}}&orgId={{config.orgId}}

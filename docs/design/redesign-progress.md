@@ -10,7 +10,7 @@ Branch: `ui/ledger` · Last updated: 2026-11-27 (round 21)
 | Task | State | Evidence |
 |---|---|---|
 | 0.1 Land the visual contract | done | `6f8cc6e15` |
-| 0.2 Delete dead weight (shadcn 53 files, medics-refresh, orphan header, spotlight, `lib/utils`) | done | `abbc699f1`, −7,658 lines |
+| 0.2 Delete dead weight (shadcn 53 files, integration-refresh, orphan header, spotlight, `lib/utils`) | done | `abbc699f1`, −7,658 lines |
 | 0.3 Fix landmines (`__KEEP_*` identifiers, dead compare route, stale `vite.config.js`, metrics baseline) | done | `b1ade7443` |
 
 ## Phase 1 — spine
@@ -44,7 +44,7 @@ Branch: `ui/ledger` · Last updated: 2026-11-27 (round 21)
 
 ## Branding (generic-product requirement)
 
-The console no longer hardcodes "MEDICS" or "Integration Gateway". Branding
+The console no longer hardcodes "INTEGRATION" or "Integration Gateway". Branding
 resolves from the organisation's `ui_config.branding`, then deployment env
 (`VITE_APP_NAME` / `VITE_WORKSPACE_NAME` / `VITE_LOGO_URL`), then generic
 defaults, and drives the rail, login, mobile header and document title. See
@@ -266,7 +266,7 @@ one).
 
 1. `useDesignTokens` still imports the parallel TS token table (`design-system/tokens/*`).
    Consolidation is Task 1.1c and touches ~80 files.
-2. `main.tsx` still imports the generated `medics-theme.css`; the provider no longer
+2. `main.tsx` still imports the generated `integration-theme.css`; the provider no longer
    needs it for the default pack. Remove with the token consolidation.
 3. The Dashboard uses a bespoke header; every other route uses `PageHeader`. The one
    page-template family (Task 1.3) replaces both.

@@ -34,7 +34,7 @@ const {
   waitUntil,
   waitForEvent,
   fetchExecutionEvidence,
-  verifyAllIcptestHealthy,
+  verifyAllIcpQaHealthy,
   withRuntimeSchedulerConfig,
 } = require('./lib/helpers');
 const { SMOKE_UPGRADE_HANDLERS } = require('./lib/scenarios-smoke-upgrade');
@@ -820,7 +820,7 @@ async function main(argv = process.argv.slice(2)) {
       stopTarget();
       cleanupSummary.targetStopped = true;
     }
-    const stackStatuses = await verifyAllIcptestHealthy(apiBase);
+    const stackStatuses = await verifyAllIcpQaHealthy(apiBase);
     cleanupSummary.stackHealthy = true;
     cleanupSummary.stackStatuses = stackStatuses;
   }

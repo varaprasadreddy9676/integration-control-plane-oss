@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "sourceRoot": "frontend/src",
+  "scope": {
+    "sourceFiles": 526,
+    "nonTestSourceFiles": 369,
+    "disciplineFilesExcludingTestsAndChartInternals": 361,
+    "routeDefinitionsInApp": 49
+  },
+  "designSystemAdoption": {
+    "antdImportFiles": 36,
+    "applicationAntdImportFiles": 2,
+    "testAntdImportFiles": 34,
+    "applicationAntdBoundaryFiles": 3,
+    "astryxImportFiles": 126,
+    "antDesignIconImportFiles": 0,
+    "antdButtonImportFiles": 0,
+    "antdComponentImportFiles": {
+      "Button": 0,
+      "Tabs": 0,
+      "Tag": 0,
+      "Alert": 0,
+      "Empty": 0,
+      "Typography": 0,
+      "Form": 11,
+      "Input": 0,
+      "Select": 0,
+      "Modal": 0,
+      "Drawer": 0,
+      "Table": 0,
+      "Switch": 0,
+      "Tooltip": 0,
+      "Space": 1,
+      "Card": 0,
+      "Row": 0,
+      "Col": 0,
+      "Collapse": 0,
+      "Radio": 0,
+      "Checkbox": 0,
+      "DatePicker": 0
+    },
+    "applicationAntdComponentImportFiles": {
+      "Button": 0,
+      "Tabs": 0,
+      "Tag": 0,
+      "Alert": 0,
+      "Empty": 0,
+      "Typography": 0,
+      "Form": 0,
+      "Input": 0,
+      "Select": 0,
+      "Modal": 0,
+      "Drawer": 0,
+      "Table": 0,
+      "Switch": 0,
+      "Tooltip": 0,
+      "Space": 1,
+      "Card": 0,
+      "Row": 0,
+      "Col": 0,
+      "Collapse": 0,
+      "Radio": 0,
+      "Checkbox": 0,
+      "DatePicker": 0
+    },
+    "jsxUsages": {
+      "Button": 536,
+      "Tabs": 0,
+      "Tag": 1,
+      "Alert": 0,
+      "Empty": 0,
+      "Typography": 18
+    },
+    "routeFeatureAntdImportFiles": {
+      "Button": 0,
+      "Tabs": 0,
+      "Tag": 0,
+      "Alert": 0,
+      "Empty": 0,
+      "Typography": 0
+    },
+    "tagUsages": 1,
+    "alertUsages": 0
+  },
+  "discipline": {
+    "inlineFontSizeCount": 0,
+    "inlineFontSizeValues": {},
+    "rawSpacingNumberCount": 0,
+    "inlineStyleObjectCount": 294,
+    "inlineStyleObjectFiles": 107,
+    "staticInlineStyleObjectCount": 0,
+    "staticInlineStyleObjectFiles": 0,
+    "hexColorCount": 0
+  },
+  "layoutAdoption": {
+    "pageTemplateImportFiles": 42,
+    "pageTemplateUsages": 56,
+    "routeCoverage": {
+      "applicationRoutes": 46,
+      "pageTemplateRoutes": 46,
+      "missingPageTemplate": []
+    }
+  }
+}
