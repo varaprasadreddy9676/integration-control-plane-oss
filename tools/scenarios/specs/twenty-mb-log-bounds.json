@@ -1,0 +1,32 @@
+{
+  "id": "twenty-mb-log-bounds",
+  "family": "10-logging-and-clickhouse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "transformationMode": "SCRIPT",
+      "transformation": {
+        "script": "return { payload: \"x\".repeat(20 * 1024 * 1024) };"
+      }
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "twenty-mb-log-bounds"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetBodyBytesAtLeast": 20971520,
+    "targetPayload": {
+      "__scenarioPayload": "repeat-x-20mb"
+    }
+  }
+}

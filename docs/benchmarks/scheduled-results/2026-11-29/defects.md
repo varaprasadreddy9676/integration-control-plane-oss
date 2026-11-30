@@ -23,7 +23,7 @@ Multi-backend reset/replay behavior remains unverified.
 
 **Observed:** Both stale-row injection and a real backend crash reproduced a
 re-send. In the crash run, the target recorded the request while its response
-was delayed, the runner killed and restarted `icptest-backend-1`, then backdated
+was delayed, the runner killed and restarted `isolated-historical-project-backend-1`, then backdated
 only that suite row past the 10-minute recovery threshold. The target recorded
 two distinct request IDs for the one scheduled row; it returned to `SENT`, and
 the Scheduled API agreed with Mongo. The recovery path is at-least-once and has

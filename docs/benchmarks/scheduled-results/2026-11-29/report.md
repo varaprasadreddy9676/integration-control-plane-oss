@@ -2,7 +2,7 @@
 
 - Date: 2026-11-29
 - Mode: full suite (group-a + group-b live execution)
-- Stack: icptest
+- Stack: isolated-historical-project
 - Counts: {"PASS":45}
 - Cleanup evidence: [cleanup.md](cleanup.md)
 
@@ -63,7 +63,7 @@
 
 - Family: Concurrency
 - Assertion scope: scenario-specific assertions executed
-- Expected: 500 due rows across two icptest backend containers; every target identity appears once.
+- Expected: 500 due rows across two isolated-historical-project backend containers; every target identity appears once.
 - Actual: targetCalls=500; distinctRequestIds=500; missing=0; duplicates=0; backend1Logs=0; backend2Logs=0; UI/Mongo consistent=true
 - Target request IDs: fc5b4682-2258-4351-9865-ce3014c31a0c, f47a6ee3-0e6b-4e34-85b3-6c7b10612728, 8518dd31-bb4e-4646-bce4-ba1eb6f10c16, 398fb963-b9fb-49d0-b06b-a721437d66f6, 68f3e783-b737-4e7d-ac88-f05cc4b88b7c, 0c962626-6934-4e3d-a35a-a1a29a18308c, 3948c6ba-e52d-4111-96b6-ca2647a7c991, 09d53477-c4dd-4ae9-8ee0-ce73d490c87d, 1ea62809-6d66-4d25-9334-1d04d9122e7c, 89b8365c-8064-4792-8d11-f5f67f289976, ... (500 total) ..., 9603842f-8016-4d2c-9c47-6a8e27292e76, 0ba49053-cc27-407b-a1ae-48fa3da58133, da1c7536-33e6-4b61-be0b-0ef1969d1f8a, 8cdccffb-acba-4d4b-ad9e-377bddc79e93, fd806b0b-f772-4f84-b0a2-72d76b4ce974
 - UI/Mongo consistent: true
@@ -307,7 +307,7 @@
 - Family: Pre-delivery checks
 - Assertion scope: scenario-specific assertions executed
 - Expected: A target blocked by SSRF checks is not reached; the failure is visible.
-- Actual: loopbackCreate=400; metaCreate=400; targetCalls=0; mongoStatus=FAILED; error=Destination not allowed: icptest-sched-target resolves to a private or reserved address; UI/Mongo consistent=true
+- Actual: loopbackCreate=400; metaCreate=400; targetCalls=0; mongoStatus=FAILED; error=Destination not allowed: isolated-historical-project-sched-target resolves to a private or reserved address; UI/Mongo consistent=true
 - Target request IDs: none
 - UI/Mongo consistent: true
 

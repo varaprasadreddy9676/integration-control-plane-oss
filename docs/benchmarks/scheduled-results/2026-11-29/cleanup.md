@@ -3,7 +3,7 @@
 - The original run's `finally` block removed temporary organizations but left
   scheduled rows in Mongo. The runner now deletes only rows whose `orgId` and
   exact generated `payload.marker` belong to the active suite run.
-- Before the cleanup fix was exercised, `icptest` contained 424 suite rows
+- Before the cleanup fix was exercised, `isolated-historical-project` contained 424 suite rows
   under deleted org IDs 27–48: 422 scenario rows and two long-send companion
   reminders. All 22 organization documents were absent, and all rows matched
   the suite's scenario marker shape. Deleted exactly those 424 rows.
@@ -18,7 +18,7 @@
   - `db.scheduled_integrations.find({ 'payload.marker': { $exists: true } }).count()` -> `0`
   - `db.scheduled_integrations.find({ orgId: { $gte: 63 } }).count()` -> `0`
   - `db.system_config.findOne({ _id: 'main' })` -> `null` (restored cleanly)
-- Verified all five `icptest` services healthy (`icptest-backend-1`,
-  `icptest-mongodb-1`, `icptest-clickhouse-1`, `icptest-frontend-1`,
-  `icptest-stage-runner-1`) and no leftover `icptest-sched-target` or
-  `icptest-sched-backend-2` containers.
+- Verified all five `isolated-historical-project` services healthy (`isolated-historical-project-backend-1`,
+  `isolated-historical-project-mongodb-1`, `isolated-historical-project-clickhouse-1`, `isolated-historical-project-frontend-1`,
+  `isolated-historical-project-stage-runner-1`) and no leftover `isolated-historical-project-sched-target` or
+  `isolated-historical-project-sched-backend-2` containers.

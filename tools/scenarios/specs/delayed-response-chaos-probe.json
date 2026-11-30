@@ -1,0 +1,32 @@
+{
+  "id": "delayed-response-chaos-probe",
+  "family": "12-chaos-opt-in",
+  "timeoutMs": 240000,
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "delay",
+      "ms": 8000
+    },
+    "integration": {
+      "timeoutMs": 12000,
+      "retryCount": 0
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "delayed-response-chaos-probe"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "idempotencyKeyStable": true,
+    "summary": "Hold the outbound request open for a backend interruption probe; recovery is at least once and must reuse its Idempotency-Key.",
+    "targetPayload": {
+      "probe": "delayed-response-chaos-probe"
+    }
+  }
+}

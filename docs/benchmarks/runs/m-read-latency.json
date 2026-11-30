@@ -1,0 +1,685 @@
+{
+  "fingerprint": {
+    "date": "2026-11-30T01:35:44.466Z",
+    "gitSha": "8ff920dcdb6b5f17ccfcc722c6a6d2361f924157",
+    "host": {
+      "cpuModel": "Apple M5",
+      "cores": 10,
+      "ramBytes": 34359738368
+    },
+    "dockerVm": {
+      "cpus": 10,
+      "memoryBytes": 16745824256
+    },
+    "images": [
+      {
+        "service": "backend",
+        "image": "integration-control-plane-backend:local",
+        "imageId": "sha256:2200c48d92fd58d3857ac28b4e645ce7f1e8acabef2ad74d8e8dc08088f3de6a",
+        "digests": "[\"integration-control-plane-backend@sha256:2200c48d92fd58d3857ac28b4e645ce7f1e8acabef2ad74d8e8dc08088f3de6a\"]"
+      },
+      {
+        "service": "clickhouse",
+        "image": "clickhouse/clickhouse-server:24.10-alpine",
+        "imageId": "sha256:a8290305b42d01ddb43972ad1b21883172684825850ae98ef08d71330763800b",
+        "digests": "[\"clickhouse/clickhouse-server@sha256:a8290305b42d01ddb43972ad1b21883172684825850ae98ef08d71330763800b\"]"
+      },
+      {
+        "service": "mongodb",
+        "image": "mongo:9.0",
+        "imageId": "sha256:dc28ed5a9d0fc616903c3f463bb1e53b92b49f441721b91926e87d90bf957ce8",
+        "digests": "[\"mongo@sha256:dc28ed5a9d0fc616903c3f463bb1e53b92b49f441721b91926e87d90bf957ce8\"]"
+      }
+    ],
+    "versions": {
+      "node": "v26.12.0",
+      "mongo": "9.0.4",
+      "clickhouse": "24.10.4.191"
+    },
+    "profileLimits": {
+      "backend": {
+        "cpus": 2,
+        "memory": "2g"
+      },
+      "mongodb": {
+        "cpus": 2,
+        "memory": "4g"
+      },
+      "clickhouse": {
+        "cpus": 2,
+        "memory": "4g"
+      }
+    },
+    "harnessVersion": "0.1.0",
+    "nodeHeapLimitMB": 4288
+  },
+  "profile": "m",
+  "scenario": "read-latency",
+  "parameters": {
+    "steps": [
+      10000,
+      100000
+    ],
+    "warmupSeconds": 15,
+    "durationSeconds": 30,
+    "cooldownSeconds": 10,
+    "smoke": false,
+    "backendUrl": "http://localhost:3645",
+    "orgId": 191,
+    "logsStore": "unknown; active read store is not exposed by the API",
+    "offeredMode": "fixed-count repeated read probes",
+    "mockTarget": {
+      "errorRate": 0,
+      "timeoutRate": 0,
+      "latencyMs": 0
+    }
+  },
+  "steps": [
+    {
+      "step": 10000,
+      "readLatency": {
+        "size": 10000,
+        "seeded": 10000,
+        "clickHouseRows": 10000,
+        "repeats": 25,
+        "apiLatencyMs": {
+          "health": {
+            "p50": 0.7951669999993101,
+            "p95": 1.02283400000033
+          },
+          "summary": {
+            "p50": 0.6285829999997077,
+            "p95": 0.8491249999997308
+          },
+          "trace": {
+            "p50": 1.4465420000005906,
+            "p95": 2.025749999999789
+          }
+        },
+        "clickHouseLatencyMs": {
+          "summary": {
+            "p50": 3.3045419999998558,
+            "p95": 5.6102920000003
+          },
+          "trace": {
+            "p50": 2.2925420000001395,
+            "p95": 4.265166999999565
+          }
+        },
+        "cleanup": {
+          "mongo": {
+            "deletedCount": 10000,
+            "remaining": 0
+          },
+          "clickhouse": "",
+          "clickHouseRowsAfterCleanup": 0
+        }
+      },
+      "metrics": {
+        "offeredRate": null,
+        "achievedRate": null,
+        "eventsPerBackendCpuCore": 0
+      },
+      "resources": {
+        "backend": {
+          "cpuPeakPercentOfLimit": 14.42,
+          "memoryPeakPercentOfLimit": 21.806640625,
+          "cpuAvgPercent": 27.6,
+          "cpuPeakPercent": 28.84,
+          "memoryAvgMB": 385,
+          "memoryPeakMB": 446.6,
+          "sampleCount": 2
+        },
+        "clickhouse": {
+          "cpuPeakPercentOfLimit": 18.615,
+          "memoryPeakPercentOfLimit": 52,
+          "cpuAvgPercent": 19.4,
+          "cpuPeakPercent": 37.23,
+          "memoryAvgMB": 1900.0320000000002,
+          "memoryPeakMB": 2129.92,
+          "sampleCount": 2
+        },
+        "mongodb": {
+          "cpuPeakPercentOfLimit": 49.935,
+          "memoryPeakPercentOfLimit": 19.32373046875,
+          "cpuAvgPercent": 97.06,
+          "cpuPeakPercent": 99.87,
+          "memoryAvgMB": 790.35,
+          "memoryPeakMB": 791.5,
+          "sampleCount": 2
+        }
+      },
+      "resourceSamples": [
+        {
+          "at": "2026-11-30T01:35:49.521Z",
+          "containers": {
+            "backend": {
+              "cpuPeakPercentOfLimit": 14.42,
+              "memoryPeakPercentOfLimit": 21.806640625,
+              "memoryLimitMB": 2048,
+              "cpuAvgPercent": 28.84,
+              "cpuPeakPercent": 28.84,
+              "memoryAvgMB": 446.6,
+              "memoryPeakMB": 446.6
+            },
+            "clickhouse": {
+              "cpuPeakPercentOfLimit": 18.615,
+              "memoryPeakPercentOfLimit": 52,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 37.23,
+              "cpuPeakPercent": 37.23,
+              "memoryAvgMB": 2129.92,
+              "memoryPeakMB": 2129.92
+            },
+            "mongodb": {
+              "cpuPeakPercentOfLimit": 49.935,
+              "memoryPeakPercentOfLimit": 19.32373046875,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 99.87,
+              "cpuPeakPercent": 99.87,
+              "memoryAvgMB": 791.5,
+              "memoryPeakMB": 791.5
+            }
+          }
+        },
+        {
+          "at": "2026-11-30T01:35:52.653Z",
+          "containers": {
+            "backend": {
+              "cpuPeakPercentOfLimit": 13.18,
+              "memoryPeakPercentOfLimit": 15.791015624999998,
+              "memoryLimitMB": 2048,
+              "cpuAvgPercent": 26.36,
+              "cpuPeakPercent": 26.36,
+              "memoryAvgMB": 323.4,
+              "memoryPeakMB": 323.4
+            },
+            "clickhouse": {
+              "cpuPeakPercentOfLimit": 0.7850000000000001,
+              "memoryPeakPercentOfLimit": 40.775,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 1.57,
+              "cpuPeakPercent": 1.57,
+              "memoryAvgMB": 1670.144,
+              "memoryPeakMB": 1670.144
+            },
+            "mongodb": {
+              "cpuPeakPercentOfLimit": 47.125,
+              "memoryPeakPercentOfLimit": 19.267578125,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 94.25,
+              "cpuPeakPercent": 94.25,
+              "memoryAvgMB": 789.2,
+              "memoryPeakMB": 789.2
+            }
+          }
+        }
+      ],
+      "cpuThrottling": {
+        "backend": {
+          "nrPeriods": 32,
+          "nrThrottled": 0
+        },
+        "clickhouse": {
+          "nrPeriods": 31,
+          "nrThrottled": 0
+        },
+        "mongodb": {
+          "nrPeriods": 31,
+          "nrThrottled": 2
+        }
+      },
+      "cpuThrottleSamples": [
+        {
+          "at": "2026-11-30T01:35:49.521Z",
+          "counters": {
+            "backend": {
+              "nr_periods": 79001,
+              "nr_throttled": 1334
+            },
+            "clickhouse": {
+              "nr_periods": 28115,
+              "nr_throttled": 701
+            },
+            "mongodb": {
+              "nr_periods": 26961,
+              "nr_throttled": 571
+            }
+          }
+        },
+        {
+          "at": "2026-11-30T01:35:52.653Z",
+          "counters": {
+            "backend": {
+              "nr_periods": 79033,
+              "nr_throttled": 1334
+            },
+            "clickhouse": {
+              "nr_periods": 28146,
+              "nr_throttled": 701
+            },
+            "mongodb": {
+              "nr_periods": 26992,
+              "nr_throttled": 573
+            }
+          }
+        }
+      ],
+      "backlog": [],
+      "mongoOpcountersDelta": {
+        "insert": null,
+        "query": null,
+        "update": null,
+        "delete": null,
+        "getmore": null,
+        "command": null,
+        "aggregate": null
+      },
+      "clickhouse": {
+        "before": {
+          "rows": "166112",
+          "active_parts": "4"
+        },
+        "after": {
+          "rows": "166104",
+          "active_parts": "3"
+        }
+      },
+      "dataCounts": {
+        "before": {
+          "executionLogs": 97283,
+          "deliveryLogs": 97283
+        },
+        "after": {
+          "executionLogs": 97283,
+          "deliveryLogs": 97283
+        }
+      },
+      "mockTarget": {
+        "received": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "timedOut": 0,
+        "startedAt": "2026-11-30T01:35:46.911Z"
+      },
+      "dataLossCheck": {
+        "pass": null,
+        "status": "NOT MEASURED",
+        "note": "Per-event parity unavailable for this scenario."
+      },
+      "shipperLag": {
+        "maxSeconds": 0,
+        "p95Seconds": 0,
+        "sampleCount": 2
+      },
+      "limitingFactor": "No sampled limit reached"
+    },
+    {
+      "step": 100000,
+      "readLatency": {
+        "size": 100000,
+        "seeded": 100000,
+        "clickHouseRows": 100000,
+        "repeats": 25,
+        "apiLatencyMs": {
+          "health": {
+            "p50": 0.9024580000004789,
+            "p95": 1.8315829999992275
+          },
+          "summary": {
+            "p50": 0.6405000000013388,
+            "p95": 0.9135829999977432
+          },
+          "trace": {
+            "p50": 1.4943330000023707,
+            "p95": 1.8146669999987353
+          }
+        },
+        "clickHouseLatencyMs": {
+          "summary": {
+            "p50": 10.063333999998576,
+            "p95": 12.779833000000508
+          },
+          "trace": {
+            "p50": 2.943374999998923,
+            "p95": 3.4023749999978463
+          }
+        },
+        "cleanup": {
+          "mongo": {
+            "deletedCount": 100000,
+            "remaining": 0
+          },
+          "clickhouse": "",
+          "clickHouseRowsAfterCleanup": 0
+        }
+      },
+      "metrics": {
+        "offeredRate": null,
+        "achievedRate": null,
+        "eventsPerBackendCpuCore": 0
+      },
+      "resources": {
+        "backend": {
+          "cpuPeakPercentOfLimit": 35.985,
+          "memoryPeakPercentOfLimit": 20.4638671875,
+          "cpuAvgPercent": 40.34666666666667,
+          "cpuPeakPercent": 71.97,
+          "memoryAvgMB": 379.3666666666666,
+          "memoryPeakMB": 419.1,
+          "sampleCount": 3
+        },
+        "clickhouse": {
+          "cpuPeakPercentOfLimit": 36.965,
+          "memoryPeakPercentOfLimit": 51.87500000000001,
+          "cpuAvgPercent": 28.85666666666667,
+          "cpuPeakPercent": 73.93,
+          "memoryAvgMB": 1866.4106666666667,
+          "memoryPeakMB": 2124.8,
+          "sampleCount": 3
+        },
+        "mongodb": {
+          "cpuPeakPercentOfLimit": 50.295,
+          "memoryPeakPercentOfLimit": 19.248046875,
+          "cpuAvgPercent": 85.58999999999999,
+          "cpuPeakPercent": 100.59,
+          "memoryAvgMB": 786.9666666666667,
+          "memoryPeakMB": 788.4,
+          "sampleCount": 3
+        }
+      },
+      "resourceSamples": [
+        {
+          "at": "2026-11-30T01:36:09.411Z",
+          "containers": {
+            "backend": {
+              "cpuPeakPercentOfLimit": 35.985,
+              "memoryPeakPercentOfLimit": 20.3125,
+              "memoryLimitMB": 2048,
+              "cpuAvgPercent": 71.97,
+              "cpuPeakPercent": 71.97,
+              "memoryAvgMB": 416,
+              "memoryPeakMB": 416
+            },
+            "clickhouse": {
+              "cpuPeakPercentOfLimit": 36.965,
+              "memoryPeakPercentOfLimit": 51.87500000000001,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 73.93,
+              "cpuPeakPercent": 73.93,
+              "memoryAvgMB": 2124.8,
+              "memoryPeakMB": 2124.8
+            },
+            "mongodb": {
+              "cpuPeakPercentOfLimit": 29.425,
+              "memoryPeakPercentOfLimit": 19.208984375,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 58.85,
+              "cpuPeakPercent": 58.85,
+              "memoryAvgMB": 786.8,
+              "memoryPeakMB": 786.8
+            }
+          }
+        },
+        {
+          "at": "2026-11-30T01:36:12.541Z",
+          "containers": {
+            "backend": {
+              "cpuPeakPercentOfLimit": 12.155,
+              "memoryPeakPercentOfLimit": 20.4638671875,
+              "memoryLimitMB": 2048,
+              "cpuAvgPercent": 24.31,
+              "cpuPeakPercent": 24.31,
+              "memoryAvgMB": 419.1,
+              "memoryPeakMB": 419.1
+            },
+            "clickhouse": {
+              "cpuPeakPercentOfLimit": 4.755,
+              "memoryPeakPercentOfLimit": 44.75,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 9.51,
+              "cpuPeakPercent": 9.51,
+              "memoryAvgMB": 1832.96,
+              "memoryPeakMB": 1832.96
+            },
+            "mongodb": {
+              "cpuPeakPercentOfLimit": 48.665,
+              "memoryPeakPercentOfLimit": 19.18212890625,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 97.33,
+              "cpuPeakPercent": 97.33,
+              "memoryAvgMB": 785.7,
+              "memoryPeakMB": 785.7
+            }
+          }
+        },
+        {
+          "at": "2026-11-30T01:36:19.403Z",
+          "containers": {
+            "backend": {
+              "cpuPeakPercentOfLimit": 12.38,
+              "memoryPeakPercentOfLimit": 14.794921875,
+              "memoryLimitMB": 2048,
+              "cpuAvgPercent": 24.76,
+              "cpuPeakPercent": 24.76,
+              "memoryAvgMB": 303,
+              "memoryPeakMB": 303
+            },
+            "clickhouse": {
+              "cpuPeakPercentOfLimit": 1.5650000000000002,
+              "memoryPeakPercentOfLimit": 40.075,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 3.13,
+              "cpuPeakPercent": 3.13,
+              "memoryAvgMB": 1641.472,
+              "memoryPeakMB": 1641.472
+            },
+            "mongodb": {
+              "cpuPeakPercentOfLimit": 50.295,
+              "memoryPeakPercentOfLimit": 19.248046875,
+              "memoryLimitMB": 4096,
+              "cpuAvgPercent": 100.59,
+              "cpuPeakPercent": 100.59,
+              "memoryAvgMB": 788.4,
+              "memoryPeakMB": 788.4
+            }
+          }
+        }
+      ],
+      "cpuThrottling": {
+        "backend": {
+          "nrPeriods": 100,
+          "nrThrottled": 0
+        },
+        "clickhouse": {
+          "nrPeriods": 95,
+          "nrThrottled": 0
+        },
+        "mongodb": {
+          "nrPeriods": 100,
+          "nrThrottled": 27
+        }
+      },
+      "cpuThrottleSamples": [
+        {
+          "at": "2026-11-30T01:36:09.411Z",
+          "counters": {
+            "backend": {
+              "nr_periods": 79188,
+              "nr_throttled": 1334
+            },
+            "clickhouse": {
+              "nr_periods": 28314,
+              "nr_throttled": 701
+            },
+            "mongodb": {
+              "nr_periods": 27152,
+              "nr_throttled": 593
+            }
+          }
+        },
+        {
+          "at": "2026-11-30T01:36:12.541Z",
+          "counters": {
+            "backend": {
+              "nr_periods": 79220,
+              "nr_throttled": 1334
+            },
+            "clickhouse": {
+              "nr_periods": 28342,
+              "nr_throttled": 701
+            },
+            "mongodb": {
+              "nr_periods": 27184,
+              "nr_throttled": 594
+            }
+          }
+        },
+        {
+          "at": "2026-11-30T01:36:19.403Z",
+          "counters": {
+            "backend": {
+              "nr_periods": 79288,
+              "nr_throttled": 1334
+            },
+            "clickhouse": {
+              "nr_periods": 28409,
+              "nr_throttled": 701
+            },
+            "mongodb": {
+              "nr_periods": 27252,
+              "nr_throttled": 620
+            }
+          }
+        }
+      ],
+      "backlog": [],
+      "mongoOpcountersDelta": {
+        "insert": null,
+        "query": null,
+        "update": null,
+        "delete": null,
+        "getmore": null,
+        "command": null,
+        "aggregate": null
+      },
+      "clickhouse": {
+        "before": {
+          "rows": "166104",
+          "active_parts": "3"
+        },
+        "after": {
+          "rows": "166104",
+          "active_parts": "3"
+        }
+      },
+      "dataCounts": {
+        "before": {
+          "executionLogs": 97283,
+          "deliveryLogs": 97283
+        },
+        "after": {
+          "executionLogs": 97283,
+          "deliveryLogs": 97283
+        }
+      },
+      "mockTarget": {
+        "received": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "timedOut": 0,
+        "startedAt": "2026-11-30T01:35:46.911Z"
+      },
+      "dataLossCheck": {
+        "pass": null,
+        "status": "NOT MEASURED",
+        "note": "Per-event parity unavailable for this scenario."
+      },
+      "shipperLag": {
+        "maxSeconds": 4,
+        "p95Seconds": 4,
+        "sampleCount": 5
+      },
+      "limitingFactor": "log shipper lag"
+    }
+  ],
+  "resources": {
+    "backend": {
+      "cpuPeakPercentOfLimit": 35.985,
+      "memoryPeakPercentOfLimit": 21.806640625,
+      "cpuAvgPercent": 35.248000000000005,
+      "cpuPeakPercent": 71.97,
+      "memoryAvgMB": 381.62,
+      "memoryPeakMB": 446.6,
+      "sampleCount": 5
+    },
+    "clickhouse": {
+      "cpuPeakPercentOfLimit": 36.965,
+      "memoryPeakPercentOfLimit": 52,
+      "cpuAvgPercent": 25.074,
+      "cpuPeakPercent": 73.93,
+      "memoryAvgMB": 1879.8592,
+      "memoryPeakMB": 2129.92,
+      "sampleCount": 5
+    },
+    "mongodb": {
+      "cpuPeakPercentOfLimit": 50.295,
+      "memoryPeakPercentOfLimit": 19.32373046875,
+      "cpuAvgPercent": 90.178,
+      "cpuPeakPercent": 100.59,
+      "memoryAvgMB": 788.32,
+      "memoryPeakMB": 791.5,
+      "sampleCount": 5
+    }
+  },
+  "createdAt": "2026-11-30T01:35:44.547Z",
+  "limitations": [],
+  "shipperSamples": [
+    {
+      "at": "2026-11-30T01:35:49.624Z",
+      "lagSeconds": 0,
+      "written": 1091993,
+      "failed": 76,
+      "skipped": 0,
+      "mode": "change-stream"
+    },
+    {
+      "at": "2026-11-30T01:35:52.744Z",
+      "lagSeconds": 0,
+      "written": 1091993,
+      "failed": 76,
+      "skipped": 0,
+      "mode": "change-stream"
+    },
+    {
+      "at": "2026-11-30T01:36:09.513Z",
+      "lagSeconds": 4,
+      "written": 1191993,
+      "failed": 76,
+      "skipped": 0,
+      "mode": "change-stream"
+    },
+    {
+      "at": "2026-11-30T01:36:12.637Z",
+      "lagSeconds": 0,
+      "written": 1191993,
+      "failed": 76,
+      "skipped": 0,
+      "mode": "change-stream"
+    },
+    {
+      "at": "2026-11-30T01:36:19.724Z",
+      "lagSeconds": 0,
+      "written": 1191993,
+      "failed": 76,
+      "skipped": 0,
+      "mode": "change-stream"
+    }
+  ],
+  "shipperLag": {
+    "maxSeconds": 4,
+    "p95Seconds": 4,
+    "sampleCount": 5
+  },
+  "limitingFactor": "log shipper lag"
+}

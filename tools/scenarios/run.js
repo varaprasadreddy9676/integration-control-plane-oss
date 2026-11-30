@@ -18,6 +18,20 @@ const NETWORK = 'icp-qa_integration-gateway-network';
 const TARGET_PORT = 8787;
 const TIMEOUT_MS = 45_000;
 const WATCHDOG_MS = 120 * 60_000;
+const DEFERRED_STAGE_TIMEOUT_MS = 60_000;
+const INLINE_STAGE_TRACE_TIMEOUT_MS = 10_000;
+const REMINDER_DUE_BUFFER_MS = 60_000;
+
+function reminderAppointmentTime(specId, offsetHours, now = Date.now()) {
+  if (specId === 'timezone-dst-midnight') return '2027-03-14T03:05:00-07:00';
+  if (specId === 'reminder-past-appointment') return new Date(now - 60 * 60 * 1000).toISOString();
+  if (specId === 'reminder-far-future') return new Date(now + 365 * 24 * 60 * 60 * 1000).toISOString();
+  const buffer = [
+    'booking-cancel-reschedule', 'appointment-id-reuse', 'reschedule-same-id',
+    'reminder-t-minus-24h', 'reminder-t-minus-3h',
+  ].includes(specId) ? REMINDER_DUE_BUFFER_MS : 5000;
+  return new Date(now + offsetHours * 60 * 60 * 1000 + buffer).toISOString();
+}
 
 function args(argv) {
   const out = { concurrency: 2, chaos: false, dryRun: false, ui: false, repeat: 1 };
@@ -178,6 +192,15 @@ function mongoIntegrationRows(orgId, integrationId) {
   try { return JSON.parse(out.split('\n').at(-1)); } catch { return null; }
 }
 
+function mongoLogStorageEvidence(orgId, integrationId) {
+  if (!/^[a-fA-F0-9]{24}$/.test(String(integrationId)) || !Number.isFinite(Number(orgId))) return [];
+  const name = 'icp-qa-mongodb-1';
+  if (docker('inspect', ['-f', '{{ index .Config.Labels "com.docker.compose.project" }}', name]) !== PROJECT) throw new Error('Refusing MongoDB read: container is not in project icp-qa');
+  const script = `const a=ObjectId('${integrationId}');const d=db.execution_logs.find({orgId:${Number(orgId)},$or:[{integrationConfigId:a},{integrationConfigId:'${integrationId}'}]}).toArray();const ks=['originalPayload','requestPayload','transformedPayload','request','responseBody','metadata'];print(JSON.stringify(d.map(x=>({id:x._id.toString(),bsonBytes:bsonsize(x),fields:Object.fromEntries(ks.filter(k=>x[k]!==undefined).map(k=>{const s=JSON.stringify(x[k]);return [k,{bytes:Buffer.byteLength(s),truncationMarker:/truncated|_truncated/i.test(s),explicitTruncated:x[k]?.truncated===true}]}))}))))`;
+  const out = docker('exec', [name, 'mongosh', 'integration_gateway', '--quiet', '--eval', script]);
+  try { return JSON.parse(out.split('\n').at(-1)); } catch { return []; }
+}
+
 function mongoIntegrationContainsSecret(orgId, integrationId, secrets) {
   if (!secrets.length || !/^[a-fA-F0-9]{24}$/.test(String(integrationId))) return false;
   const safeSecrets = JSON.stringify(secrets);
@@ -256,7 +279,8 @@ function collectSecretValues(value, names = /password|secret|token|api.?key|auth
 }
 
 function materializePayload(payload) {
-  if (payload && typeof payload === 'object' && payload.__scenarioPayload === 'repeat-x-5mb') return { payload: 'x'.repeat(5 * 1024 * 1024) };
+  const repeated = payload && typeof payload === 'object' && String(payload.__scenarioPayload || '').match(/^repeat-x-(\d+)mb$/);
+  if (repeated) return { payload: 'x'.repeat(Number(repeated[1]) * 1024 * 1024) };
   if (payload && typeof payload === 'object' && payload.__scenarioPayload === 'array-10k') return { items: Array.from({ length: 10_000 }, (_, index) => index) };
   return payload;
 }
@@ -612,13 +636,7 @@ async function executeReminder(spec, ctx, started) {
   const eventType = `SCN_${spec.id.toUpperCase().replace(/-/g, '_')}`;
   const pathname = `/${spec.id}`;
   await configureTarget(ctx.target.localUrl, pathname, { behavior: 'echo' });
-  const appointmentTime = spec.id === 'timezone-dst-midnight'
-    ? '2027-03-14T03:05:00-07:00'
-    : spec.id === 'reminder-past-appointment'
-      ? new Date(Date.now() - 60 * 60 * 1000).toISOString()
-      : spec.id === 'reminder-far-future'
-        ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
-        : new Date(Date.now() + offsetHours * 60 * 60 * 1000 + (['booking-cancel-reschedule', 'appointment-id-reuse', 'reschedule-same-id'].includes(spec.id) ? 60_000 : 5000)).toISOString();
+  const appointmentTime = reminderAppointmentTime(spec.id, offsetHours);
   const appointmentId = `appt-${spec.id}-1`;
   const integrationBody = {
     name: `scenario ${spec.id}`, eventType, targetUrl: `${ctx.target.targetUrl}${pathname}`, httpMethod: 'POST', scope: 'ENTITY_ONLY',
@@ -923,7 +941,7 @@ async function executeSpec(spec, ctx) {
     const deferredStages = (integration.stages || []).filter((stage) => stage.hook === 'after_delivery' || stage.hook === 'on_failure');
     let stageDelivery = null;
     if (deferredStages.length && trace) {
-      const stageDeadline = Date.now() + 20_000;
+      const stageDeadline = Date.now() + DEFERRED_STAGE_TIMEOUT_MS;
       while (Date.now() < stageDeadline) {
         stageDelivery = await api(ctx.apiBase, ctx.orgToken, 'GET', `/stages/deliveries/${encodeURIComponent(trace)}?orgId=${ctx.orgId}`).catch(() => null);
         const runs = stageDelivery?.runs || [];
@@ -950,6 +968,8 @@ async function executeSpec(spec, ctx) {
       }
     }
     const countOk = (spec.expect.deliveryCount === undefined || received.length === spec.expect.deliveryCount) && (spec.expect.eventCount === undefined || received.length === spec.expect.eventCount);
+    const idempotencyKeys = received.map((row) => row.headers?.['idempotency-key']).filter(Boolean);
+    const idempotencyKeyOk = !spec.expect.idempotencyKeyStable || idempotencyKeys.length === received.length && new Set(idempotencyKeys).size === 1;
     const bodySize = Number(received[0]?.bodyBytes || 0);
     const bodySizeOk = spec.expect.targetBodyBytesAtLeast === undefined || bodySize >= spec.expect.targetBodyBytesAtLeast;
     let expectedPayload = spec.expect.targetPayload;
@@ -981,13 +1001,30 @@ async function executeSpec(spec, ctx) {
     }
     const scenarioSecrets = [...new Set(collectSecretValues(spec.config.integration || {}).concat(collectSecretValues(spec.steps[0] || {})))];
     const traceStatus = ['FAILED', 'ABANDONED'].includes(status) ? 'FAILED' : status;
-    const traceCheck = traceResult && !traceResult.traceReadError ? assertTrace(traceResult, {
+    const inlineStageOutcomes = (spec.expect.stageOutcomes || []).filter((expected) => expected.hook !== 'after_delivery' && expected.hook !== 'on_failure');
+    const traceExpectations = {
       // The trace projection intentionally groups exhausted and non-retryable
       // terminal errors as FAILED, while execution-log rows retain ABANDONED.
       fields: { 'delivery.integrationId': String(integrationId), 'delivery.status': traceStatus, 'delivery.eventName': eventType, 'delivery.direction': 'OUTBOUND' },
       mustNotContain: [ctx.superToken, ...scenarioSecrets],
-      stageOutcomes: (spec.expect.stageOutcomes || []).filter((expected) => expected.hook !== 'after_delivery' && expected.hook !== 'on_failure'),
-    }) : { ok: false, errors: [traceResult?.traceReadError || 'trace id is missing'] };
+      stageOutcomes: inlineStageOutcomes,
+    };
+    let traceCheck = traceResult && !traceResult.traceReadError
+      ? assertTrace(traceResult, traceExpectations)
+      : { ok: false, errors: [traceResult?.traceReadError || 'trace id is missing'] };
+    // The delivery log can become listable just before its inline stage
+    // projection is copied into stageSummary. Wait for that projection so a
+    // fast trace read is not mistaken for a missing after_response outcome.
+    if (trace && inlineStageOutcomes.length) {
+      const stageTraceDeadline = Date.now() + INLINE_STAGE_TRACE_TIMEOUT_MS;
+      while (!traceCheck.ok && traceCheck.errors.some((error) => error.startsWith('trace has no matching stage outcome')) && Date.now() < stageTraceDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        traceResult = await api(ctx.apiBase, ctx.orgToken, 'GET', `/logs/${encodeURIComponent(trace)}/trace?orgId=${ctx.orgId}`).catch((error) => ({ traceReadError: error.message }));
+        traceCheck = traceResult && !traceResult.traceReadError
+          ? assertTrace(traceResult, traceExpectations)
+          : { ok: false, errors: [traceResult?.traceReadError || 'trace id is missing'] };
+      }
+    }
     if (deferredStages.length) {
       const runs = stageDelivery?.runs || [];
       for (const expected of spec.expect.stageOutcomes || []) {
@@ -1000,6 +1037,7 @@ async function executeSpec(spec, ctx) {
       }
     }
     const parityRequired = Boolean(logEntry) && !String(expectedStatus || '').startsWith('REJECTED_');
+    const storageEvidence = spec.expect.targetBodyBytesAtLeast ? mongoLogStorageEvidence(ctx.orgId, integrationId) : [];
     let secretStorageOk = true;
     if (scenarioSecrets.length) {
       const leakedMongo = mongoIntegrationContainsSecret(ctx.orgId, integrationId, scenarioSecrets);
@@ -1009,10 +1047,11 @@ async function executeSpec(spec, ctx) {
     const observedOrder = received.map((row) => new URL(row.url, 'http://target').pathname.split('/').at(-1));
     const orderOk = spec.expect.order === undefined || isDeepStrictEqual(observedOrder, spec.expect.order);
     const targetReceivedOk = spec.expect.targetReceived === false ? received.length === 0 : received.length > 0;
-    const pass = wanted && countOk && payloadOk && attemptsOk && orderOk && bodySizeOk && targetReceivedOk && traceCheck.ok && secretStorageOk && (!parityRequired || parityOk);
+    const boundedStorage = !spec.expect.targetBodyBytesAtLeast || storageEvidence.length > 0 && storageEvidence.every((row) => row.bsonBytes < 1024 * 1024 && Object.values(row.fields).some((field) => field.truncationMarker || field.explicitTruncated));
+    const pass = wanted && countOk && idempotencyKeyOk && payloadOk && attemptsOk && orderOk && bodySizeOk && targetReceivedOk && traceCheck.ok && secretStorageOk && (!parityRequired || parityOk) && boundedStorage;
     const knownSecrets = [ctx.superToken, ...Object.values(integration.outgoingAuthConfig || {}).filter((value) => typeof value === 'string')];
-    const chaosBasePass = wanted && countOk && payloadOk && attemptsOk && orderOk && bodySizeOk && targetReceivedOk;
-    return { id: spec.id, family: spec.family, expected: expectedStatus || 'delivery recorded', actual: status, evidence: `integration=${integrationId}; delivery=${trace || 'unknown'}; attempts=${attempts}; targetRequests=${received.length}; targetBodyBytes=${bodySize}; order=${orderOk ? 'matched' : observedOrder.join(',')}; logRows=${logEntries.length}; targetPayload=${spec.expect.targetReceived === false ? payloadOk ? 'absent as expected' : 'unexpected request' : expectedPayload === undefined ? 'missing expectation' : payloadOk ? 'matched' : 'mismatch'}; trace=${traceCheck.ok ? 'asserted' : `failed: ${traceCheck.errors.join('; ')}`}; secretStorage=${secretStorageOk ? 'clean' : 'leak'}; stageTests=${JSON.stringify(stageTests)}; deferredStageRuns=${stageDelivery?.runs?.length || 0}; Mongo/ClickHouse=${parity ? `${parity.mongo?.length ?? 0}/${parity.clickhouse?.length ?? 'unavailable'} with parity=${parityOk}` : 'not sampled'}`, repro: { request: { method: 'POST', path: `/api/v1/events/push?orgId=${ctx.orgId}`, body: safeReproBody(event, knownSecrets) }, expected: expectedStatus, actual: status }, durationMs: Date.now() - started, pass: spec.expect.chaosRequired ? false : pass, chaosBasePass, suspicious: parityRequired && !parityOk || !payloadOk || !traceCheck.ok || !secretStorageOk || (expectedStatus === 'PARTIAL_FAILURE' && !hasPartialOutcomes), logId: trace, integrationId, createdAt: logEntry.createdAt || logEntry.timestamp || null };
+    const chaosBasePass = wanted && countOk && idempotencyKeyOk && payloadOk && attemptsOk && orderOk && bodySizeOk && targetReceivedOk;
+    return { id: spec.id, family: spec.family, expected: expectedStatus || 'delivery recorded', actual: status, evidence: `integration=${integrationId}; delivery=${trace || 'unknown'}; attempts=${attempts}; targetRequests=${received.length}; idempotencyKey=${idempotencyKeyOk ? 'stable' : 'missing or changed'}; targetBodyBytes=${bodySize}; order=${orderOk ? 'matched' : observedOrder.join(',')}; logRows=${logEntries.length}; targetPayload=${spec.expect.targetReceived === false ? payloadOk ? 'absent as expected' : 'unexpected request' : expectedPayload === undefined ? 'missing expectation' : payloadOk ? 'matched' : 'mismatch'}; trace=${traceCheck.ok ? 'asserted' : `failed: ${traceCheck.errors.join('; ')}`}; secretStorage=${secretStorageOk ? 'clean' : 'leak'}; boundedLogStorage=${storageEvidence.length ? `${boundedStorage ? 'PASS' : 'FAIL'} rows=${storageEvidence.length} maxBsonBytes=${Math.max(...storageEvidence.map((row) => row.bsonBytes))} truncationMarker=${storageEvidence.some((row) => Object.values(row.fields).some((field) => field.truncationMarker || field.explicitTruncated))}` : 'unavailable'}; stageTests=${JSON.stringify(stageTests)}; deferredStageRuns=${stageDelivery?.runs?.length || 0}; Mongo/ClickHouse=${parity ? `${parity.mongo?.length ?? 0}/${parity.clickhouse?.length ?? 'unavailable'} with parity=${parityOk}` : 'not sampled'}`, repro: { request: { method: 'POST', path: `/api/v1/events/push?orgId=${ctx.orgId}`, body: safeReproBody(event, knownSecrets) }, expected: expectedStatus, actual: status }, durationMs: Date.now() - started, pass: spec.expect.chaosRequired ? false : pass, chaosBasePass, suspicious: parityRequired && !parityOk || !payloadOk || !idempotencyKeyOk || !traceCheck.ok || !secretStorageOk || (expectedStatus === 'PARTIAL_FAILURE' && !hasPartialOutcomes), logId: trace, integrationId, createdAt: logEntry.createdAt || logEntry.timestamp || null };
   } catch (error) {
     const knownSecrets = [ctx.superToken, 'scenario-inbound-secret', ...Object.values(spec.config.integration?.outgoingAuthConfig || {})];
     const text = redactText(`${error.status || ''} ${error.message}`, knownSecrets);
@@ -1155,4 +1194,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
-module.exports = { args, readEnvFile, executeSpec, main };
+module.exports = { args, readEnvFile, executeSpec, main, DEFERRED_STAGE_TIMEOUT_MS, INLINE_STAGE_TRACE_TIMEOUT_MS, REMINDER_DUE_BUFFER_MS, reminderAppointmentTime };

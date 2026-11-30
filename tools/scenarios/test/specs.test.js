@@ -21,6 +21,21 @@ test('catalogue contains no observation-only or unverifiable delivery expectatio
   assert.equal(specs.filter((spec) => spec.steps[0].action === 'fire' && ['SUCCESS', 'FAILED'].includes(spec.expect.deliveryStatus) && !Object.hasOwn(spec.expect, 'targetPayload')).length, 0);
 });
 
+test('chaos probes assert restart recovery identity and no post-response resend', () => {
+  const specs = loadSpecs();
+  const recovery = specs.find((spec) => spec.id === 'delayed-response-chaos-probe');
+  const stages = specs.find((spec) => spec.id === 'stage-runner-mid-delivery');
+  assert.equal(recovery.expect.deliveryStatus, 'SUCCESS');
+  assert.equal(recovery.expect.idempotencyKeyStable, true);
+  assert.ok(recovery.timeoutMs >= 120_000);
+  assert.equal(stages.expect.deliveryStatus, 'SUCCESS');
+  assert.equal(stages.expect.deliveryCount, 1);
+  assert.ok(
+    stages.config.integration.timeoutMs > stages.config.target.ms,
+    'the delivery timeout must exceed the delayed target response so after_response stages can run'
+  );
+});
+
 test('observation-only and payload-free fired specs are rejected', () => {
   assert.match(validateSpec({ id: 'observe-test', family: 'x', config: {}, steps: [{ action: 'fire' }], expect: { deliveryStatus: 'OBSERVE' } }).join(' '), /OBSERVE and UNVERIFIABLE/);
   assert.match(validateSpec({ id: 'payload-test', family: 'x', config: {}, steps: [{ action: 'fire' }], expect: { deliveryStatus: 'SUCCESS' } }).join(' '), /targetPayload/);

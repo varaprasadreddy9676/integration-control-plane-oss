@@ -102,9 +102,22 @@ function parseBytes(v) {
 const avg = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function safeFetch(url, options = {}, retries = 2) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetch(url, options);
+    } catch (error) {
+      const code = error?.cause?.code || error?.code;
+      const msg = `${error?.message || ''} ${error?.cause?.message || ''}`;
+      const transient = code === 'UND_ERR_SOCKET' || code === 'ECONNRESET' || /other side closed|socket/i.test(msg);
+      if (!transient || attempt >= retries) throw error;
+      await sleep(100 * (attempt + 1));
+    }
+  }
+}
 async function httpRequest(url, options = {}) {
   const started = performance.now();
-  const response = await fetch(url, options);
+  const response = await safeFetch(url, options);
   const text = await response.text();
   return { status: response.status, elapsedMs: performance.now() - started, text };
 }
@@ -151,23 +164,46 @@ function aggregateResourceSamples(samples) {
   }
   return result;
 }
+let mongoClientContainer = null;
+function runMongo(prefix, script) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      if (mongoClientContainer) {
+        return docker(['exec', mongoClientContainer, 'mongosh', 'mongodb://mongodb:27017/integration_gateway', '--quiet', '--eval', script]).trim();
+      }
+      return compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).trim();
+    } catch (error) {
+      const msg = `${error?.message || ''} ${error?.stderr || ''}`;
+      if (attempt >= 5 || !/ECONNREFUSED|ECONNRESET|socket|MongoNetworkError|not primary/i.test(msg)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    }
+  }
+}
 function collectMongoOpcounters(prefix) {
   const script = 'const o=db.getSiblingDB("admin").serverStatus().opcounters; print(JSON.stringify(o))';
-  return JSON.parse(compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).trim());
+  return JSON.parse(runMongo(prefix, script));
 }
-function collectClickHouse(prefix) {
-  const query = 'SELECT sumIf(rows, active) AS rows, countIf(active) AS active_parts FROM system.parts WHERE database = \'integration_gateway\' AND table = \'delivery_logs\'';
-  const output = compose(prefix, ['exec', '-T', 'clickhouse', 'clickhouse-client', '--format', 'JSONEachRow', '--query', query]).trim();
-  return output ? JSON.parse(output) : { rows: 0, active_parts: 0 };
+async function collectClickHouse() {
+  const query = 'SELECT sumIf(rows, active) AS rows, countIf(active) AS active_parts FROM system.parts WHERE database = \'integration_gateway\' AND table = \'delivery_logs\' FORMAT JSONEachRow';
+  try {
+    const output = (await queryClickHouse(query)).trim();
+    return output ? JSON.parse(output) : { rows: 0, active_parts: 0 };
+  } catch (error) {
+    return { rows: null, active_parts: null, error: error.message };
+  }
 }
-function collectLogCounts(prefix, orgId) {
+async function collectLogCounts(prefix, orgId) {
   const id = Number(orgId);
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('BENCH_ORG_ID must be a positive integer');
   const mongoScript = `print(JSON.stringify({executionLogs:db.getSiblingDB("integration_gateway").execution_logs.countDocuments({orgId:${id}})}))`;
-  const mongo = JSON.parse(compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', mongoScript]).trim());
-  const query = `SELECT uniqExact(id) AS deliveryLogs FROM integration_gateway.delivery_logs WHERE org_id = ${id}`;
-  const output = compose(prefix, ['exec', '-T', 'clickhouse', 'clickhouse-client', '--format', 'JSONEachRow', '--query', query]).trim();
-  return { executionLogs: mongo.executionLogs, deliveryLogs: output ? Number(JSON.parse(output).deliveryLogs) : 0 };
+  const mongo = JSON.parse(runMongo(prefix, mongoScript));
+  const query = `SELECT uniqExact(id) AS deliveryLogs FROM integration_gateway.delivery_logs WHERE org_id = ${id} FORMAT JSONEachRow`;
+  try {
+    const output = (await queryClickHouse(query)).trim();
+    return { executionLogs: mongo.executionLogs, deliveryLogs: output ? Number(JSON.parse(output).deliveryLogs) : 0 };
+  } catch (error) {
+    return { executionLogs: mongo.executionLogs, deliveryLogs: null, clickhouseError: error.message };
+  }
 }
 async function sampleHealth(baseUrl) {
   try {
@@ -185,7 +221,7 @@ function resetLimits(ids) {
   }
   if (failures.length) throw new Error(`Failed to reset one or more icp-qa container limits: ${failures.join('; ')}`);
 }
-function captureFingerprint(prefix, profile) {
+async function captureFingerprint(prefix, profile) {
   const inspect = docker(['inspect', ...dockerResourceIds(prefix).map((c) => c.id)]).trim();
   const containers = JSON.parse(inspect);
   const host = {};
@@ -199,8 +235,8 @@ function captureFingerprint(prefix, profile) {
   const info = JSON.parse(docker(['info', '--format', '{{json .}}']));
   let backendNode = null; let mongoVersion = null; let clickhouseVersion = null;
   try { backendNode = compose(prefix, ['exec', '-T', 'backend', 'node', '--version']).trim(); } catch {}
-  try { mongoVersion = compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', 'print(db.version())']).trim(); } catch {}
-  try { clickhouseVersion = compose(prefix, ['exec', '-T', 'clickhouse', 'clickhouse-client', '--query', 'SELECT version()']).trim(); } catch {}
+  try { mongoVersion = runMongo(prefix, 'print(db.version())'); } catch {}
+  try { clickhouseVersion = (await queryClickHouse('SELECT version() FORMAT TabSeparated')).trim(); } catch {}
   return {
     date: new Date().toISOString(), gitSha: run('git', ['rev-parse', 'HEAD']).trim(), host,
     dockerVm: { cpus: info.NCPU, memoryBytes: info.MemTotal },
@@ -294,36 +330,45 @@ async function runOpenLoopEvents({ baseUrl, apiKey, orgId, scenario, step, secon
   };
 }
 
-async function fetchDeliveryLogs(baseUrl, apiToken, apiKey, orgId, payloadIds, since, eventType) {
-  if (!payloadIds.length) return [];
-  const headers = apiToken ? { authorization: `Bearer ${apiToken}` } : { 'x-api-key': apiKey };
-  const wanted = new Set(payloadIds.map(String));
-  const found = [];
-  for (let page = 1; page <= Math.ceil(payloadIds.length / 1000) + 2; page += 1) {
-    const query = new URLSearchParams({ eventType, direction: 'OUTBOUND', startDate: since, limit: '1000', page: String(page), orgId: String(orgId) });
-    const response = await fetch(`${baseUrl}/api/v1/logs?${query}`, { headers });
-    if (!response.ok) throw new Error(`Delivery logs API returned HTTP ${response.status}`);
-    const body = await response.json();
-    const rows = Array.isArray(body) ? body : body.data || body.logs || body.results || [];
-    found.push(...rows.filter((row) => wanted.has(String(row.requestPayload?.id || row.originalPayload?.id || row.request?.body?.id))));
-    const matched = new Set(found.map((row) => String(row.requestPayload?.id || row.originalPayload?.id || row.request?.body?.id)));
-    if (matched.size >= wanted.size || !rows.length || body.pagination?.hasNextPage === false || (body.pagination === undefined && rows.length < 1000)) break;
-  }
-  return found;
+function fetchDeliveryLogs(baseUrl, apiToken, apiKey, orgId, payloadIds, since, eventType) {
+  return (async () => {
+    if (!payloadIds.length) return [];
+    const headers = apiToken ? { authorization: `Bearer ${apiToken}` } : { 'x-api-key': apiKey };
+    const found = [];
+    for (let page = 1; page <= Math.ceil(payloadIds.length / 1000) + 5; page += 1) {
+      const query = new URLSearchParams({ eventType, direction: 'OUTBOUND', startDate: since, limit: '1000', page: String(page), orgId: String(orgId) });
+      const response = await safeFetch(`${baseUrl}/api/v1/logs?${query}`, { headers });
+      if (!response.ok) throw new Error(`Delivery logs API returned HTTP ${response.status}`);
+      const body = await response.json();
+      const rows = Array.isArray(body) ? body : body.data || body.logs || body.results || [];
+      found.push(...rows);
+      if (!rows.length || body.pagination?.hasNextPage === false || (body.pagination === undefined && rows.length < 1000)) break;
+    }
+    return found;
+  })();
 }
 function collectMongoEvents(prefix, orgId, eventIds) {
   if (!eventIds.length) return [];
   const rows = [];
-  for (let offset = 0; offset < eventIds.length; offset += 500) {
-    const ids = eventIds.slice(offset, offset + 500);
-    const script = `const ids=${JSON.stringify(ids)}; const rows=db.getSiblingDB("integration_gateway").execution_logs.find({orgId:${Number(orgId)},eventId:{$in:ids}},{projection:{eventId:1,status:1,updatedAt:1,completedAt:1,retryAttempts:1,attemptCount:1}}).toArray(); print(JSON.stringify(rows.map(x=>({eventId:x.eventId,status:x.status,completedAt:x.completedAt||x.updatedAt,retryAttempts:x.retryAttempts||0,attemptCount:x.attemptCount||0}))))`;
-    const output = compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).trim();
+  for (let offset = 0; offset < eventIds.length; offset += 1000) {
+    const ids = eventIds.slice(offset, offset + 1000);
+    const script = `const ids=${JSON.stringify(ids)}; const rows=db.getSiblingDB("integration_gateway").execution_logs.find({orgId:${Number(orgId)},messageId:{$in:ids}},{messageId:1,eventId:1,status:1,updatedAt:1,completedAt:1,retryAttempts:1,attemptCount:1}).toArray(); print(JSON.stringify(rows.map(x=>({id:x._id.toString(),eventId:x.messageId||String(x.eventId),status:x.status,completedAt:x.completedAt||x.updatedAt,retryAttempts:x.retryAttempts||0,attemptCount:x.attemptCount||0}))))`;
+    const output = runMongo(prefix, script);
     if (output) rows.push(...JSON.parse(output));
   }
   return rows;
 }
+function clickHouseEndpoint() {
+  const url = process.env.BENCH_CLICKHOUSE_URL || 'http://localhost:18123';
+  validateSafety(url, 'icp-qa');
+  const headers = { 'content-type': 'text/plain' };
+  if (process.env.BENCH_CLICKHOUSE_USER) headers['X-ClickHouse-User'] = process.env.BENCH_CLICKHOUSE_USER;
+  if (process.env.BENCH_CLICKHOUSE_PASSWORD) headers['X-ClickHouse-Key'] = process.env.BENCH_CLICKHOUSE_PASSWORD;
+  return { url, headers };
+}
 async function clickHouseEvents(orgId, eventIds) {
   if (!eventIds.length) return [];
+  const { url, headers } = clickHouseEndpoint();
   const rows = [];
   for (let offset = 0; offset < eventIds.length; offset += 1000) {
     const quoted = eventIds.slice(offset, offset + 1000).map((id) => `'${String(id).replace(/'/g, "''")}'`).join(',');
@@ -331,17 +376,18 @@ async function clickHouseEvents(orgId, eventIds) {
     const response = await fetch('http://localhost:4723/', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: query });
     if (!response.ok) throw new Error(`ClickHouse query returned HTTP ${response.status}`);
     const text = await response.text();
+    if (!response.ok) throw new Error(`ClickHouse query returned HTTP ${response.status}: ${text.slice(0, 200)}`);
     if (text.trim()) rows.push(...text.trim().split('\n').map((line) => JSON.parse(line)));
   }
   return rows;
 }
 async function fetchTargetLog(port) {
-  const response = await fetch(`http://127.0.0.1:${port}/__log`);
+  const response = await safeFetch(`http://127.0.0.1:${port}/__log`);
   if (!response.ok) throw new Error(`Mock target log returned HTTP ${response.status}`);
   return (await response.json()).events || [];
 }
 async function fetchApiJson(baseUrl, apiToken, apiKey, route) {
-  const response = await fetch(`${baseUrl}${route}`, { headers: apiToken ? { authorization: `Bearer ${apiToken}` } : { 'x-api-key': apiKey } });
+  const response = await safeFetch(`${baseUrl}${route}`, { headers: apiToken ? { authorization: `Bearer ${apiToken}` } : { 'x-api-key': apiKey } });
   if (!response.ok) throw new Error(`API ${route} returned HTTP ${response.status}`);
   return response.json();
 }
@@ -353,28 +399,41 @@ async function waitForCompletion({ baseUrl, apiToken, apiKey, orgId, prefix, por
   const deadline = Date.now() + timeoutMs;
   const eventIds = sent.filter((row) => row.eventId).map((row) => row.eventId);
   const payloadIds = sent.map((row) => row.id);
-  const since = sent[0]?.intendedAt || new Date().toISOString();
-  let logRows = []; let mongoRows = []; let targetRows = [];
+  const wantedPayloadIds = new Set(payloadIds.map(String));
+  const sinceBase = sent[0]?.intendedAt ? Date.parse(sent[0].intendedAt) : Date.now();
+  const since = new Date((Number.isFinite(sinceBase) ? sinceBase : Date.now()) - 2000).toISOString();
+  let mongoRows = []; let targetRows = [];
   while (Date.now() < deadline) {
-    [logRows, mongoRows, targetRows] = await Promise.all([fetchDeliveryLogs(baseUrl, apiToken, apiKey, orgId, payloadIds, since, eventType), Promise.resolve(collectMongoEvents(prefix, orgId, eventIds)), fetchTargetLog(port)]);
+    [mongoRows, targetRows] = await Promise.all([Promise.resolve(collectMongoEvents(prefix, orgId, eventIds)), fetchTargetLog(port)]);
     const terminal = mongoRows.filter((row) => ['success', 'failed', 'abandoned'].includes(String(row.status).toLowerCase()));
     const successful = terminal.filter((row) => String(row.status).toLowerCase() === 'success');
     if (successful.length + terminal.filter((row) => ['failed', 'abandoned'].includes(String(row.status).toLowerCase())).length >= eventIds.length) break;
     await sleep(1000);
   }
+  const logRows = await fetchDeliveryLogs(baseUrl, apiToken, apiKey, orgId, payloadIds, since, eventType);
   const terminal = mongoRows.filter((row) => ['success', 'failed', 'abandoned'].includes(String(row.status).toLowerCase()));
+  const mongoIdSet = new Set(mongoRows.map((row) => String(row.id || row._id || '')));
+  const matchedLogRows = logRows.filter((row) => mongoIdSet.has(String(row.id || row._id || '')) || wantedPayloadIds.has(String(row.requestPayload?.id || row.originalPayload?.id || row.request?.body?.id || '')));
   let clickHouseRows = [];
-  while (Date.now() < deadline) {
-    clickHouseRows = await clickHouseEvents(orgId, eventIds);
-    if (clickHouseRows.filter((row) => ['success', 'failed', 'abandoned'].includes(String(row.status).toLowerCase())).length >= terminal.length) break;
+  let clickHouseError = null;
+  const chDeadline = Math.max(deadline, Date.now() + 15000);
+  do {
+    try {
+      clickHouseRows = await clickHouseEvents(orgId, eventIds);
+      clickHouseError = null;
+      if (clickHouseRows.filter((row) => ['success', 'failed', 'abandoned'].includes(String(row.status).toLowerCase())).length >= terminal.length) break;
+    } catch (error) {
+      clickHouseError = error.message;
+    }
+    if (Date.now() >= chDeadline) break;
     await sleep(1000);
-  }
+  } while (Date.now() < chDeadline);
   const clickHouseTerminal = clickHouseRows.filter((row) => ['success', 'failed', 'abandoned'].includes(String(row.status).toLowerCase()));
-  const apiTerminal = logRows.filter((row) => ['success', 'failed', 'abandoned'].includes(String(row.status).toLowerCase()));
-  const counts = { sent: sent.length, accepted: eventIds.length, receivedAtTarget: targetRows.filter((row) => payloadIds.includes(row.id) && row.status === 200).length, executionLogs: terminal.length, clickHouseRows: clickHouseTerminal.length, deliveryLogsApi: apiTerminal.length, duplicates: countDuplicateIds(targetRows.filter((row) => payloadIds.includes(row.id))) + countDuplicateIds(terminal) + countDuplicateIds(clickHouseTerminal) + countDuplicateIds(apiTerminal.map((row) => ({ id: row.eventId || row.event_id }))) };
+  const apiTerminal = matchedLogRows.filter((row) => ['success', 'failed', 'abandoned'].includes(String(row.status).toLowerCase()));
+  const counts = { sent: sent.length, accepted: eventIds.length, receivedAtTarget: targetRows.filter((row) => payloadIds.includes(row.id) && row.status === 200).length, executionLogs: terminal.length, clickHouseRows: clickHouseTerminal.length, deliveryLogsApi: apiTerminal.length, duplicates: countDuplicateIds(targetRows.filter((row) => payloadIds.includes(row.id))) + countDuplicateIds(terminal) + countDuplicateIds(clickHouseTerminal) + countDuplicateIds(apiTerminal.map((row) => ({ id: row.id || row.eventId || row.event_id }))) };
   const byEventId = new Map(sent.filter((row) => row.eventId).map((row) => [String(row.eventId), row.id]));
   const correlatedTerminal = terminal.map((row) => ({ ...row, id: byEventId.get(String(row.eventId || row.event_id)) }));
-  return { targetRows: targetRows.filter((row) => payloadIds.includes(row.id)), terminal: correlatedTerminal, apiTerminal, clickHouseRows: clickHouseTerminal, parity: checkParity(counts), counts };
+  return { targetRows: targetRows.filter((row) => payloadIds.includes(row.id)), terminal: correlatedTerminal, apiTerminal, clickHouseRows: clickHouseTerminal, ...(clickHouseError ? { clickHouseError } : {}), parity: checkParity(counts), counts };
 }
 function countDuplicateIds(rows) { const ids = rows.map((row) => String(row.id ?? row.eventId ?? row.event_id)); return ids.length - new Set(ids).size; }
 
@@ -399,7 +458,7 @@ function readThrottle(resources) {
 }
 function pendingEventCount(prefix, orgId) {
   const script = `print(db.getSiblingDB("integration_gateway").pending_events.countDocuments({orgId:${Number(orgId)},status:{$in:["pending","processing"]}}))`;
-  return Number(compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).trim());
+  return Number(runMongo(prefix, script));
 }
 function throttleDelta(samples) {
   const first = samples[0]?.counters || {}; const last = samples[samples.length - 1]?.counters || {};
@@ -421,14 +480,14 @@ async function waitForShipperZero(baseUrl, getBacklog, timeoutMs, samples, loadS
 }
 function insertSyntheticRows(prefix, orgId, count) {
   const id = assertSyntheticOrg(orgId);
-  const script = `const dbi=db.getSiblingDB("integration_gateway"); const orgId=${id}; if(dbi.organizations.findOne({orgId})) throw new Error("Synthetic org id collides with a real organization"); const c=dbi.execution_logs; if(c.countDocuments({orgId,integrationConfigId:"bench-synthetic"})>0) throw new Error("Synthetic fixture already exists; refusing to append"); const now=new Date(); const docs=Array.from({length:${count}},(_,i)=>({_id:new ObjectId(),direction:"OUTBOUND",triggerType:"EVENT",integrationConfigId:"bench-synthetic",integrationName:"Synthetic benchmark",eventType:"BENCHMARK_SYNTHETIC",eventId:"bench-synthetic-"+orgId+"-"+i,orgId,status:"SUCCESS",createdAt:new Date(now.getTime()-i),startedAt:new Date(now.getTime()-i),updatedAt:now,request:{body:{payload:{synthetic:true,index:i}}},response:{status:200,body:{ok:true}},steps:[]})); c.insertMany(docs,{ordered:false}); print(JSON.stringify({inserted:docs.length,ids:docs.map(x=>x._id.toString())}))`;
-  const output = compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).trim();
+  const script = `const dbi=db.getSiblingDB("integration_gateway"); const orgId=${id}; if(dbi.organizations.findOne({orgId})) throw new Error("Synthetic org id collides with a real organization"); const c=dbi.execution_logs; if(c.countDocuments({orgId,integrationConfigId:"bench-synthetic"})>0) throw new Error("Synthetic fixture already exists; refusing to append"); const now=new Date(); let inserted=0; let firstId=null; for(let base=0;base<${count};base+=5000){ const n=Math.min(5000,${count}-base); const docs=Array.from({length:n},(_,j)=>{ const i=base+j; return {_id:new ObjectId(),direction:"OUTBOUND",triggerType:"EVENT",integrationConfigId:"bench-synthetic",integrationName:"Synthetic benchmark",eventType:"BENCHMARK_SYNTHETIC",eventId:"bench-synthetic-"+orgId+"-"+i,orgId,status:"SUCCESS",createdAt:new Date(now.getTime()-i),startedAt:new Date(now.getTime()-i),updatedAt:now,request:{body:{payload:{synthetic:true,index:i}}},response:{status:200,body:{ok:true}},steps:[]}; }); if(!firstId && docs.length) firstId=docs[0]._id.toString(); c.insertMany(docs,{ordered:false}); inserted+=docs.length; } print(JSON.stringify({inserted,ids:firstId?[firstId]:[]}))`;
+  const output = runMongo(prefix, script);
   return JSON.parse(output);
 }
 function assertSyntheticSeedable(prefix, orgId) {
   const id = assertSyntheticOrg(orgId);
   const script = `const dbi=db.getSiblingDB("integration_gateway"); print(JSON.stringify({realOrg:!!dbi.organizations.findOne({orgId:${id}}),existing:dbi.execution_logs.countDocuments({orgId:${id},integrationConfigId:"bench-synthetic"})}))`;
-  const row = JSON.parse(compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).trim());
+  const row = JSON.parse(runMongo(prefix, script));
   if (row.realOrg) throw new Error(`Synthetic org id ${id} collides with a real organization; refusing benchmark.`);
   if (row.existing) throw new Error(`Synthetic org id ${id} already contains benchmark rows; refusing to overwrite them.`);
 }
@@ -440,7 +499,7 @@ async function queryClickHouse(query) {
 async function cleanupSynthetic(prefix, orgId) {
   const id = assertSyntheticOrg(orgId);
   const script = `const dbi=db.getSiblingDB("integration_gateway"); if(dbi.organizations.findOne({orgId:${id}})) throw new Error("Synthetic org id now collides with a real organization; refusing cleanup"); const deleted=dbi.execution_logs.deleteMany({orgId:${id},integrationConfigId:"bench-synthetic"}); const remaining=dbi.execution_logs.countDocuments({orgId:${id},integrationConfigId:"bench-synthetic"}); print(JSON.stringify({deletedCount:deleted.deletedCount,remaining}))`;
-  const result = JSON.parse(compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).trim());
+  const result = JSON.parse(runMongo(prefix, script));
   const clickhouse = await queryClickHouse(`ALTER TABLE integration_gateway.delivery_logs DELETE WHERE org_id = ${id}`);
   const deadline = Date.now() + 60000;
   let clickhouseRows = null;
@@ -479,7 +538,7 @@ async function benchmarkReadLatency({ baseUrl, apiKey, adminToken, prefix, size,
       for (const [name, route] of [['health', '/health'], ['summary', `/api/v1/logs/stats/summary?hoursBack=24`], ['trace', `/api/v1/logs/${encodeURIComponent(firstId)}/trace`]]) {
         const started = performance.now();
         const summaryRoute = name === 'summary' ? `${route}${route.includes('?') ? '&' : '?'}orgId=${orgId}` : name === 'trace' ? `${route}?orgId=${orgId}` : route;
-        const response = await fetch(`${baseUrl}${summaryRoute}`, { headers: adminToken ? { authorization: `Bearer ${adminToken}` } : { 'x-api-key': apiKey } });
+        const response = await safeFetch(`${baseUrl}${summaryRoute}`, { headers: adminToken ? { authorization: `Bearer ${adminToken}` } : { 'x-api-key': apiKey } });
         if (!response.ok) throw new Error(`Read-latency API ${name} returned HTTP ${response.status}`);
         await response.arrayBuffer(); apiSamples[name].push(performance.now() - started);
       }
@@ -519,7 +578,7 @@ async function main() {
   const orgId = Number(orgIdValue);
   if (!Number.isSafeInteger(orgId) || orgId <= 0) throw new Error('BENCH_ORG_ID must be a positive safe integer.');
   if (scenarios.includes('read-latency') && !process.env.BENCH_ADMIN_TOKEN) throw new Error('Read-latency requires BENCH_ADMIN_TOKEN to query the reserved synthetic org safely.');
-  const outputRoot = path.join(ROOT, 'docs', 'benchmarks', 'results', new Date().toISOString().slice(0, 10));
+  const outputRoot = process.env.BENCH_OUTPUT_DIR ? path.resolve(ROOT, process.env.BENCH_OUTPUT_DIR) : path.join(ROOT, 'docs', 'benchmarks', 'results', new Date().toISOString().slice(0, 10));
   fs.mkdirSync(outputRoot, { recursive: true });
   let sustainableRate = scenarios.includes('outbound') ? 0 : Number(process.env.BENCH_SUSTAINABLE_RATE || 0);
   for (const item of plan) {
@@ -546,7 +605,7 @@ async function main() {
 async function executeRun({ profile: profileName, scenario, steps, warmupSeconds, durationSeconds, cooldownSeconds, backendUrl, project, orgId, apiKey, apiToken, prefix, outputRoot, smoke, integrationIds = {} }) {
   const profile = loadProfile(profileName);
   const resources = dockerResourceIds(prefix);
-  const fingerprint = captureFingerprint(prefix, profile);
+  const fingerprint = await captureFingerprint(prefix, profile);
   const health = await httpRequest(`${backendUrl}/health`);
   if (health.status >= 500) throw new Error(`Backend health returned HTTP ${health.status}`);
   let healthData = {}; try { healthData = JSON.parse(health.text); } catch {}
@@ -565,10 +624,17 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
         compose(prefix, ['exec', '-T', 'backend', 'env', 'LOAD_TEST_ORG_ID=' + orgId, 'LOAD_TEST_TYPE=BENCHMARK_INBOUND', 'LOAD_TEST_TARGET_URL=http://bench-mock-target:8099', 'node', 'scripts/load-test/setup-inbound-baseline.js']);
       }
       for (const step of steps) {
-        if (warmupSeconds && scenario !== 'read-latency') await runStep({ baseUrl: backendUrl, apiKey, orgId, scenario, step, seconds: warmupSeconds });
+        if (warmupSeconds && scenario !== 'read-latency') {
+          await runStep({ baseUrl: backendUrl, apiKey, orgId, scenario, step, seconds: warmupSeconds });
+          if (scenario !== 'inbound') {
+            const warmupDrainDeadline = Date.now() + Number(process.env.BENCH_DRAIN_TIMEOUT_MS || 30000);
+            while (Date.now() < warmupDrainDeadline && pendingEventCount(prefix, orgId) > 0) await sleep(1000);
+          }
+          try { await fetch(`http://127.0.0.1:${mockStatsPort}/__log`, { method: 'DELETE' }); } catch {}
+        }
         const mongoBefore = collectMongoOpcounters(prefix);
-        const clickhouseBefore = collectClickHouse(prefix);
-        const logsBefore = collectLogCounts(prefix, orgId);
+        const clickhouseBefore = await collectClickHouse(prefix);
+        const logsBefore = await collectLogCounts(prefix, orgId);
         let mockBefore = null;
         try { mockBefore = await (await fetch(`http://127.0.0.1:${mockStatsPort}/stats`)).json(); } catch {}
         const samples = [];
@@ -591,7 +657,7 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
             if (healthSample) (runResult.shipperSamples ||= []).push({ at: new Date().toISOString(), ...healthSample });
             if (scenario !== 'inbound' && scenario !== 'read-latency') {
               const q = `print(db.getSiblingDB("integration_gateway").pending_events.countDocuments({orgId:${Number(orgId)},status:{$in:["pending","processing"]}}))`;
-              const backlog = Number(compose(prefix, ['exec', '-T', 'mongodb', 'mongosh', 'integration_gateway', '--quiet', '--eval', q]).trim());
+              const backlog = Number(runMongo(prefix, q));
               backlogSamples.push({ at: new Date().toISOString(), pendingEvents: backlog });
             }
           } catch { /* Preserve the workload result; sampling gaps remain visible via sample count. */ }
@@ -599,7 +665,15 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
         }, 1000);
         let result;
         try {
-          if (scenario === 'read-latency') result = { step, readLatency: await benchmarkReadLatency({ baseUrl: backendUrl, apiKey, adminToken: process.env.BENCH_ADMIN_TOKEN, prefix, size: step, repeats: Number(process.env.BENCH_READ_REPEATS || 25) }), metrics: { offeredRate: null, achievedRate: null } };
+          if (scenario === 'read-latency') {
+            try {
+              result = { step, readLatency: await benchmarkReadLatency({ baseUrl: backendUrl, apiKey, adminToken: process.env.BENCH_ADMIN_TOKEN, prefix, size: step, repeats: Number(process.env.BENCH_READ_REPEATS || 25) }), metrics: { offeredRate: null, achievedRate: null } };
+            } catch (error) {
+              result = { step, readLatency: { size: step, error: error.message }, metrics: { offeredRate: null, achievedRate: null }, error: error.message };
+              runResult.status = 'FAIL';
+              runResult.limitations.push(`read-latency step ${step} failed: ${error.message}`);
+            }
+          }
           else result = await runStep({ baseUrl: backendUrl, apiKey, orgId, scenario, step, seconds: durationSeconds });
           phase = 'drain';
           if (result.sent?.length) {
@@ -628,7 +702,7 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
               result.dlqCount = Object.values(dlqBreakdown).reduce((sum, count) => sum + Number(count || 0), 0);
             }
             if (completion.parity.pass === false) runResult.status = 'FAIL';
-            try { result.shipperDrainTimeSeconds = await waitForShipperZero(backendUrl, pendingCount.bind(null, prefix, orgId), Number(process.env.BENCH_DRAIN_TIMEOUT_MS || 30000), runResult.shipperSamples ||= [], workloadStoppedAt, backlogSamples); }
+            try { result.shipperDrainTimeSeconds = await waitForShipperZero(backendUrl, pendingEventCount.bind(null, prefix, orgId), Number(process.env.BENCH_DRAIN_TIMEOUT_MS || 30000), runResult.shipperSamples ||= [], workloadStoppedAt, backlogSamples); }
             catch (error) { result.shipperDrainError = error.message; result.shipperDrainTimeSeconds = null; }
           }
         } finally { clearInterval(sampler); }
@@ -646,8 +720,8 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
         result.metrics.eventsPerBackendCpuCore = backendCpuCores > 0 ? (result.completion?.completedCount || result.metrics.achievedRate * durationSeconds) / durationSeconds / backendCpuCores : null;
         result.backlog = backlogSamples;
         result.mongoOpcountersDelta = subtractCounters(collectMongoOpcounters(prefix), mongoBefore);
-        result.clickhouse = { before: clickhouseBefore, after: collectClickHouse(prefix) };
-        result.dataCounts = { before: logsBefore, after: collectLogCounts(prefix, orgId) };
+        result.clickhouse = { before: clickhouseBefore, after: await collectClickHouse(prefix) };
+        result.dataCounts = { before: logsBefore, after: await collectLogCounts(prefix, orgId) };
         try { result.mockTarget = await (await fetch(`http://127.0.0.1:${mockStatsPort}/stats`)).json(); }
         catch { result.mockTarget = { unavailable: true }; }
         result.dataLossCheck = result.delivery?.parity ? { ...result.delivery.parity, status: result.delivery.parity.pass ? 'PASS' : 'FAIL' } : { pass: null, status: 'NOT MEASURED', note: 'Per-event parity unavailable for this scenario.' };
@@ -657,7 +731,11 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
         mergeResources(runResult.resources, result.resources);
         if (cooldownSeconds) await sleep(cooldownSeconds * 1000);
       }
-    } finally { docker(['rm', '-f', mockName]); }
+    } finally {
+      mongoClientContainer = null;
+      try { docker(['rm', '-f', mongoClientName]); } catch {}
+      docker(['rm', '-f', mockName]);
+    }
   } finally {
     if (changed) resetLimits(resources);
   }
@@ -667,6 +745,7 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
   const file = path.join(outputRoot, `${profileName}-${scenario}.json`);
   fs.writeFileSync(file, `${JSON.stringify(runResult, null, 2)}\n`);
   process.stdout.write(`Wrote ${path.relative(ROOT, file)}\n`);
+  return runResult;
 }
 function mergeResources(target, incoming) {
   for (const [service, row] of Object.entries(incoming)) {
@@ -708,5 +787,5 @@ function summarizeLag(samples) {
   return { maxSeconds: lags.length ? Math.max(...lags) : null, p95Seconds: percentiles(lags).p95, sampleCount: samples.length };
 }
 
-if (require.main === module) main().catch((error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
+if (require.main === module) main().catch((error) => { process.stderr.write(`${error.stack || error.message}${error.cause ? ` (cause: ${error.cause.stack || error.cause.message || error.cause})` : ''}\n`); process.exitCode = 1; });
 module.exports = { args, composeArgs, validateComposePrefix, parseStats, parseBytes, runStep, main };

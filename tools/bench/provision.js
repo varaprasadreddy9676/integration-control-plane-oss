@@ -64,6 +64,10 @@ async function provision() {
     }
   }
   if (!orgId) throw new Error('Organization API did not return orgId.');
+  await request(baseUrl, bootstrapToken, `/api/v1/admin/orgs/${encodeURIComponent(orgId)}`, {
+    method: 'PUT',
+    body: { internalNetworkAllowlist: ['icp-qa-bench-target', 'bench-mock-target'] },
+  });
 
   const email = credentials.email || `bench-${orgId}@example.invalid`;
   const password = credentials.password || randomPassword();

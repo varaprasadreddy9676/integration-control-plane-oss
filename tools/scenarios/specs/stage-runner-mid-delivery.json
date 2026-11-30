@@ -1,0 +1,43 @@
+{
+  "id": "stage-runner-mid-delivery",
+  "family": "12-chaos-opt-in",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "delay",
+      "ms": 6000
+    },
+    "integration": {
+      "timeoutMs": 12000,
+      "stageBudgetMs": 10000,
+      "stages": [
+        { "id": "scn-stage-01", "name": "slow stage 1", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-02", "name": "slow stage 2", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-03", "name": "slow stage 3", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-04", "name": "slow stage 4", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-05", "name": "slow stage 5", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-06", "name": "slow stage 6", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-07", "name": "slow stage 7", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-08", "name": "slow stage 8", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-09", "name": "slow stage 9", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } },
+        { "id": "scn-stage-10", "name": "slow stage 10", "hook": "after_response", "effect": "gate", "runner": { "type": "script", "config": { "code": "const until = Date.now() + 200; while (Date.now() < until) {} return { status: 'OK' };" } } }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "stage-runner-mid-delivery"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "deliveryCount": 1,
+    "summary": "Hold an accepted delivery in after_response stages; a runner restart must preserve SUCCESS and never resend the target request.",
+    "targetPayload": {
+      "probe": "stage-runner-mid-delivery"
+    }
+  }
+}

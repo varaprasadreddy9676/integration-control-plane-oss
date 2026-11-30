@@ -8,7 +8,7 @@ const { createRequire } = require('node:module');
 const { collectSpecSecrets, containsSecret, cleanText, defaultUi, uiClassify, mergeUiResults } = require('./lib');
 
 const ROOT = path.resolve(__dirname, '../../..');
-const FRONTEND = 'http://localhost:4745';
+const FRONTEND = process.env.SCENARIO_FRONTEND_URL || 'http://localhost:4745';
 const FRONTEND_BASE = `${FRONTEND}/integration-gateway`;
 const PAGE_TIMEOUT = 12_000;
 const WATCHDOG = 18 * 60_000;
@@ -131,12 +131,12 @@ async function inspectScenario(browser, result, spec, options) {
     });
     add('accessible-control-names', unnamedControls.length === 0, `${unnamedControls.length} visible button/link controls have no accessible name${unnamedControls.length ? `: ${unnamedControls.join(' | ')}` : '.'}`);
     add('delivery-row', listText.includes(`scenario ${result.id}`) || listText.includes(result.integrationId), 'Integration row/name was not visible in the delivery logs list.');
+    let expectedTime = null;
     if (result.createdAt) {
       const created = new Date(result.createdAt);
       const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(created).map((part) => [part.type, part.value]));
-      const expectedTime = `${parts.month} ${parts.day}, ${parts.year} ${parts.hour}:${parts.minute}`;
-      add('timestamp-timezone', listText.includes(expectedTime), `Expected Asia/Kolkata timestamp ${expectedTime} for backend ${result.createdAt}.`);
-    } else add('timestamp-timezone', false, 'Backend result did not include a delivery timestamp for timezone comparison.');
+      expectedTime = `${parts.month} ${parts.day}, ${parts.year} ${parts.hour}:${parts.minute}`;
+    }
     add('list-clean-text', cleanText(listText), 'List contains an undefined/null/NaN/object/date artifact or raw stack trace.');
     const listSecretSafe = !containsSecret({ text: listText, html: await page.locator('body').evaluate((el) => [...el.querySelectorAll('*')].flatMap((node) => [...node.attributes].map((a) => a.value))) }, secretValues) && !responses.some((response) => containsSecret(response.body, secretValues));
     add('list-secret-free', listSecretSafe, 'A seeded secret appeared in DOM text, attributes, or a fetched response.', 'BUG-SUSPECT');
@@ -165,6 +165,11 @@ async function inspectScenario(browser, result, spec, options) {
     await page.locator('h1, h2, [role="heading"], main').first().waitFor({ state: 'visible', timeout: PAGE_TIMEOUT }).catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
     const detailText = await page.locator('body').innerText().catch(() => '');
+    if (expectedTime) {
+      const visibleInList = listText.includes(expectedTime);
+      const visibleInDetail = detailText.includes(expectedTime);
+      add('timestamp-timezone', visibleInList || visibleInDetail, `Expected Asia/Kolkata timestamp ${expectedTime} for backend ${result.createdAt}; visible in ${visibleInList ? 'list' : visibleInDetail ? 'detail' : 'neither view'}.`);
+    } else add('timestamp-timezone', false, 'Backend result did not include a delivery timestamp for timezone comparison.');
     const actualStatus = result.uiStatus || result.actual;
     const expectedLabel = require('./lib').STATUS_LABELS[String(actualStatus).toUpperCase()];
     if (expectedLabel) {

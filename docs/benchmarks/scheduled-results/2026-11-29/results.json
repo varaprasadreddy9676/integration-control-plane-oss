@@ -40,23 +40,23 @@
     "targetStopped": true,
     "stackHealthy": true,
     "stackStatuses": {
-      "icptest-backend-1": {
+      "isolated-historical-project-backend-1": {
         "running": true,
         "health": "healthy"
       },
-      "icptest-mongodb-1": {
+      "isolated-historical-project-mongodb-1": {
         "running": true,
         "health": "healthy"
       },
-      "icptest-clickhouse-1": {
+      "isolated-historical-project-clickhouse-1": {
         "running": true,
         "health": "healthy"
       },
-      "icptest-frontend-1": {
+      "isolated-historical-project-frontend-1": {
         "running": true,
         "health": "healthy"
       },
-      "icptest-stage-runner-1": {
+      "isolated-historical-project-stage-runner-1": {
         "running": true,
         "health": "none"
       }
@@ -4897,7 +4897,7 @@
     {
       "id": "two-backends",
       "family": "Concurrency",
-      "expected": "500 due rows across two icptest backend containers; every target identity appears once.",
+      "expected": "500 due rows across two isolated-historical-project backend containers; every target identity appears once.",
       "classification": "PASS",
       "actual": "targetCalls=500; distinctRequestIds=500; missing=0; duplicates=0; backend1Logs=0; backend2Logs=0; UI/Mongo consistent=true",
       "evidence": [
@@ -7537,10 +7537,10 @@
       "family": "Pre-delivery checks",
       "expected": "A target blocked by SSRF checks is not reached; the failure is visible.",
       "classification": "PASS",
-      "actual": "loopbackCreate=400; metaCreate=400; targetCalls=0; mongoStatus=FAILED; error=Destination not allowed: icptest-sched-target resolves to a private or reserved address; UI/Mongo consistent=true",
+      "actual": "loopbackCreate=400; metaCreate=400; targetCalls=0; mongoStatus=FAILED; error=Destination not allowed: isolated-historical-project-sched-target resolves to a private or reserved address; UI/Mongo consistent=true",
       "evidence": [
         "row=6b0cad20c9171064c432184d",
-        "error=Destination not allowed: icptest-sched-target resolves to a private or reserved address",
+        "error=Destination not allowed: isolated-historical-project-sched-target resolves to a private or reserved address",
         "execLogs=1"
       ],
       "uiEvidence": {
