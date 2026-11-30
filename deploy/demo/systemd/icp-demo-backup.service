@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up ICP demo MongoDB
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/icp/deploy/demo/backup.sh

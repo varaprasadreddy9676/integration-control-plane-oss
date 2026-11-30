@@ -70,7 +70,9 @@ async function applyRuntimeConfig() {
         config.security.enforceHttps = stored.security.enforceHttps;
       }
       if (typeof stored.security.blockPrivateNetworks === 'boolean') {
-        config.security.blockPrivateNetworks = stored.security.blockPrivateNetworks;
+        config.security.blockPrivateNetworks = config.security.demoMode
+          ? true
+          : stored.security.blockPrivateNetworks;
       }
     }
     if (stored.eventAudit && typeof stored.eventAudit === 'object') {

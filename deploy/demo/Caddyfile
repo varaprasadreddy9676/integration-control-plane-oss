@@ -1,0 +1,38 @@
+{$DEMO_DOMAIN:demo.icplane.com} {
+	@health path /health
+	handle @health {
+		reverse_proxy backend:3545
+	}
+	@realtime path /api/v1/realtime/stream
+	handle @realtime {
+		reverse_proxy frontend:80 {
+			flush_interval -1
+			transport http {
+				read_timeout 75s
+				write_timeout 75s
+			}
+		}
+	}
+	@api path /api/*
+	handle @api {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy frontend:80 {
+			flush_interval -1
+			transport http {
+				read_timeout 75s
+				write_timeout 75s
+			}
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy frontend:80 {
+			transport http {
+				read_timeout 75s
+				write_timeout 75s
+			}
+		}
+	}
+}

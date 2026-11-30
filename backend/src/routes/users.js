@@ -7,6 +7,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const data = require('../data');
+const mongodb = require('../mongodb');
 const { log } = require('../logger');
 const auth = require('../middleware/auth');
 const { requirePermission, requireAdmin } = require('../middleware/permission');
@@ -181,6 +182,14 @@ router.post(
   '/',
   requirePermission('users:create'),
   asyncHandler(async (req, res) => {
+    const demoUserCap = Number(process.env.DEMO_MAX_USERS || 0);
+    if (Number.isInteger(demoUserCap) && demoUserCap > 0) {
+      const dbClient = await mongodb.getDbSafe();
+      const userCount = await dbClient.collection('users').countDocuments();
+      if (userCount >= demoUserCap) {
+        return res.status(429).json({ error: 'This demo has reached its user limit', code: 'DEMO_USER_LIMIT' });
+      }
+    }
     const { email, password, name, role, orgId, permissions } = req.body;
 
     // Validation

@@ -667,6 +667,14 @@ router.get(
 router.post(
   '/orgs',
   asyncHandler(async (req, res) => {
+    const demoOrganizationCap = Number(process.env.DEMO_MAX_ORGANIZATIONS || 0);
+    if (Number.isInteger(demoOrganizationCap) && demoOrganizationCap > 0) {
+      const dbClient = await mongodb.getDbSafe();
+      const organizationCount = await dbClient.collection('organizations').countDocuments();
+      if (organizationCount >= demoOrganizationCap) {
+        return res.status(429).json({ error: 'This demo has reached its organization limit', code: 'DEMO_ORGANIZATION_LIMIT' });
+      }
+    }
     const { orgId, name, code, email, phone, address, tags, region, timezone } = req.body || {};
 
     // orgId is now optional - will be auto-generated if not provided
@@ -763,6 +771,9 @@ router.put(
     if (timezone !== undefined) updates.timezone = timezone ? String(timezone).trim() : null;
     if (internalNetworkAllowlist !== undefined) {
       if (req.user?.role !== 'SUPER_ADMIN') throw new ForbiddenError('Only SUPER_ADMIN may change the internal network allowlist');
+      if (config.security.demoMode && Array.isArray(internalNetworkAllowlist) && internalNetworkAllowlist.length > 0) {
+        throw new ValidationError('Internal network allowlists are disabled in demo mode');
+      }
       try {
         updates.internalNetworkAllowlist = require('../services/destination-http-client').normalizeAllowlist(internalNetworkAllowlist);
       } catch (error) {
@@ -1770,6 +1781,9 @@ router.patch(
     const patch = {};
 
     if (input.security && typeof input.security === 'object') {
+      if (config.security.demoMode && input.security.blockPrivateNetworks === false) {
+        throw new ValidationError('Private network destinations are always blocked in demo mode');
+      }
       patch.security = {
         ...(stored.security || {}),
         enforceHttps: input.security.enforceHttps ?? stored.security?.enforceHttps ?? config.security.enforceHttps,

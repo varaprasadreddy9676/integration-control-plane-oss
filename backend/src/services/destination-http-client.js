@@ -4,6 +4,7 @@ const mongodb = require('../mongodb');
 const { request } = require('../stages/http/client');
 const net = require('net');
 const { Readable } = require('stream');
+const config = require('../config');
 
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i;
 
@@ -18,6 +19,7 @@ function normalizeAllowlist(value) {
 }
 
 async function getOrgDestinationPolicy(orgId) {
+  if (config.security?.demoMode) return { allowHosts: [] };
   if (!Number.isInteger(Number(orgId)) || Number(orgId) <= 0) return { allowHosts: [] };
   const db = await mongodb.getDbSafe();
   const org = await db.collection('organizations').findOne(

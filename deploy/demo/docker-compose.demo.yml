@@ -1,0 +1,81 @@
+include:
+  - path: ../../docker-compose.yml
+
+services:
+  mongodb:
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set by bootstrap.sh}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set by bootstrap.sh}
+      MONGO_INITDB_DATABASE: integration_gateway
+      MONGO_APP_USERNAME: ${MONGO_APP_USERNAME:?set by bootstrap.sh}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set by bootstrap.sh}
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--auth", "--keyFile", "/run/secrets/mongo-keyfile"]
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+      - ./mongo-init:/docker-entrypoint-initdb.d:ro
+      - ${MONGO_KEYFILE_PATH:-./mongo-keyfile}:/run/secrets/mongo-keyfile:ro
+    ports: !reset []
+    mem_limit: 256m
+    mem_reservation: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet \"mongodb://$$MONGO_INITDB_ROOT_USERNAME:$$MONGO_INITDB_ROOT_PASSWORD@localhost:27017/admin?authSource=admin\" --eval 'try { rs.status().ok } catch (error) { rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"mongodb:27017\"}]}); }' | grep -q 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  backend:
+    ports: !reset []
+    environment:
+      MONGODB_URI: mongodb://${MONGO_APP_USERNAME:?set by bootstrap.sh}:${MONGO_APP_PASSWORD:?set by bootstrap.sh}@mongodb:27017/integration_gateway?replicaSet=rs0&authSource=integration_gateway
+      MONGODB_AUTH_REQUIRED: 'true'
+      DEMO_MODE: 'true'
+      BLOCK_PRIVATE_NETWORKS: 'true'
+      DEMO_LOG_RETENTION_DAYS: '7'
+      FRONTEND_URL: https://${DEMO_DOMAIN:-demo.icplane.com}
+      TRUST_PROXY: 'true'
+      API_RATE_LIMIT_ENABLED: 'true'
+      API_RATE_LIMIT_MAX_REQUESTS: '60'
+      API_RATE_LIMIT_WINDOW_SECONDS: '60'
+      DEMO_MAX_ORGANIZATIONS: '10'
+      DEMO_MAX_USERS: '50'
+      REALTIME_SSE: 'true'
+      REALTIME_CHANGE_STREAMS: 'true'
+      STAGE_MEMORY_MB: '48'
+      LOGS_STORE: mongo
+      NODE_OPTIONS: --max-old-space-size=384 --max-semi-space-size=32
+    mem_limit: 544m
+    mem_reservation: 320m
+
+  stage-runner:
+    mem_limit: 512m
+    mem_reservation: 96m
+
+  frontend:
+    ports: !reset []
+    mem_limit: 80m
+    mem_reservation: 32m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:-demo.icplane.com}
+    ports:
+      - "${DEMO_HTTP_PORT:-80}:80"
+      - "${DEMO_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - integration-gateway-network
+    depends_on:
+      frontend:
+        condition: service_healthy
+    mem_limit: 96m
+    mem_reservation: 32m
+
+volumes:
+  caddy_data:
+  caddy_config:

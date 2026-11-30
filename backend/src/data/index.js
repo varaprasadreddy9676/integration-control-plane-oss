@@ -97,11 +97,18 @@ async function initDataLayer() {
     setDb(mongodb.getDb());
     log('info', 'Logger database instance configured');
 
-    // Create TTL index for error_logs collection (30 days retention)
+    // Error logs use shorter retention in disposable demo deployments.
     try {
       const mongoDb = await mongodb.getDbSafe();
-      await mongoDb.collection('error_logs').createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
-      log('info', 'TTL index created for error_logs collection (30 days retention)');
+      const retentionDays = Math.max(1, Number(process.env.DEMO_LOG_RETENTION_DAYS) || 30);
+      await mongoDb.collection('error_logs').createIndex({ createdAt: 1 }, { expireAfterSeconds: retentionDays * 24 * 60 * 60 });
+      if (process.env.DEMO_MODE === 'true') {
+        await mongoDb.collection('execution_logs').createIndex(
+          { createdAt: 1 },
+          { expireAfterSeconds: retentionDays * 24 * 60 * 60, name: 'demo_retention_created_at_ttl' }
+        );
+      }
+      log('info', `TTL index created for error logs (${retentionDays} days retention)`);
     } catch (indexErr) {
       log('warn', 'Failed to create TTL index for error_logs', { error: indexErr.message });
     }
