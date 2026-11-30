@@ -1,7 +1,7 @@
 # Scheduled / delayed integration torture suite
 
 The runner executes isolated live cases against a local Docker Compose project
-named `icptest`. It creates temporary org(s), allowlists only its target
+named `icp-qa`. It creates temporary org(s), allowlists only its target
 hostname, impersonates an org administrator, records API and Mongo read-back,
 then deletes the exact marker-owned scheduled rows, org(s), and temporary
 containers in `finally` cleanup.
@@ -19,10 +19,10 @@ BENCH_ENV_FILE=/path/to/secure/bench.env node tools/scheduled-torture/run.js --o
 
 `BENCH_ENV_FILE` must be outside the repository and provide the super-admin JWT.
 The runner only accepts localhost API URLs. Docker reads and time travel are
-restricted to the named `icptest` containers and the suite-owned target.
+restricted to the named `icp-qa` containers and the suite-owned target.
 Any container temporarily stopped, restarted, or added (such as
-`icptest-sched-backend-2`, `icptest-mongodb-1`, `icptest-clickhouse-1`, or
-`icptest-backend-1`) is always restored in `finally`, and all five `icptest`
+`icp-qa-sched-backend-2`, `icp-qa-mongodb-1`, `icp-qa-clickhouse-1`, or
+`icp-qa-backend-1`) is always restored in `finally`, and all five `icp-qa`
 services are verified healthy at exit.
 
 Each delivered scheduled row is read through `/scheduled-integrations` and

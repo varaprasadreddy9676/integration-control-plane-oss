@@ -1,6 +1,6 @@
 # Scenario UI checks
 
-`node tools/scenarios/run.js --ui` runs the scenario suite, checks each result in the console at `http://localhost:8088`, and writes screenshots and UI results under the dated scenario-results directory.
+`node tools/scenarios/run.js --ui` runs the scenario suite, checks each result in the console at `http://localhost:4745`, and writes screenshots and UI results under the dated scenario-results directory.
 
 To recheck a still-existing throwaway organization from an earlier run:
 

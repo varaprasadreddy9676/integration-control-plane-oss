@@ -3,21 +3,21 @@
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
-const PROJECT = 'icptest';
-const API_DEFAULT = 'http://localhost:3645/api/v1';
-const TARGET = 'icptest-sched-target';
-const SECOND_BACKEND = 'icptest-sched-backend-2';
-const NETWORK = 'icptest_integration-gateway-network';
+const PROJECT = 'icp-qa';
+const API_DEFAULT = 'http://localhost:4788/api/v1';
+const TARGET = 'icp-qa-sched-target';
+const SECOND_BACKEND = 'icp-qa-sched-backend-2';
+const NETWORK = 'icp-qa_integration-gateway-network';
 const WAIT_MS = 75_000;
 
 const CONTAINER_ALLOWLIST = new Set([
   TARGET,
   SECOND_BACKEND,
-  'icptest-mongodb-1',
-  'icptest-backend-1',
-  'icptest-clickhouse-1',
-  'icptest-frontend-1',
-  'icptest-stage-runner-1',
+  'icp-qa-mongodb-1',
+  'icp-qa-backend-1',
+  'icp-qa-clickhouse-1',
+  'icp-qa-frontend-1',
+  'icp-qa-stage-runner-1',
 ]);
 
 function sleep(ms) {
@@ -86,7 +86,7 @@ function containerExists(name) {
 
 function ensureContainer(name) {
   if (!CONTAINER_ALLOWLIST.has(name)) {
-    throw new Error(`Refusing container outside icptest torture allowlist: ${name}`);
+    throw new Error(`Refusing container outside icp-qa torture allowlist: ${name}`);
   }
   if (docker('inspect', ['-f', '{{ index .Config.Labels "com.docker.compose.project" }}', name]) !== PROJECT) {
     throw new Error(`Refusing container not owned by ${PROJECT}: ${name}`);
@@ -108,7 +108,7 @@ function startTarget() {
     throw new Error(`${TARGET} already exists; refusing to touch a pre-existing container`);
   }
   const networkOwner = docker('network', ['inspect', '-f', '{{ index .Labels "com.docker.compose.project" }}', NETWORK]);
-  if (networkOwner !== PROJECT) throw new Error('Refusing target attachment to a network outside icptest');
+  if (networkOwner !== PROJECT) throw new Error('Refusing target attachment to a network outside icp-qa');
   const tortureDir = require('node:path').resolve(__dirname, '..');
   docker('run', [
     '-d',
@@ -176,8 +176,8 @@ async function configureTarget(target, pathname, config) {
 }
 
 function mongoshEval(script, timeout = 60_000) {
-  ensureContainer('icptest-mongodb-1');
-  const out = docker('exec', ['-i', 'icptest-mongodb-1', 'mongosh', 'integration_gateway', '--quiet', '--file', '/dev/stdin'], timeout, `${script}\n`);
+  ensureContainer('icp-qa-mongodb-1');
+  const out = docker('exec', ['-i', 'icp-qa-mongodb-1', 'mongosh', 'integration_gateway', '--quiet', '--file', '/dev/stdin'], timeout, `${script}\n`);
   const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
   return lines.at(-1) || '';
 }
@@ -355,9 +355,9 @@ function mongoReadExecutionLogs(orgId, integrationId) {
 }
 
 function clickhouseQuery(sql) {
-  ensureContainer('icptest-clickhouse-1');
+  ensureContainer('icp-qa-clickhouse-1');
   const out = docker('exec', [
-    'icptest-clickhouse-1',
+    'icp-qa-clickhouse-1',
     'clickhouse-client',
     '--database=integration_gateway',
     '--format=JSONEachRow',
@@ -393,7 +393,7 @@ async function waitBackendHealthy(apiBase, timeoutMs = 90_000) {
     }
     await sleep(1000);
   }
-  throw new Error('icptest-backend-1 did not become healthy in time');
+  throw new Error('icp-qa-backend-1 did not become healthy in time');
 }
 
 async function getBackendHealth(apiBase) {
@@ -403,11 +403,11 @@ async function getBackendHealth(apiBase) {
 }
 
 async function waitMongoHealthy(timeoutMs = 90_000) {
-  ensureContainer('icptest-mongodb-1');
+  ensureContainer('icp-qa-mongodb-1');
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      if (!containerRunning('icptest-mongodb-1')) docker('start', ['icptest-mongodb-1']);
+      if (!containerRunning('icp-qa-mongodb-1')) docker('start', ['icp-qa-mongodb-1']);
       const primary = mongoshEval('print(Boolean(db.hello().isWritablePrimary))', 5000);
       if (primary === 'true') return;
     } catch {
@@ -415,42 +415,42 @@ async function waitMongoHealthy(timeoutMs = 90_000) {
     }
     await sleep(1000);
   }
-  throw new Error('icptest-mongodb-1 did not become writable primary in time');
+  throw new Error('icp-qa-mongodb-1 did not become writable primary in time');
 }
 
 async function waitClickhouseHealthy(timeoutMs = 90_000) {
-  ensureContainer('icptest-clickhouse-1');
+  ensureContainer('icp-qa-clickhouse-1');
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      if (!containerRunning('icptest-clickhouse-1')) docker('start', ['icptest-clickhouse-1']);
-      const out = docker('exec', ['icptest-clickhouse-1', 'clickhouse-client', '--query=SELECT 1'], 5000);
+      if (!containerRunning('icp-qa-clickhouse-1')) docker('start', ['icp-qa-clickhouse-1']);
+      const out = docker('exec', ['icp-qa-clickhouse-1', 'clickhouse-client', '--query=SELECT 1'], 5000);
       if (out.trim() === '1') return;
     } catch {
       /* waiting for clickhouse */
     }
     await sleep(1000);
   }
-  throw new Error('icptest-clickhouse-1 did not become healthy in time');
+  throw new Error('icp-qa-clickhouse-1 did not become healthy in time');
 }
 
 async function restartBackend(ctx) {
-  ensureContainer('icptest-backend-1');
-  docker('restart', ['icptest-backend-1'], 60_000);
+  ensureContainer('icp-qa-backend-1');
+  docker('restart', ['icp-qa-backend-1'], 60_000);
   ctx.backendNeedsRestore = true;
   await waitBackendHealthy(ctx.apiBase, 90_000);
   ctx.backendNeedsRestore = false;
 }
 
 async function killAndRestoreBackend(ctx, integrationId) {
-  ensureContainer('icptest-backend-1');
-  if (!containerRunning('icptest-backend-1')) {
-    throw new Error('icptest-backend-1 was not running before the crash case');
+  ensureContainer('icp-qa-backend-1');
+  if (!containerRunning('icp-qa-backend-1')) {
+    throw new Error('icp-qa-backend-1 was not running before the crash case');
   }
-  docker('kill', ['--signal', 'KILL', 'icptest-backend-1']);
+  docker('kill', ['--signal', 'KILL', 'icp-qa-backend-1']);
   ctx.backendNeedsRestore = true;
   try {
-    if (!containerRunning('icptest-backend-1')) docker('start', ['icptest-backend-1']);
+    if (!containerRunning('icp-qa-backend-1')) docker('start', ['icp-qa-backend-1']);
     await waitBackendHealthy(ctx.apiBase, 90_000);
     await api(
       ctx.apiBase,
@@ -460,22 +460,22 @@ async function killAndRestoreBackend(ctx, integrationId) {
     );
     ctx.backendNeedsRestore = false;
   } finally {
-    if (!containerRunning('icptest-backend-1')) docker('start', ['icptest-backend-1']);
+    if (!containerRunning('icp-qa-backend-1')) docker('start', ['icp-qa-backend-1']);
   }
 }
 
 async function startSecondBackend() {
-  ensureContainer('icptest-backend-1');
+  ensureContainer('icp-qa-backend-1');
   if (containerExists(SECOND_BACKEND)) {
     stopSecondBackend();
   }
-  const inspectRaw = docker('inspect', ['icptest-backend-1']);
+  const inspectRaw = docker('inspect', ['icp-qa-backend-1']);
   const info = JSON.parse(inspectRaw)[0];
   const envText = (info.Config.Env || []).join('\n') + '\n';
   const image = info.Config.Image;
   const cmd = info.Config.Cmd || ['node', 'src/index.js'];
   const networkOwner = docker('network', ['inspect', '-f', '{{ index .Labels "com.docker.compose.project" }}', NETWORK]);
-  if (networkOwner !== PROJECT) throw new Error('Refusing second backend network outside icptest');
+  if (networkOwner !== PROJECT) throw new Error('Refusing second backend network outside icp-qa');
   docker(
     'run',
     [
@@ -487,9 +487,9 @@ async function startSecondBackend() {
       '--network',
       NETWORK,
       '-v',
-      'icptest_stage_runner_socket:/run/stage-runner',
+      'icp-qa_stage_runner_socket:/run/stage-runner',
       '-v',
-      'icptest_backend_logs:/app/logs',
+      'icp-qa_backend_logs:/app/logs',
       '--env-file',
       '/dev/stdin',
       image,
@@ -635,20 +635,20 @@ async function fetchExecutionEvidence(ctx, integrationId, { orgId = ctx.orgId, t
 
 async function verifyAllIcptestHealthy(apiBase) {
   const services = [
-    'icptest-backend-1',
-    'icptest-mongodb-1',
-    'icptest-clickhouse-1',
-    'icptest-frontend-1',
-    'icptest-stage-runner-1',
+    'icp-qa-backend-1',
+    'icp-qa-mongodb-1',
+    'icp-qa-clickhouse-1',
+    'icp-qa-frontend-1',
+    'icp-qa-stage-runner-1',
   ];
   const statuses = {};
   for (const name of services) {
     const running = containerExists(name) && containerRunning(name);
     const health = running ? containerHealth(name) : 'missing';
     statuses[name] = { running, health };
-    if (!running) throw new Error(`Required icptest container is not running: ${name}`);
+    if (!running) throw new Error(`Required icp-qa container is not running: ${name}`);
     if (health !== 'none' && health !== 'healthy') {
-      throw new Error(`Required icptest container ${name} health is ${health}`);
+      throw new Error(`Required icp-qa container ${name} health is ${health}`);
     }
   }
   if (containerExists(TARGET)) throw new Error(`Leftover target container exists: ${TARGET}`);

@@ -10,61 +10,61 @@
       "actions": [
         {
           "name": "target-1",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/1",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/1",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-2",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/2",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/2",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-3",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/3",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/3",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-4",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/4",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/4",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-5",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/5",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/5",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-6",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/6",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/6",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-7",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/7",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/7",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-8",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/8",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/8",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-9",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/9",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/9",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-10",
-          "targetUrl": "http://icptest-scn-target:8787/fanout-10/10",
+          "targetUrl": "http://icp-qa-scn-target:8787/fanout-10/10",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         }

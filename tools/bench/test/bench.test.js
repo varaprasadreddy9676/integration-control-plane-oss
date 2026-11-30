@@ -66,19 +66,19 @@ test('profile parser accepts a known profile and validates its limits', () => {
   assert.throws(() => loadProfile('bad', { bad: { backend: { cpus: 1, memory: '1x' } } }), /memory/);
 });
 
-test('safety guard accepts local icptest and rejects remote or other projects', () => {
-  assert.doesNotThrow(() => validateSafety('http://localhost:3645', 'icptest'));
-  assert.throws(() => validateSafety('https://example.com', 'icptest'), /localhost/);
-  assert.throws(() => validateSafety('http://127.0.0.1:3645', 'other'), /icptest/);
-  assert.throws(() => validateSafety('http://[::1]:3645', 'icptest'), /localhost/);
-  assert.throws(() => validateSafety('http://user:secret@localhost:3645', 'icptest'), /credentials/);
+test('safety guard accepts local icp-qa and rejects remote or other projects', () => {
+  assert.doesNotThrow(() => validateSafety('http://localhost:4788', 'icp-qa'));
+  assert.throws(() => validateSafety('https://example.com', 'icp-qa'), /localhost/);
+  assert.throws(() => validateSafety('http://127.0.0.1:4788', 'other'), /icp-qa/);
+  assert.throws(() => validateSafety('http://[::1]:4788', 'icp-qa'), /localhost/);
+  assert.throws(() => validateSafety('http://user:secret@localhost:4788', 'icp-qa'), /credentials/);
 });
 
-test('compose safety requires explicit icptest project and dedicated env file', () => {
-  assert.doesNotThrow(() => validateComposePrefix(['compose', '-p', 'icptest', '--env-file', '/tmp/bench.env']));
-  assert.throws(() => validateComposePrefix(['compose', '-p', 'other', '--env-file', '/tmp/bench.env']), /icptest/);
-  assert.throws(() => validateComposePrefix(['compose', '-p', 'icptest']), /env-file/);
-  assert.throws(() => validateComposePrefix(['compose', '-p', 'icptest', '--env-file', '.env']), /never accepted/);
+test('compose safety requires explicit icp-qa project and dedicated env file', () => {
+  assert.doesNotThrow(() => validateComposePrefix(['compose', '-p', 'icp-qa', '--env-file', '/tmp/bench.env']));
+  assert.throws(() => validateComposePrefix(['compose', '-p', 'other', '--env-file', '/tmp/bench.env']), /icp-qa/);
+  assert.throws(() => validateComposePrefix(['compose', '-p', 'icp-qa']), /env-file/);
+  assert.throws(() => validateComposePrefix(['compose', '-p', 'icp-qa', '--env-file', '.env']), /never accepted/);
 });
 
 test('report contains both result rows and writes a CSV', () => {

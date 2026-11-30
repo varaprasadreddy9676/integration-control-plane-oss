@@ -38,8 +38,8 @@ async function request(baseUrl, token, route, options = {}) {
 function parseLogin(data) { return data.token || data.accessToken || data.data?.token || data.data?.accessToken; }
 
 async function provision() {
-  const baseUrl = process.env.BENCH_BACKEND_URL || 'http://localhost:3645';
-  validateSafety(baseUrl, process.env.BENCH_PROJECT || 'icptest');
+  const baseUrl = process.env.BENCH_BACKEND_URL || 'http://localhost:4788';
+  validateSafety(baseUrl, process.env.BENCH_PROJECT || 'icp-qa');
   const envFile = process.env.BENCH_ENV_FILE;
   if (!process.env.BENCH_COMPOSE && !envFile) throw new Error('Set BENCH_ENV_FILE or BENCH_COMPOSE with a dedicated env file.');
   const compose = composeArgs(envFile);
@@ -51,7 +51,7 @@ async function provision() {
   if (fs.existsSync(STATE_FILE)) prior = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
   let credentials = {};
   if (fs.existsSync(CREDENTIALS_FILE)) credentials = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf8'));
-  const name = process.env.BENCH_ORG_NAME || 'icptest benchmark';
+  const name = process.env.BENCH_ORG_NAME || 'icp-qa benchmark';
   const code = process.env.BENCH_ORG_CODE || 'ICPTEST-BENCH';
   let orgId = prior.orgId;
   if (!orgId) {
@@ -59,7 +59,7 @@ async function provision() {
     const match = (existing.orgs || []).find((org) => org.code === code);
     if (match) orgId = match.orgId;
     else {
-      const result = await request(baseUrl, bootstrapToken, '/api/v1/admin/orgs', { method: 'POST', body: { name, code, tags: ['benchmark', 'icptest'] } });
+      const result = await request(baseUrl, bootstrapToken, '/api/v1/admin/orgs', { method: 'POST', body: { name, code, tags: ['benchmark', 'icp-qa'] } });
       orgId = result.org.orgId;
     }
   }
@@ -83,7 +83,7 @@ async function provision() {
     userToken = await login();
   }
   if (!userToken) throw new Error('Could not authenticate the provisioned org admin; inspect the backend response without printing credentials.');
-  const key = credentials.apiKey || (await request(baseUrl, userToken, '/api/v1/api-keys', { method: 'POST', body: { name: 'icptest benchmark runner', scope: 'integrations' } })).key;
+  const key = credentials.apiKey || (await request(baseUrl, userToken, '/api/v1/api-keys', { method: 'POST', body: { name: 'icp-qa benchmark runner', scope: 'integrations' } })).key;
   if (!key) throw new Error('API key endpoint did not return a key.');
 
   const headers = { 'x-org-id': String(orgId) };
@@ -91,11 +91,11 @@ async function provision() {
   const current = await request(baseUrl, userToken, '/api/v1/outbound-integrations', { headers });
   const integrations = {};
   for (const [nameSuffix, targetPath] of [['ok', '/ok'], ['flaky', '/flaky'], ['slow', '/slow']]) {
-    const label = `icptest bench ${nameSuffix}`;
+    const label = `icp-qa bench ${nameSuffix}`;
     let integration = (Array.isArray(current) ? current : []).find((item) => item.name === label);
     if (!integration) integration = await request(baseUrl, userToken, '/api/v1/outbound-integrations', {
-      method: 'POST', headers: { ...headers, 'Idempotency-Key': `icptest-bench-v1-${nameSuffix}` },
-      body: { name: label, eventType: TYPES[nameSuffix], targetUrl: `http://icptest-bench-target:8099${targetPath}`, httpMethod: 'POST', scope: 'INCLUDE_CHILDREN', outgoingAuthType: 'NONE', timeoutMs: 5000, retryCount: 3 },
+      method: 'POST', headers: { ...headers, 'Idempotency-Key': `icp-qa-bench-v1-${nameSuffix}` },
+      body: { name: label, eventType: TYPES[nameSuffix], targetUrl: `http://icp-qa-bench-target:8099${targetPath}`, httpMethod: 'POST', scope: 'INCLUDE_CHILDREN', outgoingAuthType: 'NONE', timeoutMs: 5000, retryCount: 3 },
     });
     integrations[nameSuffix] = integration.id || integration._id;
   }

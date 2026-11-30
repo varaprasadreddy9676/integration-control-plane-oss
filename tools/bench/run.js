@@ -41,13 +41,13 @@ function composeArgs(envFile) {
   const full = path.resolve(envFile);
   if (full === path.join(ROOT, '.env')) throw new Error('The repository .env is never accepted; supply a dedicated benchmark env file.');
   if (!fs.existsSync(full)) throw new Error(`Compose env file not found: ${full}`);
-  return ['compose', '-p', 'icptest', '--env-file', full, '-f', 'docker-compose.yml', '-f', 'docker-compose.clickhouse.yml', '--profile', 'clickhouse'];
+  return ['compose', '-p', 'icp-qa', '--env-file', full, '-f', 'docker-compose.yml', '-f', 'docker-compose.clickhouse.yml', '--profile', 'clickhouse'];
 }
 function validateComposePrefix(tokens) {
   const projectIndex = tokens.findIndex((v) => v === '-p' || v === '--project-name');
   const projectEquals = tokens.find((v) => v.startsWith('--project-name='));
   const project = projectEquals ? projectEquals.split('=').slice(1).join('=') : projectIndex >= 0 ? tokens[projectIndex + 1] : null;
-  if (project !== 'icptest') throw new Error('BENCH_COMPOSE must explicitly select compose project icptest');
+  if (project !== 'icp-qa') throw new Error('BENCH_COMPOSE must explicitly select compose project icp-qa');
   const envIndex = tokens.indexOf('--env-file');
   const inlineEnv = tokens.find((v) => v.startsWith('--env-file='));
   const envFile = inlineEnv ? inlineEnv.slice('--env-file='.length) : envIndex >= 0 ? tokens[envIndex + 1] : null;
@@ -70,7 +70,7 @@ function parseStats(output, limits) {
   const values = output.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const parsed = {};
   for (const item of values) {
-    const service = item.Service || item.Name?.replace(/^icptest-/, '').replace(/-1$/, '') || 'unknown';
+    const service = item.Service || item.Name?.replace(/^icp-qa-/, '').replace(/-1$/, '') || 'unknown';
     const cpu = Number(String(item.CPUPerc || '0').replace('%', ''));
     const [used, total] = String(item.MemUsage || '0B / 0B').split('/').map((v) => parseBytes(v.trim()));
     const limit = limits[service];
@@ -110,11 +110,11 @@ async function httpRequest(url, options = {}) {
 }
 function dockerResourceIds(prefix) {
   const ids = compose(prefix, ['ps', '-q', 'backend', 'mongodb', 'clickhouse']).trim().split(/\s+/).filter(Boolean);
-  if (!ids.length) throw new Error('No project containers found. Confirm the icptest stack is already running.');
+  if (!ids.length) throw new Error('No project containers found. Confirm the icp-qa stack is already running.');
   const allowed = [];
   for (const id of ids) {
     const meta = JSON.parse(docker(['inspect', '--format', '{{json .Config.Labels}}', id]));
-    if (meta['com.docker.compose.project'] !== 'icptest') throw new Error('Refusing to touch a container outside compose project icptest');
+    if (meta['com.docker.compose.project'] !== 'icp-qa') throw new Error('Refusing to touch a container outside compose project icp-qa');
     const service = meta['com.docker.compose.service'];
     if (!['backend', 'mongodb', 'clickhouse'].includes(service)) throw new Error(`Unexpected compose service: ${service}`);
     allowed.push({ id, service });
@@ -183,7 +183,7 @@ function resetLimits(ids) {
     try { docker(['update', '--cpus', '0', '--memory', '0', '--memory-swap', '0', id]); }
     catch (error) { failures.push(error.message); }
   }
-  if (failures.length) throw new Error(`Failed to reset one or more icptest container limits: ${failures.join('; ')}`);
+  if (failures.length) throw new Error(`Failed to reset one or more icp-qa container limits: ${failures.join('; ')}`);
 }
 function captureFingerprint(prefix, profile) {
   const inspect = docker(['inspect', ...dockerResourceIds(prefix).map((c) => c.id)]).trim();
@@ -328,7 +328,7 @@ async function clickHouseEvents(orgId, eventIds) {
   for (let offset = 0; offset < eventIds.length; offset += 1000) {
     const quoted = eventIds.slice(offset, offset + 1000).map((id) => `'${String(id).replace(/'/g, "''")}'`).join(',');
     const query = `SELECT event_id AS id, argMax(status, version) AS status, argMax(updated_at, version) AS completedAt FROM integration_gateway.delivery_logs WHERE org_id = ${Number(orgId)} AND event_id IN (${quoted}) GROUP BY event_id FORMAT JSONEachRow`;
-    const response = await fetch('http://localhost:18123/', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: query });
+    const response = await fetch('http://localhost:4723/', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: query });
     if (!response.ok) throw new Error(`ClickHouse query returned HTTP ${response.status}`);
     const text = await response.text();
     if (text.trim()) rows.push(...text.trim().split('\n').map((line) => JSON.parse(line)));
@@ -433,7 +433,7 @@ function assertSyntheticSeedable(prefix, orgId) {
   if (row.existing) throw new Error(`Synthetic org id ${id} already contains benchmark rows; refusing to overwrite them.`);
 }
 async function queryClickHouse(query) {
-  const response = await fetch('http://localhost:18123/', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: query });
+  const response = await fetch('http://localhost:4723/', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: query });
   if (!response.ok) throw new Error(`ClickHouse HTTP query returned ${response.status}`);
   return response.text();
 }
@@ -503,8 +503,8 @@ async function main() {
   const scenarios = opts.scenario === 'all' ? SCENARIOS : [opts.scenario];
   for (const name of profiles) loadProfile(name);
   for (const name of scenarios) if (!SCENARIOS.includes(name)) throw new Error(`Unknown scenario: ${name}`);
-  const backendUrl = process.env.BENCH_BACKEND_URL || 'http://localhost:3645';
-  const project = process.env.BENCH_PROJECT || 'icptest';
+  const backendUrl = process.env.BENCH_BACKEND_URL || 'http://localhost:4788';
+  const project = process.env.BENCH_PROJECT || 'icp-qa';
   validateSafety(backendUrl, project);
   const envFile = opts.envFile || process.env.BENCH_ENV_FILE;
   const plan = profiles.flatMap((profile) => scenarios.map((scenario) => ({ profile, scenario, steps: scenario === 'read-latency' ? [...LEVELS[scenario], ...(opts.big ? [1000000] : [])] : scenario === 'soak' ? [process.env.BENCH_SUSTAINABLE_RATE ? Number(process.env.BENCH_SUSTAINABLE_RATE) * Number(process.env.BENCH_SOAK_FRACTION || 0.5) : 'fraction of preceding outbound sustainable rate'] : LEVELS[scenario], warmupSeconds: opts.smoke ? 5 : Number(process.env.BENCH_WARMUP_SECONDS || 15), durationSeconds: opts.smoke ? 5 : Number(process.env.BENCH_DURATION_SECONDS || (scenario === 'soak' ? 600 : 30)), cooldownSeconds: opts.smoke ? 5 : Number(process.env.BENCH_COOLDOWN_SECONDS || 10) })));
@@ -556,10 +556,10 @@ async function executeRun({ profile: profileName, scenario, steps, warmupSeconds
     changed = true;
     applyProfile(resources, profile);
     await waitStableHealth(backendUrl);
-    const mockName = `icptest-bench-mock-${process.pid}`;
+    const mockName = `icp-qa-bench-mock-${process.pid}`;
     const mockStatsPort = 30000 + (process.pid % 20000);
     const faultArgs = scenario === 'faulty-target' ? ['--error-rate', '0.2', '--timeout-rate', '0.05', '--timeout-ms', '1000'] : [];
-    docker(['run', '-d', '--rm', '--name', mockName, '--network', 'icptest_integration-gateway-network', '--network-alias', 'bench-mock-target', '--network-alias', 'icptest-bench-target', '--publish', `127.0.0.1:${mockStatsPort}:8099`, '-v', `${path.join(__dirname, 'mock-target.js')}:/bench/mock-target.js:ro`, 'node:22-alpine', 'node', '/bench/mock-target.js', '--port', '8099', ...faultArgs]);
+    docker(['run', '-d', '--rm', '--name', mockName, '--network', 'icp-qa_integration-gateway-network', '--network-alias', 'bench-mock-target', '--network-alias', 'icp-qa-bench-target', '--publish', `127.0.0.1:${mockStatsPort}:8099`, '-v', `${path.join(__dirname, 'mock-target.js')}:/bench/mock-target.js:ro`, 'node:22-alpine', 'node', '/bench/mock-target.js', '--port', '8099', ...faultArgs]);
     try {
       if (scenario === 'inbound') {
         compose(prefix, ['exec', '-T', 'backend', 'env', 'LOAD_TEST_ORG_ID=' + orgId, 'LOAD_TEST_TYPE=BENCHMARK_INBOUND', 'LOAD_TEST_TARGET_URL=http://bench-mock-target:8099', 'node', 'scripts/load-test/setup-inbound-baseline.js']);

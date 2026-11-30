@@ -12,9 +12,9 @@ const { buildReport, buildDefects } = require('./lib/report');
 const { canonicalHash, equalJson, assertTrace } = require('./lib/assertions');
 
 const ROOT = path.resolve(__dirname, '../..');
-const TARGET_NAME = 'icptest-scn-target';
-const PROJECT = 'icptest';
-const NETWORK = 'icptest_integration-gateway-network';
+const TARGET_NAME = 'icp-qa-scn-target';
+const PROJECT = 'icp-qa';
+const NETWORK = 'icp-qa_integration-gateway-network';
 const TARGET_PORT = 8787;
 const TIMEOUT_MS = 45_000;
 const WATCHDOG_MS = 120 * 60_000;
@@ -92,11 +92,11 @@ function docker(command, parameters, options = {}) {
 function startTarget() {
   assertProject(PROJECT); assertContainerName(TARGET_NAME);
   const networkProject = docker('network', ['inspect', '-f', '{{ index .Labels "com.docker.compose.project" }}', NETWORK]);
-  if (networkProject !== PROJECT) throw new Error('Refusing to attach target: the named Docker network is not owned by icptest');
+  if (networkProject !== PROJECT) throw new Error('Refusing to attach target: the named Docker network is not owned by icp-qa');
   const existing = spawnSync('docker', ['inspect', TARGET_NAME], { stdio: 'ignore' });
   if (existing.status === 0) throw new Error(`${TARGET_NAME} already exists; refusing to touch a container we did not create`);
   const image = process.env.BENCH_TARGET_IMAGE || 'node:20-alpine';
-  docker('run', ['-d', '--name', TARGET_NAME, '--label', 'com.docker.compose.project=icptest', '--network', NETWORK, '-p', '127.0.0.1::8787', '-v', `${__dirname}:/app:ro`, '-e', `PORT=${TARGET_PORT}`, image, 'node', '/app/target.js']);
+  docker('run', ['-d', '--name', TARGET_NAME, '--label', 'com.docker.compose.project=icp-qa', '--network', NETWORK, '-p', '127.0.0.1::8787', '-v', `${__dirname}:/app:ro`, '-e', `PORT=${TARGET_PORT}`, image, 'node', '/app/target.js']);
   try {
     const mapping = docker('port', [TARGET_NAME, `${TARGET_PORT}/tcp`]);
     const match = mapping.match(/127\.0\.0\.1:(\d+)/);
@@ -155,9 +155,9 @@ async function clickhouseIntegrationRows(config, orgId, integrationId) {
 }
 
 function stopClickHouse() {
-  const name = 'icptest-clickhouse-1'; assertChaosContainer(name); assertProject(PROJECT);
+  const name = 'icp-qa-clickhouse-1'; assertChaosContainer(name); assertProject(PROJECT);
   const project = docker('inspect', ['-f', '{{ index .Config.Labels "com.docker.compose.project" }}', name]);
-  if (project !== PROJECT) throw new Error('Refusing chaos: ClickHouse container is not in project icptest');
+  if (project !== PROJECT) throw new Error('Refusing chaos: ClickHouse container is not in project icp-qa');
   const state = docker('inspect', ['-f', '{{.State.Running}}', name]);
   if (state !== 'true') throw new Error('Refusing chaos: ClickHouse was not running before the scenario');
   docker('stop', [name]);
@@ -171,8 +171,8 @@ function restoreClickHouse(name) {
 
 function mongoIntegrationRows(orgId, integrationId) {
   if (!/^[a-fA-F0-9]{24}$/.test(String(integrationId)) || !Number.isFinite(Number(orgId))) return null;
-  const name = 'icptest-mongodb-1';
-  if (docker('inspect', ['-f', '{{ index .Config.Labels "com.docker.compose.project" }}', name]) !== PROJECT) throw new Error('Refusing MongoDB read: container is not in project icptest');
+  const name = 'icp-qa-mongodb-1';
+  if (docker('inspect', ['-f', '{{ index .Config.Labels "com.docker.compose.project" }}', name]) !== PROJECT) throw new Error('Refusing MongoDB read: container is not in project icp-qa');
   const script = `const a=ObjectId('${integrationId}'); const d=db.execution_logs.find({orgId:${Number(orgId)},$or:[{integrationConfigId:a},{integrationConfigId:'${integrationId}'}]},{_id:1,status:1}).toArray(); print(JSON.stringify(d.map(x=>({id:x._id.toString(),status:x.status}))))`;
   const out = docker('exec', [name, 'mongosh', 'integration_gateway', '--quiet', '--eval', script]);
   try { return JSON.parse(out.split('\n').at(-1)); } catch { return null; }
@@ -182,8 +182,8 @@ function mongoIntegrationContainsSecret(orgId, integrationId, secrets) {
   if (!secrets.length || !/^[a-fA-F0-9]{24}$/.test(String(integrationId))) return false;
   const safeSecrets = JSON.stringify(secrets);
   const script = `const a=ObjectId('${integrationId}');const s=${safeSecrets};const d=db.execution_logs.find({orgId:${Number(orgId)},$or:[{integrationConfigId:a},{integrationConfigId:'${integrationId}'}]}).toArray();const t=JSON.stringify(d);print(s.some(x=>t.includes(x))?'LEAK':'CLEAN')`;
-  const name = 'icptest-mongodb-1';
-  if (docker('inspect', ['-f', '{{ index .Config.Labels "com.docker.compose.project" }}', name]) !== PROJECT) throw new Error('Refusing MongoDB read: container is not in project icptest');
+  const name = 'icp-qa-mongodb-1';
+  if (docker('inspect', ['-f', '{{ index .Config.Labels "com.docker.compose.project" }}', name]) !== PROJECT) throw new Error('Refusing MongoDB read: container is not in project icp-qa');
   return docker('exec', [name, 'mongosh', 'integration_gateway', '--quiet', '--eval', script]).split('\n').at(-1).trim() === 'LEAK';
 }
 
@@ -1053,12 +1053,12 @@ async function main() {
     process.stdout.write(`Total: ${specs.length} scenarios\n`);
     return;
   }
-  if (!options.chaos && specs.some((spec) => spec.expect.chaosRequired)) throw new Error('This selection includes ClickHouse outage scenarios; rerun with --chaos to execute them against icptest-clickhouse-1');
+  if (!options.chaos && specs.some((spec) => spec.expect.chaosRequired)) throw new Error('This selection includes ClickHouse outage scenarios; rerun with --chaos to execute them against icp-qa-clickhouse-1');
 
   const env = readEnvFile(process.env.BENCH_ENV_FILE);
-  const apiBase = env.BENCH_API_URL || env.ICP_API_BASE_URL || 'http://localhost:3645/api/v1';
+  const apiBase = env.BENCH_API_URL || env.ICP_API_BASE_URL || 'http://localhost:4788/api/v1';
   assertLocalUrl(apiBase, 'API URL');
-  const clickhouseUrl = env.BENCH_CLICKHOUSE_URL || 'http://localhost:18123';
+  const clickhouseUrl = env.BENCH_CLICKHOUSE_URL || 'http://localhost:4723';
   assertLocalUrl(clickhouseUrl, 'ClickHouse URL');
   const superToken = env.BENCH_SUPER_ADMIN_TOKEN || env.ICP_AUTH_TOKEN || env.SUPER_ADMIN_TOKEN;
   if (!superToken) throw new Error('The secure env file must provide a SUPER_ADMIN JWT as BENCH_SUPER_ADMIN_TOKEN or ICP_AUTH_TOKEN');

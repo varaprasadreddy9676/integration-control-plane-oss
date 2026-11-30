@@ -185,7 +185,7 @@ export const scenes = [
     teaser: 'outbound',
     run: async (stage, { terminal, config, state }) => {
       const t = await terminal('Order system — zsh');
-      await t.run('export API_KEY=mdcs_pat_••••••••   # the key you just created', [], { holdAfter: 500 });
+      await t.run('export API_KEY=icp_pat_••••••••   # the key you just created', [], { holdAfter: 500 });
       const body = { eventType: 'ORDER_PLACED', payload: { orderId: 'ORD-1001', customer: 'Dana Lee', total: 49.9 } };
       const command =
         'curl -X POST "http://localhost:3545/api/v1/events/push?orgId=1" \\\n' +

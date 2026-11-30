@@ -788,12 +788,12 @@ async function main(argv = process.argv.slice(2)) {
     }
   } finally {
     stopSecondBackend();
-    if (!containerRunning('icptest-mongodb-1')) docker('start', ['icptest-mongodb-1']);
+    if (!containerRunning('icp-qa-mongodb-1')) docker('start', ['icp-qa-mongodb-1']);
     await waitMongoHealthy(90_000).catch(() => {});
-    if (!containerRunning('icptest-clickhouse-1')) docker('start', ['icptest-clickhouse-1']);
+    if (!containerRunning('icp-qa-clickhouse-1')) docker('start', ['icp-qa-clickhouse-1']);
     await waitClickhouseHealthy(90_000).catch(() => {});
-    if (!containerRunning('icptest-backend-1')) docker('start', ['icptest-backend-1']);
-    if (activeContext?.backendNeedsRestore || !containerRunning('icptest-backend-1')) {
+    if (!containerRunning('icp-qa-backend-1')) docker('start', ['icp-qa-backend-1']);
+    if (activeContext?.backendNeedsRestore || !containerRunning('icp-qa-backend-1')) {
       await waitBackendHealthy(apiBase, 90_000).catch(() => {});
     }
     if (superToken) {
@@ -875,7 +875,7 @@ async function main(argv = process.argv.slice(2)) {
     '',
     '- Date: 2026-11-29',
     `- Mode: ${mode}`,
-    '- Stack: icptest',
+    '- Stack: icp-qa',
     `- Counts: ${JSON.stringify(counts)}`,
     '- Cleanup evidence: [cleanup.md](cleanup.md)',
     '',

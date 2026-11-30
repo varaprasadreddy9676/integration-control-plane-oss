@@ -140,7 +140,7 @@ async function runTwoBackends(scenario, ctx) {
         return all.length === count && all.every((r) => r.status === 'SENT') ? all : null;
       }, 60_000, '500 Mongo rows SENT');
 
-      const logsB1 = docker('logs', ['--since', sinceIso, 'icptest-backend-1'], 15_000);
+      const logsB1 = docker('logs', ['--since', sinceIso, 'icp-qa-backend-1'], 15_000);
       const logsB2 = docker('logs', ['--since', sinceIso, SECOND_BACKEND], 15_000);
       const b1Count = (logsB1.match(new RegExp(marker, 'g')) || []).length;
       const b2Count = (logsB2.match(new RegExp(marker, 'g')) || []).length;

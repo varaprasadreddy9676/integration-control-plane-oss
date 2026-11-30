@@ -6,7 +6,7 @@ const scenarios = [
   ['kill-9-mid-send','Crash recovery','After SIGKILL during a 5 second target response, recovery is at-least-once with a stable idempotency key.'],
   ['stuck-processing-reset','Crash recovery','A send in progress when PROCESSING is backdated for 11 minutes is recovered at-least-once with a stable idempotency key.'],
   ['slow-send-over-reset-window','Crash recovery','Backdate processingStartedAt during an in-flight slow send; overlapping recovery must not silently duplicate.'],
-  ['two-backends','Concurrency','500 due rows across two icptest backend containers; every target identity appears once.'],
+  ['two-backends','Concurrency','500 due rows across two icp-qa backend containers; every target identity appears once.'],
   ['cycle-overlap','Concurrency','A slow batch longer than one poll interval skips overlap and eventually delivers each row once.'],
   ['cancel-before-due','Cancellation','Cancelled row remains unsent after due time.'],
   ['cancel-while-processing','Cancellation race','Across 50 claim/cancel races, terminal status and target receipt are consistent and recorded.'],

@@ -580,8 +580,6 @@ function collectDocsIndex(rootDir) {
 
   const rootDocs = [
     'SECURITY.md',
-    'docs/production-safety-lessons.md',
-    'docs/guides/SECRETS-AND-RECOVERY.md',
     'docs/design/deployment-and-data-protection.md',
     'docs/design/integration-platform-overhaul.md',
   ];

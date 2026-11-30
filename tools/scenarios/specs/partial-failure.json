@@ -11,13 +11,13 @@
       "actions": [
         {
           "name": "target-1",
-          "targetUrl": "http://icptest-scn-target:8787/partial-failure/1",
+          "targetUrl": "http://icp-qa-scn-target:8787/partial-failure/1",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE"
         },
         {
           "name": "target-2",
-          "targetUrl": "http://icptest-scn-target:8787/partial-failure/2",
+          "targetUrl": "http://icp-qa-scn-target:8787/partial-failure/2",
           "httpMethod": "POST",
           "outgoingAuthType": "NONE",
           "targetBehavior": {

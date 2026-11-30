@@ -8,7 +8,7 @@ const { createRequire } = require('node:module');
 const { collectSpecSecrets, containsSecret, cleanText, defaultUi, uiClassify, mergeUiResults } = require('./lib');
 
 const ROOT = path.resolve(__dirname, '../../..');
-const FRONTEND = 'http://localhost:8088';
+const FRONTEND = 'http://localhost:4745';
 const FRONTEND_BASE = `${FRONTEND}/integration-gateway`;
 const PAGE_TIMEOUT = 12_000;
 const WATCHDOG = 18 * 60_000;

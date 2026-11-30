@@ -1229,7 +1229,7 @@ async function runMongoRestartDuringCycle(scenario, ctx) {
   }, WAIT_MS, 'first in-flight target receipt before Mongo restart');
 
   try {
-    docker('restart', ['icptest-mongodb-1'], 60_000);
+    docker('restart', ['icp-qa-mongodb-1'], 60_000);
   } finally {
     await waitMongoHealthy(90_000);
   }
@@ -1280,7 +1280,7 @@ async function runClickhouseDownAtSend(scenario, ctx) {
   await waitClickhouseHealthy(30_000);
   let clickhouseStopped = false;
   try {
-    docker('stop', ['icptest-clickhouse-1'], 30_000);
+    docker('stop', ['icp-qa-clickhouse-1'], 30_000);
     clickhouseStopped = true;
 
     const integrationId = await createDelayedIntegration(ctx, { name: `scheduled torture ${scenario.id}`, eventType, pathname });
@@ -1301,7 +1301,7 @@ async function runClickhouseDownAtSend(scenario, ctx) {
     const ev = await fetchExecutionEvidence(ctx, integrationId, { limit: 10, maxTraces: 5 });
 
     // Restore ClickHouse and wait for shipper catch-up
-    docker('start', ['icptest-clickhouse-1'], 30_000);
+    docker('start', ['icp-qa-clickhouse-1'], 30_000);
     clickhouseStopped = false;
     await waitClickhouseHealthy(60_000);
 
@@ -1328,8 +1328,8 @@ async function runClickhouseDownAtSend(scenario, ctx) {
     result.actual = `sentWhileChDown=${dbFinal.status}; mongoLogs=${mongoLogs.length}; chCaughtUpRows=${chRows.length}; shipperMode=${health.logShipper?.mode}; lagSeconds=${health.logShipper?.lagSeconds}`;
     result.evidence = [`row=${rowId}`, `mongoLogs=${mongoLogs.length}`, `chRows=${chRows.length}`];
   } finally {
-    if (clickhouseStopped || !containerRunning('icptest-clickhouse-1')) {
-      docker('start', ['icptest-clickhouse-1'], 30_000);
+    if (clickhouseStopped || !containerRunning('icp-qa-clickhouse-1')) {
+      docker('start', ['icp-qa-clickhouse-1'], 30_000);
     }
     await waitClickhouseHealthy(60_000);
   }

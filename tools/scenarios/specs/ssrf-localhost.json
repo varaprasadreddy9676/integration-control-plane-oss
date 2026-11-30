@@ -7,7 +7,7 @@
       "behavior": "echo"
     },
     "integration": {},
-    "probeUrl": "http://localhost:3645/health"
+    "probeUrl": "http://localhost:4788/health"
   },
   "steps": [
     {

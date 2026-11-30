@@ -8,7 +8,7 @@ function validateSafety(backendUrl, project) {
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error('Backend URL must not contain credentials, query parameters, or a fragment');
   }
-  if (project !== 'icptest') throw new Error('Compose project must be icptest');
+  if (project !== 'icp-qa') throw new Error('Compose project must be icp-qa');
   return true;
 }
 module.exports = { validateSafety };
