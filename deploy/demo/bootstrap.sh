@@ -69,6 +69,9 @@ else
   git -C "$APP_DIR" checkout -q -B demo-current FETCH_HEAD
 fi
 install -d -m 0700 "$APP_DIR/backups"
+# The bootstrap runs with umask 077; the MongoDB container (a non-root user) must still read its init script.
+chmod 0755 "$APP_DIR/deploy/demo/mongo-init"
+chmod 0644 "$APP_DIR"/deploy/demo/mongo-init/*
 
 if [[ ! -f "$APP_DIR/.env" ]]; then
   MONGO_ROOT_USERNAME="icp$(openssl rand -hex 5)"
