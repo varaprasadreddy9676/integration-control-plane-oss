@@ -1,0 +1,53 @@
+name: Deploy demo
+
+# Deploys every commit on main to the demo server once CI has passed for it.
+# The SSH key is restricted on the server to one command: "deploy <commit sha>".
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: ["main"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Choose the commit
+        id: pick
+        run: echo "sha=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare SSH
+        env:
+          DEMO_SSH_KEY: ${{ secrets.DEMO_SSH_KEY }}
+          DEMO_KNOWN_HOSTS: ${{ vars.DEMO_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEMO_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEMO_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy on the demo server
+        env:
+          DEMO_SSH_HOST: ${{ vars.DEMO_SSH_HOST }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "root@${DEMO_SSH_HOST}" "deploy ${{ steps.pick.outputs.sha }}"
+
+      - name: Check the public site
+        env:
+          DEMO_URL: ${{ vars.DEMO_URL }}
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-connrefused "${DEMO_URL}/health" > /dev/null
+          echo "Demo is healthy at ${DEMO_URL}"
