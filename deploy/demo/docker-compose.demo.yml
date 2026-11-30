@@ -61,6 +61,9 @@ services:
     mem_reservation: 96m
 
   frontend:
+    build:
+      args:
+        VITE_LANDING_PUBLIC_MODE: 'true'
     ports: !reset []
     mem_limit: 80m
     mem_reservation: 32m

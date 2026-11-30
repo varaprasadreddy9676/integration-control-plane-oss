@@ -41,7 +41,7 @@ Choose a 2–4 GB Ubuntu 22.04/24.04 VPS, 1–2 vCPU, `arm64` or `amd64`, with a
    curl -I https://demo.icplane.com/
    ```
 
-   Sign in using the email and password from the root-only credentials file. Change the generated password after first login. Realtime SSE is checked by `sudo /opt/icp/deploy/demo/healthcheck.sh`.
+   The demo build enables the public landing page at `/`. Check that it shows **Replay sample delivery**, then use **Sign in** (or open `/login`) with the credentials from the root-only file. Change the generated password after first login. Realtime SSE is checked by `sudo /opt/icp/deploy/demo/healthcheck.sh`.
 
 ## Operations
 
