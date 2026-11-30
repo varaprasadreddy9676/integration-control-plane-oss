@@ -11,7 +11,7 @@ Historical first-run UI proof: 2026-11-30, local throwaway Compose project `icpf
 
 ## Browser and event transcript
 
-1. `docker compose -p icpfirstrun up -d --build` completed and the public setup wizard opened at `http://localhost:5980/integration-gateway/setup`.
+1. `docker compose -p icpfirstrun up -d --build` completed and the public setup wizard opened at `http://localhost:5980/setup`.
 2. Created the first super administrator in the browser.
 3. Created the organization in the browser.
 4. Selected **Connect an event source**. The wizard enabled HTTP push and showed the organization-scoped endpoint and a one-time API key with copy controls.

@@ -5,6 +5,7 @@ import { StatePanel } from './StatePanel';
 import type { ReactNode } from 'react';
 import type { StateGlyph } from './StatePanel';
 import { Button } from './LegacyButton';
+import { withBasePath } from '../../utils/base-path';
 
 interface Props {
   onRetry?: () => void;
@@ -62,7 +63,7 @@ export const ServerOfflineState = ({
               <Button type="primary" size="large" icon={<GatewayIcon name="SyncOutlined" />} onClick={onRetry}>
                 Retry connection
               </Button>
-              <Button size="large" icon={<GatewayIcon name="ApiOutlined" />} href="/integration-gateway/docs">
+              <Button size="large" icon={<GatewayIcon name="ApiOutlined" />} href={withBasePath('/docs', import.meta.env.BASE_URL)}>
                 System status
               </Button>
             </>

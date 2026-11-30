@@ -36,7 +36,7 @@ When you create an API key, the creation dialog shows a ready-to-paste config wi
       "args": ["/path/to/icp-mcp-server/src/index.js"],
       "env": {
         "ICP_ENV": "production",
-        "ICP_API_BASE_URL": "https://<gateway-host>/integration-gateway-server/api/v1",
+        "ICP_API_BASE_URL": "https://<gateway-host>/api/v1",
         "ICP_API_KEY": "icp_pat_..."
       }
     }

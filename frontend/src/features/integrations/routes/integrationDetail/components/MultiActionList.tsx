@@ -10,6 +10,7 @@ import { FormAlerts } from '../../../components/common';
 import { SectionCard } from './SectionCard';
 import { getLookupTypes } from '../../../../../services/api';
 import { Button } from '../../../../../components/common/LegacyButton';
+import { withBasePath } from '../../../../../utils/base-path';
 
 interface MultiActionListProps {
   form: FormInstance;
@@ -527,7 +528,7 @@ externalCode: lookup(payload.code, 'SERVICE_CODE'),
 // With fallback
 providerID: lookup(payload.doctorId, 'PROVIDER_ID') || 'UNKNOWN'`}
                                                     </pre>
-                                                    <a href="/help/lookup-guide" target="_blank" rel="noreferrer">
+                                                    <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
                                                       <GatewayIcon
                                                         name="BookOutlined"
                                                         className="console-margin-right-1"

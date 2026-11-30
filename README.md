@@ -164,7 +164,7 @@ You need Docker with Compose. The first build can take several minutes. No `.env
 
 1. Clone the repository: `git clone https://github.com/varaprasadreddy9676/integration-control-plane-oss.git && cd integration-control-plane-oss`.
 2. Start the app: `docker compose up -d`.
-3. Open `http://localhost:80/integration-gateway/setup` and complete the first-run wizard. It creates the first administrator, organization and event source. The wizard asks for the one-time setup code when setup traffic reaches the backend through the frontend proxy or from a non-loopback peer; retrieve it with `docker compose logs backend`. On a public IP, keep that code private and do not publish an uninitialized instance without restricting setup access.
+3. Open `http://localhost:80/setup` and complete the first-run wizard. It creates the first administrator, organization and event source. The wizard asks for the one-time setup code when setup traffic reaches the backend through the frontend proxy or from a non-loopback peer; retrieve it with `docker compose logs backend`. On a public IP, keep that code private and do not publish an uninitialized instance without restricting setup access.
 
 The default Docker stack runs MongoDB as a self-initialising, single-node replica set inside Docker and waits for it to become PRIMARY. Realtime console updates and worker change streams work by default; no MongoDB setup step is needed. MongoDB is not published to a host port.
 

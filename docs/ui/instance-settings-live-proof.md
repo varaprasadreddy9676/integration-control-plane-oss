@@ -5,7 +5,7 @@ Run date: 2026-11-30 (Asia/Kolkata)
 ## Isolated stack
 
 - Compose project: `icpinstance`
-- Console: `http://localhost:6080/integration-gateway/`
+- Console: `http://localhost:6080/`
 - API: `http://localhost:6043`
 - MongoDB: private to the `icpinstance` network, MongoDB 4.4
 - No unrelated benchmark project, host MongoDB, or production target was used.

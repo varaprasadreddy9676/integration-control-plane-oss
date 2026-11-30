@@ -33,7 +33,7 @@ curl http://localhost:3545/health
 
 Open:
 
-- UI: `http://localhost/integration-gateway/` (root URL also works). Create the first account with the command under "Create first admin user" below, sign in, and create an organization under Org Directory.
+- UI: `http://localhost/` (root URL also works). Create the first account with the command under "Create first admin user" below, sign in, and create an organization under Org Directory.
 - API base: `http://localhost:3545/api/v1` (also served by the UI at `/api/v1`)
 
 Health semantics:

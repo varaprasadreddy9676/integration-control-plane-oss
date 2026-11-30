@@ -4,6 +4,7 @@ import { Icon as GatewayIcon } from './Icon';
 import { useDesignTokens, cssVar } from '../../design-system/utils';
 import { StatePanel } from './StatePanel';
 import { Button } from './LegacyButton';
+import { withBasePath } from '../../utils/base-path';
 import { Typography } from './LegacyTypography';
 
 interface Props {
@@ -94,7 +95,7 @@ export const TenantLoadingState = ({ variant, title, description, onRetry }: Pro
                 <Button type="primary" icon={<GatewayIcon name="ReloadOutlined" />} onClick={retry}>
                   Try again
                 </Button>
-                <Button href="/integration-gateway/docs">View docs</Button>
+                <Button href={withBasePath('/docs', import.meta.env.BASE_URL)}>View docs</Button>
               </>
             ) : undefined
           }

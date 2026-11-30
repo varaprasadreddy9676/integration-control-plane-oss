@@ -186,8 +186,9 @@ echo ""
 echo -e "${YELLOW}[5/6] Building frontend...${NC}"
 echo ""
 
-# Run build command
-npm run build
+# Keep the legacy Apache/office build under its established mount path.
+# Docker and standalone deployments use Vite's root default instead.
+VITE_BASE_PATH=/integration-gateway/ npm run build
 
 if [ $? -eq 0 ]; then
     echo ""

@@ -44,10 +44,10 @@ describe('EventAuditDrawer', () => {
   });
 
   it('renders delivery log links with the router basename preserved', () => {
-    window.history.pushState({}, '', '/integration-gateway/events?orgId=648');
+    window.history.pushState({}, '', `${import.meta.env.BASE_URL}events?orgId=648`);
 
     render(
-      <BrowserRouter basename="/integration-gateway">
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <EventAuditDrawer
           open
           onClose={vi.fn()}
@@ -66,16 +66,16 @@ describe('EventAuditDrawer', () => {
     );
 
     const link = screen.getByRole('link', { name: 'View log 69c4bd092600558b7f988a42' });
-    expect(link).toHaveAttribute('href', '/integration-gateway/logs/69c4bd092600558b7f988a42?orgId=648');
+    expect(link).toHaveAttribute('href', `${import.meta.env.BASE_URL}logs/69c4bd092600558b7f988a42?orgId=648`);
     expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('uses semantic theme surfaces for timeline entries and elapsed-time tags', () => {
     themeState.mode = 'dark';
-    window.history.pushState({}, '', '/integration-gateway/events?orgId=648');
+    window.history.pushState({}, '', `${import.meta.env.BASE_URL}events?orgId=648`);
 
     render(
-      <BrowserRouter basename="/integration-gateway">
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <EventAuditDrawer
           open
           onClose={vi.fn()}
