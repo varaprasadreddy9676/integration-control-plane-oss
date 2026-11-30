@@ -29,9 +29,8 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_APP_NAME=${VITE_APP_NAME}
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 
-# Build the application (use vite directly — skips tsc type check which has
-# pre-existing errors that do not affect runtime correctness)
-RUN npx vite build
+# Build the application and run the TypeScript project check before bundling.
+RUN npm run build
 
 # Stage 2: Serve with nginx
 FROM nginx:alpine AS production
