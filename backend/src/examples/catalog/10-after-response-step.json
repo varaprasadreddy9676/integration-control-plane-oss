@@ -1,0 +1,52 @@
+{
+  "id": "after-response-step-failure",
+  "order": 10,
+  "title": "After-response step cannot undo a send",
+  "goal": "See a delivered send remain successful when a later step fails.",
+  "audience": "People modeling post-delivery work.",
+  "tags": [
+    "steps",
+    "after-response",
+    "outcomes"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.after-response",
+    "payload": {
+      "recordId": "rec-81",
+      "state": "published"
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "echo",
+    "retryCount": 0,
+    "steps": [
+      {
+        "type": "Script",
+        "hook": "after_response",
+        "script": "Deliberately fail after the send response."
+      }
+    ],
+    "stages": [
+      {
+        "id": "fail-after-send",
+        "name": "Fail after the send",
+        "hook": "after_response",
+        "effect": "observe",
+        "runner": {
+          "type": "script",
+          "config": {
+            "code": "throw new Error('Demo post-delivery failure');"
+          }
+        }
+      }
+    ]
+  },
+  "expectedOutcome": "The send is SUCCESS. The after-response step is FAILED and cannot undo the delivered request.",
+  "whatToLookAt": [
+    "Send status",
+    "Failed after-response step",
+    "Delivery trace outcome"
+  ],
+  "scenarioSpec": "after-response-script"
+}

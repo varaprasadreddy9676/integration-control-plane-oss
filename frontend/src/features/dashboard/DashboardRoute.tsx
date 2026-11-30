@@ -47,6 +47,7 @@ import {
   DashboardInboundTab,
   DashboardScheduledTab,
 } from './components';
+import { FirstRunChecklist } from './components/FirstRunChecklist';
 import { Button } from '../../components/common/LegacyButton';
 
 type DashboardScope = 'ALL' | 'OUTBOUND' | 'INBOUND' | 'SCHEDULED';
@@ -1180,6 +1181,7 @@ export const DashboardRoute = () => {
           contentClassName="dashboard-template-content"
           header={renderDashboardHeader(handleManualRefresh, refreshing)}
         >
+          <FirstRunChecklist />
           <GettingStartedCard orgId={orgId} onNavigate={navigate} />
         </PageTemplate>
       </div>
@@ -1193,6 +1195,7 @@ export const DashboardRoute = () => {
         contentClassName="dashboard-template-content"
         header={renderDashboardHeader(handleManualRefresh, refreshing)}
       >
+        <FirstRunChecklist />
         <DashboardToolbar
           days={days}
           setDays={setDays}

@@ -141,26 +141,27 @@ describe('an email action', () => {
     expect(lastLog()).toMatchObject({ status: 'SKIPPED', httpMethod: 'COMMUNICATION', targetUrl: 'EMAIL:SMTP' });
   });
 
-  it('a classifier can turn a sent message into a failure: on_failure runs, and no resend is queued unless allowed', async () => {
+  it('an after_response classifier failure does not undo a sent message or queue a resend', async () => {
     const classify = script('c', 'after_response', 'return fail("bounced");', { effect: 'gate' });
     const notify = script('notify', 'on_failure', 'return null;');
-    expect((await deliver(emailAction([classify, notify]))).status).toBe('FAILED');
-    expect(lastLog()).toMatchObject({ status: 'FAILED', errorCode: 'STAGE_REJECTED', messageId: 'smtp-1', stageIntents: [expect.objectContaining({ stageId: 'notify' })] });
+    expect((await deliver(emailAction([classify, notify]))).status).toBe('SUCCESS');
+    expect(lastLog()).toMatchObject({ status: 'SUCCESS', messageId: 'smtp-1', stageRecords: [expect.objectContaining({ outcome: 'error' })] });
+    expect(lastLog().stageIntents || []).toHaveLength(0);
     expect(createDLQEntry).not.toHaveBeenCalled();
 
     const retrying = script('c', 'after_response', 'return fail("try later", { retryDelivery: true });', { effect: 'gate', allowDeliveryRetry: true });
     await deliver(emailAction([retrying]));
-    expect(createDLQEntry).toHaveBeenCalledWith(expect.objectContaining({ error: expect.objectContaining({ code: 'STAGE_REJECTED' }) }));
+    expect(createDLQEntry).not.toHaveBeenCalled();
   });
 });
 
 describe('an HL7 action', () => {
   beforeEach(() => applyTransform.mockResolvedValueOnce('MSH|^~\\&|GW|HIS|RIS|RAD|20260101010101||ORM^O01|MSG-1|P|2.3\rPID|||P-1\r'));
 
-  it('a stage sees the ACK in the same shape and may reject an accepted message', async () => {
+  it('a stage sees the ACK in the same shape and records failure without undoing acceptance', async () => {
     const classify = script('c', 'after_response', 'return ctx.delivery.response.code === "AA" ? fail("wrong ward") : null;', { effect: 'gate' });
-    expect((await deliver(hl7Action([classify]))).status).toBe('FAILED');
-    expect(lastLog()).toMatchObject({ status: 'FAILED', errorCode: 'STAGE_REJECTED', errorMessage: 'c: wrong ward', targetUrl: 'mllp://127.0.0.1:2575' });
+    expect((await deliver(hl7Action([classify]))).status).toBe('SUCCESS');
+    expect(lastLog()).toMatchObject({ status: 'SUCCESS', targetUrl: 'mllp://127.0.0.1:2575', stageRecords: [expect.objectContaining({ outcome: 'error' })] });
     expect(createDLQEntry).not.toHaveBeenCalled();
   });
 });

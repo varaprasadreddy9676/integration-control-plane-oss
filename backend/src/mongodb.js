@@ -592,9 +592,12 @@ async function ensureIndexes() {
 
       // Retry query optimization - for finding retrying logs by lastAttemptAt
       { key: { status: 1, updatedAt: -1 }, name: 'retry_query_idx' }, // used by delivery.js getFailedLogsForRetry hint
+      { key: { direction: 1, status: 1, startedAt: 1, _id: 1 }, name: 'delivery_lease_scan_idx' },
+      { key: { eventId: 1, status: 1, deliveryLeaseUntil: 1 }, name: 'event_status_dedupe_idx', sparse: true },
       { key: { shouldRetry: 1, status: 1, lastAttemptAt: 1 }, name: 'retry_status_idx' },
       { key: { status: 1, lastAttemptAt: -1 }, name: 'status_last_attempt_idx' },
       { key: { status: 1, shouldRetry: 1, lastAttemptAt: -1 }, name: 'status_retry_last_attempt_idx' },
+      { key: { status: 1, shouldRetry: 1, lastAttemptAt: 1, _id: 1 }, name: 'retry_claim_scan_idx' },
 
       // Trace lookup indexes (non-unique - multi-action integrations + retries can reuse traceId)
       { key: { traceId: 1 }, name: 'trace_id_idx' },

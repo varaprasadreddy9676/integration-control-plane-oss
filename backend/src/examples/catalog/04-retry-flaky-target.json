@@ -1,0 +1,32 @@
+{
+  "id": "retry-flaky-target",
+  "order": 4,
+  "title": "Retry a flaky target",
+  "goal": "Fail twice, retry, and succeed on the third attempt.",
+  "audience": "People learning retry behavior.",
+  "tags": [
+    "outbound",
+    "retries",
+    "reliability"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.retry",
+    "payload": {
+      "jobId": "job-772",
+      "task": "sync"
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "flaky?fail=2",
+    "retryCount": 2,
+    "retryDelayMs": 50
+  },
+  "expectedOutcome": "The first two attempts return 503; a later attempt returns 200.",
+  "whatToLookAt": [
+    "Attempt count",
+    "Retry timing",
+    "Final delivery status"
+  ],
+  "scenarioSpec": "flaky-500-then-200"
+}

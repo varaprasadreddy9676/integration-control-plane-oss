@@ -42,6 +42,7 @@ async function enqueueActionsAsSteps({ integration, evt, executionLogger, traceI
   const now = new Date();
   return jobs.createJob({
     orgId, deliveryId: String(deliveryId), stageId: stages[0].id, trigger: 'accepted', failureSeq: 0,
+    ...(triggerType === 'SCHEDULED' && (evt.id || evt.eventId) ? { logicalDeliveryKey: `scheduled:${evt.id || evt.eventId}` } : {}),
     integrationId: String(integration.id || integration._id), integrationRevision: integration.updatedAt || null,
     definitionHash: hashes[stages[0].id], acceptedAt: now, firstRunAt: now,
     lastRunBy: new Date(now.getTime() + LIMITS.maxAgeSeconds * 1000),

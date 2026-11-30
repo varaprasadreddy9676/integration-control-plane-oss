@@ -1252,14 +1252,11 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     let errorMessage = null;
     let shouldRetry = false;
 
-    // after_response stages see every answer; a classifier can only turn an
-    // accepted send into a failure, and resend only under its explicit policy.
+    // after_response stages inspect an accepted send. Their result is logged
+    // as stage evidence and cannot turn an accepted 2xx into a resend.
     const verdict = await stages.afterResponse(deliveryResponse({ status: resp.status, headers: headersObject(resp), body: responseBody }));
 
-    if (verdict.failed && resp.status >= 200 && resp.status < 300) {
-      errorMessage = verdict.message;
-      shouldRetry = verdict.retry;
-    } else if (resp.status >= 200 && resp.status < 300) {
+    if (resp.status >= 200 && resp.status < 300) {
       deliveryStatus = 'SUCCESS';
     } else if (resp.status >= 500) {
       errorMessage = `Server error: ${resp.status}`;

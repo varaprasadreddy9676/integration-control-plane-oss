@@ -12,10 +12,20 @@ services:
       # (SERVER-121912). Letting glibc own rseq avoids the incompatibility; on
       # other kernels this is glibc's default and changes nothing.
       GLIBC_TUNABLES: glibc.pthread.rseq=1
+      MONGODB_AUTH_REQUIRED: "false"
     volumes:
       - mongodb_data_dev:/data/db
+      - ./scripts/docker-start-mongo.sh:/scripts/docker-start-mongo.sh:ro
+      - ./scripts/docker-mongo-healthcheck.sh:/scripts/docker-mongo-healthcheck.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/docker-start-mongo.sh"]
     networks:
       - integration-gateway-dev-network
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/scripts/docker-mongo-healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 
   # Backend API with nodemon for hot reloading
   backend:
@@ -32,7 +42,7 @@ services:
       REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}
       DEBUG: "app:*"
       PORT: 3545
-      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/integration_gateway}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/integration_gateway?replicaSet=rs0}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-integration_gateway}
       API_KEY: ${API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:-change_me_dev_jwt_secret}
@@ -47,7 +57,8 @@ services:
     networks:
       - integration-gateway-dev-network
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_healthy
     command: npm run dev
 
   # Frontend with Vite dev server for hot reloading

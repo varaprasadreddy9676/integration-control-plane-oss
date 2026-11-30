@@ -1,0 +1,37 @@
+{
+  "id": "transform-payload",
+  "order": 2,
+  "title": "Transform the payload",
+  "goal": "Map selected event fields into a smaller partner payload.",
+  "audience": "People connecting systems with different field names.",
+  "tags": [
+    "outbound",
+    "transform",
+    "mapping"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.transform",
+    "payload": {
+      "patientId": "pt-204",
+      "name": "Mina Rao",
+      "phone": "+15550104",
+      "internalNote": "omit"
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "echo",
+    "transformationMode": "SCRIPT",
+    "transformation": {
+      "script": "return { client_id: payload.patientId, full_name: payload.name, phone: payload.phone };"
+    },
+    "retryCount": 0
+  },
+  "expectedOutcome": "The receiver gets client_id, full_name and phone; internalNote is omitted.",
+  "whatToLookAt": [
+    "Mapped request body",
+    "Transformation result",
+    "Original event payload"
+  ],
+  "scenarioSpec": "rename"
+}

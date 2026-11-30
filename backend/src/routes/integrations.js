@@ -1308,6 +1308,37 @@ const handleInboundRuntime = async (req, res) => {
       });
     }
 
+    const galleryRequiredFields = config.galleryExampleConfig?.requiredFields;
+    if (config.galleryExampleId === 'inbound-webhook-forward' && Array.isArray(galleryRequiredFields)) {
+      const missingFields = galleryRequiredFields.filter((field) => {
+        const value = getByPath(requestBody, String(field));
+        return value === undefined || value === null || value === '';
+      });
+      if (missingFields.length) {
+        const message = `Missing required field${missingFields.length === 1 ? '' : 's'}: ${missingFields.join(', ')}`;
+        await executionLogger.addStep('request_validation', {
+          status: 'failed',
+          durationMs: 0,
+          error: { message },
+        }).catch(() => {});
+        await persistIntegrationLogFn(config, 'FAILED', {
+          request: { body: requestBody, query: queryParams, headers: maskSensitiveData(req.headers) },
+          response: { status: 400 },
+          error: { error: 'REQUIRED_FIELDS_MISSING', message },
+          correlationId,
+        });
+        const validationError = new Error(message);
+        validationError.code = 'REQUIRED_FIELDS_MISSING';
+        await executionLogger.fail(validationError, { createDLQ: false, statusCode: 400 }).catch(() => {});
+        return res.status(400).json({ error: 'REQUIRED_FIELDS_MISSING', message, fields: missingFields });
+      }
+      await executionLogger.addStep('request_validation', {
+        status: 'success',
+        durationMs: 0,
+        metadata: { requiredFieldCount: galleryRequiredFields.length },
+      }).catch(() => {});
+    }
+
     // 2.5 Evaluate request policy before any provider work
     const requestPolicyStart = Date.now();
     try {

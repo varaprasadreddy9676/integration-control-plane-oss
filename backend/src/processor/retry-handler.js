@@ -50,6 +50,19 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
         break; // Exit loop gracefully
       }
 
+      const retryLeaseOwner = logEntry?.deliveryLeaseOwner;
+      const leaseMs = Number(logEntry?.deliveryLeaseMs) || Number(config.worker?.inFlightRecoveryAfterMs) || 120_000;
+      const retryAbortController = retryLeaseOwner ? new AbortController() : null;
+      const retryLeaseTimer = retryLeaseOwner ? setInterval(() => {
+        data.renewRetryLease(logEntry.id, retryLeaseOwner, leaseMs)
+          .then((renewed) => { if (renewed === false) retryAbortController.abort(); })
+          .catch((error) => {
+            retryAbortController.abort();
+            clearInterval(retryLeaseTimer);
+            log('warn', 'Could not renew retry delivery lease', { logId: logEntry.id, error: error.message });
+          });
+      }, Math.max(1000, Math.floor(leaseMs / 3))) : null;
+      if (retryLeaseTimer?.unref) retryLeaseTimer.unref();
       try {
         // Validate logEntry has required fields
         if (!logEntry || !logEntry.id || !logEntry.integrationConfigId) {
@@ -78,10 +91,10 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
         }
 
         const maxRetries = retryCountOrDefault(integration);
-        // logEntry.attemptCount is the LAST attempt number
-        // retryCount is the total attempt limit in delivery-engine: attempt N
-        // is still eligible when N equals the configured limit; abandon after it.
-        if (logEntry.attemptCount > maxRetries) {
+        // The claim increments attemptCount before dispatch. Compare the last
+        // completed attempt (claimed count minus one) to preserve the existing
+        // retryCount semantics and allow this already-authorized retry to run.
+        if (logEntry.attemptCount - 1 > maxRetries) {
           await withTimeout(abandonAndQueueDlq(logEntry, integration, `Max attempts (${maxRetries}) exceeded`), dbTimeout, 'markLogAsAbandoned').catch((err) => {
             log('warn', `Failed to mark log as abandoned: ${err.message}`, { logId: logEntry.id });
           });
@@ -95,36 +108,16 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
           continue;
         }
 
-        // Industry-standard retry: 10s, 30s, 60s, 120s, 240s, capped at 4min
-        let delaySeconds = 10 * 2 ** (logEntry.attemptCount - 1);
-        delaySeconds = Math.min(delaySeconds, 240); // Cap at 4 minutes
-
-        // Add jitter to prevent thundering herd
-        const jitter = Math.random() * 2000; // 0-2 seconds jitter
-        delaySeconds += jitter / 1000;
-
-        // Use lastAttemptAt for accurate backoff, fallback to updatedAt or createdAt
-        const lastAttempt = logEntry.lastAttemptAt || logEntry.updatedAt || logEntry.createdAt;
-        const nextAttemptTime = new Date(lastAttempt);
-        nextAttemptTime.setSeconds(nextAttemptTime.getSeconds() + Math.floor(delaySeconds));
-
-        if (new Date() < nextAttemptTime) {
-          log('debug', 'Retry not ready yet', {
-            logId: logEntry.id,
-            nextAttemptTime: nextAttemptTime.toISOString(),
-            remainingSeconds: Math.floor((nextAttemptTime - Date.now()) / 1000),
-          });
-          continue; // Not time to retry yet
-        }
-
         // Retry the delivery
         const orgId = logEntry.orgId || integration.orgId;
         const orgUnitRid = logEntry.orgUnitRid || integration.orgUnitRid || orgId;
         const retryEvent = {
-          id: logEntry.id,
+          id: logEntry.eventId || null,
+          eventId: logEntry.eventId || null,
           event_type: logEntry.eventType,
           payload: logEntry.originalPayload || logEntry.requestPayload,
-          attempt_count: logEntry.attemptCount,
+          // The claim has already persisted the next attempt number.
+          attempt_count: Math.max(0, logEntry.attemptCount - 1),
           orgId,
           orgUnitRid,
         };
@@ -181,13 +174,34 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
             integrationId: integration.id,
             reason: circuit.reason,
           });
+          if (retryLeaseOwner) {
+            const retryAt = new Date(Date.now() + (Number(integration.circuitRecoveryTimeMs) || 5 * 60 * 1000));
+            await dlqData.createDLQEntry({
+              traceId,
+              messageId: logEntry.eventId || logEntry.id,
+              executionLogId: logEntry.id,
+              integrationConfigId: integration.id,
+              orgId: integration.orgId || orgId,
+              direction: 'OUTBOUND',
+              payload: logEntry.originalPayload || logEntry.requestPayload || {},
+              error: { message: `Circuit open: ${circuit.reason || 'delivery deferred'}`, code: 'CIRCUIT_OPEN', statusCode: 503 },
+              maxRetries,
+              nextRetryAt: retryAt,
+              retryStrategy: 'exponential',
+              metadata: { logId: logEntry.id, eventType: logEntry.eventType, integrationName: integration.name || null },
+            });
+            // Persist the DLQ handoff before disabling the execution-log retry.
+            // If the DLQ write fails, finally{} releases the still-owned claim
+            // back to RETRYING instead of stranding a shouldRetry:false row.
+            await data.deferRetryLease(logEntry.id, retryLeaseOwner, `Circuit open: ${circuit.reason || 'delivery deferred'}`);
+          }
           continue;
         }
 
         log('info', `${prefix}Retrying integration delivery`, {
           logId: logEntry.id,
           integrationId: integration.id,
-          attemptCount: logEntry.attemptCount + 1,
+          attemptCount: logEntry.attemptCount,
           actionIndex: hasActionIndex ? logEntry.actionIndex : undefined,
           pollCount,
         });
@@ -197,10 +211,11 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
           await deliverSingleAction(integration, action, retryEvent, pollCount, logEntry.actionIndex, traceId, null, {
             existingLogId: logEntry.id,
             triggerType: logEntry.triggerType || 'EVENT',
+            signal: retryAbortController?.signal,
           });
         } else {
           // eslint-disable-next-line no-await-in-loop
-          await deliverToIntegration(integration, retryEvent, false, pollCount, logEntry.id, traceId);
+          await deliverToIntegration(integration, retryEvent, false, pollCount, logEntry.id, traceId, false, { signal: retryAbortController?.signal });
         }
         retryCount++;
       } catch (err) {
@@ -211,6 +226,13 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
           stack: err.stack,
           pollCount,
         });
+      } finally {
+        if (retryLeaseTimer) clearInterval(retryLeaseTimer);
+        if (retryLeaseOwner) {
+          await data.releaseRetryLease(logEntry.id, retryLeaseOwner).catch((error) => {
+            log('warn', 'Could not release retry delivery lease', { logId: logEntry.id, error: error.message });
+          });
+        }
       }
     }
 
@@ -250,8 +272,13 @@ async function replayEvent(logId, orgId, options = {}) {
     // Prepare replay event
     const resolvedOrgId = originalLog.orgId || orgId;
     const resolvedOrgUnitRid = originalLog.orgUnitRid || integration.orgUnitRid || resolvedOrgId;
+    const stableEventId = originalLog.eventId || originalLog.messageId || originalLog.id;
     const replayEvent = {
-      id: options.replayEventId || `replay_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      id: options.replayEventId || stableEventId,
+      // Gallery demo retries use this stable event id to keep the isolated flaky
+      // receiver's attempt counter attached to the original delivery.
+      eventId: stableEventId,
+      demoRunKey: originalLog.requestHeaders?.['X-Demo-Run-Key'] || originalLog.requestHeaders?.['x-demo-run-key'] || originalLog.eventId || null,
       event_type: originalLog.eventType,
       payload: originalLog.originalPayload || originalLog.requestPayload,
       attempt_count: originalLog.attemptCount || 0,

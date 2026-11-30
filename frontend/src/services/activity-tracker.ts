@@ -384,23 +384,18 @@ class ActivityTrackerService {
 
       const endpoint = `${API_BASE_URL}/admin/audit/activities/batch`;
 
-      if (synchronous && navigator.sendBeacon) {
-        // Use sendBeacon for synchronous requests (page unload)
-        const blob = new Blob([JSON.stringify({ activities: batch })], {
-          type: 'application/json'
-        });
-        navigator.sendBeacon(endpoint, blob);
-      } else {
-        // Normal async request
-        await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({ activities: batch })
-        });
-      }
+      // sendBeacon cannot set Authorization headers, so it produces an
+      // unauthenticated request that the audit endpoint correctly rejects.
+      // keepalive lets this authenticated fetch finish after page unload.
+      await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ activities: batch }),
+        ...(synchronous ? { keepalive: true } : {}),
+      });
     } catch (error) {
       console.error('[ActivityTracker] Failed to flush activities:', error);
       // Re-queue failed items

@@ -1,0 +1,91 @@
+{
+  "id": "wait-throttle-dedupe",
+  "order": 5,
+  "title": "Wait, throttle and dedupe",
+  "goal": "Add a short wait and throttle, then prevent a duplicate send.",
+  "audience": "People controlling delivery timing and duplicate events.",
+  "tags": [
+    "steps",
+    "wait",
+    "throttle",
+    "dedupe"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.throttle",
+    "payload": {
+      "ticketId": "tkt-61",
+      "priority": "normal"
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "slow?ms=250",
+    "retryCount": 0,
+    "steps": [
+      {
+        "type": "Wait",
+        "hook": "after_delivery",
+        "delay": "5 seconds"
+      },
+      {
+        "type": "Throttle",
+        "hook": "before_send",
+        "key": "ticketId"
+      },
+      {
+        "type": "Dedupe",
+        "hook": "before_send",
+        "key": "ticketId"
+      }
+    ],
+    "stages": [
+      {
+        "id": "dedupe-ticket",
+        "name": "Dedupe ticket",
+        "hook": "before_send",
+        "effect": "gate",
+        "runner": {
+          "type": "dedupe",
+          "config": {
+            "key": "{{ event.payload.ticketId }}",
+            "windowSeconds": 60
+          }
+        }
+      },
+      {
+        "id": "throttle-ticket",
+        "name": "Throttle ticket",
+        "hook": "before_send",
+        "effect": "gate",
+        "runner": {
+          "type": "throttle",
+          "config": {
+            "subjectKey": "event.payload.ticketId",
+            "window": 60,
+            "max": 1,
+            "outcome": "skip_rest"
+          }
+        }
+      },
+      {
+        "id": "follow-up-wait",
+        "name": "Short follow-up wait",
+        "hook": "after_delivery",
+        "effect": "observe",
+        "runner": {
+          "type": "wait",
+          "config": {
+            "afterSeconds": 5
+          }
+        }
+      }
+    ]
+  },
+  "expectedOutcome": "One delivery reaches the echo target, then schedules a five-second follow-up. A repeated ticket key is deduplicated or throttled.",
+  "whatToLookAt": [
+    "Wait step duration",
+    "Throttle decision",
+    "Dedupe key"
+  ],
+  "scenarioSpec": "after-delivery-script"
+}

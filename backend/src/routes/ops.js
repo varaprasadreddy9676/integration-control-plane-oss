@@ -13,6 +13,7 @@ const { ACTION_TYPES, RESOURCE_TYPES } = require('../services/audit-logger');
 const { requirePermission } = require('../middleware/permission');
 const { resolveScopedOrgId } = require('../utils/org-context');
 const { maskLogResponses } = require('../middleware/mask-log-responses');
+const { replayEvent } = require('../processor/retry-handler');
 
 const router = express.Router();
 router.use(maskLogResponses);

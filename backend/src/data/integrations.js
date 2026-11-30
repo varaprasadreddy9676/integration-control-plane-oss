@@ -488,6 +488,8 @@ async function addIntegration(orgId, payload) {
     deliveryMode: normalizeDeliveryMode(payload.deliveryMode || 'IMMEDIATE'),
     schedulingConfig: payload.schedulingConfig || null,
     provider: payload.provider || null,
+    galleryExampleId: payload.galleryExampleId || null,
+    galleryExampleConfig: payload.galleryExampleConfig || null,
     versionMode: ['pinned', 'latest'].includes(payload.versionMode) ? payload.versionMode : 'pinned',
     metadata: {
       ...payload.metadata,

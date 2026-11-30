@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Space } from "@/components/common/LegacyAntdControls";
+import { Space, Tooltip } from "@/components/common/LegacyAntdControls";
 import type { StageRun, StageState } from '../../../services/stages-api';
 import type { DeliveryLog } from '../../../mocks/types';
 import { StageRunsList } from './StageRunView';
@@ -61,7 +61,7 @@ const MAX_ROW_TAGS = 2;
 /** The latest status of the stages that say most, as small tags for a delivery row; the rest as +N. */
 export const StageSummaryTags = ({ summary }: { summary?: DeliveryLog['stageSummary'] }) => {
   const entries = Object.entries(summary || {})
-    .filter(([, value]) => value && value.status)
+    .filter(([, value]) => value && (value.status || value.outcome === 'error' || value.outcome === 'timeout'))
     .sort(([, a], [, b]) => (ROW_ORDER[a.hook || ''] ?? 4) - (ROW_ORDER[b.hook || ''] ?? 4));
   if (entries.length === 0) return null;
   const shown = entries.slice(0, MAX_ROW_TAGS);
@@ -69,14 +69,17 @@ export const StageSummaryTags = ({ summary }: { summary?: DeliveryLog['stageSumm
   return (
     <>
       {shown.map(([stageId, value]) => (
-        <span key={stageId} title={value.name ? `${value.name}: ${stageStatusLabel(value.status)}` : undefined}>
-          <StatusBadge label={stageStatusLabel(value.status)} variant={statusVariant(stageStatusColor(value.status, value.done))} />
-        </span>
+        <Tooltip key={stageId} title={value.name ? `${value.name}: ${value.status ? stageStatusLabel(value.status) : OUTCOME_TAG[value.outcome as keyof typeof OUTCOME_TAG]?.label}` : undefined}>
+          <StatusBadge
+            label={value.status ? stageStatusLabel(value.status) : OUTCOME_TAG[value.outcome as keyof typeof OUTCOME_TAG]?.label || 'Error'}
+            variant={statusVariant(value.status ? stageStatusColor(value.status, value.done) : OUTCOME_TAG[value.outcome as keyof typeof OUTCOME_TAG]?.color || 'red')}
+          />
+        </Tooltip>
       ))}
       {rest.length > 0 && (
-        <span title={rest.map(([, value]) => `${value.name}: ${stageStatusLabel(value.status)}`).join('\n')}>
+        <Tooltip title={rest.map(([, value]) => `${value.name}: ${value.status ? stageStatusLabel(value.status) : OUTCOME_TAG[value.outcome as keyof typeof OUTCOME_TAG]?.label}`).join('\n')}>
           <StatusBadge label={`+${rest.length}`} variant="neutral" showIcon={false} />
-        </span>
+        </Tooltip>
       )}
     </>
   );

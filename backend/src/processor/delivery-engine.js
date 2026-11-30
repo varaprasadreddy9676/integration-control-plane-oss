@@ -62,6 +62,12 @@ function isCredentialError(errMsg) {
 const hl7ConfigOf = (action, integration) =>
   action.hl7Config || action.mllpConfig || integration.hl7Config || integration.mllpConfig || {};
 
+function linkAbortSignal(controller, signal) {
+  if (!signal) return;
+  if (signal.aborted) controller.abort();
+  else signal.addEventListener('abort', () => controller.abort(), { once: true });
+}
+
 function mllpTargetOf(action, integration) {
   const hl7Config = hl7ConfigOf(action, integration);
   const host = String(hl7Config.host || '').trim();
@@ -84,6 +90,22 @@ function authHeaderNames(integration, action = null) {
 function loggedMethodOf(action, integration) {
   if (action.kind === 'COMMUNICATION' || action.kind === 'HL7_MLLP') return action.kind;
   return action.httpMethod || integration.httpMethod || 'POST';
+}
+
+function setDeliveryIdempotencyKey(headers, evt, traceId, actionIndex, isMultiAction = false) {
+  const suppliedName = Object.keys(headers).find((name) => name.toLowerCase() === 'idempotency-key');
+  if (suppliedName) return;
+  const identity = evt.eventId || evt.id || traceId;
+  headers['Idempotency-Key'] = String(isMultiAction && Number.isFinite(actionIndex) ? `${identity}:action:${actionIndex}` : identity);
+}
+
+function setDemoRunKey(headers, integration, evt) {
+  if (!integration?.galleryExampleId) return;
+  let target;
+  try { target = new URL(integration.targetUrl); } catch (_error) { return; }
+  if (target.hostname !== 'demo.invalid' || !/^\/demo-target\/(echo|flaky|slow)$/.test(target.pathname)) return;
+  const key = evt.demoRunKey || evt.eventId || evt.id;
+  if (key) headers['X-Demo-Run-Key'] = String(key);
 }
 
 async function resolveMultiActionDelayMs(orgId) {
@@ -126,10 +148,24 @@ async function deliverSingleAction(
   const attemptCount = (evt.attempt_count || 0) + 1;
   const isTest = isTestEvent(evt);
   const triggerType = options.triggerType || 'EVENT';
-  const existingLogId = options.existingLogId || null;
+  let existingLogId = options.existingLogId || null;
   const manualReason = options.retryReason || options.reason || null;
   const orgId = evt.orgId || integration.orgId;
 
+  let actionLeaseLogger = null;
+  if (!existingLogId && String(integration.direction || 'OUTBOUND').toUpperCase() === 'OUTBOUND') {
+    actionLeaseLogger = createExecutionLogger({
+      traceId, direction: 'OUTBOUND', triggerType, integrationConfigId: integration.id,
+      integrationName: `${integration.name} - ${actionName}`, eventType: evt.event_type,
+      eventId: evt.eventId || evt.id || null, orgId, messageId: evt.eventId || evt.id || null,
+      request: { url: action.targetUrl || integration.targetUrl, method: action.httpMethod || integration.httpMethod || 'POST', headers: {}, body: evt.payload },
+      deliveryLeaseMs: Math.max(Number(config.worker?.inFlightRecoveryAfterMs) || 120_000, (Number(integration.timeoutMs) || Number(config.worker?.timeoutMs) || 10_000) + 30_000),
+    });
+    await actionLeaseLogger.start();
+    existingLogId = actionLeaseLogger.executionLogId || null;
+  }
+
+  try {
   // Pipeline stages of this action (src/stages): the same hooks as a single
   // delivery, whatever the action sends. A no-op for actions without stages.
   // The redaction policy (organisation default + integration) applies to every
@@ -159,7 +195,7 @@ async function deliverSingleAction(
     id: existingLogId,
     integrationConfigId: integration.id,
     integrationName: `${integration.name} - ${actionName}`,
-    eventId: evt.id || null,
+    eventId: evt.eventId || evt.id || null,
     eventType: evt.event_type,
     direction: integration.direction || 'OUTBOUND',
     triggerType,
@@ -571,15 +607,12 @@ async function deliverSingleAction(
       const ackCode = result.ack?.code || null;
       const ackReason = result.ack?.errorMessage || null;
       const messageControlId = result.ack?.messageControlId || parsedMessage.messageControlId || null;
-      // after_response stages see the ACK; one may turn an accepted message into a failure.
-      const verdict = await stages.afterResponse(
+      // The ACK is already accepted; stage failures are recorded separately.
+      await stages.afterResponse(
         deliveryResponse({ ok: result.accepted, code: ackCode, message: ackReason, providerMessageId: messageControlId, body: result.rawAck || null })
       );
-      const stageRejected = result.accepted && verdict.failed;
-      const accepted = result.accepted && !stageRejected;
-      const rejectionMessage = stageRejected
-        ? `${prefix}${verdict.message}`
-        : `${prefix}HL7 ACK rejected message: ${ackReason || ackCode || 'Unknown reason'}`;
+      const accepted = result.accepted;
+      const rejectionMessage = `${prefix}HL7 ACK rejected message: ${ackReason || ackCode || 'Unknown reason'}`;
 
       if (executionLogger) {
         await executionLogger
@@ -618,7 +651,7 @@ async function deliverSingleAction(
         requestPayload: hl7Message,
         responseBody: result.rawAck || null,
         errorMessage: accepted ? null : rejectionMessage,
-        ...(stageRejected ? { errorCode: 'STAGE_REJECTED' } : {}),
+        ...(!accepted ? { errorCode: 'HL7_ACK_REJECTED' } : {}),
         targetUrl: mllpTarget,
         httpMethod: 'HL7_MLLP',
         requestHeaders: null,
@@ -636,16 +669,7 @@ async function deliverSingleAction(
       }
 
       await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: false });
-      // A stage that rejects without allowing a resend keeps it out of the DLQ.
-      if (!stageRejected || verdict.retry) {
-        await maybeCreateActionDLQ({
-          logId,
-          errorMessage: rejectionMessage,
-          errorCode: stageRejected ? 'STAGE_REJECTED' : 'HL7_ACK_REJECTED',
-          responseStatus: result.accepted ? 200 : 422,
-          responseBody: result.rawAck || null,
-        });
-      }
+      await maybeCreateActionDLQ({ logId, errorMessage: rejectionMessage, errorCode: 'HL7_ACK_REJECTED', responseStatus: 422, responseBody: result.rawAck || null });
       if (executionLogger) {
         await executionLogger
           .updateStatus('failed')
@@ -777,9 +801,8 @@ async function deliverSingleAction(
       const result = await adapterRegistry.send(channel, effectiveProvider, effectivePayload, adapterConfig);
 
       const communicationTimeMs = Date.now() - communicationStart;
-      // after_response stages see what the provider answered; one may turn the send into a failure.
-      const verdict = await stages.afterResponse(deliveryResponse({ ok: true, code: 'SENT', providerMessageId: result.messageId, body: result }));
-      const stageRejected = verdict.failed;
+      // The provider accepted the send; after_response results are stage records.
+      await stages.afterResponse(deliveryResponse({ ok: true, code: 'SENT', providerMessageId: result.messageId, body: result }));
 
       if (executionLogger) {
         await executionLogger
@@ -801,28 +824,17 @@ async function deliverSingleAction(
       const logId = await recordAttempt({
         ...baseLog,
         direction: 'COMMUNICATION', // Use COMMUNICATION direction for filtering
-        status: stageRejected ? 'FAILED' : 'SUCCESS',
+        status: 'SUCCESS',
         responseStatus: 200,
         responseTimeMs: communicationTimeMs,
         requestPayload: effectivePayload,
         responseBody: JSON.stringify(result, null, 2),
-        ...(stageRejected ? { errorMessage: `${prefix}${verdict.message}`, errorCode: 'STAGE_REJECTED' } : {}),
         targetUrl: communicationTargetOf(action, effectiveProvider),
         httpMethod: 'COMMUNICATION',
         messageId: result.messageId,
         requestHeaders: { channel, provider: effectiveProvider, requestedProvider: provider },
         metadata: senderRoutingMetadata ? { senderRouting: senderRoutingMetadata } : {},
       });
-
-      if (stageRejected) {
-        await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: false, lastErrorMessage: verdict.message });
-        // A stage that rejects without allowing a resend keeps it out of the DLQ.
-        if (verdict.retry) {
-          await maybeCreateActionDLQ({ logId, errorMessage: `${prefix}${verdict.message}`, errorCode: 'STAGE_REJECTED', responseStatus: 200 });
-        }
-        if (executionLogger) await executionLogger.updateStatus('failed').catch(() => {});
-        return { status: 'FAILED', logId };
-      }
 
       await data.recordDeliverySuccess(integration.id);
 
@@ -911,8 +923,12 @@ async function deliverSingleAction(
   let messageId = null;
   let timestamp = null;
   let signatureHeaders = null;
+  let acceptedResponseStatus = null;
   try {
     const controller = new AbortController();
+    linkAbortSignal(controller, options.signal || evt.signal);
+    executionLogger?.attachDeliveryAbortController?.(controller);
+    actionLeaseLogger?.attachDeliveryAbortController?.(controller);
     const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const timer = setTimeout(() => controller.abort(), timeout);
 
@@ -941,6 +957,8 @@ async function deliverSingleAction(
     // DISTRIBUTED TRACING: Add correlation ID header
     headers['X-Correlation-ID'] = traceId;
     headers['X-Trace-ID'] = traceId;
+    setDeliveryIdempotencyKey(headers, evt, traceId, actionIndex, Array.isArray(integration.actions) && integration.actions.length > 0);
+    setDemoRunKey(headers, integration, evt);
 
     // TOKEN QUERY PARAM: If auth config specifies tokenLocation=query, move token from header to URL
     let requestUrl = withQuery(targetUrl, gate.query);
@@ -995,6 +1013,7 @@ async function deliverSingleAction(
       body: JSON.stringify(transformed),
       signal: controller.signal,
     }, evt.orgId || integration.orgId);
+    if (resp.status >= 200 && resp.status < 300) acceptedResponseStatus = resp.status;
 
     clearTimeout(timer);
     const responseTimeMs = Date.now() - start;
@@ -1022,16 +1041,13 @@ async function deliverSingleAction(
           eventType: evt.event_type,
         });
         if (isTransformationSkipped(transformedResponse)) {
-          statusOk = false;
           const skipReason = getTransformationSkipReason(transformedResponse);
-          const shouldRetryOnSkip = transformedResponse.details?.shouldRetry === true;
-          responseTransformSkip = { message: skipReason, shouldRetry: shouldRetryOnSkip };
-          log('warn', `${prefix}Response transformation signalled failure`, {
+          responseTransformSkip = { message: skipReason, shouldRetry: false };
+          log('warn', `${prefix}Response transformation reported a business condition after acceptance`, {
             correlationId: traceId,
             integrationId: integration.id,
             actionName,
             reason: skipReason,
-            shouldRetry: shouldRetryOnSkip,
           });
         }
       } catch (err) {
@@ -1039,12 +1055,8 @@ async function deliverSingleAction(
       }
     }
 
-    // after_response stages see every answer, as for a single delivery.
-    const verdict = await afterHttpResponse(stages, resp);
-    if (verdict.failed && statusOk) {
-      statusOk = false;
-      responseTransformSkip = { message: verdict.message, shouldRetry: verdict.retry };
-    }
+    // The request is accepted already; stage outcomes live in stageRecords.
+    await afterHttpResponse(stages, resp);
 
     if (executionLogger) {
       await executionLogger
@@ -1099,8 +1111,8 @@ async function deliverSingleAction(
 
     // Handle token expiration detected in 200 OK response body
     if (tokenExpiredInBody) {
-      shouldRetry = true;
-      errorMessage = `${prefix}Token expired (detected in response body)`;
+      shouldRetry = false;
+      errorMessage = null;
 
       if (integration.outgoingAuthType === 'OAUTH2' || integration.outgoingAuthType === 'CUSTOM') {
         const { clearCachedToken } = require('./auth-helper');
@@ -1116,9 +1128,9 @@ async function deliverSingleAction(
         });
       }
     } else if (responseTransformSkip) {
-      // Response transformation returned skip() → business-level failure
-      shouldRetry = responseTransformSkip.shouldRetry;
-      errorMessage = `${prefix}${responseTransformSkip.message}`;
+      // A 2xx has already been accepted. Keep classifier output diagnostic only.
+      shouldRetry = false;
+      errorMessage = null;
     } else if (!statusOk) {
       if (resp.status >= 500) {
         shouldRetry = true;
@@ -1233,6 +1245,24 @@ async function deliverSingleAction(
 
     return { status: finalStatus, logId };
   } catch (err) {
+    if (acceptedResponseStatus !== null) {
+      log('error', 'Post-accept action processing failed; preserving accepted delivery outcome', {
+        integrationId: integration.id,
+        actionName,
+        responseStatus: acceptedResponseStatus,
+        error: err.message,
+      });
+      const logId = await data.recordLog(orgId, {
+        ...baseLog,
+        direction: 'OUTBOUND',
+        status: 'SUCCESS',
+        responseStatus: acceptedResponseStatus,
+        attemptCount: (evt.attempt_count || 0) + 1,
+        shouldRetry: false,
+        errorMessage: null,
+      }).catch(() => null);
+      return { status: 'SUCCESS', logId };
+    }
     const catchErrorMessage = `${prefix}${actionName} delivery failed: ${err.message}`;
     log('error', catchErrorMessage, {
       integrationId: integration.id,
@@ -1269,6 +1299,7 @@ async function deliverSingleAction(
       direction: 'OUTBOUND',
       status: finalStatus,
       responseStatus: 500,
+      shouldRetry: finalStatus === 'RETRYING',
       responseTimeMs: Date.now() - start,
       requestPayload: transformed,
       errorMessage: finalErrorMessage,
@@ -1314,6 +1345,9 @@ async function deliverSingleAction(
     }
 
     return { status: finalStatus, logId };
+  }
+  } finally {
+    if (actionLeaseLogger) await Promise.resolve(actionLeaseLogger.releaseDeliveryLease?.()).catch(() => {});
   }
 }
 
@@ -1466,42 +1500,6 @@ async function deliverMultiActionIntegration(
     await data.recordDeliveryFailure(integration.id);
   }
 
-  // Action rows have independent keys. Updating the shared execution logger
-  // here matches by trace alone and can overwrite one action's final status.
-  if (executionLogger && integration.useStepsForActions === true) {
-    const hasRetrying = results.some((result) => result.status === 'RETRYING');
-    if (overallStatus === 'SUCCESS') {
-      await executionLogger
-        .success({
-          response: {
-            statusCode: 200,
-            body: { results },
-          },
-          metadata: { successCount, failureCount, skippedCount },
-        })
-        .catch(() => {});
-    } else if (overallStatus === 'SKIPPED') {
-      await executionLogger.updateStatus('skipped').catch(() => {});
-    } else if (hasRetrying) {
-      await executionLogger.updateStatus('retrying').catch(() => {});
-    } else {
-      const error = new Error(
-        overallStatus === 'PARTIAL_SUCCESS' ? 'One or more actions failed' : 'All actions failed'
-      );
-      error.code = overallStatus === 'PARTIAL_SUCCESS' ? 'PARTIAL_FAILURE' : 'ACTION_FAILURE';
-      await executionLogger
-        .fail(error, {
-          createDLQ: false,
-          response: {
-            statusCode: 500,
-            body: { results },
-          },
-          metadata: { successCount, failureCount, skippedCount },
-        })
-        .catch(() => {});
-    }
-  }
-
   return { status: overallStatus, logIds };
 }
 
@@ -1542,7 +1540,7 @@ async function deliverToIntegration(
     integrationConfigId: integration.id,
     integrationName: integration.name,
     eventType: evt.event_type,
-    eventId: evt.id || evt.eventId || null,
+    eventId: evt.eventId || evt.id || null,
     orgId,
     messageId: evt.eventId || evt.id || null,
     request: {
@@ -1551,6 +1549,7 @@ async function deliverToIntegration(
       headers: {},
       body: evt.payload,
     },
+    deliveryLeaseMs: Math.max(Number(config.worker?.inFlightRecoveryAfterMs) || 120_000, Number(integration.timeoutMs ?? config.worker?.timeoutMs ?? 10_000) + 30_000),
     // Retries must reuse the original execution log. Starting a fresh logger
     // here leaves the original RETRYING record eligible for another retry.
     executionLogId: existingLogId || null,
@@ -1561,6 +1560,7 @@ async function deliverToIntegration(
 
   // Start execution logging (non-blocking - failures won't stop delivery)
   // Skip creating parent log for multi-action integrations - each action will create its own log
+  try {
   await (!isMultiAction
     ? executionLogger.start().catch((err) => {
         log('warn', 'Failed to start execution logger', { error: err.message, traceId });
@@ -1595,7 +1595,7 @@ async function deliverToIntegration(
     id: logIdForUpdates,
     integrationConfigId: integration.id,
     integrationName: integration.name,
-    eventId: evt.id || null,
+    eventId: evt.id || evt.eventId || null,
     eventType: evt.event_type,
     originalPayload: evt.payload,
     httpMethod: integration.httpMethod || 'POST',
@@ -1630,7 +1630,9 @@ async function deliverToIntegration(
       attemptCount: circuitAttemptCount,
       requestPayload: evt.payload,
       errorMessage,
-      shouldRetry: circuitFinalStatus === 'RETRYING',
+      // Circuit-open retries are queued in failed_deliveries with nextRetryAt;
+      // keep them out of the execution-log retry worker to avoid two senders.
+      shouldRetry: false,
       targetUrl: integration.targetUrl || integration.actions?.[0]?.targetUrl,
       attemptDetails: buildAttemptDetails(
         null,
@@ -2000,10 +2002,13 @@ async function deliverToIntegration(
   let messageId = null;
   let timestamp = null;
   let signatureHeaders = null;
+  let acceptedResponseStatus = null;
   const isTest = isTestEvent(evt);
 
   try {
     const controller = new AbortController();
+    linkAbortSignal(controller, options.signal || evt.signal);
+    executionLogger.attachDeliveryAbortController?.(controller);
     const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const timer = setTimeout(() => controller.abort(), timeout);
 
@@ -2023,6 +2028,8 @@ async function deliverToIntegration(
     // DISTRIBUTED TRACING: Add correlation ID header
     headers['X-Correlation-ID'] = traceId;
     headers['X-Trace-ID'] = traceId;
+    setDeliveryIdempotencyKey(headers, evt, traceId);
+    setDemoRunKey(headers, integration, evt);
 
     // TOKEN QUERY PARAM: If auth config specifies tokenLocation=query, move token from header to URL
     const legacyAuthCfg = integration.outgoingAuthConfig || integration.authConfig;
@@ -2079,6 +2086,7 @@ async function deliverToIntegration(
       body: JSON.stringify(transformed),
       signal: controller.signal,
     }, evt.orgId || integration.orgId);
+    if (resp.status >= 200 && resp.status < 300) acceptedResponseStatus = resp.status;
     clearTimeout(timer);
     const responseTimeMs = Date.now() - start;
     const httpDuration = Date.now() - httpStart;
@@ -2107,15 +2115,12 @@ async function deliverToIntegration(
           eventType: evt.event_type,
         });
         if (isTransformationSkipped(transformedResponse)) {
-          statusOk = false;
           const skipReason = getTransformationSkipReason(transformedResponse);
-          const shouldRetryOnSkip = transformedResponse.details?.shouldRetry === true;
-          responseTransformSkip = { message: skipReason, shouldRetry: shouldRetryOnSkip };
-          log('warn', `${prefix}Response transformation signalled failure`, {
+          responseTransformSkip = { message: skipReason, shouldRetry: false };
+          log('warn', `${prefix}Response transformation reported a business condition after acceptance`, {
             correlationId: traceId,
             integrationId: integration.id,
             reason: skipReason,
-            shouldRetry: shouldRetryOnSkip,
           });
         }
       } catch (err) {
@@ -2135,13 +2140,8 @@ async function deliverToIntegration(
       });
     }
 
-    // after_response stages see every answer; a classifier can only turn an
-    // accepted send into a failure, and resend only under its explicit policy.
-    const verdict = await afterHttpResponse(stages, resp);
-    if (verdict.failed && statusOk) {
-      statusOk = false;
-      responseTransformSkip = { message: verdict.message, shouldRetry: verdict.retry };
-    }
+    // The request is accepted already; stage outcomes live in stageRecords.
+    await afterHttpResponse(stages, resp);
 
     // Log HTTP request step
     await executionLogger
@@ -2199,8 +2199,11 @@ async function deliverToIntegration(
 
     // Handle token expiration detected in 200 OK response body
     if (tokenExpiredInBody) {
-      shouldRetry = true;
-      errorMessage = `${prefix}Token expired (detected in response body)`;
+      // The receiver has already accepted this request with 2xx. Refreshing
+      // credentials is useful for the next event, but replaying this one can
+      // duplicate the accepted side effect.
+      shouldRetry = false;
+      errorMessage = null;
 
       // Clear cached token for OAuth2/Custom auth (async, don't wait)
       if (integration.outgoingAuthType === 'OAUTH2' || integration.outgoingAuthType === 'CUSTOM') {
@@ -2217,9 +2220,9 @@ async function deliverToIntegration(
         });
       }
     } else if (responseTransformSkip) {
-      // Response transformation returned skip() → business-level failure
-      shouldRetry = responseTransformSkip.shouldRetry;
-      errorMessage = `${prefix}${responseTransformSkip.message}`;
+      // A 2xx has already been accepted. Keep classifier output diagnostic only.
+      shouldRetry = false;
+      errorMessage = null;
     } else if (!statusOk) {
       if (resp.status >= 500) {
         shouldRetry = true; // Server errors - retry
@@ -2348,6 +2351,16 @@ async function deliverToIntegration(
       }
     }
   } catch (err) {
+    if (acceptedResponseStatus !== null) {
+      log('error', 'Post-accept processing failed; preserving accepted delivery outcome', {
+        integrationId: integration.id,
+        eventType: evt.event_type,
+        responseStatus: acceptedResponseStatus,
+        error: err.message,
+      });
+      await executionLogger.success({ response: { statusCode: acceptedResponseStatus } }).catch(() => {});
+      return buildResult('SUCCESS', logIdForUpdates);
+    }
     const catchErrorMessage = `${prefix}${err.message}`;
     log('error', catchErrorMessage, {
       integrationId: integration.id,
@@ -2385,6 +2398,7 @@ async function deliverToIntegration(
       ...baseLog,
       status: finalStatus,
       responseStatus: 500,
+      shouldRetry: finalStatus === 'RETRYING',
       responseTimeMs: Date.now() - start,
       attemptCount,
       requestPayload: transformed,
@@ -2421,6 +2435,9 @@ async function deliverToIntegration(
     }
 
     return buildResult(finalStatus, logId);
+  }
+  } finally {
+    await Promise.resolve(executionLogger.releaseDeliveryLease?.()).catch(() => {});
   }
 }
 

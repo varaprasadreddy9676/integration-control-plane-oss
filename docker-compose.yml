@@ -1,12 +1,28 @@
 services:
+  secrets-init:
+    image: alpine:3.21
+    restart: "no"
+    environment:
+      API_KEY: ${API_KEY:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      GATEWAY_SECRET_KEY: ${GATEWAY_SECRET_KEY:-}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      MONGODB_URI: ${MONGODB_URI:-}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-integration_gateway}
+      MONGODB_AUTH_REQUIRED: ${MONGODB_AUTH_REQUIRED:-}
+      MONGO_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-icpadmin}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-}
+    volumes:
+      - local_secrets:/run/icp-secrets
+      - ./scripts/docker-init-secrets.sh:/scripts/docker-init-secrets.sh:ro
+    command: ["/bin/sh", "/scripts/docker-init-secrets.sh"]
+
   # MongoDB - Primary database
   mongodb:
     image: mongo:9.0
     restart: unless-stopped
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    # Not published: the backend reaches MongoDB on the internal network, and
-    # this MongoDB runs without authentication. To inspect it, use
-    #   docker compose exec mongodb mongosh integration_gateway
+    # Not published: the backend reaches this single-node replica set on the
+    # internal network. Auth is opt-in through MONGODB_AUTH_REQUIRED=true.
     environment:
       MONGO_INITDB_DATABASE: integration_gateway
       # MongoDB 8.x/9.x refuse to start on Linux kernels 6.19.0-7.0.13
@@ -16,15 +32,21 @@ services:
     volumes:
       - mongodb_data:/data/db
       - mongodb_config:/data/configdb
+      - local_secrets:/run/icp-secrets
+      - ./scripts/docker-start-mongo.sh:/scripts/docker-start-mongo.sh:ro
+      - ./scripts/docker-mongo-healthcheck.sh:/scripts/docker-mongo-healthcheck.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/docker-start-mongo.sh"]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
     networks:
       - integration-gateway-network
     healthcheck:
-      test: >-
-        mongosh localhost:27017/integration_gateway --quiet --eval
-        'try { rs.status().ok } catch (error) { rs.initiate({_id:"rs0",members:[{_id:0,host:"mongodb:27017"}]}); }'
-      interval: 10s
+      test: ["CMD", "/bin/sh", "/scripts/docker-mongo-healthcheck.sh"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+      start_period: 10s
 
   # ClickHouse — optional analytics store for delivery logs (LOGS_STORE=clickhouse).
   # Off unless you ask for it: `docker compose --profile clickhouse up -d`.
@@ -33,12 +55,10 @@ services:
     image: clickhouse/clickhouse-server:24.10-alpine
     profiles: ['clickhouse']
     restart: unless-stopped
-    ports:
-      - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
     environment:
       CLICKHOUSE_DB: integration_gateway
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-integration_gateway}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Run ./scripts/init-env.sh to generate local secrets}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
     ulimits:
       nofile:
@@ -47,6 +67,12 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - clickhouse_logs:/var/log/clickhouse-server
+      - local_secrets:/run/icp-secrets:ro
+      - ./scripts/docker-start-clickhouse.sh:/scripts/docker-start-clickhouse.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/docker-start-clickhouse.sh"]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
     networks:
       - integration-gateway-network
     healthcheck:
@@ -66,19 +92,20 @@ services:
       - "${API_PORT:-3545}:3545"
     environment:
       NODE_ENV: production
+      DEMO_TARGET_ENABLED: ${DEMO_TARGET_ENABLED:-true}
       REALTIME_SSE: ${REALTIME_SSE:-true}
       REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}
       PORT: 3545
-      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/integration_gateway?replicaSet=rs0}
+      MONGODB_URI: ${MONGODB_URI:-}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-integration_gateway}
       # Secrets come from .env — run ./scripts/init-env.sh once to generate them.
       # A known default would let anyone forge sign-ins on an exposed install.
-      API_KEY: ${API_KEY:?Run ./scripts/init-env.sh first to create .env with secrets}
+      API_KEY: ${API_KEY:-}
       API_KEY_ORG_IDS: ${API_KEY_ORG_IDS:-}
-      JWT_SECRET: ${JWT_SECRET:?Run ./scripts/init-env.sh first to create .env with secrets}
+      JWT_SECRET: ${JWT_SECRET:-}
       # Keep it stable once set: credentials encrypted with one key cannot be
       # read with another.
-      GATEWAY_SECRET_KEY: ${GATEWAY_SECRET_KEY:?Run ./scripts/init-env.sh first to create .env with secrets}
+      GATEWAY_SECRET_KEY: ${GATEWAY_SECRET_KEY:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       API_RATE_LIMIT_ENABLED: ${API_RATE_LIMIT_ENABLED:-true}
       API_RATE_LIMIT_MAX_REQUESTS: ${API_RATE_LIMIT_MAX_REQUESTS:-100}
@@ -91,11 +118,16 @@ services:
       # Optional: Mount logs directory
       - backend_logs:/app/logs
       - stage_runner_socket:/run/stage-runner
+      - local_secrets:/run/icp-secrets:ro
+    entrypoint: ["dumb-init", "--", "sh", "scripts/docker-entrypoint.sh"]
+    command: ["node", "src/index.js"]
     networks:
       - integration-gateway-network
     depends_on:
       mongodb:
         condition: service_healthy
+      secrets-init:
+        condition: service_completed_successfully
       stage-runner:
         condition: service_started
     healthcheck:
@@ -130,6 +162,9 @@ services:
       STAGE_RUNNER_CLIENT_UID: 1001
     volumes:
       - stage_runner_socket:/run/stage-runner
+    depends_on:
+      mongodb:
+        condition: service_healthy
 
   # Frontend
   frontend:
@@ -158,6 +193,8 @@ services:
       start_period: 10s
 
 volumes:
+  local_secrets:
+    driver: local
   clickhouse_data:
   clickhouse_logs:
   mongodb_data:

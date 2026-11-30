@@ -90,6 +90,8 @@ function securityHeadersMiddleware(req, res, next) {
 const defaultConfig = {
   port: process.env.PORT || 4000,
   api: { basePrefix: process.env.API_PREFIX || '/api/v1' },
+  http: { jsonBodyLimitMb: 1 },
+  limits: { traceTruncationChars: 3000 },
   server: {
     trustProxy: process.env.TRUST_PROXY === undefined ? false : (Number.isInteger(Number(process.env.TRUST_PROXY)) ? Number(process.env.TRUST_PROXY) : parseBoolean(process.env.TRUST_PROXY, false)),
   },
@@ -125,6 +127,7 @@ const defaultConfig = {
     blockPrivateNetworks: parseBoolean(process.env.BLOCK_PRIVATE_NETWORKS, true),
     demoMode: parseBoolean(process.env.DEMO_MODE, false),
     allowNodeProcessJobs: parseBoolean(process.env.ALLOW_NODE_PROCESS_JOBS, false),
+    internalNetworkAllowlist: [],
     // No built-in default: without API_KEY there is no shared system key and
     // callers use personal API keys or a signed-in session instead.
     apiKey: process.env.API_KEY || null,
@@ -170,6 +173,7 @@ const defaultConfig = {
     retryIntervalMs: 60000, // Interval for retry processor (default: 60000ms = 1 minute)
     retryBatchSize: 3,
     maxRetryProcessingTimeMs: 120000,
+    inFlightRecoveryAfterMs: parsePositiveNumber(process.env.DELIVERY_IN_FLIGHT_RECOVERY_AFTER_MS, 120000),
   },
   scheduler: {
     enabled: true,
@@ -289,6 +293,8 @@ const merged = {
   ...defaultConfig,
   ...fileConfig,
   api: { ...defaultConfig.api, ...(fileConfig.api || {}) },
+  http: { ...defaultConfig.http, ...(fileConfig.http || {}) },
+  limits: { ...defaultConfig.limits, ...(fileConfig.limits || {}) },
   server: { ...defaultConfig.server, ...(fileConfig.server || {}) },
   db: { ...defaultConfig.db, ...(fileConfig.db || {}) },
   mongodb: {

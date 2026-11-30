@@ -12,7 +12,7 @@ const jobs = require('../../../src/stages/store/jobs');
 const store = require('../../../src/stages/store');
 const runners = require('../../../src/stages/runners');
 const { processJob } = require('../../../src/stages/job-worker');
-const { mapActionsToStages } = require('../../../src/stages/action-steps');
+const { mapActionsToStages, enqueueActionsAsSteps } = require('../../../src/stages/action-steps');
 const { ensureAllStageIndexes } = require('../../../src/stages/indexes');
 const { refreshScheduledProcessingHeartbeat, resetStuckProcessingIntegrations } = require('../../../src/data/scheduled-integrations');
 
@@ -27,6 +27,15 @@ describeMongo('steps v2 durable records (MongoDB)', () => {
     await jobs.createJob({ orgId: 1, deliveryId: 'd-v2', stageId: 'send1', trigger: 'accepted', integrationId: 'i-v2', definitionHash: 'h1', acceptedAt: firstRunAt, firstRunAt, lastRunBy: new Date(firstRunAt.getTime() + 3600000), input: { event: { x: 1 } }, chainStageIds: ['send1', 'send2'], chainStages: [{ id: 'send1' }, { id: 'send2' }] });
     const job = await db.collection('stage_jobs').findOne({ deliveryId: 'd-v2' });
     expect(job).toMatchObject({ chainStageIds: ['send1', 'send2'], chainIndex: 0, chainStages: [{ id: 'send1' }, { id: 'send2' }], chainOutputs: {} });
+  });
+
+  it('deduplicates a scheduled actions chain across a crash and scheduler retry', async () => {
+    const integration = { id: 'scheduled-chain-int', orgId: 1, actions: [{ name: 'First', targetUrl: 'https://first.example.test' }] };
+    const scheduled = { id: 'scheduled-occurrence-1', eventId: 'original-event-1', event_type: 'REPORT', payload: { report: 1 }, orgId: 1 };
+    const base = { integration, evt: scheduled, traceId: 'scheduled-trace', triggerType: 'SCHEDULED' };
+    await enqueueActionsAsSteps({ ...base, executionLogger: { executionLogId: 'log-attempt-1' } });
+    await enqueueActionsAsSteps({ ...base, executionLogger: { executionLogId: 'log-attempt-2' } });
+    expect(await db.collection('stage_jobs').countDocuments({ logicalDeliveryKey: 'scheduled:scheduled-occurrence-1' })).toBe(1);
   });
 
   it('resumes a mapped action chain at the next send after the first worker stops', async () => {

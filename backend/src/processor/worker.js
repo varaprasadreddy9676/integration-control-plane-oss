@@ -25,6 +25,7 @@ const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 // Re-export for backward compatibility
 const { startPendingDeliveriesWorker } = require('./pending-deliveries-worker');
 const { replayEvent } = require('./retry-handler');
+const { recoverStaleInFlightDeliveries } = require('./delivery-inflight-recovery');
 
 function startDeliveryWorker() {
   const enabled = config.worker?.enabled ?? true;
@@ -58,6 +59,15 @@ function startDeliveryWorker() {
     retryRunning = true;
     try {
       markWorkerRunStart('deliveryWorker');
+      try {
+        const db = await mongodb.getDbSafe();
+        const recovery = await recoverStaleInFlightDeliveries(db, {
+          staleAfterMs: config.worker?.inFlightRecoveryAfterMs || 120_000,
+        });
+        if (recovery.recovered > 0) log('warn', 'Recovered stale outbound deliveries for retry', recovery);
+      } catch (recoveryError) {
+        log('error', 'Stale delivery recovery scan failed; continuing retry processing', { error: recoveryError.message });
+      }
       const retryCount = await processRetries(0, dbTimeout);
       markWorkerRunSuccess('deliveryWorker', { meta: { lastRetryBatchCount: retryCount } });
       if (retryCount > 0) log('info', 'Processed retry attempts', { retryCount });

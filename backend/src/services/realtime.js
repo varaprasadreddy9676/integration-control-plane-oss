@@ -3,13 +3,23 @@
 const { createRealtimeHub } = require('./realtime-hub');
 const auth = require('../middleware/auth');
 
-const enabled = process.env.REALTIME_SSE === 'true' || process.env.REALTIME_SSE === '1';
+let enabled = process.env.REALTIME_SSE === 'true' || process.env.REALTIME_SSE === '1';
 const hub = createRealtimeHub({
   ticketTtlMs: Number(process.env.REALTIME_TICKET_TTL_MS) || 30_000,
   coalesceMs: 1_000,
   maxConnections: Number(process.env.REALTIME_MAX_CONNECTIONS) || 1_000,
   maxConnectionsPerOrg: Number(process.env.REALTIME_MAX_CONNECTIONS_PER_ORG) || 100,
 });
+function configureInstanceSettings(settings = {}) {
+  enabled = settings.realtimeEnabled === true;
+  hub.setLimits({ maxConnections: settings.realtimeMaxConnections, maxConnectionsPerOrg: settings.realtimeMaxConnectionsPerOrg });
+  const publisher = require('./realtime-change-publisher').realtimeChangePublisher;
+  if (enabled) publisher.start()?.catch((error) => require('../logger').log('warn', 'Realtime change publisher failed to start', { error: error.message }));
+  else {
+    hub.closeAll();
+    void publisher.stop();
+  }
+}
 let streamReady = false;
 
 function setStreamReady(value) {
@@ -90,4 +100,4 @@ function createRealtimeRouter({ authMiddleware = auth } = {}) {
   return router;
 }
 
-module.exports = { enabled, hub, setStreamReady, createRealtimeRouter, requestOrgId };
+module.exports = { get enabled() { return enabled; }, hub, setStreamReady, configureInstanceSettings, createRealtimeRouter, requestOrgId };

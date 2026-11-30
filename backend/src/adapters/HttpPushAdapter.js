@@ -19,7 +19,9 @@ const DEFAULT_BATCH_SIZE = 10;
 const DEFAULT_MAX_ATTEMPTS = 5;
 // A two-minute claim lease bounds crash recovery while allowing normal handlers
 // time to finish. Completed deliveries are checked by eventId before replay.
-const DEFAULT_STALE_AFTER_MS = 2 * 60 * 1000;
+// Keep queue claims alive beyond the base execution-log lease. Heartbeats
+// renew this independently while a handler is active.
+const DEFAULT_STALE_AFTER_MS = 5 * 60 * 1000;
 const DEFAULT_RECOVERY_INTERVAL_MS = 30 * 1000;
 const DEFAULT_SAFETY_POLL_INTERVAL_MS = 30 * 1000;
 const DEFAULT_RETRY_DELAY_MS = 60 * 1000;
@@ -177,6 +179,10 @@ class HttpPushAdapter extends EventSourceAdapter {
       this.processedCount += 1;
       return;
     }
+    if (event.eventId && await this.executionLogs.hasActiveExecutionLeaseForEvent?.(event.eventId)) {
+      await this.queueData.requeuePendingEvent(event._id, DEFAULT_RETRY_DELAY_MS, 'Matching delivery still holds a live execution lease');
+      return;
+    }
     let settled = false;
     const ctx = {
       ack: async () => {
@@ -191,10 +197,20 @@ class HttpPushAdapter extends EventSourceAdapter {
         settled = true;
       },
     };
-    const normalizedEvent = { ...event, id: event._id, orgId: event.orgId || this.orgId };
+    // The queue document id is an implementation detail. Keep the accepted
+    // event identity stable for execution-log dedupe and Idempotency-Key.
+    const claimAbortController = new AbortController();
+    const normalizedEvent = { ...event, id: event.eventId || event._id, orgId: event.orgId || this.orgId, signal: claimAbortController.signal };
     const claimHeartbeat = timers.setInterval(() => {
       this.queueData.renewPendingEventClaim(event._id)
-        .catch((error) => logError(error, { scope: `HttpPushAdapter[${this.orgId}].claimHeartbeat` }));
+        .then((result) => {
+          if (result?.matchedCount === 0 && !claimAbortController.signal.aborted) claimAbortController.abort();
+        })
+        .catch((error) => {
+          if (!claimAbortController.signal.aborted) claimAbortController.abort();
+          timers.clearInterval(claimHeartbeat);
+          logError(error, { scope: `HttpPushAdapter[${this.orgId}].claimHeartbeat` });
+        })
     }, this.claimHeartbeatMs);
     if (claimHeartbeat.unref) claimHeartbeat.unref();
 

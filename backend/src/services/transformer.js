@@ -1,11 +1,12 @@
 const { log } = require('../logger');
+const config = require('../config');
 const { applyLookups, resolveLookup } = require('./lookup-service');
 const { getGlobalUtilities } = require('./script-utilities');
 const { maskLogSecrets } = require('../utils/integration-secrets');
 
 const MAX_DEPTH = 50;
 
-function truncateForTrace(data, maxLen = 3000) {
+function truncateForTrace(data, maxLen = config.limits?.traceTruncationChars || 3000) {
   if (data === null || data === undefined) return null;
   const str = typeof data === 'string' ? data : JSON.stringify(data);
   return str.length > maxLen ? str.slice(0, maxLen) + '…[truncated]' : str;

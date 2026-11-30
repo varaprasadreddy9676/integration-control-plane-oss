@@ -142,6 +142,8 @@ function mapIntegrationFromMongo(doc) {
     customHeaders: doc.customHeaders || null,
     // Provider tag — human-readable label e.g. "QikChat WhatsApp", "ClevrTap", "Custom"
     provider: doc.provider || null,
+    galleryExampleId: doc.galleryExampleId || null,
+    galleryExampleConfig: doc.galleryExampleConfig || null,
     versionMode: ['pinned', 'latest'].includes(doc.versionMode) ? doc.versionMode : null,
     holdPaused: doc.holdPaused === true,
     // Legacy documents can contain malformed timestamps. A bad historical
@@ -228,6 +230,9 @@ function mapLogFromMongo(doc) {
     integrationConfigId: (doc.integrationConfigId || doc.integrationConfigId)?.toString() || null,
     integrationName: doc.integrationName || doc.integrationName || null,
     eventType: doc.eventType,
+    eventId: doc.eventId || doc.messageId || null,
+    orgId: doc.orgId,
+    orgUnitRid: doc.orgUnitRid || null,
     integrationType: doc.integrationType || doc.eventType,
     direction: doc.direction || 'OUTBOUND',
     triggerType: doc.triggerType || 'EVENT',
@@ -240,6 +245,8 @@ function mapLogFromMongo(doc) {
     responseStatus,
     responseTimeMs: doc.responseTimeMs,
     attemptCount: doc.attemptCount,
+    lastAttemptAt: doc.lastAttemptAt?.toISOString?.() || doc.lastAttemptAt || null,
+    updatedAt: doc.updatedAt?.toISOString?.() || doc.updatedAt || null,
     createdAt: createdAt?.toISOString?.(),
     deliveredAt: deliveredAt?.toISOString?.(),
     finishedAt: finishedAt?.toISOString?.(),

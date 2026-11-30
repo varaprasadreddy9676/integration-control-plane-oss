@@ -1,0 +1,33 @@
+.setup-root {
+  min-height: 100vh;
+  display: grid;
+  align-items: center;
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+}
+
+.setup-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--color-background-body);
+}
+
+.setup-code-panel {
+  padding: var(--spacing-4);
+  border: var(--border-subtle);
+  border-radius: var(--radius-container);
+  background: var(--color-background-surface);
+  overflow-wrap: anywhere;
+}
+
+.setup-code-panel pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: var(--spacing-3);
+  border-radius: var(--radius-inner);
+  background: var(--color-background-muted);
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -18,8 +18,8 @@ function createRealtimeHub(options = {}) {
   const ticketTtlMs = positiveInteger(options.ticketTtlMs, DEFAULT_TICKET_TTL_MS);
   const coalesceMs = positiveInteger(options.coalesceMs, DEFAULT_COALESCE_MS);
   const replayLimit = positiveInteger(options.replayLimit, DEFAULT_REPLAY_LIMIT);
-  const maxConnections = positiveInteger(options.maxConnections, DEFAULT_MAX_CONNECTIONS);
-  const maxConnectionsPerOrg = positiveInteger(options.maxConnectionsPerOrg, DEFAULT_MAX_CONNECTIONS_PER_ORG);
+  let maxConnections = positiveInteger(options.maxConnections, DEFAULT_MAX_CONNECTIONS);
+  let maxConnectionsPerOrg = positiveInteger(options.maxConnectionsPerOrg, DEFAULT_MAX_CONNECTIONS_PER_ORG);
   const tickets = new Map();
   const replay = [];
   const connections = new Set();
@@ -133,7 +133,13 @@ function createRealtimeHub(options = {}) {
     tickets.clear();
   }
 
-  return { issueTicket, consumeTicket, publish, openConnection, closeAll };
+  function setLimits(limits = {}) {
+    maxConnections = positiveInteger(limits.maxConnections, maxConnections);
+    maxConnectionsPerOrg = positiveInteger(limits.maxConnectionsPerOrg, maxConnectionsPerOrg);
+    if (connections.size > maxConnections || [...connectionsByOrg.values()].some((count) => count > maxConnectionsPerOrg)) closeAll();
+  }
+
+  return { issueTicket, consumeTicket, publish, openConnection, closeAll, setLimits };
 }
 
 module.exports = { createRealtimeHub };

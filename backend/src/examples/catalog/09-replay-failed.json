@@ -1,0 +1,33 @@
+{
+  "id": "replay-failed-delivery",
+  "order": 9,
+  "title": "Replay a failed delivery",
+  "goal": "Review a failed attempt and replay the same sample event.",
+  "audience": "People recovering failed deliveries.",
+  "tags": [
+    "replay",
+    "recovery",
+    "outbound"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.replay",
+    "payload": {
+      "invoiceId": "inv-334",
+      "state": "ready",
+      "testMode": true
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "flaky?fail=1",
+    "retryCount": 0,
+    "replayable": true
+  },
+  "expectedOutcome": "The demo target fails the first call and succeeds when the delivery is replayed.",
+  "whatToLookAt": [
+    "Original failure",
+    "Replay attempt",
+    "Linked delivery trace"
+  ],
+  "scenarioSpec": "flaky-500-then-200"
+}

@@ -1,0 +1,38 @@
+{
+  "id": "inbound-webhook-forward",
+  "order": 7,
+  "title": "Receive, validate and forward",
+  "goal": "Inspect an inbound webhook contract and its validated sample event.",
+  "audience": "People receiving events from a partner.",
+  "tags": [
+    "inbound",
+    "validation",
+    "webhook"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.inbound",
+    "payload": {
+      "eventId": "evt-9001",
+      "kind": "payment.settled",
+      "amount": 24.99
+    }
+  },
+  "integration": {
+    "direction": "INBOUND",
+    "httpMethod": "POST",
+    "endpoint": "echo",
+    "requiredFields": [
+      "eventId",
+      "kind",
+      "amount"
+    ],
+    "forwarding": true
+  },
+  "expectedOutcome": "The example copy documents the inbound fields and forwards the valid sample to the demo receiver.",
+  "whatToLookAt": [
+    "Required fields",
+    "Inbound payload",
+    "Forwarded request"
+  ],
+  "scenarioSpec": "inbound-public-none"
+}

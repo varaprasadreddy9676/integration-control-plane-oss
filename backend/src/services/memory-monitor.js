@@ -6,6 +6,7 @@
 
 const v8 = require('v8');
 const { log, logError } = require('../logger');
+const monitors = new Set();
 
 class MemoryMonitor {
   constructor(options = {}) {
@@ -19,6 +20,7 @@ class MemoryMonitor {
     this.warningThresholdMB = Math.round(this.heapThresholdMB * 0.9); // Warning at 90% of threshold
     this.intervalHandle = null;
     this.lastGCStats = null;
+    monitors.add(this);
   }
 
   /**
@@ -48,6 +50,13 @@ class MemoryMonitor {
       this.intervalHandle = null;
       log('info', 'Memory monitor stopped');
     }
+    monitors.delete(this);
+  }
+
+  setHeapThresholdMB(value) {
+    const heapStats = v8.getHeapStatistics();
+    this.heapThresholdMB = Number(value) > 0 ? Number(value) : Math.round((heapStats.heap_size_limit / 1024 / 1024) * 0.85);
+    this.warningThresholdMB = Math.round(this.heapThresholdMB * 0.9);
   }
 
   /**
@@ -228,5 +237,7 @@ class MemoryMonitor {
     }
   }
 }
+
+MemoryMonitor.updateHeapThreshold = (value) => monitors.forEach((monitor) => monitor.setHeapThresholdMB(value));
 
 module.exports = { MemoryMonitor };

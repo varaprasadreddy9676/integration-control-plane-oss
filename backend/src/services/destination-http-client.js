@@ -26,12 +26,14 @@ async function getOrgDestinationPolicy(orgId) {
     { orgId: Number(orgId) },
     { projection: { internalNetworkAllowlist: 1, _id: 0 } }
   );
-  return { allowHosts: normalizeAllowlist(org && org.internalNetworkAllowlist) };
+  const globalAllowlist = normalizeAllowlist(require('../config').security?.internalNetworkAllowlist || []);
+  return { allowHosts: [...new Set([...globalAllowlist, ...normalizeAllowlist(org && org.internalNetworkAllowlist)])] };
 }
 
 async function requestForOrg(options, orgId) {
   const orgPolicy = await getOrgDestinationPolicy(orgId);
-  return request({ ...options, policy: { ...orgPolicy, ...(options.policy || {}) } });
+  const extraPolicy = options.policy || {};
+  return request({ ...options, policy: { ...orgPolicy, ...extraPolicy, allowHosts: [...new Set([...orgPolicy.allowHosts, ...normalizeAllowlist(extraPolicy.allowHosts)])] } });
 }
 
 function parseBody(body, headers, responseType) {
@@ -55,6 +57,14 @@ async function requestAxiosForOrg(options, orgId) {
     if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
   }
   const wantsBinary = options.responseType === 'arraybuffer' || options.responseType === 'stream';
+  const demo = await require('../examples/demo-target').handleDemoRequest({ url: url.href, body, headers, method: options.method || 'GET' });
+  if (demo) {
+    return {
+      status: demo.status,
+      data: parseBody(demo.body, demo.headers, options.responseType),
+      headers: demo.headers,
+    };
+  }
   const response = await requestForOrg({
     method: options.method || 'GET', url: url.href, headers, body,
     timeoutMs: options.timeout ?? options.timeoutMs,
@@ -72,6 +82,19 @@ async function requestAxiosForOrg(options, orgId) {
 }
 
 async function requestFetchForOrg(url, options = {}, orgId) {
+  // This reserved host is never resolved or connected to. Demo requests are
+  // dispatched to the exact in-process handler, which accepts only fixed paths.
+  const demo = await require('../examples/demo-target').handleDemoRequest({
+    url,
+    body: options.body,
+    headers: options.headers || {},
+    method: options.method || 'GET',
+  });
+  if (demo) {
+    const headers = { get: (name) => demo.headers[String(name).toLowerCase()] || null };
+    const text = async () => demo.body;
+    return { ok: demo.status >= 200 && demo.status < 300, status: demo.status, headers, text, json: async () => JSON.parse(demo.body), arrayBuffer: async () => Buffer.from(demo.body), clone() { return { text }; } };
+  }
   const response = await requestForOrg({
     method: options.method || 'GET', url, headers: options.headers || {}, body: options.body,
     timeoutMs: options.timeoutMs, maxResponseBytes: options.maxResponseBytes,

@@ -598,6 +598,7 @@ async function retryOutboundIntegration(dlqEntry, integration) {
     headers['Content-Type'] = 'application/json';
     headers['X-Trace-ID'] = dlqEntry.traceId;
     headers['X-DLQ-Retry'] = 'true';
+    headers['Idempotency-Key'] = String(dlqEntry.messageId || dlqEntry.dlqId);
 
     // Make HTTP request with timeout
     const controller = new AbortController();

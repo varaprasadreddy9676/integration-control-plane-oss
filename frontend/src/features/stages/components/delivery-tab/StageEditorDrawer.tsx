@@ -318,7 +318,7 @@ export const StageEditor = ({
               <Radio value="gate">
                 {draft.hook === 'before_send'
                   ? 'Decide: it can skip or fail the delivery'
-                  : 'Decide: it can turn an accepted send into a failure'}
+                  : 'Record a result after the target responds; it cannot undo an accepted send'}
               </Radio>
               <Radio value="observe">Only record what it finds</Radio>
             </Space>

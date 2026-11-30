@@ -106,10 +106,17 @@ export function useRealtimeInvalidation() {
   }, [isAuthenticated, token, orgId, queryClient]);
 }
 
-/** Keep the established polling cadence until SSE has opened successfully. */
-export function useRealtimeInterval<T>(fallback: T): T | false {
+const SAFETY_POLL_MS = 300_000;
+
+/**
+ * Keep the established polling cadence until SSE has opened successfully. While
+ * the stream is healthy, polling drops to a slow safety pass so a silently
+ * stalled stream cannot leave a view stale. A disabled poll stays disabled.
+ */
+export function useRealtimeInterval<T>(fallback: T): T | number {
   const isConnected = useSyncExternalStore(subscribe, getSnapshot, () => false);
-  return isConnected ? false : fallback;
+  if (!isConnected) return fallback;
+  return fallback === false || fallback === 0 || fallback === undefined || fallback === null ? false as unknown as T : SAFETY_POLL_MS;
 }
 
 export function useRealtimeIsConnected() {

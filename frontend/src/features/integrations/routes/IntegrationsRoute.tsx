@@ -590,6 +590,9 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                 <Button icon={<GatewayIcon name="AppstoreOutlined" />} onClick={() => navigate('/templates')}>
                   Browse Templates
                 </Button>
+                <Button icon={<GatewayIcon name="ExperimentOutlined" />} onClick={() => navigate('/examples')}>
+                  Start from an Example
+                </Button>
               </Space>
             ) : undefined
           }

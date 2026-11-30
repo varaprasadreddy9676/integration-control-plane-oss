@@ -298,21 +298,22 @@ describe('delivery popup', () => {
     expect(screen.getByText('Read')).toBeInTheDocument();
     expect(screen.getByText('Accepted')).toBeInTheDocument();
     expect(screen.queryByText('Ok')).not.toBeInTheDocument();
-    expect(screen.getByTitle('Gate: Ok')).toBeInTheDocument();
+    expect(screen.getByText('+1')).toBeInTheDocument();
   });
 
-  it('shows the latest stage statuses on a delivery row', () => {
+  it('shows stage failures on a successful delivery row', () => {
     render(
       <ThemeProvider>
         <StageSummaryTags
           summary={{
             check: { status: 'DELIVERED', done: false, name: 'Ask the provider' },
-            quiet: { outcome: 'error' },
+            quiet: { outcome: 'error', name: 'Reply check', hook: 'after_response' },
           }}
         />
       </ThemeProvider>
     );
-    expect(screen.getByTitle('Ask the provider: Delivered')).toBeInTheDocument();
+    expect(screen.getByText('Delivered')).toBeInTheDocument();
+    expect(screen.getByText('Error')).toBeInTheDocument();
   });
 });
 

@@ -176,6 +176,12 @@ async function ensureIndexes(db) {
 }
 
 async function rateLimit(req, res, next) {
+  try {
+    const instanceSettings = require('../services/instance-settings');
+    await instanceSettings.getEffectiveValues(await getDbSafe());
+  } catch (_error) {
+    // Settings reads must not make the existing limiter unavailable.
+  }
   const settings = getRateLimitSettings();
   if (!settings.enabled) {
     return next();

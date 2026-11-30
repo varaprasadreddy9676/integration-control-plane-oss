@@ -1,0 +1,33 @@
+{
+  "id": "simple-webhook",
+  "order": 1,
+  "title": "Simple webhook",
+  "goal": "Send an event to a webhook and inspect the delivery trace.",
+  "audience": "People sending their first event.",
+  "tags": [
+    "outbound",
+    "webhook",
+    "starter"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.simple",
+    "payload": {
+      "orderId": "ord-1042",
+      "status": "placed",
+      "total": 48.5
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "echo",
+    "transformationMode": "NONE",
+    "retryCount": 0
+  },
+  "expectedOutcome": "The echo target returns the same order event with HTTP 200.",
+  "whatToLookAt": [
+    "Request body",
+    "HTTP response",
+    "Delivery trace steps"
+  ],
+  "scenarioSpec": "status-200"
+}

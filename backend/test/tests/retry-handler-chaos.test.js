@@ -26,7 +26,8 @@ beforeEach(() => {
 test('allows the retry count configured by delivery-engine total-attempt semantics', async () => {
   data.getFailedLogsForRetry.mockResolvedValue([{
     id: 'log-1', integrationConfigId: 'integration-1', orgId: 11,
-    attemptCount: 1, eventType: 'ORDER_PLACED', requestPayload: { id: 1 }, lastAttemptAt: new Date(0),
+    // Retry claim has already persisted attempt 2 before dispatch.
+    attemptCount: 2, eventType: 'ORDER_PLACED', requestPayload: { id: 1 }, lastAttemptAt: new Date(0),
   }]);
   await expect(processRetries()).resolves.toBe(1);
   expect(deliverToIntegration).toHaveBeenCalledTimes(1);
@@ -46,7 +47,8 @@ test('abandons a retry whose stored payload contains redaction markers without s
 test('creates a DLQ entry when a retry is abandoned after the allowed attempts', async () => {
   data.getFailedLogsForRetry.mockResolvedValue([{
     id: 'log-2', integrationConfigId: 'integration-1', orgId: 11,
-    attemptCount: 2, eventType: 'ORDER_PLACED', requestPayload: { id: 2 }, lastAttemptAt: new Date(0),
+    // Attempt 3 was claimed after the configured one retry was already spent.
+    attemptCount: 3, eventType: 'ORDER_PLACED', requestPayload: { id: 2 }, lastAttemptAt: new Date(0),
   }]);
   await processRetries();
   expect(data.markLogAsAbandoned).toHaveBeenCalledWith('log-2', 'Max attempts (1) exceeded');

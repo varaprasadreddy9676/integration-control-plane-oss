@@ -5,6 +5,8 @@ jest.mock('../../src/data/execution-logs', () => ({
   updateExecutionLog: jest.fn(),
   updateRunningExecutionLogMetadata: jest.fn(),
   addExecutionStep: jest.fn(),
+  renewDeliveryLease: jest.fn(),
+  releaseDeliveryLease: jest.fn(),
 }));
 
 jest.mock('../../src/data/dlq', () => ({
@@ -28,6 +30,38 @@ describe('ExecutionLogger', () => {
     });
     executionLogsData.updateExecutionLog.mockResolvedValue(undefined);
     executionLogsData.addExecutionStep.mockResolvedValue(undefined);
+    executionLogsData.renewDeliveryLease.mockResolvedValue(true);
+    executionLogsData.releaseDeliveryLease.mockResolvedValue(undefined);
+  });
+
+  it('aborts its in-flight request and stops renewing after losing the lease', async () => {
+    jest.useFakeTimers();
+    executionLogsData.renewDeliveryLease.mockResolvedValue(false);
+    const logger = createExecutionLogger({ direction: 'OUTBOUND', orgId: 812 });
+    const controller = new AbortController();
+    await logger.start();
+    logger.attachDeliveryAbortController(controller);
+
+    await jest.advanceTimersByTimeAsync(40_000);
+
+    expect(controller.signal.aborted).toBe(true);
+    await logger.releaseDeliveryLease();
+    jest.useRealTimers();
+  });
+
+  it('aborts its in-flight request and stops renewing when lease renewal errors', async () => {
+    jest.useFakeTimers();
+    executionLogsData.renewDeliveryLease.mockRejectedValue(new Error('temporary Mongo failure'));
+    const logger = createExecutionLogger({ direction: 'OUTBOUND', orgId: 812 });
+    const controller = new AbortController();
+    await logger.start();
+    logger.attachDeliveryAbortController(controller);
+
+    await jest.advanceTimersByTimeAsync(40_000);
+
+    expect(controller.signal.aborted).toBe(true);
+    await logger.releaseDeliveryLease();
+    jest.useRealTimers();
   });
 
   it('updates the created execution log by stable document id', async () => {

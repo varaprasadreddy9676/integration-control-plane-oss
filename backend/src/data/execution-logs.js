@@ -241,6 +241,11 @@ async function createExecutionLog(logData) {
     // Status tracking
     status: normalizeStatus(logData.status),
 
+    // A bounded owner lease lets the delivery worker distinguish a live send
+    // from a process that died after opening its trace.
+    ...(logData.deliveryLeaseOwner ? { deliveryLeaseOwner: logData.deliveryLeaseOwner } : {}),
+    ...(logData.deliveryLeaseUntil ? { deliveryLeaseUntil: logData.deliveryLeaseUntil } : {}),
+
     // Retry management
     attemptCount: logData.attemptCount || 1,
     shouldRetry: logData.shouldRetry || false,
@@ -300,7 +305,7 @@ async function createExecutionLog(logData) {
     updatedAt: now,
   };
 
-  const result = await db.collection('execution_logs').insertOne(boundStoredDocument(executionLog));
+  const result = await db.collection('execution_logs').insertOne(boundStoredDocument(executionLog), { writeConcern: { w: 'majority' } });
 
   return {
     traceId,
@@ -338,7 +343,26 @@ async function updateExecutionLog(logRef, updates, { integrationConfigId = null 
     }
   }
 
-  await db.collection('execution_logs').updateOne(selector, { $set: updateDoc });
+  await db.collection('execution_logs').updateOne(selector, { $set: updateDoc }, { writeConcern: { w: 'majority' } });
+}
+
+async function renewDeliveryLease(logRef, owner, leaseUntil) {
+  const db = await getDbSafe();
+  const result = await db.collection('execution_logs').updateOne(
+    { ...buildExecutionLogSelector(logRef), status: { $in: ['PENDING', 'PROCESSING'] }, deliveryLeaseOwner: owner },
+    { $set: { deliveryLeaseUntil: leaseUntil, updatedAt: new Date() } },
+    { writeConcern: { w: 'majority' } }
+  );
+  return result.matchedCount === 1;
+}
+
+async function releaseDeliveryLease(logRef, owner) {
+  const db = await getDbSafe();
+  await db.collection('execution_logs').updateOne(
+    { ...buildExecutionLogSelector(logRef), ...(owner ? { deliveryLeaseOwner: owner } : {}) },
+    { $unset: { deliveryLeaseOwner: '', deliveryLeaseUntil: '' }, $set: { updatedAt: new Date() } },
+    { writeConcern: { w: 'majority' } }
+  );
 }
 
 /**
@@ -988,9 +1012,21 @@ async function hasSuccessfulExecutionForEvent(eventId) {
   return Boolean(await db.collection('execution_logs').findOne({ eventId, status: 'SUCCESS' }, { projection: { _id: 1 } }));
 }
 
+async function hasActiveExecutionLeaseForEvent(eventId) {
+  if (!eventId) return false;
+  const db = await getDbSafe();
+  return Boolean(await db.collection('execution_logs').findOne({
+    eventId,
+    status: { $in: ['PENDING', 'PROCESSING'] },
+    deliveryLeaseUntil: { $gt: new Date() },
+  }, { projection: { _id: 1 } }));
+}
+
 module.exports = {
   createExecutionLog,
   updateExecutionLog,
+  renewDeliveryLease,
+  releaseDeliveryLease,
   updateRunningExecutionLogMetadata,
   addExecutionStep,
   getExecutionLog,
@@ -1005,4 +1041,5 @@ module.exports = {
   streamExecutionLogsForExport,
   deleteOldExecutionLogs,
   hasSuccessfulExecutionForEvent,
+  hasActiveExecutionLeaseForEvent,
 };

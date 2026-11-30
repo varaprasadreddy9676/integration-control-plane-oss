@@ -4,57 +4,143 @@ const mongodb = require('../mongodb');
 const { useMongo, fallbackDisabledError } = require('./helpers');
 const { applyCursorHint } = require('../utils/index-hints');
 const { parsePositiveInt } = require('../utils/org-context');
+const { uuidv4 } = require('../utils/runtime');
+const config = require('../config');
+
+function fairRetryOrder(logs) {
+  const queues = new Map();
+  for (const logDoc of logs) {
+    const tenant = String(logDoc.orgId ?? logDoc.orgUnitRid ?? logDoc.integrationConfigId ?? logDoc._id);
+    if (!queues.has(tenant)) queues.set(tenant, []);
+    queues.get(tenant).push(logDoc);
+  }
+  const ordered = [];
+  let remaining = true;
+  while (remaining) {
+    remaining = false;
+    for (const queue of queues.values()) {
+      const candidate = queue.shift();
+      if (candidate) {
+        ordered.push(candidate);
+        remaining = true;
+      }
+    }
+  }
+  return ordered;
+}
 
 // New functions for retry logic
 async function getFailedLogsForRetry(batchSize = 3) {
   try {
     if (useMongo()) {
       const db = await mongodb.getDbSafe();
-      const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
-
-      // Simple indexed query: status + recency. The $or on lastAttemptAt/$exists
-      // caused COLLSCAN on 22GB collection; covering updatedAt as fallback is enough.
+      const now = new Date();
+      const leaseMs = Number(config.worker?.inFlightRecoveryAfterMs) || 120_000;
       const logs = await applyCursorHint(
         db.collection('execution_logs').find({
-          status: 'RETRYING',
+          status: { $in: ['RETRYING', 'FAILED'] },
+          shouldRetry: true,
           triggerType: { $nin: ['SCHEDULE', 'SCHEDULED'] },
-          updatedAt: { $gt: fourHoursAgo },
         }),
-        'retry_query_idx'
+        'retry_claim_scan_idx'
       )
-        .sort({ lastAttemptAt: -1 })
-        .limit(batchSize)
+        .sort({ lastAttemptAt: 1, _id: 1 })
+        .limit(Math.min(1000, Math.max(batchSize * 4, batchSize * 16)))
         .toArray();
 
       if (logs.length === 0) return [];
+      const fairLogs = fairRetryOrder(logs);
 
       // Batch-fetch all required integrations in a single query — avoids N+1
       const { mapLogFromMongo } = require('./helpers');
-      const integrationIds = [
-        ...new Set(logs.map((l) => l.integrationConfigId || l.integrationConfigId).filter(Boolean)),
-      ];
+      const integrationIds = [...new Set(logs.map((l) => l.integrationConfigId).filter(Boolean))];
       const integrationDocs = await db
         .collection('integration_configs')
         .find(
-          { _id: { $in: integrationIds.map((id) => mongodb.toObjectId(id)) } },
-          { projection: { _id: 1, retryCount: 1 } }
+          { _id: { $in: integrationIds.map((id) => mongodb.toObjectId(id) || id) } },
+          { projection: { _id: 1, retryCount: 1, timeoutMs: 1 } }
         )
         .toArray();
       const integrationMap = new Map(integrationDocs.map((doc) => [doc._id.toString(), doc]));
-
-      return logs
-        .filter((logDoc) => {
-          const integrationId = String(logDoc.integrationConfigId || logDoc.integrationConfigId || '');
-          const integration = integrationMap.get(integrationId);
-          return integration && logDoc.attemptCount <= integration.retryCount;
-        })
-        .map(mapLogFromMongo);
+      const claimed = [];
+      for (const logDoc of fairLogs) {
+        if (claimed.length >= batchSize) break;
+        const priorAttemptCount = Number(logDoc.attemptCount) || 0;
+        const delaySeconds = Math.min(10 * 2 ** Math.max(0, priorAttemptCount - 1), 240);
+        const lastAttempt = logDoc.lastAttemptAt || logDoc.updatedAt || logDoc.createdAt;
+        if (lastAttempt && Date.now() < new Date(lastAttempt).getTime() + delaySeconds * 1000) continue;
+        const owner = `${process.pid}:${uuidv4()}`;
+        const integration = integrationMap.get(String(logDoc.integrationConfigId || ''));
+        const attemptCount = priorAttemptCount;
+        const deliveryLeaseMs = Math.max(leaseMs, (Number(integration?.timeoutMs) || 0) + 30_000);
+        // Claim and charge the attempt in one conditional write before any network call.
+        const result = await db.collection('execution_logs').updateOne({
+          _id: logDoc._id,
+          status: logDoc.status,
+          shouldRetry: true,
+          attemptCount: logDoc.attemptCount,
+        }, {
+          $set: {
+            status: 'PROCESSING',
+            shouldRetry: false,
+            attemptCount: attemptCount + 1,
+            lastAttemptAt: now,
+            deliveryLeaseOwner: owner,
+            deliveryLeaseUntil: new Date(now.getTime() + deliveryLeaseMs),
+            updatedAt: now,
+          },
+        }, { writeConcern: { w: 'majority' } });
+        if (result.matchedCount !== 1) continue;
+        claimed.push({ ...mapLogFromMongo({ ...logDoc, status: 'PROCESSING', attemptCount: attemptCount + 1, lastAttemptAt: now }), deliveryLeaseOwner: owner, deliveryLeaseMs });
+      }
+      return claimed;
     }
     return fallbackDisabledError('getFailedLogsForRetry:fallback');
   } catch (err) {
     logError(err, { scope: 'getFailedLogsForRetry' });
     throw err;
   }
+}
+
+async function renewRetryLease(logId, owner, leaseMs = 120_000) {
+  const db = await mongodb.getDbSafe();
+  const result = await db.collection('execution_logs').updateOne({
+    _id: mongodb.toObjectId(logId) || logId,
+    status: 'PROCESSING',
+    deliveryLeaseOwner: owner,
+  }, { $set: { deliveryLeaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date() } }, { writeConcern: { w: 'majority' } });
+  return result.matchedCount === 1;
+}
+
+async function releaseRetryLease(logId, owner) {
+  const db = await mongodb.getDbSafe();
+  const collection = db.collection('execution_logs');
+  const result = await collection.updateOne({
+    _id: mongodb.toObjectId(logId) || logId,
+    status: 'PROCESSING',
+    deliveryLeaseOwner: owner,
+  }, {
+    $set: { status: 'RETRYING', shouldRetry: true, lastAttemptAt: new Date(), updatedAt: new Date() },
+    $unset: { deliveryLeaseOwner: '', deliveryLeaseUntil: '' },
+  }, { writeConcern: { w: 'majority' } });
+  if (result.matchedCount === 0) {
+    await collection.updateOne({ _id: mongodb.toObjectId(logId) || logId, deliveryLeaseOwner: owner }, {
+      $unset: { deliveryLeaseOwner: '', deliveryLeaseUntil: '' }, $set: { updatedAt: new Date() },
+    }, { writeConcern: { w: 'majority' } });
+  }
+}
+
+async function deferRetryLease(logId, owner, reason) {
+  const db = await mongodb.getDbSafe();
+  const result = await db.collection('execution_logs').updateOne({
+    _id: mongodb.toObjectId(logId) || logId,
+    status: 'PROCESSING',
+    deliveryLeaseOwner: owner,
+  }, {
+    $set: { status: 'RETRYING', shouldRetry: false, errorMessage: reason, lastAttemptAt: new Date(), updatedAt: new Date() },
+    $unset: { deliveryLeaseOwner: '', deliveryLeaseUntil: '' },
+  }, { writeConcern: { w: 'majority' } });
+  return result.matchedCount === 1;
 }
 
 async function markLogAsAbandoned(logId) {
@@ -435,6 +521,10 @@ async function listFailingOrTrackedIntegrations(trackedIds = []) {
 
 module.exports = {
   getFailedLogsForRetry,
+  fairRetryOrder,
+  renewRetryLease,
+  releaseRetryLease,
+  deferRetryLease,
   markLogAsAbandoned,
   cleanupOldData,
   cleanupStuckRetryingLogs,

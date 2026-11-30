@@ -1,6 +1,8 @@
 const executionLogsData = require('../data/execution-logs');
 const dlqData = require('../data/dlq');
 const { log } = require('../logger');
+const config = require('../config');
+const { uuidv4 } = require('./runtime');
 
 /**
  * Execution Logger Utility
@@ -23,6 +25,11 @@ class ExecutionLogger {
     this.messageId = options.messageId || null;
     this.request = options.request || {};
     this.startTime = Date.now();
+    this.deliveryLeaseOwner = this.direction === 'OUTBOUND' ? `${process.pid}:${uuidv4()}` : null;
+    this.deliveryLeaseTimer = null;
+    this.deliveryAbortController = null;
+    this.deliveryLeaseLost = false;
+    this.deliveryLeaseMs = Math.max(Number(options.deliveryLeaseMs) || 0, Number(config.worker?.inFlightRecoveryAfterMs) || 120_000, (Number(config.worker?.timeoutMs) || 10_000) + 30_000);
   }
 
   getLogReference() {
@@ -57,9 +64,29 @@ class ExecutionLogger {
         request: this.request,
         status: 'pending',
         startedAt: new Date(this.startTime),
+        ...(this.deliveryLeaseOwner ? { deliveryLeaseOwner: this.deliveryLeaseOwner, deliveryLeaseUntil: new Date(Date.now() + this.deliveryLeaseMs) } : {}),
       });
       this.traceId = createdLog?.traceId || this.traceId;
       this.executionLogId = createdLog?.executionLogId || this.executionLogId;
+      if (this.deliveryLeaseOwner && this.executionLogId) {
+        this.deliveryLeaseTimer = setInterval(() => {
+          executionLogsData.renewDeliveryLease(this.getLogReference(), this.deliveryLeaseOwner, new Date(Date.now() + this.deliveryLeaseMs))
+            .then((renewed) => {
+              if (renewed === false) {
+                this.deliveryLeaseLost = true;
+                this.stopDeliveryLeaseRenewal();
+                if (this.deliveryAbortController && !this.deliveryAbortController.signal.aborted) this.deliveryAbortController.abort();
+              }
+            })
+            .catch((error) => {
+              this.deliveryLeaseLost = true;
+              this.stopDeliveryLeaseRenewal();
+              if (this.deliveryAbortController && !this.deliveryAbortController.signal.aborted) this.deliveryAbortController.abort();
+              log('warn', 'Could not renew outbound delivery lease', { traceId: this.traceId, error: error.message });
+            });
+        }, Math.max(1000, Math.floor(this.deliveryLeaseMs / 3)));
+        if (this.deliveryLeaseTimer.unref) this.deliveryLeaseTimer.unref();
+      }
 
       log('debug', 'Execution log started', {
         traceId: this.traceId,
@@ -78,6 +105,28 @@ class ExecutionLogger {
       });
       // Don't fail the main execution if logging fails
       return null;
+    }
+  }
+
+  async releaseDeliveryLease() {
+    this.stopDeliveryLeaseRenewal();
+    if (!this.deliveryLeaseOwner || !this.executionLogId) return;
+    try {
+      await executionLogsData.releaseDeliveryLease(this.getLogReference(), this.deliveryLeaseOwner);
+    } catch (error) {
+      log('warn', 'Could not release outbound delivery lease', { traceId: this.traceId, error: error.message });
+    }
+  }
+
+  stopDeliveryLeaseRenewal() {
+    if (this.deliveryLeaseTimer) clearInterval(this.deliveryLeaseTimer);
+    this.deliveryLeaseTimer = null;
+  }
+
+  attachDeliveryAbortController(controller) {
+    this.deliveryAbortController = controller || null;
+    if (this.deliveryLeaseLost && this.deliveryAbortController && !this.deliveryAbortController.signal.aborted) {
+      this.deliveryAbortController.abort();
     }
   }
 
@@ -143,6 +192,7 @@ class ExecutionLogger {
         ...(options.request ? { request: options.request } : {}),
         ...(options.responseTimeMs != null ? { responseTimeMs: options.responseTimeMs } : {}),
       });
+      await this.releaseDeliveryLease();
 
       log('debug', 'Execution log completed successfully', {
         traceId: this.traceId,
@@ -185,6 +235,7 @@ class ExecutionLogger {
         metadata: options.metadata || {},
         ...(options.request ? { request: options.request } : {}),
       });
+      await this.releaseDeliveryLease();
 
       // Create DLQ entry for automatic retry (unless disabled)
       if (options.createDLQ !== false) {
@@ -231,6 +282,7 @@ class ExecutionLogger {
         status,
         updatedAt: new Date(),
       });
+      if (!['pending', 'processing'].includes(String(status).toLowerCase())) await this.releaseDeliveryLease();
     } catch (error) {
       log('error', 'Failed to update execution status', {
         traceId: this.traceId,

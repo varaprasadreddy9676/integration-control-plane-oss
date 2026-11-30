@@ -48,7 +48,7 @@ describe('shared SSE invalidation', () => {
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const source = FakeEventSource.instances[0];
     act(() => source.open());
-    await waitFor(() => expect(result.current).toBe(false));
+    await waitFor(() => expect(result.current).toBe(300_000));
     act(() => source.invalidate('logs', '41'));
     await waitFor(() => expect(queryClient.getQueryState(['logs', 11])?.isInvalidated).toBe(true));
 

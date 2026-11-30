@@ -629,6 +629,38 @@ export const sendDashboardEmail = async (data: {
 export const getIntegrations = async (orgId?: string | number | null): Promise<IntegrationConfig[]> =>
   request(withExplicitOrgId('/outbound-integrations', orgId));
 
+export interface GalleryExample {
+  id: string;
+  order: number;
+  title: string;
+  goal: string;
+  audience: string;
+  tags: string[];
+  sampleEvent: { event_type: string; payload: Record<string, unknown> };
+  integration: Record<string, unknown>;
+  expectedOutcome: string;
+  whatToLookAt: string[];
+}
+
+export interface InstalledGalleryExample {
+  integration: { id: string; name: string; eventType: string; direction: string; isActive: boolean };
+  existing: boolean;
+}
+
+export interface GalleryExampleRun {
+  logId: string | null;
+  status: string;
+  traceUrl: string | null;
+}
+
+export const getGalleryExamples = (): Promise<{ examples: GalleryExample[] }> => request('/examples');
+
+export const installGalleryExample = (id: string): Promise<InstalledGalleryExample> =>
+  request(`/examples/${encodeURIComponent(id)}/install`, { method: 'POST', body: JSON.stringify({}) });
+
+export const runGalleryExample = (id: string, integrationId: string, replayLogId?: string): Promise<GalleryExampleRun> =>
+  request(`/examples/${encodeURIComponent(id)}/run`, { method: 'POST', body: JSON.stringify({ integrationId, ...(replayLogId ? { replayLogId } : {}) }) });
+
 export const getIntegrationById = async (id: string): Promise<IntegrationConfig | undefined> =>
   request(`/outbound-integrations/${id}`);
 
@@ -4458,6 +4490,36 @@ export interface StorageStats {
 }
 
 export const getAdminStorageStats = async (): Promise<StorageStats> => request('/admin/storage-stats');
+
+// ---------------------------------------------------------------------------
+// Super-admin instance settings
+// ---------------------------------------------------------------------------
+
+export interface InstanceSetting {
+  key: string;
+  label: string;
+  type: string;
+  applies: 'live' | 'restart';
+  value: string | number | boolean | string[] | null;
+  isSecret: boolean;
+}
+
+export const getInstanceSettings = async (): Promise<{ settings: InstanceSetting[] }> =>
+  request('/admin/instance-settings');
+export const updateInstanceSetting = async (key: string, value: unknown): Promise<{ setting: InstanceSetting }> =>
+  request(`/admin/instance-settings/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ value }) });
+export const resetInstanceSetting = async (key: string): Promise<{ setting: InstanceSetting }> =>
+  request(`/admin/instance-settings/${encodeURIComponent(key)}`, { method: 'DELETE' });
+export const getInstanceSettingHistory = async (key: string): Promise<{ history: Array<Record<string, unknown>> }> =>
+  request(`/admin/instance-settings/${encodeURIComponent(key)}/history`);
+export const getInstanceVersion = async (): Promise<{ version: string; commit: string | null; latest: string | null; updateAvailable: boolean | null; updateCheck: string }> =>
+  request('/admin/instance-settings/meta/version');
+export const createInstanceBackup = async (passphrase: string): Promise<Record<string, unknown>> =>
+  request('/admin/instance-settings/backup/export', { method: 'POST', body: JSON.stringify({ passphrase }) });
+export const previewInstanceBackup = async (passphrase: string, backup: unknown): Promise<Record<string, unknown>> =>
+  request('/admin/instance-settings/backup/preview', { method: 'POST', body: JSON.stringify({ passphrase, backup }) });
+export const restoreInstanceBackup = async (passphrase: string, backup: unknown): Promise<Record<string, unknown>> =>
+  request('/admin/instance-settings/backup/restore', { method: 'POST', body: JSON.stringify({ passphrase, backup, confirm: true }) });
 
 // ---------------------------------------------------------------------------
 // System Status

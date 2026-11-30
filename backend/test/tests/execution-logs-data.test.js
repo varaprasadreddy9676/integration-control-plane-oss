@@ -97,7 +97,8 @@ describe('execution-logs data layer', () => {
           status: 'SUCCESS',
           durationMs: 5000,
         }),
-      })
+      }),
+      { writeConcern: { w: 'majority' } }
     );
     expect(mockExecutionLogsCollection.updateOne).toHaveBeenNthCalledWith(
       2,

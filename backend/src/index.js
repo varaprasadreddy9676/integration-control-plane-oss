@@ -38,6 +38,7 @@ const { dependencyHealth } = require('./services/dependency-health');
 const authRouter = require('./routes/auth');
 const usersRouter = require('./routes/users');
 const adminRouter = require('./routes/admin');
+const instanceSettingsRouter = require('./routes/instance-settings');
 const internalRouter = require('./routes/internal');
 const rolesRouter = require('./routes/roles');
 const apiKeysRouter = require('./routes/api-keys');
@@ -80,6 +81,7 @@ const dlqRouter = require('./routes/dlq');
 const portalProfilesRouter = require('./routes/portal-profiles');
 const connectionProfilesRouter = require('./routes/connection-profiles');
 const gatewaySecretsRouter = require('./routes/gateway-secrets');
+const setupRouter = require('./routes/setup');
 const { createRealtimeRouter } = require('./services/realtime');
 const healthMonitor = require('./services/health-monitor');
 const { initializeCommunicationAdapters } = require('./services/communication/bootstrap');
@@ -266,6 +268,11 @@ async function bootstrap() {
   }
 
   await data.initDataLayer();
+  await require('./services/instance-settings').initialize(mongodb.getDb());
+
+  // Only emits the one-time bootstrap code while the database has no accounts.
+  // The code is held as a hash by the setup route and is never logged again.
+  await setupRouter.logSetupCodeIfNeeded();
 
   logsStore = require('./log-store').initLogsStore();
   if (logsStore.shipperEnabled && config.logs.clickhouse.shipperEnabled !== false) {
@@ -345,7 +352,7 @@ async function bootstrap() {
       exposedHeaders: ['X-Request-Id', 'X-Total-Count'],
     })
   );
-  app.use(express.json({ limit: '1mb', verify: captureRawJsonBody }));
+  app.use(express.json({ limit: config.http.jsonBodyLimitMb * 1024 * 1024, verify: captureRawJsonBody }));
   app.use(requestIdMiddleware); // Add request ID first for tracking
   app.use(requestContextMiddleware); // Lets the data layer see who is making a change
   app.use(requestLogger);
@@ -356,12 +363,14 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/public/integrations`, inboundRuntimePublicRouter);
 
   // Auth routes (no API key required)
+  app.use(`${config.api.basePrefix}/setup`, setupRouter.createSetupRouter());
   app.use(`${config.api.basePrefix}/auth`, authRouter);
   app.use(`${config.api.basePrefix}/realtime`, createRealtimeRouter());
   app.use(`${config.api.basePrefix}/users`, usersRouter); // User management (auth required inside routes)
   // IMPORTANT: Mount more specific routes BEFORE general routes
   app.use(`${config.api.basePrefix}/admin/audit`, auth, auditRouter);
   app.use(`${config.api.basePrefix}/admin/roles`, auth, rolesRouter);
+  app.use(`${config.api.basePrefix}/admin/instance-settings`, auth, instanceSettingsRouter);
   app.use(`${config.api.basePrefix}/api-keys`, auth, apiKeysRouter);
   app.use(`${config.api.basePrefix}/mcp-server`, auth, mcpServerRouter);
   app.use(`${config.api.basePrefix}/admin`, auth, adminRouter);
@@ -373,6 +382,8 @@ async function bootstrap() {
   app.use(healthRouter);
 
   app.use(`${config.api.basePrefix}/outbound-integrations`, auth, outboundIntegrationsRouter);
+  app.use('/demo-target', require('./routes/demo-target'));
+  app.use(`${config.api.basePrefix}/examples`, auth, require('./routes/examples'));
   app.use(`${config.api.basePrefix}/inbound-integrations`, auth, inboundIntegrationsRouter);
   app.use(`${config.api.basePrefix}/integrations`, auth, inboundIntegrationsRouter); // Runtime proxy endpoint
   app.use(`${config.api.basePrefix}/logs`, auth, logsRouter);

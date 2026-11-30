@@ -1,0 +1,38 @@
+{
+  "id": "authenticated-send",
+  "order": 3,
+  "title": "Authenticated send",
+  "goal": "Send an API key header and a Bearer token, then confirm both stay masked in logs.",
+  "audience": "People configuring authenticated partner APIs.",
+  "tags": [
+    "outbound",
+    "authentication",
+    "secrets"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.auth",
+    "payload": {
+      "customerId": "cus-128",
+      "action": "updated"
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "echo",
+    "outgoingAuthType": "CUSTOM_HEADERS",
+    "outgoingAuthConfig": {
+      "headers": {
+        "X-API-Key": "demo-api-key",
+        "Authorization": "Bearer demo-bearer-token"
+      }
+    },
+    "retryCount": 0
+  },
+  "expectedOutcome": "The demo receiver returns HTTP 200; both credential header values are masked in the delivery trace.",
+  "whatToLookAt": [
+    "X-API-Key and Bearer headers with values masked",
+    "Secret redaction",
+    "HTTP response"
+  ],
+  "scenarioSpec": "api-key"
+}

@@ -107,7 +107,7 @@ function sanitizeBody(body) {
   }
 
   const sanitized = { ...body };
-  const sensitiveFields = ['password', 'secret', 'token', 'apiKey', 'api_key', 'authorization'];
+  const sensitiveFields = ['password', 'passphrase', 'backupPassphrase', 'secret', 'token', 'apiKey', 'api_key', 'authorization', 'setupCode', 'setup_code'];
 
   for (const field of sensitiveFields) {
     if (field in sanitized) {
@@ -119,3 +119,4 @@ function sanitizeBody(body) {
 }
 
 module.exports = errorHandler;
+module.exports.sanitizeBody = sanitizeBody;

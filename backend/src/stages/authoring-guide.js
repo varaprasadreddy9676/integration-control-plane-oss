@@ -25,7 +25,7 @@ const HOOKS = {
     title: 'After the response',
     when: 'Right after the target answers. Only runs when there is an answer.',
     sees: ['ctx.event', 'ctx.delivery.response { protocol, ok, status, code, message, providerMessageId, headers, body }', 'ctx.delivery.request', 'ctx.stages, ctx.vars, ctx.inputs'],
-    may: ['return fail("reason") when the answer means the send did not work (it is not sent again unless the step allows it)', 'return a status and data to record'],
+    may: ['return fail("reason") to record a stage failure alongside the accepted send', 'return a status and data to record', 'use retry_stage to retry the stage without resending the accepted request'],
     inline: true,
   },
   after_delivery: {
@@ -65,7 +65,7 @@ const EXAMPLES = {
   before_send: `// Skip people who have not agreed to be messaged
 if (!ctx.event.consent) return skip('No consent');
 return { status: 'OK' };`,
-  after_response: `// The provider said 200 but the body says it was refused
+  after_response: `// Record a business-level refusal while preserving the accepted HTTP delivery
 const body = ctx.delivery.response.body || {};
 if (body.accepted === false) return fail(body.reason || 'The provider refused the message');
 return { status: 'ACCEPTED', data: { messageId: ctx.delivery.response.providerMessageId } };`,

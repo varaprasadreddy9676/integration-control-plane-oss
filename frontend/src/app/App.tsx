@@ -80,6 +80,7 @@ const n = <K extends string>(mod: Promise<Record<K, React.ComponentType>>, key: 
 
 const DocsPage = lazy(() => n(import('../features/landing/DocsPage'), 'DocsPage'));
 const LoginRoute = lazy(() => n(import('../features/auth/LoginRoute'), 'LoginRoute'));
+const SetupWizard = lazy(() => import('../features/setup/SetupWizard').then((m) => ({ default: m.SetupWizard })));
 const PortalLaunchRoute = lazy(() => n(import('../features/auth/PortalLaunchRoute'), 'PortalLaunchRoute'));
 const DashboardRoute = lazy(() => n(import('../features/dashboard/DashboardRoute'), 'DashboardRoute'));
 const UnifiedIntegrationsRoute = lazy(() =>
@@ -115,6 +116,7 @@ const ScheduledJobDetailRoute = lazy(() =>
   n(import('../features/scheduled-jobs/routes/ScheduledJobDetailRoute'), 'ScheduledJobDetailRoute')
 );
 const TemplatesRoute = lazy(() => n(import('../features/templates/routes/TemplatesRoute'), 'TemplatesRoute'));
+const ExamplesRoute = lazy(() => n(import('../features/examples/ExamplesRoute'), 'ExamplesRoute'));
 const TemplateDetailRoute = lazy(() =>
   n(import('../features/templates/routes/TemplateDetailRoute'), 'TemplateDetailRoute')
 );
@@ -142,6 +144,7 @@ const AuditLogsRoute = lazy(() => n(import('../features/admin/AuditLogsRoute'), 
 const RoleManagementRoute = lazy(() => n(import('../features/admin/RoleManagementRoute'), 'RoleManagementRoute'));
 const PermissionsDemoRoute = lazy(() => n(import('../features/admin/PermissionsDemoRoute'), 'PermissionsDemoRoute'));
 const AdminRateLimitsRoute = lazy(() => n(import('../features/settings/AdminRateLimitsRoute'), 'AdminRateLimitsRoute'));
+const InstanceSettingsRoute = lazy(() => n(import('../features/admin/InstanceSettingsRoute'), 'InstanceSettingsRoute'));
 const ApiKeysRoute = lazy(() => n(import('../features/settings/ApiKeysRoute'), 'ApiKeysRoute'));
 const SystemStatusRoute = lazy(() =>
   import('../features/system-status/routes/SystemStatusRoute').then((m) => ({ default: m.default }))
@@ -354,6 +357,7 @@ export const App = () => {
             items: [
               { key: '/events/catalog', icon: <GatewayIcon name="DeploymentUnitOutlined" />, label: 'Event Catalog' },
               { key: '/templates', icon: <GatewayIcon name="AppstoreOutlined" />, label: 'Templates' },
+              { key: '/examples', icon: <GatewayIcon name="ExperimentOutlined" />, label: 'Examples' },
               { key: '/lookups', icon: <GatewayIcon name="DatabaseOutlined" />, label: 'Lookup Tables' },
             ],
           }
@@ -431,6 +435,9 @@ export const App = () => {
         ],
       });
     }
+    if (isSuperAdmin) {
+      groups.push({ label: 'Instance', items: [{ key: '/admin/instance', icon: <GatewayIcon name="SettingOutlined" />, label: 'Instance settings' }] });
+    }
 
     return groups;
   }, [isSuperAdmin, isAdmin, isOrgAdmin, orgId, isPortalSession, portalAllowedViews]);
@@ -440,9 +447,22 @@ export const App = () => {
   }, [location.pathname, navGroups]);
 
   const isLoginRoute = location.pathname.startsWith('/login');
+  const isSetupRoute = location.pathname === '/setup';
   const isLandingRoute = location.pathname === '/';
   const isDocsRoute = location.pathname.startsWith('/docs');
   const isPortalLaunchRoute = location.pathname.startsWith('/portal/launch');
+  useEffect(() => {
+    if (!isLoginRoute || isAuthenticated) return;
+    let active = true;
+    const api = new URL(import.meta.env.VITE_API_BASE_URL || '/api/v1', window.location.origin);
+    fetch(`${api.toString().replace(/\/$/, '')}/setup/status`)
+      .then((response) => response.json())
+      .then((result: { needsSetup?: boolean; adminExists?: boolean }) => {
+        if (active && result.needsSetup && !result.adminExists) navigate('/setup', { replace: true });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [isLoginRoute, isAuthenticated, navigate]);
   const isSystemStatusStandaloneRoute = location.pathname.startsWith('/status/system');
   const isAdminRoute = location.pathname.startsWith('/admin');
   // Portal launch route should bypass tenant checks (orgId set after auth)
@@ -807,6 +827,17 @@ export const App = () => {
                       </Button>
                     </Tooltip>
 
+                    <Tooltip title="System check">
+                      <Button
+                        type="text"
+                        icon={<GatewayIcon name="CloudServerOutlined" />}
+                        aria-label="System check"
+                        title="System check"
+                        className="global-header-icon-button"
+                        onClick={() => navigate('/status/system')}
+                      />
+                    </Tooltip>
+
                     {!isPortalSession && (
                       <Dropdown trigger={['click']} menu={{ items: createMenuItems }}>
                         <Button
@@ -1025,6 +1056,7 @@ export const App = () => {
                     <Route path="/alert-center" element={<AlertCenterRoute />} />
                     <Route path="/system-logs" element={<SystemLogsRoute />} />
                     <Route path="/templates" element={<TemplatesRoute />} />
+                    <Route path="/examples" element={<ExamplesRoute />} />
                     <Route path="/templates/new" element={<TemplateDetailRoute />} />
                     <Route path="/templates/:id" element={<TemplateDetailRoute />} />
                     <Route path="/bulk" element={<BulkOperationsRoute />} />
@@ -1045,6 +1077,7 @@ export const App = () => {
                     <Route path="/admin/user-activity" element={<UserActivityRoute />} />
                     <Route path="/admin/storage" element={<StorageStatsRoute />} />
                     <Route path="/admin/system-status" element={<SystemStatusRoute mode="admin" />} />
+                    <Route path="/admin/instance/:section?" element={<InstanceSettingsRoute />} />
                     <Route path="/status/system" element={<SystemStatusRoute mode="standalone" />} />
                     <Route path="/help" element={<HelpRoute />} />
                     <Route path="/help/lookup-guide" element={<LookupGuideRoute />} />
@@ -1060,6 +1093,10 @@ export const App = () => {
   );
 
   // The console opens directly to sign-in; public docs remain separately reachable.
+  if (isSetupRoute) {
+    return isAuthenticated && user?.role !== 'SUPER_ADMIN' ? <Navigate to="/dashboard" replace /> : <SetupWizard />;
+  }
+
   if (isLandingRoute && !isAuthenticated) {
     return <LoginRoute />;
   }

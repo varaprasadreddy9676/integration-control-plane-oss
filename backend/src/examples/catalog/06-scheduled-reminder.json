@@ -1,0 +1,34 @@
+{
+  "id": "scheduled-daily-reminder",
+  "order": 6,
+  "title": "Scheduled daily reminder",
+  "goal": "Inspect a daily schedule and send its reminder payload on demand.",
+  "audience": "People building scheduled integrations.",
+  "tags": [
+    "scheduled",
+    "reminder",
+    "outbound"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.reminder",
+    "payload": {
+      "recipient": "demo@example.test",
+      "message": "Your daily summary is ready."
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "echo",
+    "triggerType": "SCHEDULED",
+    "schedule": "0 9 * * *",
+    "timezone": "UTC",
+    "retryCount": 0
+  },
+  "expectedOutcome": "The sample run sends the reminder now; the saved copy shows a daily 09:00 UTC schedule.",
+  "whatToLookAt": [
+    "Schedule expression",
+    "Timezone",
+    "Reminder request body"
+  ],
+  "scenarioSpec": "reminder-far-future"
+}

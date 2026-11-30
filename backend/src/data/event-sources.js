@@ -134,7 +134,7 @@ async function claimPendingEvents(orgId, batchSize = 10) {
           $set: { status: 'processing', claimedAt: now },
           $inc: { attempts: 1 },
         },
-        { sort: { createdAt: 1 }, returnDocument: 'after' }
+        { sort: { createdAt: 1 }, returnDocument: 'after', writeConcern: { w: 'majority' } }
       );
     const doc = unwrapFindOneAndUpdateResult(result);
     if (!doc) break;
@@ -152,14 +152,15 @@ async function markPendingEventDone(id) {
   const db = await mongodb.getDbSafe();
   await db
     .collection(PENDING_COLLECTION)
-    .updateOne({ _id: mongodb.toObjectId(id) }, { $set: { status: 'done', completedAt: new Date() } });
+    .updateOne({ _id: mongodb.toObjectId(id) }, { $set: { status: 'done', completedAt: new Date() } }, { writeConcern: { w: 'majority' } });
 }
 
 async function renewPendingEventClaim(id) {
   const db = await mongodb.getDbSafe();
   return db.collection(PENDING_COLLECTION).updateOne(
     { _id: mongodb.toObjectId(id), status: 'processing' },
-    { $set: { claimedAt: new Date() } }
+    { $set: { claimedAt: new Date() } },
+    { writeConcern: { w: 'majority' } }
   );
 }
 

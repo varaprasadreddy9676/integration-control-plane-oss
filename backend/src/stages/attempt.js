@@ -12,7 +12,7 @@
  *   ...send gate.body (with the Send step's message fields set), adding gate.headers
  *      and gate.query where the request has them (HTTP)...
  *   const verdict = await stages.afterResponse(deliveryResponse({ ... }));  // delivery-shape.js
- *   if (verdict.failed) -> the send counts as failed (verdict.retry: resending is allowed)
+ *   after_response outcomes are recorded separately from the accepted send
  *   await data.recordLog(orgId, await stages.decorate(payload));   // at every exit
  *   (decorate(payload, { outcome }) when the logged status is not the outcome)
  *   await stages.drain(logId);
@@ -162,11 +162,24 @@ function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId,
   async function afterResponse(response) {
     scope.delivery.response = { ...response, protocol: target.protocol };
     if (at('after_response').length === 0) return { failed: false };
-    const result = await runHook('after_response');
-    if (result.decision === 'fail' || result.decision === 'retry') {
-      return { failed: true, retry: result.decision === 'retry', message: result.message };
+    try {
+      const result = await runHook('after_response');
+      // The target has already accepted the request. The stage's outcome is
+      // recorded independently and must not turn that accepted send into a
+      // delivery failure that a manual retry would resend.
+      return { failed: false, stageFailed: result.decision === 'fail' || result.decision === 'retry', message: result.message };
+    } catch (error) {
+      const atTime = new Date().toISOString();
+      for (const stage of at('after_response')) {
+        records.push({
+          runId: uuidv4(), orgId, deliveryId, traceId, stage: { id: stage.id, name: stage.name, hook: stage.hook },
+          seq: attempt, at: atTime, outcome: 'error', status: 'FAILED', done: true,
+          error: String(error.message || 'Stage runner interrupted').slice(0, 500), calls: [], logs: [],
+        });
+      }
+      log('warn', 'after_response stage runner interrupted after target response', { traceId, error: error.message });
+      return { failed: false, stageFailed: true, message: error.message || 'Stage runner interrupted' };
     }
-    return { failed: false };
   }
 
   /**

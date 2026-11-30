@@ -5,7 +5,7 @@ const SECRET_HEADERS = new Set([
   'x-auth-token', 'cookie', 'set-cookie',
 ]);
 const SECRET_QUERY = new Set(['token', 'key', 'secret', 'signature', 'sig', 'apikey', 'api_key', 'api-key', 'access_token', 'refresh_token', 'client_secret', 'password', 'pass', 'pwd', 'auth', 'bearer', 'code', 'private_key']);
-const SECRET_VALUE_KEY = /^(access[-_]?token|refresh[-_]?token|id[-_]?token|token|auth[-_]?token|bearer|password|passwd|pwd|secret|client[-_]?secret|api[-_]?key|apikey|private[-_]?key|authorization|session[-_]?id|otp)$/i;
+const SECRET_VALUE_KEY = /^(access[-_]?token|refresh[-_]?token|id[-_]?token|token|auth[-_]?token|bearer|password|passwd|pwd|secret|client[-_]?secret|api[-_]?key|apikey|private[-_]?key|authorization|session[-_]?id|otp|setup[-_]?code)$/i;
 const marker = (value) => /^\[REDACTED(?:\]|:fingerprint:[a-f0-9]{4}\])/.test(String(value))
   ? String(value)
   : '[REDACTED]';

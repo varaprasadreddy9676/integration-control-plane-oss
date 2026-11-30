@@ -7,11 +7,9 @@
  *                   A gate can skip the delivery or fail it; it can make the
  *                   delivery retry only when the stage allows it
  *                   (allowDeliveryRetry), since nothing has been sent yet.
- *   after_response  right after the target answered. A gate classifies the answer:
- *                   fail() turns an accepted send into a failure. Resending needs
- *                   the stage's explicit allowDeliveryRetry and fail(..., {
- *                   retryDelivery: true }); an error of the stage itself never
- *                   resends a request the target may have accepted.
+ *   after_response  right after the target answered. A gate classifies the answer
+ *                   and records its result separately; it cannot undo an accepted
+ *                   send. Stage-only retries use onError.retry_stage.
  *
  * Stages of a hook run in order and share the attempt's latency budget. Gates
  * stop the stages after them when they skip or fail; gate errors fail closed
@@ -46,7 +44,8 @@ function gateVerdict(hook, stage, result) {
     const retry = result.decision.failed ? result.decision.retryDelivery : true;
     return { decision: retry ? 'retry' : 'fail', message };
   }
-  // after_response: only an explicit request from the classifier resends.
+  // Preserve the classifier's stage verdict; the caller records it separately
+  // because the target has already answered.
   return { decision: result.decision.failed && result.decision.retryDelivery ? 'retry' : 'fail', message };
 }
 

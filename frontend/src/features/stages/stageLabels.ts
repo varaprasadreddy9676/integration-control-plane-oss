@@ -11,7 +11,7 @@ export const HOOK_GROUPS: Array<{ hook: StageHook; title: string; description: s
   {
     hook: 'after_response',
     title: 'After the response',
-    description: 'Right after the target answers. A gate can turn an accepted send into a failure.',
+    description: 'Right after the target answers. Outcomes are recorded with the delivery trace; a stage failure does not undo an accepted send.',
   },
   {
     hook: 'after_delivery',

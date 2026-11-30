@@ -4,35 +4,15 @@
 #     --profile clickhouse up -d --build
 #
 # Changes against the base file:
-#   - MongoDB runs as a one-node replica set (rs0). Change streams need it, and
-#     so do consistent backups. The first healthcheck run initiates the set.
+#   - MongoDB's base service already starts rs0 and waits for PRIMARY.
 #   - The backend gets the ClickHouse settings and waits for ClickHouse.
 #
 # LOGS_STORE starts at "mongo": reads stay on MongoDB while the shipper fills
 # ClickHouse. Switch to "clickhouse" after the backfill and verify steps in
 # docs/guides/clickhouse-log-store.md.
 services:
-  mongodb:
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    healthcheck:
-      # Initiates the set when it does not exist yet, then reports whether this
-      # node is primary. Healthy only once writes (and change streams) work.
-      test:
-        - CMD-SHELL
-        - >-
-          mongosh --quiet --eval
-          "if (db.hello().isWritablePrimary) { quit(0) }
-          try { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongodb:27017'}]}) } catch (e) {}
-          quit(1)"
-      interval: 5s
-      timeout: 10s
-      retries: 20
-      start_period: 10s
-
   backend:
     environment:
-      MONGODB_URI: mongodb://mongodb:27017/integration_gateway?replicaSet=rs0
-      MONGODB_DATABASE: integration_gateway
       LOGS_STORE: ${LOGS_STORE:-mongo}
       LOGS_SHIPPER: ${LOGS_SHIPPER:-true}
       LOGS_SHIPPER_MODE: ${LOGS_SHIPPER_MODE:-auto}

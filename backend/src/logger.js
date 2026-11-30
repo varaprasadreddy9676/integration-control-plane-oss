@@ -14,6 +14,10 @@ function setDb(database) {
   db = database;
 }
 
+function setLogLevel(level) {
+  appLogger.level = level;
+}
+
 function parseBoolean(value, fallback) {
   if (value === undefined || value === null || value === '') return fallback;
   const normalized = String(value).trim().toLowerCase();
@@ -182,4 +186,4 @@ function closeLogStreams() {
   }
 }
 
-module.exports = { log, logError, requestLogger, safeRequestUrl, setDb, closeLogStreams };
+module.exports = { log, logError, requestLogger, safeRequestUrl, setDb, setLogLevel, closeLogStreams };

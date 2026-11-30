@@ -55,6 +55,7 @@ const mockLogger = {
   updateStatus: jest.fn(async () => {}),
   success: jest.fn(async () => {}),
   fail: jest.fn(async () => {}),
+  releaseDeliveryLease: jest.fn(async () => {}),
 };
 jest.mock('../../../src/utils/execution-logger', () => ({ createExecutionLogger: () => mockLogger }));
 jest.mock('../../../src/services/communication/adapter-registry', () => ({}));
@@ -96,6 +97,10 @@ beforeAll(async () => {
 afterAll(() => stopStageRuntime());
 beforeEach(() => {
   jest.clearAllMocks();
+  const transformer = require('../../../src/services/transformer');
+  transformer.applyResponseTransform.mockReset();
+  transformer.isTransformationSkipped.mockReset().mockReturnValue(false);
+  transformer.getTransformationSkipReason.mockReset().mockReturnValue(null);
   mockRecordLog.mockImplementation(async (_orgId, payload) => payload.id || 'log-1');
   fetch.mockResolvedValue(reply(202, '{"id":"m-1"}'));
 });
@@ -106,6 +111,19 @@ describe('an integration without stages', () => {
     expect(lastLog()).not.toHaveProperty('stageIntents');
     expect(lastLog()).not.toHaveProperty('stageRecords');
     expect(mockDrain).not.toHaveBeenCalled();
+  });
+
+  it('preserves a caller supplied idempotency key', async () => {
+    const { deliverSingleAction } = require('../../../src/processor/delivery-engine');
+    await deliverSingleAction(base([]), {}, evt, 0, 0, 'trace-1', null, {
+      extraHeaders: { 'Idempotency-Key': 'action-stable-key' },
+    });
+    expect(fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('action-stable-key');
+  });
+
+  it('uses a stable distinct idempotency key for each immediate multi-action send', async () => {
+    await deliverToIntegration(base([], { actions: [{ name: 'one' }, { name: 'two' }] }), evt, false, 0, null, 'trace-1', true);
+    expect(fetch.mock.calls.map((call) => call[1].headers['Idempotency-Key'])).toEqual(['e1:action:0', 'e1:action:1']);
   });
 });
 
@@ -150,15 +168,69 @@ describe('before_send', () => {
   });
 });
 
+describe('accepted responses', () => {
+  it('keeps a 2xx delivery successful when response classification signals failure', async () => {
+    const transformer = require('../../../src/services/transformer');
+    transformer.applyResponseTransform.mockResolvedValue({ __skip: true, reason: 'business response classifier' });
+    transformer.isTransformationSkipped.mockImplementation((value) => value?.__skip === true);
+    transformer.getTransformationSkipReason.mockReturnValue('business response classifier');
+    const result = await deliver(base([], { responseTransformation: { mode: 'SCRIPT', script: 'return skip("business response classifier", { shouldRetry: true });' } }));
+    expect(result.status).toBe('SUCCESS');
+    expect(lastLog()).toMatchObject({ status: 'SUCCESS', shouldRetry: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not downgrade or resend an accepted request when log persistence fails afterward', async () => {
+    mockRecordLog.mockRejectedValueOnce(new Error('temporary log store failure'));
+    const result = await deliver(base([]));
+    expect(result.status).toBe('SUCCESS');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('after_response and after the send', () => {
-  it('a classifier turns an accepted send into a failure, without resending', async () => {
+  it('an after_response stage failure is recorded separately from an accepted delivery', async () => {
     fetch.mockResolvedValue(reply(200, '{"accepted":false,"reason":"invalid number"}'));
     const integration = base([
       script('c', 'after_response', 'const b = ctx.delivery.response.body; return b.accepted ? null : fail(b.reason);', { effect: 'gate' }),
     ]);
-    expect((await deliver(integration)).status).toBe('FAILED');
+    expect((await deliver(integration)).status).toBe('SUCCESS');
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(lastLog()).toMatchObject({ status: 'FAILED', shouldRetry: false, errorMessage: 'c: invalid number' });
+    expect(lastLog()).toMatchObject({ status: 'SUCCESS', stageRecords: [expect.objectContaining({ stage: expect.objectContaining({ id: 'c' }), outcome: 'error' })] });
+    expect(lastLog()).not.toHaveProperty('shouldRetry', true);
+  });
+
+  it('a cancelled after_response stage never re-sends the accepted main request', async () => {
+    const integration = base([
+      script('c', 'after_response', 'throw new Error("The call was cancelled");', { effect: 'gate' }),
+    ]);
+    const first = await deliver(integration);
+    expect(first.status).toBe('SUCCESS');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(lastLog()).toMatchObject({ status: 'SUCCESS', stageRecords: [expect.objectContaining({ stage: expect.objectContaining({ id: 'c' }), outcome: 'error' })] });
+    expect(fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('e1');
+  });
+
+  it('reuses the event id as the Idempotency-Key when a stage-failed delivery is manually retried', async () => {
+    const integration = base([script('c', 'after_response', 'return fail("record this stage failure");', { effect: 'gate' })]);
+    const pushEvent = { ...evt, eventId: 'upstream-event-1' };
+    expect((await deliverToIntegration(integration, pushEvent, false, 0, null, 'trace-1', true)).status).toBe('SUCCESS');
+    const firstKey = fetch.mock.calls[0][1].headers['Idempotency-Key'];
+    await deliverToIntegration(integration, pushEvent, false, 0, 'log-1', 'trace-1', true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(firstKey).toBe('upstream-event-1');
+    expect(fetch.mock.calls[1][1].headers['Idempotency-Key']).toBe(firstKey);
+  });
+
+  it('falls back to the persisted trace id when the event has no id', async () => {
+    const integration = base([]);
+    const noId = { ...evt, id: null };
+    await deliverToIntegration(integration, noId, false, 0, null, 'stable-trace', true);
+    const firstKey = fetch.mock.calls[0][1].headers['Idempotency-Key'];
+    await deliverToIntegration(integration, noId, false, 0, 'log-1', 'stable-trace', true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(firstKey).toBe('stable-trace');
+    expect(fetch.mock.calls[1][1].headers['Idempotency-Key']).toBe(firstKey);
   });
 
   it('an accepted send writes its after_delivery intents with the answer, then drains', async () => {

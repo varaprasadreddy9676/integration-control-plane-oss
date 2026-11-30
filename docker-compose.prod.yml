@@ -62,6 +62,7 @@ services:
 
     environment:
       NODE_ENV: production
+      DEMO_TARGET_ENABLED: ${DEMO_TARGET_ENABLED:-false}
       REALTIME_SSE: ${REALTIME_SSE:-true}
       REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}
       PORT: ${BACKEND_PORT:-3545}

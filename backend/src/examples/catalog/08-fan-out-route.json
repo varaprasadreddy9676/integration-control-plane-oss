@@ -1,0 +1,43 @@
+{
+  "id": "fan-out-conditional-route",
+  "order": 8,
+  "title": "Fan out with a conditional route",
+  "goal": "Send to two demo targets and route urgent events to the fast lane.",
+  "audience": "People coordinating multiple destinations.",
+  "tags": [
+    "fan-out",
+    "conditions",
+    "outbound"
+  ],
+  "sampleEvent": {
+    "event_type": "gallery.fanout",
+    "payload": {
+      "caseId": "case-52",
+      "priority": "urgent",
+      "summary": "Review requested"
+    }
+  },
+  "integration": {
+    "httpMethod": "POST",
+    "endpoint": "echo",
+    "actions": [
+      {
+        "name": "Archive",
+        "endpoint": "echo"
+      },
+      {
+        "name": "Urgent lane",
+        "endpoint": "echo",
+        "condition": "payload.priority == 'urgent'"
+      }
+    ],
+    "retryCount": 0
+  },
+  "expectedOutcome": "Both demo actions receive the sample when priority is urgent.",
+  "whatToLookAt": [
+    "Action results",
+    "Conditional route",
+    "Per-action delivery traces"
+  ],
+  "scenarioSpec": "ordered-fanout"
+}

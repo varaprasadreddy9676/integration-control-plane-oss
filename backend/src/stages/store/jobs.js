@@ -46,6 +46,7 @@ async function createJob(job) {
     trigger: job.trigger,
     failureSeq: job.failureSeq || 0,
   };
+  if (job.logicalDeliveryKey) key.logicalDeliveryKey = String(job.logicalDeliveryKey);
   const now = new Date();
   const doc = {
     ...key,
@@ -288,6 +289,7 @@ async function hashCounts(orgId, integrationId) {
 async function ensureJobIndexes(db, safeCreateIndexes = (col, specs) => col.createIndexes(specs)) {
   await safeCreateIndexes(db.collection(COLLECTION), [
     { key: { orgId: 1, deliveryId: 1, stageId: 1, trigger: 1, failureSeq: 1 }, unique: true, name: 'logical_key_unique' },
+    { key: { orgId: 1, logicalDeliveryKey: 1, stageId: 1, trigger: 1, failureSeq: 1 }, unique: true, name: 'stable_delivery_key_unique', partialFilterExpression: { logicalDeliveryKey: { $exists: true } } },
     { key: { state: 1, nextRunAt: 1 }, name: 'state_next_run_idx' },
     { key: { 'lease.until': 1 }, name: 'lease_until_idx', partialFilterExpression: { state: 'RUNNING' } },
     { key: { orgId: 1, integrationId: 1, stageId: 1 }, name: 'paused_idx', partialFilterExpression: { state: 'PAUSED' } },

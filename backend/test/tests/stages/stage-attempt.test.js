@@ -127,28 +127,28 @@ describe('before_send', () => {
 describe('after_response', () => {
   const classifier = (code, extra) => integrationWith([script('c', 'after_response', code, { effect: 'gate', ...extra })]);
 
-  it('a classifier can turn an accepted send into a failure, without resending', async () => {
+  it('a classifier failure is recorded without changing an accepted send', async () => {
     const attempt = attemptFor(classifier('return ctx.delivery.response.body.ok ? null : fail("rejected: " + ctx.delivery.response.body.reason);'));
     expect(await attempt.afterResponse(deliveryResponse({ status: 200, headers: {}, body: '{"ok":false,"reason":"bad number"}' }))).toEqual({
-      failed: true,
-      retry: false,
+      failed: false,
+      stageFailed: true,
       message: 'c: rejected: bad number',
     });
   });
 
-  it('resends only with an explicit policy and an explicit request', async () => {
+  it('records explicit delivery retry requests as stage failures without changing the send', async () => {
     const code = 'return fail("try later", { retryDelivery: true });';
-    expect(await attemptFor(classifier(code)).afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toMatchObject({ failed: true, retry: false });
-    expect(await attemptFor(classifier(code, { allowDeliveryRetry: true })).afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toMatchObject({ failed: true, retry: true });
+    expect(await attemptFor(classifier(code)).afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toMatchObject({ failed: false, stageFailed: true });
+    expect(await attemptFor(classifier(code, { allowDeliveryRetry: true })).afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toMatchObject({ failed: false, stageFailed: true });
   });
 
   it('an error of the classifier itself never resends, even when allowed', async () => {
     const attempt = attemptFor(classifier('throw new Error("parser broke");', { allowDeliveryRetry: true }));
-    expect(await attempt.afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toMatchObject({ failed: true, retry: false });
+    expect(await attempt.afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toMatchObject({ failed: false, stageFailed: true });
   });
 
   it('skip() means no opinion: the answer stands', async () => {
-    expect(await attemptFor(classifier('return skip("not mine");')).afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toEqual({ failed: false });
+    expect(await attemptFor(classifier('return skip("not mine");')).afterResponse(deliveryResponse({ status: 200, body: '{}' }))).toMatchObject({ failed: false, stageFailed: false });
   });
 });
 
@@ -223,7 +223,7 @@ describe('every delivery is the same to stages', () => {
     const classify = script('c', 'after_response', 'return ctx.delivery.response.providerMessageId === "m-9" ? fail(ctx.delivery.response.protocol) : null;', { effect: 'gate' });
     const attempt = createAttemptStages({ integration: email([classify]), actionIndex: 0, evt: { payload: {} }, orgId: 9, deps: deps() });
     const verdict = await attempt.afterResponse(deliveryResponse({ ok: true, code: 'SENT', providerMessageId: 'm-9', body: { messageId: 'm-9' } }));
-    expect(verdict).toMatchObject({ failed: true, message: 'c: email' });
+    expect(verdict).toMatchObject({ failed: false, stageFailed: true, message: 'c: email' });
   });
 
   it('message fields are set on a copy, never on the message itself', () => {

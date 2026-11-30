@@ -129,6 +129,30 @@ describe('Ops routes', () => {
     );
   });
 
+  it('replays a scoped delivery through the replay handler', async () => {
+    const res = await request(app)
+      .post('/api/v1/ops/logs/log-1/replay?orgId=1')
+      .send({ reason: 'Recover the failed delivery' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: { replayed: true } });
+    expect(mockReplay).toHaveBeenCalledWith('log-1', 1, expect.objectContaining({
+      userId: 'user-1',
+      source: 'ops_api',
+      reason: 'Recover the failed delivery',
+    }));
+  });
+
+  it('rejects a replay scoped to another organization before invoking replay', async () => {
+    const res = await request(app)
+      .post('/api/v1/ops/logs/log-1/replay?orgId=2')
+      .send({ reason: 'Cross-tenant replay attempt' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('FORBIDDEN');
+    expect(mockReplay).not.toHaveBeenCalled();
+  });
+
   it('runs transform tests through unified test-run endpoint', async () => {
     const res = await request(app).post('/api/v1/ops/test-run').send({
       orgId: 1,

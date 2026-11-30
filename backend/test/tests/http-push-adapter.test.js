@@ -10,6 +10,7 @@ jest.mock('../../src/data/event-sources', () => ({
 }));
 jest.mock('../../src/data/execution-logs', () => ({
   hasSuccessfulExecutionForEvent: jest.fn().mockResolvedValue(false),
+  hasActiveExecutionLeaseForEvent: jest.fn().mockResolvedValue(false),
 }));
 
 jest.mock('../../src/logger', () => ({
@@ -45,6 +46,7 @@ describe('HttpPushAdapter', () => {
     eventSourceData.renewPendingEventClaim.mockResolvedValue(undefined);
     eventSourceData.requeuePendingEvent.mockResolvedValue(undefined);
     eventSourceData.resetStalePendingEvents.mockResolvedValue(0);
+    executionLogs.hasActiveExecutionLeaseForEvent.mockResolvedValue(false);
   });
 
   test('claims an event and marks it done when the handler acknowledges it', async () => {
@@ -52,7 +54,7 @@ describe('HttpPushAdapter', () => {
     const event = queuedEvent();
     eventSourceData.claimPendingEvents.mockResolvedValueOnce([event]);
     const handler = jest.fn(async (received, ctx) => {
-      expect(received).toMatchObject({ id: event._id, eventId: event.eventId, orgId: 33 });
+      expect(received).toMatchObject({ id: event.eventId, eventId: event.eventId, orgId: 33 });
       await ctx.ack();
     });
 
@@ -143,6 +145,16 @@ describe('HttpPushAdapter', () => {
     expect(eventSourceData.markPendingEventDone).toHaveBeenCalledWith('mongo-event-1');
   });
 
+  test('requeues a duplicate queue claim while the matching execution log still has a live lease', async () => {
+    const adapter = new HttpPushAdapter({ orgId: 33 });
+    const event = queuedEvent();
+    executionLogs.hasActiveExecutionLeaseForEvent.mockResolvedValueOnce(true);
+    const handler = jest.fn();
+    await adapter._processEvent(event, handler);
+    expect(handler).not.toHaveBeenCalled();
+    expect(eventSourceData.requeuePendingEvent).toHaveBeenCalledWith(event._id, expect.any(Number), expect.stringContaining('live execution lease'));
+  });
+
   test('renews a live processing claim while its handler is still running', async () => {
     const adapter = new HttpPushAdapter({ orgId: 33, claimHeartbeatMs: 5 });
     await adapter._processEvent(queuedEvent(), async (_event, ctx) => {
@@ -150,5 +162,18 @@ describe('HttpPushAdapter', () => {
       await ctx.ack();
     });
     expect(eventSourceData.renewPendingEventClaim).toHaveBeenCalledWith('mongo-event-1');
+  });
+
+  test('aborts the active event when a claim heartbeat reports that the queue lease was lost', async () => {
+    const adapter = new HttpPushAdapter({ orgId: 33, claimHeartbeatMs: 5 });
+    const event = queuedEvent();
+    eventSourceData.renewPendingEventClaim.mockResolvedValue({ matchedCount: 0 });
+    let received;
+    await adapter._processEvent(event, async (value, ctx) => {
+      received = value;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await ctx.nack();
+    });
+    expect(received.signal.aborted).toBe(true);
   });
 });

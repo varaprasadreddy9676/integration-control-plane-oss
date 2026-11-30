@@ -109,7 +109,7 @@ it('a retryable failure is logged FAILED but is not terminal: no on_failure unti
   expect(mockDrain).toHaveBeenCalledWith(4, 'new-log-1');
 });
 
-it('bindings reach the request, a classifier can fail an accepted send, and success schedules after_delivery', async () => {
+it('bindings reach the request, after_response failures stay separate, and success schedules after_delivery', async () => {
   fetch.mockResolvedValue(reply(200, '{"queued":true}'));
   const integration = integrationWith(
     [
@@ -123,5 +123,6 @@ it('bindings reach the request, a classifier can fail an accepted send, and succ
   expect(lastLog().stageIntents).toEqual([expect.objectContaining({ hook: 'after_delivery', input: expect.objectContaining({ event: { patientId: 'p1' } }) })]);
 
   const rejecting = integrationWith([script('c', 'after_response', 'return fail("not queued");', { effect: 'gate' })]);
-  expect(await deliverScheduledIntegration(scheduled(), rejecting)).toMatchObject({ status: 'FAILED', errorMessage: 'c: not queued' });
+  expect(await deliverScheduledIntegration(scheduled(), rejecting)).toMatchObject({ status: 'SUCCESS' });
+  expect(lastLog()).toMatchObject({ status: 'SUCCESS', stageRecords: [expect.objectContaining({ outcome: 'error' })] });
 });

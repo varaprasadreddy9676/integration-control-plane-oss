@@ -1,7 +1,8 @@
 'use strict';
 
 const mongodb = require('../mongodb');
-const { enabled, hub, setStreamReady } = require('./realtime');
+const realtime = require('./realtime');
+const { hub, setStreamReady } = realtime;
 const { log } = require('../logger');
 
 const CHECKPOINT_ID = 'console-events';
@@ -123,7 +124,7 @@ function createRealtimeChangePublisher({ getDb = mongodb.getDbSafe, wait = sleep
 
   return {
     start() {
-      if (!enabled || !stopped) return;
+      if (!realtime.enabled || !stopped) return;
       stopped = false;
       task = run();
       return task;
