@@ -184,7 +184,7 @@ const responseNote = (call: TraceCall) => {
   if ((/application\/json/i.test(contentType) || /^\s*[\[{]/.test(bodyText)) && typeof body === 'string') {
     try { JSON.parse(body); } catch { return 'Response body is not valid JSON; showing the raw response.'; }
   }
-  if ((contentType && !/^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded))/i.test(contentType)) || /gzip|br|deflate/i.test(contentEncoding) || /\uFFFD|\u0000/.test(bodyText)) {
+  if ((contentType && !/^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded))/i.test(contentType)) || /gzip|br|deflate/i.test(contentEncoding) || bodyText.includes('\uFFFD') || bodyText.includes('\u0000')) {
     return 'Binary or compressed response; showing a bounded text preview.';
   }
   if (bodyText.includes('[BASE64_REDACTED') || bodyText.includes('[TRUNCATED')) return 'Response preview is truncated or redacted.';

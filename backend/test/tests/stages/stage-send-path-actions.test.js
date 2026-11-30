@@ -19,6 +19,15 @@ jest.mock('../../../src/services/destination-http-client', () => {
   };
 });
 jest.mock('../../../src/config', () => ({ security: {}, worker: {}, stages: {} }));
+// The execution logger writes its own record; keep these suites off a real database.
+jest.mock('../../../src/data/execution-logs', () => ({
+  createExecutionLog: jest.fn(async () => ({ traceId: 'trace-1', executionLogId: 'exec-1' })),
+  updateExecutionLog: jest.fn(async () => true),
+  updateRunningExecutionLogMetadata: jest.fn(async () => true),
+  addExecutionStep: jest.fn(async () => true),
+  renewDeliveryLease: jest.fn(async () => true),
+  releaseDeliveryLease: jest.fn(async () => true),
+}));
 
 const mockRecordLog = jest.fn();
 jest.mock('../../../src/data', () => ({

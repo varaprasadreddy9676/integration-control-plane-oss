@@ -234,7 +234,6 @@ const defaultConfig = {
     runnerUids: process.env.STAGE_RUNNER_UIDS || null,
     // sidecar mode: the stage-runner container's socket.
     runnerSocket: process.env.STAGE_RUNNER_SOCKET || '/run/stage-runner/runner.sock',
-    memoryMb: parsePositiveNumber(process.env.STAGE_MEMORY_MB, 128),
     // Without isolation, stage scripts run only when this is true; never by default in production.
     allowUnisolated: parseBoolean(process.env.STAGE_ALLOW_UNISOLATED, process.env.NODE_ENV !== 'production'),
     // A file runners must not be able to read (the backend's .env, for example); checked at startup.
