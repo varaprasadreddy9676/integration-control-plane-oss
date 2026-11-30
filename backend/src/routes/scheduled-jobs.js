@@ -24,6 +24,7 @@ const {
 } = require('../utils/integration-secrets');
 const { requirePermission, requireSuperAdmin } = require('../middleware/permission');
 const { applyCursorHint } = require('../utils/index-hints');
+const config = require('../config');
 
 function buildOrgScopeQuery(orgId) {
   return { orgId };
@@ -328,6 +329,9 @@ router.post('/', requirePermission('scheduled:create'), async (req, res) => {
       : undefined;
 
     const isNodeProcess = isScriptJob && jobConfig.runtime === 'NODE_PROCESS';
+    if (isNodeProcess && !config.security.allowNodeProcessJobs) {
+      return res.status(403).json({ error: 'NODE_PROCESS scheduled jobs are disabled; set ALLOW_NODE_PROCESS_JOBS=true to opt in' });
+    }
 
     // Set defaults
     const newJob = {
@@ -478,6 +482,9 @@ router.put('/:id', requirePermission('scheduled:edit'), async (req, res) => {
 
     const willBeNodeProcess =
       beforeJob.direction === 'SCRIPT_JOB' && (updates.runtime || beforeJob.runtime) === 'NODE_PROCESS';
+    if (willBeNodeProcess && !config.security.allowNodeProcessJobs) {
+      return res.status(403).json({ error: 'NODE_PROCESS scheduled jobs are disabled; set ALLOW_NODE_PROCESS_JOBS=true to opt in' });
+    }
     // Only reset depsStatus when dependencies/script actually changed, not merely
     // because the field was present in the PUT body — the edit form resubmits the
     // whole job on every save (e.g. just editing an environment variable), so a
@@ -702,6 +709,9 @@ router.post('/:id/install-deps', requirePermission('scheduled:edit'), async (req
     }
     if (job.runtime !== 'NODE_PROCESS') {
       return res.status(400).json({ error: 'Dependency install only applies to NODE_PROCESS runtime jobs' });
+    }
+    if (!config.security.allowNodeProcessJobs) {
+      return res.status(403).json({ error: 'NODE_PROCESS scheduled jobs are disabled; set ALLOW_NODE_PROCESS_JOBS=true to opt in' });
     }
 
     triggerDependencyInstall(db, job);

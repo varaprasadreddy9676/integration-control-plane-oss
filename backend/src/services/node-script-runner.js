@@ -31,6 +31,7 @@ const { fork } = require('child_process');
 const { log } = require('../logger');
 const { resolveProfile } = require('./connection-profiles');
 const { getSecret } = require('./gateway-secrets');
+const config = require('../config');
 
 const JOBS_ROOT = path.join(__dirname, '../../node-script-jobs');
 const MAX_CAPTURED_LOG_LINES = 2000;
@@ -38,9 +39,16 @@ const MAX_LOG_LINE_LENGTH = 4000;
 const DEFAULT_MEMORY_LIMIT_MB = 512;
 const DEFAULT_TIMEOUT_MS = 120000;
 const NPM_INSTALL_TIMEOUT_MS = 180000;
+const MAX_MEMORY_LIMIT_MB = 256;
 
 function getJobDir(jobId) {
   return path.join(JOBS_ROOT, String(jobId));
+}
+
+function clampMemoryLimit(value) {
+  const requested = Number(value);
+  if (!Number.isFinite(requested) || requested < 32) return Math.min(DEFAULT_MEMORY_LIMIT_MB, MAX_MEMORY_LIMIT_MB);
+  return Math.min(requested, MAX_MEMORY_LIMIT_MB);
 }
 
 // npm normally lives next to the node binary, but the gateway is started with an
@@ -119,7 +127,14 @@ function runCommandCaptured(command, args, options) {
     // (not through a login shell), PATH can point at a much older system node that
     // can't even parse npm's CLI. Put the actual running node's bin dir first.
     const nodeBinDir = path.dirname(process.execPath);
-    const env = { ...process.env, PATH: `${nodeBinDir}:${process.env.PATH || ''}` };
+    // Dependency installation and validation can execute package entry points.
+    // Never expose gateway or tenant secrets to that untrusted code.
+    const env = {
+      PATH: `${nodeBinDir}:${process.env.PATH || ''}`,
+      NODE_ENV: process.env.NODE_ENV || 'production',
+      HOME: process.env.HOME || '/tmp',
+      npm_config_ignore_scripts: 'true',
+    };
     const child = spawn(command, args, { ...options, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     const timer = setTimeout(() => {
@@ -258,11 +273,14 @@ function createLiveOutputReporter(scriptLogs, onProgress, intervalMs = LIVE_OUTP
  * options.onProgress(scriptLogs) is called with the output so far while it runs.
  */
 async function runNodeScriptJob(jobConfig, options = {}) {
+  if (!config.security.allowNodeProcessJobs) {
+    return { status: 'FAILED', error: 'NODE_PROCESS scheduled jobs are disabled' };
+  }
   return enqueueExecution(async () => {
     const dir = writeJobFiles(jobConfig);
     const env = await resolveEnvironmentVariables(jobConfig, jobConfig.orgId);
     const timeoutMs = jobConfig.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const memoryLimitMb = jobConfig.memoryLimitMb || DEFAULT_MEMORY_LIMIT_MB;
+    const memoryLimitMb = clampMemoryLimit(jobConfig.memoryLimitMb);
     const scriptLogs = [];
 
     return new Promise((resolve) => {
@@ -377,4 +395,5 @@ module.exports = {
   runNodeScriptJob,
   createLiveOutputReporter,
   normalizeDependencies,
+  clampMemoryLimit,
 };

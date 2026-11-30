@@ -7,6 +7,7 @@ jest.mock('../../src/services/gateway-secrets', () => ({
   getSecret: jest.fn(),
 }));
 jest.mock('../../src/logger', () => ({ log: jest.fn() }));
+jest.mock('../../src/config', () => ({ security: { allowNodeProcessJobs: true } }));
 
 const fs = require('fs');
 const os = require('os');
@@ -33,6 +34,12 @@ describe('node-script-runner', () => {
       { name: '', version: '1.0.0' },
     ]);
     expect(deps).toEqual({ axios: '^1.6.0', '@scope/pkg': '2.0.0' });
+  });
+
+  test('caps requested child heap size at the safe server ceiling', () => {
+    expect(runner.clampMemoryLimit(4096)).toBe(256);
+    expect(runner.clampMemoryLimit(128)).toBe(128);
+    expect(runner.clampMemoryLimit(8)).toBe(256);
   });
 
   test('runNodeScriptJob captures console.log output and reports SUCCESS', async () => {

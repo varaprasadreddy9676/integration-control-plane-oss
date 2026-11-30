@@ -27,7 +27,7 @@ const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
 const DEFAULT_MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const AUTH_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization']);
+const AUTH_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization', 'x-api-key', 'x-integration-signature']);
 
 class StageHttpError extends Error {
   constructor(code, message) {

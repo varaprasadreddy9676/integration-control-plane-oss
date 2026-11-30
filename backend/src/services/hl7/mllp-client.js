@@ -37,6 +37,9 @@ function validateConfig(config = {}) {
 }
 
 function createSocket(config) {
+  if (require('../../config').security.demoMode) {
+    throw buildError('HL7 MLLP connections are disabled in demo mode', 'OUTBOUND_CONNECTOR_DISABLED');
+  }
   if (config.tls) {
     return tls.connect({
       ...config.tls,

@@ -68,7 +68,7 @@ jest.mock('../../src/logger', () => ({
 
 jest.mock('../../src/config', () => ({
   api: { basePrefix: '/api/v1' },
-  security: { jwtSecret: 'test-secret' },
+  security: { jwtSecret: 'test-secret', allowNodeProcessJobs: true },
   worker: {}
 }));
 
@@ -221,6 +221,23 @@ describe('Scheduled Jobs Routes', () => {
           httpMethod: undefined,
         })
       );
+    });
+
+    it('rejects NODE_PROCESS jobs unless the explicit opt-in is enabled', async () => {
+      const config = require('../../src/config');
+      config.security.allowNodeProcessJobs = false;
+      try {
+        const res = await request(app)
+          .post('/api/v1/scheduled-jobs')
+          .send({
+            name: 'Unrestricted script', direction: 'SCRIPT_JOB', runtime: 'NODE_PROCESS',
+            schedule: { type: 'CRON', expression: '0 6 * * *' }, script: "console.log('run');",
+          });
+        expect(res.status).toBe(403);
+        expect(mockDb.collection('integration_configs').insertOne).not.toHaveBeenCalled();
+      } finally {
+        config.security.allowNodeProcessJobs = true;
+      }
     });
 
     it('stores SCRIPT_JOB environment variables as encrypted secret references', async () => {
@@ -730,7 +747,7 @@ describe('Scheduled Jobs Routes', () => {
 
     it('returns the decrypted value for a valid key', async () => {
       const { getSecret } = require('../../src/services/gateway-secrets');
-      getSecret.mockResolvedValueOnce('sai.varaprasad@ubq.in');
+      getSecret.mockResolvedValueOnce('ops@example.com');
       mockDb.collection('integration_configs').findOne.mockResolvedValueOnce(scriptJobDoc);
 
       const res = await request(superAdminApp).get(
@@ -738,7 +755,7 @@ describe('Scheduled Jobs Routes', () => {
       );
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ key: 'EMAIL_TO', value: 'sai.varaprasad@ubq.in' });
+      expect(res.body).toEqual({ key: 'EMAIL_TO', value: 'ops@example.com' });
       expect(getSecret).toHaveBeenCalledWith('script-job:job-1:EMAIL_TO', 1);
     });
 

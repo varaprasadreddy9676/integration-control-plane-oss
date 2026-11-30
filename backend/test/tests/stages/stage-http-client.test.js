@@ -180,13 +180,17 @@ describe('stage HTTP client', () => {
     it('drops the credential and any auth headers when a redirect leaves the approved origin', async () => {
       const res = await request({
         url: `${base('api.test')}/redirect?to=${encodeURIComponent(`${base('other.test')}/echo`)}`,
-        headers: { Authorization: 'Bearer from-script', Cookie: 'c=1', 'X-Keep': 'yes' },
+        headers: {
+          Authorization: 'Bearer from-script', Cookie: 'c=1', 'X-API-Key': 'other-secret',
+          'X-Integration-Signature': 'signature-secret', 'X-Keep': 'yes',
+        },
         credential: cred(),
         resolve: localResolver(),
         policy: allowLocal,
       });
       const headers = JSON.parse(res.body).headers;
       expect(headers['x-api-key']).toBeUndefined();
+      expect(headers['x-integration-signature']).toBeUndefined();
       expect(headers.authorization).toBeUndefined();
       expect(headers.cookie).toBeUndefined();
       expect(headers['x-keep']).toBe('yes');

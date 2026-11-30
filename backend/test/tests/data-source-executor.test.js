@@ -2,6 +2,7 @@
 
 const mockQuery = jest.fn();
 const mockRelease = jest.fn();
+jest.mock('../../src/config', () => ({ security: { demoMode: false } }));
 
 jest.mock('../../src/db', () => ({
   getConnection: jest.fn(async () => ({
@@ -17,6 +18,7 @@ jest.mock('../../src/mongodb', () => ({
 jest.mock('../../src/logger', () => ({
   log: jest.fn()
 }));
+const config = require('../../src/config');
 
 describe('data-source-executor', () => {
   beforeEach(() => {
@@ -58,5 +60,27 @@ describe('data-source-executor', () => {
     );
 
     expect(mockQuery).toHaveBeenCalledWith('UPDATE users SET isActive = 0');
+  });
+
+  it('refuses MongoDB aggregation without an explicit external URI', async () => {
+    const { executeDataSource } = require('../../src/services/data-source-executor');
+    await expect(executeDataSource(
+      { type: 'MONGODB', collection: 'users', pipeline: [] },
+      { orgId: 1, _id: 'job-1', name: 'Daily Job' }
+    )).rejects.toThrow('MongoDB data sources require an explicit connectionString');
+  });
+
+  it('blocks external SQL connectors in demo mode before opening a connection', async () => {
+    config.security.demoMode = true;
+    try {
+      const { executeDataSource } = require('../../src/services/data-source-executor');
+      await expect(executeDataSource(
+        { type: 'MYSQL', host: '169.254.169.254', query: 'SELECT 1' },
+        { orgId: 1, _id: 'demo-job', name: 'Demo Job' }
+      )).rejects.toThrow('External SQL connections are disabled in demo mode');
+      expect(mockQuery).not.toHaveBeenCalled();
+    } finally {
+      config.security.demoMode = false;
+    }
   });
 });

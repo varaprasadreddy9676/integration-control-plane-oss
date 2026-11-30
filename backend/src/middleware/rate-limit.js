@@ -4,6 +4,7 @@ const { boundStoredDocument } = require('../utils/bounded-body');
 const { redactSecrets } = require('../utils/secret-redaction');
 const { redactForStorage } = require('../stages/redaction');
 const { getDbSafe } = require('../mongodb');
+const { resolveClientIp } = require('../utils/client-ip');
 
 const DEFAULT_MAX_REQUESTS = 100;
 const DEFAULT_WINDOW_SECONDS = 60;
@@ -139,12 +140,8 @@ async function logInboundRateLimitFailure(req, retryAfter) {
 }
 
 function getRateLimitKey(req) {
-  // Global limiter is intentionally per-IP.
-  const forwardedFor = req.headers['x-forwarded-for'];
-  if (typeof forwardedFor === 'string' && forwardedFor.trim()) {
-    return forwardedFor.split(',')[0].trim();
-  }
-  return req.ip || req.connection?.remoteAddress || req.socket?.remoteAddress || 'unknown';
+  // Ignore client-controlled left-hand XFF entries; proxy hops are appended on the right.
+  return resolveClientIp(req) || 'unknown';
 }
 
 function getRateLimitSettings() {

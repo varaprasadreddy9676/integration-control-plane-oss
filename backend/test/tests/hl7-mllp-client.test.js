@@ -8,6 +8,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const hl7 = require('../../src/services/hl7/codec');
 const { sendMllpMessage, closeMllpPools } = require('../../src/services/hl7/mllp-client');
+const runtimeConfig = require('../../src/config');
 
 function listen(server) {
   return new Promise((resolve) => {
@@ -38,6 +39,7 @@ describe('HL7 MLLP client', () => {
   let tempDirs = [];
 
   afterEach(async () => {
+    runtimeConfig.security.demoMode = false;
     closeMllpPools();
     await Promise.all(servers.map((server) => close(server).catch(() => {})));
     servers = [];
@@ -45,6 +47,12 @@ describe('HL7 MLLP client', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
     tempDirs = [];
+  });
+
+  it('blocks raw MLLP sockets in demo mode', async () => {
+    runtimeConfig.security.demoMode = true;
+    await expect(sendMllpMessage('MSH|^~\\&|GW|HIS|RIS|RAD|20260101010101||ORM^O01|MSG-DEMO|P|2.3\r', { host: '127.0.0.1', port: 9 }))
+      .rejects.toMatchObject({ code: 'OUTBOUND_CONNECTOR_DISABLED' });
   });
 
   function createSelfSignedCert() {

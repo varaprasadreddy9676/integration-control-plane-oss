@@ -153,6 +153,11 @@ class SmtpAdapter {
    * @private
    */
   _createTransporter(config) {
+    if (require('../../../config').security.demoMode) {
+      const error = new Error('SMTP connections are disabled in demo mode');
+      error.code = 'OUTBOUND_CONNECTOR_DISABLED';
+      throw error;
+    }
     const { host, port, username, password, secure } = config;
 
     return nodemailer.createTransport({

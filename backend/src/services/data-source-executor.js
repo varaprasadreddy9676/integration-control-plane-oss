@@ -5,6 +5,7 @@ const { log } = require('../logger');
 const { MongoClient } = require('mongodb');
 const { requestForOrg } = require('./destination-http-client');
 const { decrypt } = require('../utils/secret-crypto');
+const config = require('../config');
 
 /**
  * Data Source Executor Service
@@ -148,6 +149,9 @@ const buildSqlConnectionOptions = (dataSourceConfig, context) => {
 };
 
 const executeSqlQuery = async (dataSourceConfig, context) => {
+  if (config.security.demoMode && (dataSourceConfig.connectionString || dataSourceConfig.host || dataSourceConfig.hostname)) {
+    throw new Error('External SQL connections are disabled in demo mode');
+  }
   let connection;
   let closeConnection = async () => {};
   const externalConnectionOptions = buildSqlConnectionOptions(dataSourceConfig, context);
@@ -218,6 +222,10 @@ const executeSqlQuery = async (dataSourceConfig, context) => {
  * Supports both internal DB (no connectionString) and external MongoDB (with connectionString)
  */
 const executeMongoQuery = async (dataSourceConfig, context) => {
+  if (config.security.demoMode) throw new Error('MongoDB data sources are disabled in demo mode');
+  if (!dataSourceConfig.connectionString) {
+    throw new Error('MongoDB data sources require an explicit connectionString; internal database access is not available');
+  }
   let client = null;
   let db;
 
@@ -240,9 +248,6 @@ const executeMongoQuery = async (dataSourceConfig, context) => {
 
       await client.connect();
       db = client.db(databaseName);
-    } else {
-      // Use application's internal MongoDB
-      db = await getDb();
     }
 
     // Replace variables in pipeline (parse as JSON, replace, stringify)

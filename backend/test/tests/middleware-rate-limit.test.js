@@ -113,4 +113,17 @@ describe('Global Rate Limit Middleware', () => {
     expect(inserted.request.headers.authorization).toBe('[REDACTED]');
     expect(inserted.request.headers['x-api-key']).toBe('[REDACTED]');
   });
+
+  it('uses the rightmost non-proxy forwarded IP for rate-limit storage', async () => {
+    findOneAndUpdate.mockResolvedValue({ value: { count: 1 } });
+    const rateLimit = require('../../src/middleware/rate-limit');
+    const req = {
+      method: 'GET', path: '/api/v1/status', originalUrl: '/api/v1/status', headers: {
+        'x-forwarded-for': '198.51.100.88, 8.8.8.8, 172.18.0.4',
+      },
+      ip: '198.51.100.88', socket: { remoteAddress: '172.18.0.5' },
+    };
+    await rateLimit(req, createMockRes(), jest.fn());
+    expect(findOneAndUpdate.mock.calls[0][0].key).toBe('8.8.8.8');
+  });
 });

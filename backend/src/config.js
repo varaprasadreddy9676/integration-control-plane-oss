@@ -91,7 +91,7 @@ const defaultConfig = {
   port: process.env.PORT || 4000,
   api: { basePrefix: process.env.API_PREFIX || '/api/v1' },
   server: {
-    trustProxy: parseBoolean(process.env.TRUST_PROXY, false),
+    trustProxy: process.env.TRUST_PROXY === undefined ? false : (Number.isInteger(Number(process.env.TRUST_PROXY)) ? Number(process.env.TRUST_PROXY) : parseBoolean(process.env.TRUST_PROXY, false)),
   },
   communicationServiceUrl: process.env.COMMUNICATION_SERVICE_URL || '',
   // Send the gateway's own emails through an existing email integration's SMTP
@@ -124,6 +124,7 @@ const defaultConfig = {
     enforceHttps: false,
     blockPrivateNetworks: parseBoolean(process.env.BLOCK_PRIVATE_NETWORKS, true),
     demoMode: parseBoolean(process.env.DEMO_MODE, false),
+    allowNodeProcessJobs: parseBoolean(process.env.ALLOW_NODE_PROCESS_JOBS, false),
     // No built-in default: without API_KEY there is no shared system key and
     // callers use personal API keys or a signed-in session instead.
     apiKey: process.env.API_KEY || null,

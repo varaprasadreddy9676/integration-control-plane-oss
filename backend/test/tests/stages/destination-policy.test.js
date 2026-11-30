@@ -36,6 +36,13 @@ describe('isBlockedAddress', () => {
 });
 
 describe('checkUrl', () => {
+  it.each(['backend', 'frontend', 'caddy'])('rejects internal service name %s at validation time', (name) => {
+    expect(checkUrl(`http://${name}:3545/`).ok).toBe(false);
+  });
+
+  it.each(['http://[2002:0808:0808::1]/', 'http://[2001:0000::1]/', 'http://[64:ff9b:1::1]/', 'http://192.88.99.1/'])('blocks transition/local-use address %s', (url) => {
+    expect(checkUrl(url).ok).toBe(false);
+  });
   it('accepts an https or http URL with a public-looking host', () => {
     expect(checkUrl('https://api.example.com/v1/messages?x=1')).toEqual({ ok: true, url: expect.any(URL) });
     expect(checkUrl('http://api.example.com:8080/a').ok).toBe(true);

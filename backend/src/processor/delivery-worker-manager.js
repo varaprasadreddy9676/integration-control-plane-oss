@@ -241,6 +241,9 @@ class DeliveryWorkerManager {
   }
 
   _createAdapter(orgId, type, sourceConfig) {
+    if (config.security?.demoMode && type !== 'http_push') {
+      throw new Error(`Event source type "${type}" is disabled in demo mode`);
+    }
     switch (type) {
       case 'mysql': {
         const safeSourceConfig = sanitizeMysqlSourceConfig(sourceConfig || {});

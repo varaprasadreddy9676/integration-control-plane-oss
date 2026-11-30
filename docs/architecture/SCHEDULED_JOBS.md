@@ -18,6 +18,10 @@ Complete documentation for the SCHEDULED integration type - time-driven batch da
 
 ## Overview
 
+### Unrestricted Node process runtime
+
+`NODE_PROCESS` Script Jobs run as unrestricted child processes. They are disabled by default in the quickstart and demo deployment. A trusted operator can explicitly enable them by setting `ALLOW_NODE_PROCESS_JOBS=true`; enabling this grants scripts access to the backend container filesystem and network. Keep the flag unset for public or multi-tenant deployments.
+
 **Scheduled Jobs** (direction: `SCHEDULED`) are time-driven integrations that:
 1. **Fetch data** from external sources (SQL databases, MongoDB, internal APIs)
 2. **Transform** the fetched data using JavaScript

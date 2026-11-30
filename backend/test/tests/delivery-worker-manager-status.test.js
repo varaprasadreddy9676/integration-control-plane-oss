@@ -2,6 +2,7 @@
 
 jest.mock('../../src/config', () => ({
   eventSource: {},
+  security: { demoMode: false },
 }));
 
 jest.mock('../../src/data', () => ({
@@ -44,6 +45,20 @@ jest.mock('../../src/utils/mysql-safety', () => ({
 }));
 
 const { DeliveryWorkerManager } = require('../../src/processor/delivery-worker-manager');
+const config = require('../../src/config');
+
+describe('DeliveryWorkerManager demo outbound restrictions', () => {
+  it('rejects raw TCP/database event sources in demo mode', () => {
+    config.security.demoMode = true;
+    try {
+      const manager = new DeliveryWorkerManager();
+      expect(() => manager._createAdapter(1, 'kafka', {})).toThrow(/disabled in demo mode/);
+      expect(() => manager._createAdapter(1, 'mysql', {})).toThrow(/disabled in demo mode/);
+    } finally {
+      config.security.demoMode = false;
+    }
+  });
+});
 
 describe('DeliveryWorkerManager.getStatus', () => {
   it('returns runtime status for each adapter and does not fail the whole response if one probe errors', async () => {

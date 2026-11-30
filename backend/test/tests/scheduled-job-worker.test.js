@@ -15,6 +15,7 @@ const mockExecutionLogger = {
 };
 
 const mockRaiseAlert = jest.fn(async () => {});
+jest.mock('../../src/config', () => ({ security: { allowNodeProcessJobs: true } }));
 jest.mock('../../src/services/notifications/raise-alert', () => ({ raiseAlert: (...args) => mockRaiseAlert(...args) }));
 
 jest.mock('../../src/mongodb', () => ({

@@ -24,6 +24,7 @@ const BLOCKED_V4 = [
   ['169.254.0.0', 16], // link-local, including cloud metadata
   ['172.16.0.0', 12], // private
   ['192.0.0.0', 24], // IETF protocol assignments
+  ['192.88.99.0', 24], // deprecated 6to4 relay
   ['192.0.2.0', 24], // documentation
   ['192.168.0.0', 16], // private
   ['198.18.0.0', 15], // benchmarking
@@ -34,7 +35,7 @@ const BLOCKED_V4 = [
 ];
 
 const BLOCKED_NAME = /(^|\.)(localhost|internal|local|localdomain|home\.arpa)\.?$/i;
-const BLOCKED_SERVICES = new Set(['mongodb', 'mongo', 'clickhouse', 'stage-runner', 'redis']);
+const BLOCKED_SERVICES = new Set(['mongodb', 'mongo', 'clickhouse', 'stage-runner', 'redis', 'backend', 'frontend', 'caddy']);
 
 const v4ToNumber = (ip) => ip.split('.').reduce((acc, part) => acc * 256 + Number(part), 0);
 
@@ -59,6 +60,9 @@ function isBlockedV6(ip) {
   if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
   if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
+  if (g[0] === 0x2002) return true; // 6to4 embeds arbitrary IPv4 destinations
+  if (g[0] === 0x2001 && g[1] === 0x0000) return true; // Teredo
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return true; // local-use NAT64
   if (g[0] === 0x0100 && allZero(1, 4)) return true; // discard prefix
   // Addresses that carry an IPv4 address: judge the IPv4 address.
   if (allZero(0, 5) && g[5] === 0xffff) return isBlockedV4(embeddedV4(g)); // ::ffff:a.b.c.d

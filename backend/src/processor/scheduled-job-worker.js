@@ -786,6 +786,9 @@ class ScheduledJobWorker {
    * earlier in the script that aren't safe to repeat should NOT enable this.
    */
   async runScriptWithRetries(jobConfig, options = {}) {
+    if (jobConfig.runtime === 'NODE_PROCESS' && !require('../config').security.allowNodeProcessJobs) {
+      return { status: 'FAILED', error: 'NODE_PROCESS scheduled jobs are disabled' };
+    }
     const jobId = jobConfig._id.toString();
     const retryConfig = jobConfig.retryOnFailure || {};
     const maxAttempts = Math.max(1, Number(retryConfig.maxAttempts) || 1);

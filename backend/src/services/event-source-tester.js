@@ -20,6 +20,7 @@ const db = require('../db');
 const { withTimeout } = require('../utils/timeout');
 const { log } = require('../logger');
 const { sanitizeMysqlSourceConfig } = require('../utils/mysql-safety');
+const config = require('../config');
 
 const TEST_TIMEOUT_MS = 10_000; // hard cap on all external I/O during a test
 
@@ -63,6 +64,9 @@ function quoteIdentifier(name, context = 'identifier') {
  */
 async function testConnection(type, sourceConfig) {
   log('info', 'Testing event source connection', { type });
+  if (config.security.demoMode && ['mysql', 'kafka', 'hl7_mllp'].includes(String(type).toLowerCase())) {
+    return { success: false, code: 'OUTBOUND_CONNECTOR_DISABLED', error: 'Non-HTTP event source tests are disabled in demo mode' };
+  }
   switch (type) {
     case 'mysql':
       return _testMysql(sourceConfig);

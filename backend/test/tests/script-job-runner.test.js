@@ -25,11 +25,13 @@ jest.mock('../../src/services/destination-http-client', () => {
 jest.mock('../../src/logger', () => ({
   log: jest.fn(),
 }));
+jest.mock('../../src/config', () => ({ security: { demoMode: false } }));
 
 const mysql = require('mysql2/promise');
 const { resolveProfile } = require('../../src/services/connection-profiles');
 const { getSecret } = require('../../src/services/gateway-secrets');
 const { runScriptJob } = require('../../src/services/script-job-runner');
+const runtimeConfig = require('../../src/config');
 
 describe('script-job-runner', () => {
   beforeEach(() => {
@@ -57,6 +59,21 @@ describe('script-job-runner', () => {
     expect(result.status).toBe('FAILED');
     expect(result.error).toMatch(/read-only|blocked/i);
     expect(mysql.createConnection).not.toHaveBeenCalled();
+  });
+
+  it('blocks MySQL script helpers in demo mode before a socket is opened', async () => {
+    runtimeConfig.security.demoMode = true;
+    try {
+      const result = await runScriptJob({
+        _id: 'job-demo-mysql', orgId: 33, connections: { mysql: 'reporting-db' },
+        script: "await mysql.query('SELECT 1');",
+      });
+      expect(result.status).toBe('FAILED');
+      expect(result.error).toMatch(/disabled in demo mode/i);
+      expect(mysql.createConnection).not.toHaveBeenCalled();
+    } finally {
+      runtimeConfig.security.demoMode = false;
+    }
   });
 
   it('escapes HTML in generated report content', async () => {

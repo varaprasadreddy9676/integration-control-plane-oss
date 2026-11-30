@@ -24,6 +24,7 @@ const { VM } = require('../utils/secure-vm');
 const { resolveProfile } = require('./connection-profiles');
 const { getSecret } = require('./gateway-secrets');
 const { log } = require('../logger');
+const config = require('../config');
 
 // ── Sentinel errors for skip / fail signals ─────────────────────────────────
 class ScriptSignal extends Error {
@@ -161,6 +162,9 @@ function makeMysqlHelper(profile) {
   };
 
   async function withConn(fn) {
+    if (config.security?.demoMode) {
+      throw new Error('MySQL Script Job connections are disabled in demo mode');
+    }
     let conn;
     try {
       conn = await mysql2.createConnection(opts);
