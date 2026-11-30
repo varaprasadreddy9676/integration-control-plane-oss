@@ -7,9 +7,15 @@ set -a
 . ./.env
 set +a
 DEMO_GIT_REF=${DEMO_GIT_REF:-main}
-git checkout -q "$DEMO_GIT_REF"
-git pull --ff-only origin "$DEMO_GIT_REF"
-docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml build backend stage-runner frontend
-docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps stage-runner backend frontend
+git fetch --depth 1 origin "$DEMO_GIT_REF"
+git checkout -q -B demo-current FETCH_HEAD
+docker compose --parallel 1 --env-file .env -f deploy/demo/docker-compose.demo.yml build backend stage-runner frontend
+docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps stage-runner
+for _ in $(seq 1 30); do
+  if docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T stage-runner test -S /run/stage-runner/runner.sock 2>/dev/null; then break; fi
+  sleep 1
+done
+docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T stage-runner test -S /run/stage-runner/runner.sock
+docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps backend frontend
 docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d caddy
 deploy/demo/healthcheck.sh

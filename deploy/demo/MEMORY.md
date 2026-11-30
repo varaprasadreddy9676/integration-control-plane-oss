@@ -1,4 +1,6 @@
-# Local smoke memory sample
+# Historical local smoke memory sample (pre-tightened container sizing)
+
+These observations were captured before the MongoDB cache and demo image/build limits were tightened. Treat the table below as a historical point-in-time sample, not as a capacity estimate for current demo deployments. Current default container limits are listed in `DEPLOY.md`; 2 GB VMs build serially and use the demo backend image without Chromium.
 
 Measured with Docker `stats --no-stream` after a successful local `icpdemo` smoke run on the developer's ARM64 Mac, with one login, ten temporary organization creations, SSRF checks, an HTTPS public echo POST, an SSE connection, and Mongo backup/restore dry run. Values are point-in-time, rounded, and not a VM benchmark.
 

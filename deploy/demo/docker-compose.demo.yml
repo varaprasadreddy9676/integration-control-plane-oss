@@ -9,22 +9,25 @@ services:
       MONGO_INITDB_DATABASE: integration_gateway
       MONGO_APP_USERNAME: ${MONGO_APP_USERNAME:?set by bootstrap.sh}
       MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set by bootstrap.sh}
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--auth", "--keyFile", "/run/secrets/mongo-keyfile"]
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--auth", "--keyFile", "/run/secrets/mongo-keyfile", "--wiredTigerCacheSizeGB", "${DEMO_MONGO_CACHE_GB:-0.25}"]
     volumes:
       - mongodb_data:/data/db
       - mongodb_config:/data/configdb
       - ./mongo-init:/docker-entrypoint-initdb.d:ro
       - ${MONGO_KEYFILE_PATH:-./mongo-keyfile}:/run/secrets/mongo-keyfile:ro
     ports: !reset []
-    mem_limit: 256m
-    mem_reservation: 128m
+    mem_limit: ${DEMO_MONGODB_MEMORY_LIMIT:-512m}
+    mem_reservation: 256m
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet \"mongodb://$$MONGO_INITDB_ROOT_USERNAME:$$MONGO_INITDB_ROOT_PASSWORD@localhost:27017/admin?authSource=admin\" --eval 'try { rs.status().ok } catch (error) { rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"mongodb:27017\"}]}); }' | grep -q 1"]
+      test: ["CMD-SHELL", "mongosh --quiet admin --eval 'db.auth(process.env.MONGO_INITDB_ROOT_USERNAME,process.env.MONGO_INITDB_ROOT_PASSWORD); try { rs.status().ok } catch (error) { rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"mongodb:27017\"}]}); }' | grep -q 1"]
       interval: 10s
       timeout: 10s
       retries: 10
 
   backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.demo
     ports: !reset []
     environment:
       MONGODB_URI: mongodb://${MONGO_APP_USERNAME:?set by bootstrap.sh}:${MONGO_APP_PASSWORD:?set by bootstrap.sh}@mongodb:27017/integration_gateway?replicaSet=rs0&authSource=integration_gateway
@@ -33,7 +36,8 @@ services:
       BLOCK_PRIVATE_NETWORKS: 'true'
       DEMO_LOG_RETENTION_DAYS: '7'
       FRONTEND_URL: https://${DEMO_DOMAIN:-demo.icplane.com}
-      TRUST_PROXY: 'true'
+      TRUST_PROXY: '2'
+      ALLOW_NODE_PROCESS_JOBS: 'false'
       API_RATE_LIMIT_ENABLED: 'true'
       API_RATE_LIMIT_MAX_REQUESTS: '60'
       API_RATE_LIMIT_WINDOW_SECONDS: '60'
@@ -44,11 +48,16 @@ services:
       STAGE_MEMORY_MB: '48'
       LOGS_STORE: mongo
       NODE_OPTIONS: --max-old-space-size=384 --max-semi-space-size=32
-    mem_limit: 544m
+    mem_limit: ${DEMO_BACKEND_MEMORY_LIMIT:-544m}
     mem_reservation: 320m
 
   stage-runner:
-    mem_limit: 512m
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.demo
+    environment:
+      NODE_OPTIONS: --max-old-space-size=192 --max-semi-space-size=16
+    mem_limit: ${DEMO_STAGE_RUNNER_MEMORY_LIMIT:-256m}
     mem_reservation: 96m
 
   frontend:

@@ -1,0 +1,23 @@
+# Smaller runtime for the public single-VM demo. Dashboard PDF capture is
+# disabled in demo mode, so do not ship Chromium in this image.
+FROM node:26-alpine AS builder
+WORKDIR /app
+ENV PUPPETEER_SKIP_DOWNLOAD=true PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
+COPY package*.json ./
+COPY scripts ./scripts
+RUN npm ci --omit=dev && npm cache clean --force
+
+FROM node:26-alpine
+RUN apk add --no-cache ca-certificates dumb-init util-linux
+WORKDIR /app
+RUN addgroup -g 1001 -S appuser && adduser -S appuser -u 1001 -G appuser
+COPY --from=builder /app/node_modules ./node_modules
+COPY . .
+RUN mkdir -p logs && chown -R appuser:appuser /app
+ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=32" NODE_ENV=production
+EXPOSE 3545
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD node -e "const req=require('http').get('http://127.0.0.1:3545/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1));"
+USER appuser
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["node", "src/index.js"]

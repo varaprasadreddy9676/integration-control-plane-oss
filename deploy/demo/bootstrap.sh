@@ -9,11 +9,11 @@ REPO_URL=${DEMO_REPO_URL:-https://github.com/varaprasadreddy9676/integration-con
 GIT_REF=${DEMO_GIT_REF:-main}
 DOMAIN=${DEMO_DOMAIN:-demo.icplane.com}
 SECRETS_FILE="$APP_DIR/credentials-once.txt"
-if [[ ! $DOMAIN =~ ^[A-Za-z0-9.-]+$ ]]; then echo 'DEMO_DOMAIN must be a DNS host name.' >&2; exit 2; fi
+if [[ ! $DOMAIN =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; then echo 'DEMO_DOMAIN must be a valid DNS host name.' >&2; exit 2; fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl gnupg git ufw fail2ban unattended-upgrades
+apt-get install -y -qq ca-certificates curl gnupg git ufw fail2ban unattended-upgrades util-linux
 
 if ! docker compose version >/dev/null 2>&1; then
   install -m 0755 -d /etc/apt/keyrings
@@ -29,13 +29,14 @@ fi
 systemctl enable --now docker
 
 if ! swapon --show=NAME --noheadings | grep -q '^/swapfile$'; then
-  if [[ ! -e /swapfile ]]; then
+  if [[ ! -s /swapfile ]]; then
+    rm -f /swapfile
     fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
     chmod 600 /swapfile
     mkswap /swapfile >/dev/null
   fi
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
-  swapon /swapfile
+  swapon /swapfile || { swapoff /swapfile 2>/dev/null || true; rm -f /swapfile; dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none; chmod 600 /swapfile; mkswap /swapfile >/dev/null; swapon /swapfile; }
 fi
 cat >/etc/sysctl.d/99-icp-demo.conf <<'EOF'
 vm.swappiness=10
@@ -64,8 +65,8 @@ install -d -m 0750 "$APP_DIR"
 if [[ ! -d "$APP_DIR/.git" ]]; then
   git clone --depth 1 --single-branch --branch "$GIT_REF" "$REPO_URL" "$APP_DIR"
 else
-  git -C "$APP_DIR" fetch --depth 1 origin "+refs/heads/$GIT_REF:refs/remotes/origin/$GIT_REF"
-  git -C "$APP_DIR" checkout -q -B "$GIT_REF" "origin/$GIT_REF"
+  git -C "$APP_DIR" fetch --depth 1 origin "$GIT_REF"
+  git -C "$APP_DIR" checkout -q -B demo-current FETCH_HEAD
 fi
 install -d -m 0700 "$APP_DIR/backups"
 
@@ -92,12 +93,11 @@ JWT_SECRET=$JWT_SECRET
 GATEWAY_SECRET_KEY=$GATEWAY_SECRET_KEY
 API_KEY=$API_KEY
 MONGODB_DATABASE=integration_gateway
-API_KEY_ORG_IDS=
+API_KEY_ORG_IDS=100
+CLICKHOUSE_PASSWORD=unused
 DEMO_GIT_REF=$GIT_REF
 EOF
   chmod 600 "$APP_DIR/.env"
-  printf '%s\n' "$ADMIN_PASSWORD" >"$APP_DIR/ADMIN_PASSWORD"
-  chmod 600 "$APP_DIR/ADMIN_PASSWORD"
   {
     printf 'DEMO_ADMIN_EMAIL=%s\n' "$DEMO_ADMIN_EMAIL"
     printf 'DEMO_ADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD"
@@ -108,17 +108,18 @@ EOF
     printf 'MONGO_APP_USERNAME=%s\nMONGO_APP_PASSWORD=%s\n' "$MONGO_APP_USERNAME" "$MONGO_APP_PASSWORD"
   } >"$SECRETS_FILE"
   chmod 600 "$SECRETS_FILE"
-  chown root:root "$APP_DIR/.env" "$APP_DIR/ADMIN_PASSWORD" "$SECRETS_FILE"
+  chown root:root "$APP_DIR/.env" "$SECRETS_FILE"
   openssl rand -base64 756 | tr -d '\n' >"$APP_DIR/mongo-keyfile"
   chmod 400 "$APP_DIR/mongo-keyfile"
   chown 999:999 "$APP_DIR/mongo-keyfile"
-elif [[ ! -s "$APP_DIR/ADMIN_PASSWORD" || ! -s "$APP_DIR/mongo-keyfile" || ! -s "$SECRETS_FILE" ]]; then
+elif [[ ! -s "$APP_DIR/mongo-keyfile" || ! -s "$SECRETS_FILE" ]]; then
   echo 'Existing install is missing credentials or Mongo keyfile; refusing to replace secrets.' >&2
   exit 1
 fi
+rm -f "$APP_DIR/ADMIN_PASSWORD"
 
 cd "$APP_DIR"
-docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml build
+docker compose --parallel 1 --env-file .env -f deploy/demo/docker-compose.demo.yml build
 docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d
 
 ADMIN_EMAIL=$(sed -n 's/^DEMO_ADMIN_EMAIL=//p' "$SECRETS_FILE")

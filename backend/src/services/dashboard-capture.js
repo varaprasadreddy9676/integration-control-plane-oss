@@ -87,6 +87,11 @@ class DashboardCaptureService {
    * @returns {Promise<Buffer>} PDF buffer
    */
   async captureDashboard({ orgId, entityParentRid, apiKey, days = 1 }) {
+    if (config.security.demoMode) {
+      const error = new Error('Dashboard capture is disabled in demo mode');
+      error.code = 'DEMO_FEATURE_DISABLED';
+      throw error;
+    }
     const resolvedOrgId = orgId || entityParentRid;
     const browser = await this.initializeBrowser();
     let page = null;
@@ -173,6 +178,11 @@ class DashboardCaptureService {
    * @returns {Promise<Buffer>} PNG buffer
    */
   async captureDashboardPNG({ orgId, entityParentRid, apiKey, days = 1 }) {
+    if (config.security.demoMode) {
+      const error = new Error('Dashboard capture is disabled in demo mode');
+      error.code = 'DEMO_FEATURE_DISABLED';
+      throw error;
+    }
     const resolvedOrgId = orgId || entityParentRid;
     const browser = await this.initializeBrowser();
     let page = null;

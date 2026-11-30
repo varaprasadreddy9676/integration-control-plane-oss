@@ -8,12 +8,17 @@ set -a
 . ./.env
 set +a
 docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T mongodb \
-  mongosh --quiet --username "$MONGO_ROOT_USERNAME" --password "$MONGO_ROOT_PASSWORD" \
-  --authenticationDatabase admin integration_gateway --eval '
-    for (const name of db.getCollectionNames()) {
-      if (name === "users") db.users.deleteMany({ role: { $ne: "SUPER_ADMIN" } });
-      else if (!name.startsWith("system.")) db.getCollection(name).deleteMany({});
+  mongosh --quiet integration_gateway --eval '
+    db.getSiblingDB("admin").auth(process.env.MONGO_ROOT_USERNAME, process.env.MONGO_ROOT_PASSWORD);
+    const tenantCollections = [
+      "integration_configs", "execution_logs", "delivery_attempts", "failed_deliveries", "dlq",
+      "pending_events", "processed_events", "lookups", "scheduled_job_logs", "scheduled_integrations",
+      "audit_logs", "alert_center_logs", "event_audit", "event_types", "event_source_configs", "source_checkpoints"
+    ];
+    for (const name of tenantCollections) {
+      if (db.getCollectionNames().includes(name)) db.getCollection(name).deleteMany({ orgId: { $exists: true } });
     }
+    db.users.deleteMany({ role: { $ne: "SUPER_ADMIN" } });
     db.organizations.deleteMany({});
     db.org_units.deleteMany({});
     print("Trial organization data removed; active super-admin accounts retained.");

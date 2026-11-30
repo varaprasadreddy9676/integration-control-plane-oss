@@ -8,13 +8,13 @@ FROM --platform=$BUILDPLATFORM node:26-alpine AS builder
 WORKDIR /app
 
 # Prevent out of memory errors during Vite build
-ENV NODE_OPTIONS="--max-old-space-size=4096"
+ENV NODE_OPTIONS="--max-old-space-size=1024"
 
 # Copy package files
 COPY package*.json ./
 
 # Install all dependencies (including devDependencies for build)
-RUN npm install && npm cache clean --force
+RUN npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 && npm cache clean --force
 
 # Copy source code
 COPY . .
