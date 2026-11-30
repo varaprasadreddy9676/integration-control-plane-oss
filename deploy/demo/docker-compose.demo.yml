@@ -35,7 +35,7 @@ services:
       DEMO_MODE: 'true'
       BLOCK_PRIVATE_NETWORKS: 'true'
       DEMO_LOG_RETENTION_DAYS: '7'
-      FRONTEND_URL: https://${DEMO_DOMAIN:-demo.icplane.com}
+      FRONTEND_URL: https://${DEMO_DOMAIN:-localhost}
       TRUST_PROXY: '2'
       ALLOW_NODE_PROCESS_JOBS: 'false'
       API_RATE_LIMIT_ENABLED: 'true'
@@ -69,7 +69,7 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
-      DEMO_DOMAIN: ${DEMO_DOMAIN:-demo.icplane.com}
+      DEMO_DOMAIN: ${DEMO_DOMAIN:-localhost}
     ports:
       - "${DEMO_HTTP_PORT:-80}:80"
       - "${DEMO_HTTPS_PORT:-443}:443"

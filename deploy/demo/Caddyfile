@@ -1,4 +1,4 @@
-{$DEMO_DOMAIN:demo.icplane.com} {
+{$DEMO_DOMAIN:localhost} {
 	@health path /health
 	handle @health {
 		reverse_proxy backend:3545

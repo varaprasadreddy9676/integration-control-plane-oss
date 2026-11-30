@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-ROOT=/opt/icp
+ROOT=${ICP_ROOT:-/opt/icp}
 cd "$ROOT"
 set -a
 # shellcheck disable=SC1091
 . ./.env
 set +a
-BASE="https://${DEMO_DOMAIN:-demo.icplane.com}"
+BASE="https://${DEMO_DOMAIN:-localhost}"
+if [[ ${DEMO_DOMAIN:-} == localhost && ${DEMO_HTTPS_PORT:-443} != 443 ]]; then BASE="$BASE:${DEMO_HTTPS_PORT}"; fi
 CURL_TLS=()
 if [[ ${DEMO_DOMAIN:-} == localhost ]]; then CURL_TLS+=(--insecure); fi
 ready=false
