@@ -3,8 +3,7 @@ import { getApiBaseUrl } from '../services/api';
 
 /**
  * Turn a logged request path into a copyable URL. The backend logs the path after the reverse
- * proxy stripped its mount prefix (e.g. /integration-gateway-server), so restore it from the
- * configured API base.
+ * proxy stripped its mount prefix, so restore it from the configured API base.
  */
 export function resolveGatewayUrl(requestUrl: string, apiBase: string): string {
   if (/^https?:\/\//i.test(requestUrl)) return requestUrl.trim();

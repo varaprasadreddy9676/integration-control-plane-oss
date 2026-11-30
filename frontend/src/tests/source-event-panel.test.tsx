@@ -34,13 +34,13 @@ vi.mock('../design-system/utils', () => ({
 }));
 
 const renderPanel = (messageId: string, fallbackPayload?: unknown) => {
-  window.history.pushState({}, '', '/integration-gateway/logs?orgId=1082');
+  window.history.pushState({}, '', `${import.meta.env.BASE_URL}logs?orgId=1082`);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <BrowserRouter basename="/integration-gateway">
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <SourceEventPanel messageId={messageId} fallbackPayload={fallbackPayload} />
       </BrowserRouter>
     </QueryClientProvider>

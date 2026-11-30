@@ -13,10 +13,10 @@ Personal access tokens for scripts, CI pipelines, and MCP clients — created se
 
 ```bash
 curl -H "x-api-key: icp_pat_..." \
-  "https://<gateway-host>/integration-gateway-server/api/v1/outbound-integrations/event-types?orgId=<orgId>"
+  "https://<gateway-host>/api/v1/outbound-integrations/event-types?orgId=<orgId>"
 ```
 
-The same creation dialog also shows a ready-to-paste `.mcp.json` snippet with the key pre-filled — see the [MCP Server](/docs/mcp-server) doc.
+The same creation dialog also shows a ready-to-paste `.mcp.json` snippet with the key pre-filled — see the [MCP Server](mcp-server) doc.
 
 ---
 

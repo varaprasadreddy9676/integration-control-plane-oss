@@ -9,6 +9,7 @@ import { useDesignTokens, spacingToNumber } from '../../../design-system/utils';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { InlineNotice as Notice } from '../../../components/common';
+import { withBasePath } from '../../../utils/base-path';
 
 // Default source fields will be dynamically loaded from the API based on selected event type
 // No hardcoded values here - everything comes from the event_types collection in MongoDB
@@ -186,7 +187,7 @@ items: payload.items?.map(item => ({
   externalCode: lookup(item.code, 'ITEM_CODE')
 }))`}
                   </pre>
-                  <a href="/help/lookup-guide" target="_blank" rel="noreferrer">
+                  <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
                     <GatewayIcon name="BookOutlined" className="console-margin-right-1" />
                     View Complete Lookup Tables Guide
                   </a>

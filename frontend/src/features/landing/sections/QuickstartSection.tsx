@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { GITHUB_URL } from '../landing-config';
 import { copyTextToClipboard } from '../../../utils/clipboard';
+import { withBasePath } from '../../../utils/base-path';
 
 const repoName = GITHUB_URL.replace(/\/+$/, '').split('/').pop() || 'integration-control-plane';
 
@@ -13,7 +14,7 @@ const STEPS = [
     title: 'Create your first admin',
     code: "docker compose exec backend node scripts/create-user.js \\\n  --email you@example.com \\\n  --password 'ChangeMe123!' \\\n  --role SUPER_ADMIN",
   },
-  { title: 'Open the console', code: 'http://localhost/integration-gateway/' },
+  { title: 'Open the console', code: `http://localhost${withBasePath('/', import.meta.env.BASE_URL)}` },
 ];
 
 const CodeBlock = ({ code }: { code: string }) => {

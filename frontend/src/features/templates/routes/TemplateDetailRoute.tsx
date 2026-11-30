@@ -25,6 +25,7 @@ import { useDesignTokens, spacingToNumber, withAlpha, cssVar } from '../../../de
 import { Button } from '../../../components/common/LegacyButton';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { FormItemSelect } from '../../../shared/forms/FormItemControls';
+import { withBasePath } from '../../../utils/base-path';
 
 const { TextArea } = Input;
 
@@ -428,7 +429,7 @@ items: payload.items?.map(item => ({
   externalCode: lookup(item.code, 'ITEM_CODE')
 }))`}
                           </pre>
-                          <a href="/help/lookup-guide" target="_blank" rel="noreferrer">
+                          <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
                             <GatewayIcon name="BookOutlined" className="console-margin-right-1" />
                             View Complete Lookup Tables Guide
                           </a>

@@ -3,6 +3,7 @@ import { Result, Collapse } from '@/components/common/LegacyAntdControls';
 import { logError } from '../../utils/error-logger';
 import { Button } from './LegacyButton';
 import { Typography } from './LegacyTypography';
+import { withBasePath } from '../../utils/base-path';
 
 const { Paragraph, Text } = Typography;
 const { Panel } = Collapse;
@@ -51,11 +52,8 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   handleGoHome = () => {
     this.setState({ hasError: false, error: undefined, errorInfo: undefined });
-    // Use the Vite base URL to ensure we respect the /integration-gateway basename
-    const baseUrl = import.meta.env.BASE_URL || '/';
-    // Remove trailing slash from baseUrl and leading slash from path to avoid double slashes
-    const cleanBaseUrl = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
-    window.location.href = `${cleanBaseUrl}/dashboard`;
+    // Use the configured Vite base path so the recovery link works for root and sub-path builds.
+    window.location.href = withBasePath('/dashboard', import.meta.env.BASE_URL);
   };
 
   render() {
