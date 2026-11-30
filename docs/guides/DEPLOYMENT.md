@@ -125,7 +125,7 @@ By default, the Docker image serves the SPA at root and supports `/integration-g
 
 If you deploy the frontend behind Apache using symlinks under `/var/www/html`, see:
 
-- [APACHE-SPA-TROUBLESHOOTING.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/guides/APACHE-SPA-TROUBLESHOOTING.md)
+- [APACHE-SPA-TROUBLESHOOTING.md](./APACHE-SPA-TROUBLESHOOTING.md)
 
 This covers:
 

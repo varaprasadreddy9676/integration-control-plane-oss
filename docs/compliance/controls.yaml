@@ -602,7 +602,7 @@ controls:
       moved to headers, and CI runs leak-audit. Hardcoded passwords remain in
       two utility scripts and no git secret scanner runs in CI/pre-commit.
     gaps:
-      - "Literal credentials remain in backend/src/scripts/seed-agdiagnostics-org10001.js and backend/src/scripts/update-unity-email-profiles.js."
+      - "Literal credentials remain in backend/src/scripts/legacy-seed-org.js and backend/src/scripts/legacy-profile-update.js."
       - "Prior git history still contains older dump commits unless history rewrite is executed."
       - "Static API_KEY comparison in backend/src/middleware/auth.js uses === rather than timingSafeEqual."
       - "No automated secret scanner (e.g. gitleaks) in .husky/pre-commit or .github/workflows/ci.yml."

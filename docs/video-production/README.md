@@ -4,7 +4,7 @@ This folder contains a concrete production pack for recording and editing produc
 
 Contents:
 
-- [RECORDING-PLAN.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/RECORDING-PLAN.md) — exact recording plan for 10 clips
+- [RECORDING-PLAN.md](RECORDING-PLAN.md) — exact recording plan for 10 clips
 - `scripts/` — one overlay script per clip for Remotion or manual editing
 
 Recommended workflow:

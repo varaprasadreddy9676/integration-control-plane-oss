@@ -89,8 +89,8 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
       .post('/?orgId=84')
       .send({
         direction: 'INBOUND',
-        name: 'Unity Hospital Email Notifications',
-        type: 'unity-hospital-email-notifications',
+        name: 'Northstar Hospital Email Notifications',
+        type: 'northstar-hospital-email-notifications',
         inboundAuthType: 'NONE',
         inboundAuthConfig: {},
         actions: [
@@ -103,9 +103,9 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
               smtp: {
                 host: 'smtp.bzsecure.in',
                 port: 587,
-                username: 'maintenance@unityhospital.in',
+                username: 'maintenance@example.com',
                 password: 'Republic@2026',
-                fromEmail: 'maintenance@unityhospital.in'
+                fromEmail: 'maintenance@example.com'
               }
             }
           }
@@ -135,7 +135,7 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
               smtp: {
                 host: 'smtp.bzsecure.in',
                 port: 587,
-                username: 'maintenance@unityhospital.in',
+                username: 'maintenance@example.com',
                 password: 'Republic@2026'
               }
             }

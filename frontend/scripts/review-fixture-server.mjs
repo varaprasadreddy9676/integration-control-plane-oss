@@ -106,8 +106,8 @@ const logs = [
     attemptCount: 1,
     createdAt: now,
     provider: 'northstar-scheduling',
-    requestPayload: 'MSH|^~\\&|NORTHSTAR|HOSP|MEDICS|HOSP|202611230930||ADT^A01|MSG-DEMO-1042|P|2.5\rPID|1||PAT-DEMO-1042^^^MRN||DOE^JANE',
-    responseBody: 'MSH|^~\\&|MEDICS|HOSP|NORTHSTAR|HOSP|202611230930||ACK|ACK-DEMO-1042|P|2.5\rMSA|AA|MSG-DEMO-1042|Accepted',
+    requestPayload: 'MSH|^~\\&|NORTHSTAR|HOSP|ICP|HOSP|202611230930||ADT^A01|MSG-DEMO-1042|P|2.5\rPID|1||PAT-DEMO-1042^^^MRN||DOE^JANE',
+    responseBody: 'MSH|^~\\&|ICP|HOSP|NORTHSTAR|HOSP|202611230930||ACK|ACK-DEMO-1042|P|2.5\rMSA|AA|MSG-DEMO-1042|Accepted',
     metadata: { hl7: { accepted: true, ackCode: 'AA', requestBytes: 112, responseBytes: 86 } },
   },
   {

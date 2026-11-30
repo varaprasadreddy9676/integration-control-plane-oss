@@ -8,7 +8,7 @@ Commands followed the README quickstart, with the requested isolated project and
 
 ```sh
 git clone --branch codex/port-ledger --single-branch \
-  /Users/sai/Documents/GitHub/icp-public-port /tmp/icp-public-quickstart-final
+  public quickstart checkout /tmp/icp-public-quickstart-final
 cd /tmp/icp-public-quickstart-final
 git rev-parse --short HEAD
 ./scripts/init-env.sh

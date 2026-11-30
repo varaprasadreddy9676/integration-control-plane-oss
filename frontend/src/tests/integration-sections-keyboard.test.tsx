@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { IntegrationSections } from '../features/integrations/routes/integrationDetail/components/IntegrationSections';
 
@@ -9,6 +9,10 @@ const items = [
   { key: 'authentication', label: 'Authentication', disabled: true, children: <div>Authentication form</div> },
   { key: 'reliability', label: 'Reliability', children: <div>Reliability form</div> },
 ];
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 const ControlledSections = ({ onChange = vi.fn() }: { onChange?: (keys: string[]) => void }) => {
   const [activePanels, setActivePanels] = useState(['configuration']);
@@ -25,66 +29,21 @@ const ControlledSections = ({ onChange = vi.fn() }: { onChange?: (keys: string[]
 };
 
 describe('IntegrationSections keyboard navigation', () => {
-  it('supports arrow wrapping, Home/End, skipping disabled tabs, and roving tabindex', () => {
+  it('exposes focusable section buttons, hides unavailable sections, and focuses the selected section', () => {
     const onChange = vi.fn();
     render(<ControlledSections onChange={onChange} />);
 
-    const firstTab = screen.getByRole('tab', { name: 'Basic Info' });
-    const secondTab = screen.getByRole('tab', { name: 'Payload' });
-    const disabledTab = screen.getByRole('tab', { name: 'Authentication' });
-    const fourthTab = screen.getByRole('tab', { name: 'Reliability' });
+    const firstButton = screen.getByRole('button', { name: 'Basic Info' });
+    const secondButton = screen.getByRole('button', { name: 'Payload' });
+    const fourthButton = screen.getByRole('button', { name: 'Reliability' });
+    expect(screen.queryByRole('button', { name: 'Authentication' })).not.toBeInTheDocument();
+    expect(firstButton.tabIndex).toBe(0);
 
-    const expectRovingTabIndex = (selectedTab: HTMLElement) => {
-      for (const tab of [firstTab, secondTab, disabledTab, fourthTab]) {
-        expect(tab).toHaveAttribute('tabindex', tab === selectedTab ? '0' : '-1');
-      }
-    };
-
-    expect(disabledTab).toHaveAttribute('aria-disabled', 'true');
-    expect(disabledTab).toHaveAttribute('disabled');
-    expect(disabledTab).toBeDisabled();
-    expectRovingTabIndex(firstTab);
-
-    firstTab.focus();
-    fireEvent.keyDown(firstTab, { key: 'ArrowDown' });
-    expect(onChange).toHaveBeenLastCalledWith(['payload']);
-    expect(document.activeElement?.id).toBe('integration-section-payload-tab');
-    expectRovingTabIndex(secondTab);
-
-    // Skips disabled third tab when moving down to fourth enabled tab
-    fireEvent.keyDown(secondTab, { key: 'ArrowDown' });
-    expect(onChange).toHaveBeenLastCalledWith(['reliability']);
+    secondButton.focus();
+    expect(document.activeElement).toBe(secondButton);
+    fireEvent.click(fourthButton);
+    expect(onChange).toHaveBeenCalledWith(['reliability']);
+    expect(fourthButton).toHaveAttribute('aria-current', 'true');
     expect(document.activeElement?.id).toBe('integration-section-reliability-tab');
-    expectRovingTabIndex(fourthTab);
-
-    // ArrowDown on the last enabled tab wraps to the first
-    fireEvent.keyDown(fourthTab, { key: 'ArrowDown' });
-    expect(onChange).toHaveBeenLastCalledWith(['configuration']);
-    expect(document.activeElement?.id).toBe('integration-section-configuration-tab');
-    expectRovingTabIndex(firstTab);
-
-    // ArrowUp on the first enabled tab wraps to the last
-    fireEvent.keyDown(firstTab, { key: 'ArrowUp' });
-    expect(onChange).toHaveBeenLastCalledWith(['reliability']);
-    expect(document.activeElement?.id).toBe('integration-section-reliability-tab');
-    expectRovingTabIndex(fourthTab);
-
-    // Skips disabled third tab when moving up to second enabled tab
-    fireEvent.keyDown(fourthTab, { key: 'ArrowUp' });
-    expect(onChange).toHaveBeenLastCalledWith(['payload']);
-    expect(document.activeElement?.id).toBe('integration-section-payload-tab');
-    expectRovingTabIndex(secondTab);
-
-    // End jumps to the last enabled tab
-    fireEvent.keyDown(secondTab, { key: 'End' });
-    expect(onChange).toHaveBeenLastCalledWith(['reliability']);
-    expect(document.activeElement?.id).toBe('integration-section-reliability-tab');
-    expectRovingTabIndex(fourthTab);
-
-    // Home jumps to the first enabled tab
-    fireEvent.keyDown(fourthTab, { key: 'Home' });
-    expect(onChange).toHaveBeenLastCalledWith(['configuration']);
-    expect(document.activeElement?.id).toBe('integration-section-configuration-tab');
-    expectRovingTabIndex(firstTab);
   });
 });

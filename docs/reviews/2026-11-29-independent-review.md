@@ -1,7 +1,7 @@
 # Independent Security & Reliability Review
 
 - **Date**: 2026-11-29
-- **Branch / Worktree**: `agy/review` (branched from `ui/ledger`, `/Users/sai/Documents/GitHub/icp-review`)
+- **Branch / Worktree**: `agy/review` (branched from `ui/ledger`)
 - **Scope**:
   1. Credential redaction at the storage boundary, shipping, exports, audit, and retry/replay compatibility
   2. Scheduler / pipeline stages (`scheduler-worker.js`, `scheduled-integrations.js`, `job-worker.js`, `runners/*`, `store/jobs.js`, tombstones, recurring cadence, heartbeats, timezone/DST)

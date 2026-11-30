@@ -25,7 +25,7 @@ Global recording rules:
   5. short scroll if the layout supports it cleanly
 - Ideal raw duration: `12-15s`
 - Main payoff: one place to see runtime health, throughput, failures, and scheduled work
-- Overlay script: [01-dashboard-overview.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/01-dashboard-overview.md)
+- Overlay script: [01-dashboard-overview.md](scripts/01-dashboard-overview.md)
 
 ## Clip 2: Inbound Request Policy
 
@@ -39,7 +39,7 @@ Global recording rules:
   5. save-ready state
 - Ideal raw duration: `15-20s`
 - Main payoff: one inbound endpoint can be secured without custom middleware
-- Overlay script: [02-inbound-request-policy.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/02-inbound-request-policy.md)
+- Overlay script: [02-inbound-request-policy.md](scripts/02-inbound-request-policy.md)
 
 ## Clip 3: Multi-Action Fan-Out
 
@@ -53,7 +53,7 @@ Global recording rules:
   5. any visible per-action configuration
 - Ideal raw duration: `15-20s`
 - Main payoff: this is orchestration, not just one-request delivery
-- Overlay script: [03-multi-action-fanout.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/03-multi-action-fanout.md)
+- Overlay script: [03-multi-action-fanout.md](scripts/03-multi-action-fanout.md)
 
 ## Clip 4: Delayed Delivery With Lifecycle Cancellation
 
@@ -66,7 +66,7 @@ Global recording rules:
   4. cancellation-related view or audit outcome showing `CANCELLED`
 - Ideal raw duration: `18-25s`
 - Main payoff: stale scheduled deliveries are prevented automatically
-- Overlay script: [04-delayed-lifecycle-cancellation.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/04-delayed-lifecycle-cancellation.md)
+- Overlay script: [04-delayed-lifecycle-cancellation.md](scripts/04-delayed-lifecycle-cancellation.md)
 
 ## Clip 5: Wait For Condition
 
@@ -80,7 +80,7 @@ Global recording rules:
   5. held/released/discarded result if visible
 - Ideal raw duration: `18-25s`
 - Main payoff: created does not mean ready
-- Overlay script: [05-wait-for-condition.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/05-wait-for-condition.md)
+- Overlay script: [05-wait-for-condition.md](scripts/05-wait-for-condition.md)
 
 ## Clip 6: Scheduled Jobs With Data Preview
 
@@ -94,7 +94,7 @@ Global recording rules:
   5. scheduling area
 - Ideal raw duration: `18-22s`
 - Main payoff: fetch, preview, transform, deliver
-- Overlay script: [06-scheduled-job-data-preview.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/06-scheduled-job-data-preview.md)
+- Overlay script: [06-scheduled-job-data-preview.md](scripts/06-scheduled-job-data-preview.md)
 
 ## Clip 7: Routed Email With Sender Profiles
 
@@ -108,7 +108,7 @@ Global recording rules:
   5. any visible sender profile selection state
 - Ideal raw duration: `15-20s`
 - Main payoff: one endpoint, many sender identities
-- Overlay script: [07-routed-email-sender-profiles.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/07-routed-email-sender-profiles.md)
+- Overlay script: [07-routed-email-sender-profiles.md](scripts/07-routed-email-sender-profiles.md)
 
 ## Clip 8: Logs, DLQ, And Operational Trust
 
@@ -122,7 +122,7 @@ Global recording rules:
   5. alert center or failure grouping if cleanly visible
 - Ideal raw duration: `18-25s`
 - Main payoff: every outcome is visible and recoverable
-- Overlay script: [10-logs-dlq-operational-trust.md](/Users/sai/Documents/GitHub/integration-control-plane/docs/video-production/scripts/10-logs-dlq-operational-trust.md)
+- Overlay script: [10-logs-dlq-operational-trust.md](scripts/10-logs-dlq-operational-trust.md)
 
 ## Best Assembly Packs
 

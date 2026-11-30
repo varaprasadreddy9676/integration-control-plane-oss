@@ -9,7 +9,11 @@
  */
 
 const API_BASE_URL = process.env.VITE_API_BASE_URL || 'http://localhost:4000/api/v1';
-const API_KEY = process.env.VITE_API_KEY || 'mdcs_dev_key_1f4a';
+const API_KEY = process.env.VITE_API_KEY;
+if (!API_KEY) {
+  console.error('Set VITE_API_KEY before running this verification script.');
+  process.exit(1);
+}
 
 const colors = {
   red: '\x1b[31m',

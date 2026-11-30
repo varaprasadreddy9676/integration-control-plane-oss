@@ -102,8 +102,8 @@ const defaultUIConfig = {
   // Notification settings
   notifications: {
     failureEmailReports: {
-      enabled: true,
-      email: 'sai.varaprasad@ubq.in',
+      enabled: false,
+      email: 'alerts@example.com',
       intervalMinutes: 15,
       lookbackMinutes: 60,
       minFailures: 1,

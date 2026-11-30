@@ -6,12 +6,12 @@ Last updated: 2026-03-17
 
 ## Recommended Starting Points
 
-- [README.md](/Users/sai/Documents/GitHub/integration-control-plane/README.md)
-- [backend/src/index.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/index.js)
-- [frontend/src/app/App.tsx](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/app/App.tsx)
-- [backend/src/routes/integrations.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/integrations.js)
-- [backend/src/services/transformer.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/services/transformer.js)
-- [backend/src/data/lookups.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/data/lookups.js)
+- [README.md](../../README.md)
+- [backend/src/index.js](../../backend/src/index.js)
+- [frontend/src/app/App.tsx](../../frontend/src/app/App.tsx)
+- [backend/src/routes/integrations.js](../../backend/src/routes/integrations.js)
+- [backend/src/services/transformer.js](../../backend/src/services/transformer.js)
+- [backend/src/data/lookups.js](../../backend/src/data/lookups.js)
 
 ## Top-Level Structure
 
@@ -94,13 +94,13 @@ There are two separate inbound patterns in this repo.
 
 ### 1. Synchronous Inbound HTTP Runtime
 
-The public and authenticated inbound runtime endpoints eventually funnel into [backend/src/routes/integrations.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/integrations.js).
+The public and authenticated inbound runtime endpoints eventually funnel into [backend/src/routes/integrations.js](../../backend/src/routes/integrations.js).
 
 Relevant files:
 
-- [backend/src/index.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/index.js)
-- [backend/src/routes/inbound-runtime-public.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/inbound-runtime-public.js)
-- [backend/src/routes/integrations.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/integrations.js)
+- [backend/src/index.js](../../backend/src/index.js)
+- [backend/src/routes/inbound-runtime-public.js](../../backend/src/routes/inbound-runtime-public.js)
+- [backend/src/routes/integrations.js](../../backend/src/routes/integrations.js)
 
 Runtime behavior in `handleInboundRuntime`:
 
@@ -120,14 +120,14 @@ This is a separate inbound model for systems that publish or expose events.
 
 Relevant files:
 
-- [backend/src/routes/event-sources.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/event-sources.js)
-- [backend/src/processor/delivery-worker-manager.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/processor/delivery-worker-manager.js)
-- [backend/src/processor/event-handler.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/processor/event-handler.js)
-- [backend/src/processor/event-processor.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/processor/event-processor.js)
-- [backend/src/adapters/MysqlEventSource.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/adapters/MysqlEventSource.js)
-- [backend/src/adapters/KafkaEventSource.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/adapters/KafkaEventSource.js)
-- [backend/src/adapters/HttpPushAdapter.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/adapters/HttpPushAdapter.js)
-- [backend/src/data/event-sources.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/data/event-sources.js)
+- [backend/src/routes/event-sources.js](../../backend/src/routes/event-sources.js)
+- [backend/src/processor/delivery-worker-manager.js](../../backend/src/processor/delivery-worker-manager.js)
+- [backend/src/processor/event-handler.js](../../backend/src/processor/event-handler.js)
+- [backend/src/processor/event-processor.js](../../backend/src/processor/event-processor.js)
+- [backend/src/adapters/MysqlEventSource.js](../../backend/src/adapters/MysqlEventSource.js)
+- [backend/src/adapters/KafkaEventSource.js](../../backend/src/adapters/KafkaEventSource.js)
+- [backend/src/adapters/HttpPushAdapter.js](../../backend/src/adapters/HttpPushAdapter.js)
+- [backend/src/data/event-sources.js](../../backend/src/data/event-sources.js)
 
 Main flow:
 
@@ -139,36 +139,36 @@ Main flow:
 
 ### Push Events
 
-[backend/src/routes/events.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/events.js) exposes `POST /events/push`, which enqueues into `pending_events`.
+[backend/src/routes/events.js](../../backend/src/routes/events.js) exposes `POST /events/push`, which enqueues into `pending_events`.
 
 Important current limitation:
 
-- [backend/src/adapters/HttpPushAdapter.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/adapters/HttpPushAdapter.js) appears to be a stub, so queued push events may not currently be consumed.
+- [backend/src/adapters/HttpPushAdapter.js](../../backend/src/adapters/HttpPushAdapter.js) appears to be a stub, so queued push events may not currently be consumed.
 
 ## Transformation Model
 
-The transformation engine is centralized in [backend/src/services/transformer.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/services/transformer.js).
+The transformation engine is centralized in [backend/src/services/transformer.js](../../backend/src/services/transformer.js).
 
 ### Core Behavior
 
 - `applyTransform()` runs standard transformation first, then lookup enrichment.
 - `applyResponseTransform()` does the same for inbound HTTP responses.
 - Field mappings (the old `SIMPLE` mode) were removed: a stored configuration that still has them fails its deliveries with a message saying so.
-- `SCRIPT` mode executes JavaScript in the secure VM under [backend/src/utils/secure-vm](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/utils/secure-vm).
+- `SCRIPT` mode executes JavaScript in the secure VM under [backend/src/utils/secure-vm](../../backend/src/utils/secure-vm).
 
 ### Where It Is Used
 
-- Inbound HTTP runtime: [backend/src/routes/integrations.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/integrations.js)
-- Event-driven processing: [backend/src/processor/event-processor.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/processor/event-processor.js)
-- Delivery execution: [backend/src/processor/delivery-engine.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/processor/delivery-engine.js)
-- Outbound testing/runtime: [backend/src/routes/outbound-integrations.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/outbound-integrations.js)
+- Inbound HTTP runtime: [backend/src/routes/integrations.js](../../backend/src/routes/integrations.js)
+- Event-driven processing: [backend/src/processor/event-processor.js](../../backend/src/processor/event-processor.js)
+- Delivery execution: [backend/src/processor/delivery-engine.js](../../backend/src/processor/delivery-engine.js)
+- Outbound testing/runtime: [backend/src/routes/outbound-integrations.js](../../backend/src/routes/outbound-integrations.js)
 
 ### Important Frontend Surfaces
 
-- [frontend/src/shared/integration-forms/transformation/TransformationForm.tsx](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/shared/integration-forms/transformation/TransformationForm.tsx)
-- [frontend/src/shared/integration-forms/transformation/SimpleTransformationMapping.tsx](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/shared/integration-forms/transformation/SimpleTransformationMapping.tsx)
-- [frontend/src/features/integrations/routes/integrationDetail/hooks/useAvailableFields.ts](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/features/integrations/routes/integrationDetail/hooks/useAvailableFields.ts)
-- [frontend/src/features/integrations/routes/integrationDetail/utils/fieldMapping.tsx](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/features/integrations/routes/integrationDetail/utils/fieldMapping.tsx)
+- [frontend/src/shared/integration-forms/transformation/TransformationForm.tsx](../../frontend/src/shared/integration-forms/transformation/TransformationForm.tsx)
+- [frontend/src/shared/integration-forms/transformation/SimpleTransformationMapping.tsx](../../frontend/src/shared/integration-forms/transformation/SimpleTransformationMapping.tsx)
+- [frontend/src/features/integrations/routes/integrationDetail/hooks/useAvailableFields.ts](../../frontend/src/features/integrations/routes/integrationDetail/hooks/useAvailableFields.ts)
+- [frontend/src/features/integrations/routes/integrationDetail/utils/fieldMapping.tsx](../../frontend/src/features/integrations/routes/integrationDetail/utils/fieldMapping.tsx)
 
 ## Lookup Model
 
@@ -176,16 +176,16 @@ Lookups are a dedicated subsystem, not just a helper function.
 
 ### Backend Files
 
-- [backend/src/data/lookups.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/data/lookups.js): persistence, forward lookup, reverse lookup, scope fallback, usage counters.
-- [backend/src/services/lookup-service.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/services/lookup-service.js): runtime application of configured lookups.
-- [backend/src/services/lookup-validator.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/services/lookup-validator.js): config validation.
-- [backend/src/services/lookup-import-export.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/services/lookup-import-export.js): XLSX/CSV import-export support.
-- [backend/src/routes/lookups.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/lookups.js): CRUD, resolve, reverse, test, import, export.
+- [backend/src/data/lookups.js](../../backend/src/data/lookups.js): persistence, forward lookup, reverse lookup, scope fallback, usage counters.
+- [backend/src/services/lookup-service.js](../../backend/src/services/lookup-service.js): runtime application of configured lookups.
+- [backend/src/services/lookup-validator.js](../../backend/src/services/lookup-validator.js): config validation.
+- [backend/src/services/lookup-import-export.js](../../backend/src/services/lookup-import-export.js): XLSX/CSV import-export support.
+- [backend/src/routes/lookups.js](../../backend/src/routes/lookups.js): CRUD, resolve, reverse, test, import, export.
 
 ### Frontend Files
 
-- [frontend/src/features/lookups/routes/LookupsRoute.tsx](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/features/lookups/routes/LookupsRoute.tsx)
-- [frontend/src/features/integrations/components/LookupConfigSection.tsx](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/features/integrations/components/LookupConfigSection.tsx)
+- [frontend/src/features/lookups/routes/LookupsRoute.tsx](../../frontend/src/features/lookups/routes/LookupsRoute.tsx)
+- [frontend/src/features/integrations/components/LookupConfigSection.tsx](../../frontend/src/features/integrations/components/LookupConfigSection.tsx)
 
 ### Runtime Semantics
 
@@ -234,5 +234,5 @@ The inbound HTTP runtime path is:
 
 - Treat `backend/` and `frontend/` as the authoritative app source trees.
 - Use Docker for first boot if local setup behaves inconsistently.
-- For runtime tracing, start at [backend/src/routes/integrations.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/routes/integrations.js), then step into [backend/src/services/transformer.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/services/transformer.js) and [backend/src/data/lookups.js](/Users/sai/Documents/GitHub/integration-control-plane/backend/src/data/lookups.js).
-- For UI tracing, start at [frontend/src/app/App.tsx](/Users/sai/Documents/GitHub/integration-control-plane/frontend/src/app/App.tsx), then follow the relevant feature module.
+- For runtime tracing, start at [backend/src/routes/integrations.js](../../backend/src/routes/integrations.js), then step into [backend/src/services/transformer.js](../../backend/src/services/transformer.js) and [backend/src/data/lookups.js](../../backend/src/data/lookups.js).
+- For UI tracing, start at [frontend/src/app/App.tsx](../../frontend/src/app/App.tsx), then follow the relevant feature module.

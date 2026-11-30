@@ -109,7 +109,7 @@ const ivfEventSchemas = [
     label: 'Treatment Advised',
     description: 'Triggered when a treatment is advised to a patient',
     category: 'Treatment Management',
-    implementationClass: 'ubq.ivf.TreatmentAdvisedEvent',
+    implementationClass: 'icp.ivf.TreatmentAdvisedEvent',
     isActive: true,
     fields: [
       ...commonFields,
@@ -123,7 +123,7 @@ const ivfEventSchemas = [
         path: 'treatmentAdvise.treatmentAdviseBy',
         type: 'string',
         description: 'Name of person who advised treatment',
-        example: 'UBQ Admin',
+        example: 'Sample Admin',
       },
       {
         path: 'treatmentAdvise.treatmentAdviseId',
@@ -146,7 +146,7 @@ const ivfEventSchemas = [
     label: 'Consent Received',
     description: 'Triggered when patient consent is received for a treatment',
     category: 'Treatment Management',
-    implementationClass: 'ubq.ivf.ConsentReceivedEvent',
+    implementationClass: 'icp.ivf.ConsentReceivedEvent',
     isActive: true,
     fields: [
       ...commonFields,
@@ -181,7 +181,7 @@ const ivfEventSchemas = [
     label: 'Treatment Cycle Started',
     description: 'Triggered when a treatment cycle is started',
     category: 'IVF Cycle Management',
-    implementationClass: 'ubq.ivf.TreatmentCycleStartedEvent',
+    implementationClass: 'icp.ivf.TreatmentCycleStartedEvent',
     isActive: true,
     fields: [
       ...commonFields,
@@ -215,7 +215,7 @@ const ivfEventSchemas = [
   {
     eventType: 'STIMULATION_STARTED',
     eventTypeId: 60,
-    implementationClass: 'ubq.ivf.StimulationStartedEvent',
+    implementationClass: 'icp.ivf.StimulationStartedEvent',
     label: 'Stimulation Started',
     description: 'Triggered when ovarian stimulation is started',
     category: 'IVF Cycle Management',
@@ -241,7 +241,7 @@ const ivfEventSchemas = [
   {
     eventType: 'STIMULATION_MEDICATION_RECORDED',
     eventTypeId: 61,
-    implementationClass: 'ubq.ivf.StimulationMedicationRecordedEvent',
+    implementationClass: 'icp.ivf.StimulationMedicationRecordedEvent',
     label: 'Stimulation Medication Recorded',
     description: 'Triggered when stimulation medication is recorded',
     category: 'IVF Cycle Management',
@@ -290,7 +290,7 @@ const ivfEventSchemas = [
   {
     eventType: 'STIMULATION_SCAN_RECORDED',
     eventTypeId: 62,
-    implementationClass: 'ubq.ivf.StimulationScanRecordedEvent',
+    implementationClass: 'icp.ivf.StimulationScanRecordedEvent',
     label: 'Stimulation Scan Recorded',
     description: 'Triggered when a stimulation scan is recorded',
     category: 'IVF Cycle Management',
@@ -334,7 +334,7 @@ const ivfEventSchemas = [
   {
     eventType: 'OPU_OR_IUI_TRIGGER_SCHEDULE',
     eventTypeId: 63,
-    implementationClass: 'ubq.ivf.OpuOrIuiTriggerScheduleEvent',
+    implementationClass: 'icp.ivf.OpuOrIuiTriggerScheduleEvent',
     label: 'OPU/IUI Trigger Scheduled',
     description: 'Triggered when trigger injection is scheduled for OPU or IUI',
     category: 'IVF Procedure Management',
@@ -410,7 +410,7 @@ const ivfEventSchemas = [
   {
     eventType: 'OPU_SCHEDULE',
     eventTypeId: 64,
-    implementationClass: 'ubq.ivf.OpuScheduleEvent',
+    implementationClass: 'icp.ivf.OpuScheduleEvent',
     label: 'OPU Scheduled',
     description: 'Triggered when Ovum Pick-Up (OPU) is scheduled',
     category: 'IVF Procedure Management',
@@ -438,7 +438,7 @@ const ivfEventSchemas = [
   {
     eventType: 'OPU_DONE',
     eventTypeId: 65,
-    implementationClass: 'ubq.ivf.OpuDoneEvent',
+    implementationClass: 'icp.ivf.OpuDoneEvent',
     label: 'OPU Done',
     description: 'Triggered when Ovum Pick-Up (OPU) is completed',
     category: 'IVF Procedure Management',
@@ -452,7 +452,7 @@ const ivfEventSchemas = [
   {
     eventType: 'ET_SCHEDULE',
     eventTypeId: 66,
-    implementationClass: 'ubq.ivf.EtScheduleEvent',
+    implementationClass: 'icp.ivf.EtScheduleEvent',
     label: 'ET Scheduled',
     description: 'Triggered when Embryo Transfer (ET) is scheduled',
     category: 'IVF Procedure Management',
@@ -475,7 +475,7 @@ const ivfEventSchemas = [
   {
     eventType: 'ET_DONE',
     eventTypeId: 67,
-    implementationClass: 'ubq.ivf.EtDoneEvent',
+    implementationClass: 'icp.ivf.EtDoneEvent',
     label: 'ET Done',
     description: 'Triggered when Embryo Transfer (ET) is completed',
     category: 'IVF Procedure Management',
@@ -489,7 +489,7 @@ const ivfEventSchemas = [
   {
     eventType: 'BETA_HCG_RECORD',
     eventTypeId: 68,
-    implementationClass: 'ubq.ivf.BetaHcgRecordEvent',
+    implementationClass: 'icp.ivf.BetaHcgRecordEvent',
     label: 'Beta HCG Recorded',
     description: 'Triggered when Beta HCG test results are recorded',
     category: 'IVF Results Management',
@@ -503,7 +503,7 @@ const ivfEventSchemas = [
   {
     eventType: 'CYCLE_COMPLETED',
     eventTypeId: 69,
-    implementationClass: 'ubq.ivf.CycleCompletedEvent',
+    implementationClass: 'icp.ivf.CycleCompletedEvent',
     label: 'Cycle Completed',
     description: 'Triggered when a treatment cycle is completed',
     category: 'IVF Cycle Management',
@@ -528,7 +528,7 @@ const ivfEventSchemas = [
   {
     eventType: 'CLINICAL_PREGNANCY',
     eventTypeId: 70,
-    implementationClass: 'ubq.ivf.ClinicalPregnancyEvent',
+    implementationClass: 'icp.ivf.ClinicalPregnancyEvent',
     label: 'Clinical Pregnancy',
     description: 'Triggered when clinical pregnancy is confirmed',
     category: 'IVF Results Management',
@@ -561,7 +561,7 @@ const ivfEventSchemas = [
   {
     eventType: 'LIVE_BIRTH',
     eventTypeId: 71,
-    implementationClass: 'ubq.ivf.LiveBirthEvent',
+    implementationClass: 'icp.ivf.LiveBirthEvent',
     label: 'Live Birth',
     description: 'Triggered when live birth is recorded',
     category: 'IVF Results Management',
@@ -589,7 +589,7 @@ const ivfEventSchemas = [
   {
     eventType: 'IUI_SCHEDULE',
     eventTypeId: 72,
-    implementationClass: 'ubq.ivf.IuiScheduleEvent',
+    implementationClass: 'icp.ivf.IuiScheduleEvent',
     label: 'IUI Scheduled',
     description: 'Triggered when Intrauterine Insemination (IUI) is scheduled',
     category: 'IUI Management',
@@ -612,7 +612,7 @@ const ivfEventSchemas = [
   {
     eventType: 'IUI_RECORDED',
     eventTypeId: 73,
-    implementationClass: 'ubq.ivf.IuiRecordedEvent',
+    implementationClass: 'icp.ivf.IuiRecordedEvent',
     label: 'IUI Recorded',
     description: 'Triggered when IUI procedure is recorded',
     category: 'IUI Management',
@@ -633,7 +633,7 @@ const ivfEventSchemas = [
   {
     eventType: 'MISCARRIAGE_RECORDED',
     eventTypeId: 74,
-    implementationClass: 'ubq.ivf.MiscarriageRecordedEvent',
+    implementationClass: 'icp.ivf.MiscarriageRecordedEvent',
     label: 'Miscarriage Recorded',
     description: 'Triggered when pregnancy miscarriage is recorded',
     category: 'IVF Results Management',
@@ -653,7 +653,7 @@ const ivfEventSchemas = [
   {
     eventType: 'CYCLE_STOPPED',
     eventTypeId: 75,
-    implementationClass: 'ubq.ivf.CycleStoppedEvent',
+    implementationClass: 'icp.ivf.CycleStoppedEvent',
     label: 'Cycle Stopped',
     description: 'Triggered when a treatment cycle is stopped prematurely',
     category: 'IVF Cycle Management',

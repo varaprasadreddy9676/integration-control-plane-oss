@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 
 const frontendRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(frontendRoot);
-const outputDir = process.env.REVIEW_OUTPUT_DIR || join(repoRoot, 'medics-screen-review', 'after');
+const outputDir = process.env.REVIEW_OUTPUT_DIR || join(repoRoot, 'integration-gateway-screen-review', 'after');
 const baseUrl = process.env.REVIEW_BASE_URL || 'http://127.0.0.1:5177/integration-gateway';
 const orgQuery = '?orgId=33';
 const routes = [

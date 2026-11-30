@@ -269,7 +269,7 @@ describe('Scheduled Job edit — environment variable reveal', () => {
   const getEyeIcons = (container: HTMLElement) => Array.from(container.querySelectorAll('.ant-input-password-icon'));
 
   it('fetches and displays the real value when the eye icon is clicked', async () => {
-    mockApi.revealScheduledJobEnvVar.mockResolvedValue({ key: 'EMAIL_TO', value: 'sai.varaprasad@ubq.in' });
+    mockApi.revealScheduledJobEnvVar.mockResolvedValue({ key: 'EMAIL_TO', value: 'ops@example.com' });
     const { container } = await renderRoute();
 
     await waitFor(() => expect(screen.getByDisplayValue('Nova Daily Sync Report')).toBeInTheDocument());
@@ -280,7 +280,7 @@ describe('Scheduled Job edit — environment variable reveal', () => {
 
     fireEvent.click(eyeIcons[0]);
 
-    expect(await screen.findByDisplayValue('sai.varaprasad@ubq.in')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('ops@example.com')).toBeInTheDocument();
     expect(mockApi.revealScheduledJobEnvVar).toHaveBeenCalledWith('6a4679fdc45b4f1c52bc08fa', 'EMAIL_TO', '33');
   });
 

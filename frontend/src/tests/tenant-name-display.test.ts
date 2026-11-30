@@ -18,7 +18,7 @@ describe('tenant name shortening', () => {
   });
 
   it('leaves an already-short name alone', () => {
-    expect(shortTenantName('ubq demo')).toBe('ubq demo');
+    expect(shortTenantName('demo tenant')).toBe('demo tenant');
   });
 
   it('keeps the original when the whole name is parenthesised', () => {

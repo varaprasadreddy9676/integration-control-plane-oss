@@ -1,6 +1,6 @@
 # Private `ui/ledger` port report
 
-Ported source `/Users/sai/Documents/GitHub/integration-control-plane`, branch `ui/ledger`, HEAD `8ff920dcd`, into public branch `codex/port-ledger` based on public `main`. All changes are local; nothing was pushed. No `Co-Authored-By` trailers were added.
+Ported source `source repository`, branch `ui/ledger`, HEAD `8ff920dcd`, into public branch `codex/port-ledger` based on public `main`. All changes are local; nothing was pushed. No `Co-Authored-By` trailers were added.
 
 ## Ported
 

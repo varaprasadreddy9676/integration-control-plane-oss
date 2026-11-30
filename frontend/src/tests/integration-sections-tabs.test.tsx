@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { IntegrationSections } from '../features/integrations/routes/integrationDetail/components/IntegrationSections';
@@ -9,39 +9,43 @@ const items = [
   { key: 'reliability', label: 'Reliability', children: <div>Reliability form</div> },
 ];
 
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
 const ControlledSections = ({ onChange = vi.fn() }: { onChange?: (keys: string[]) => void }) => {
   const [activePanels, setActivePanels] = useState(['configuration']);
   return <IntegrationSections activePanels={activePanels} onChange={(keys) => { onChange(keys); setActivePanels(keys); }} items={items} />;
 };
 
 describe('IntegrationSections', () => {
-  it('associates selected tabs with their panels and retains visited form panels', () => {
+  it('associates navigation buttons with their sections and keeps every section mounted', () => {
     const onChange = vi.fn();
     const { container } = render(<ControlledSections onChange={onChange} />);
 
-    const configurationTab = screen.getByRole('tab', { name: 'Basic Info' });
+    const configurationTab = screen.getByRole('button', { name: 'Basic Info' });
     const configurationPanel = container.querySelector('#integration-section-configuration-panel')!;
-    expect(configurationTab).toHaveAttribute('aria-selected', 'true');
+    expect(configurationTab).toHaveAttribute('aria-current', 'true');
     expect(configurationTab).toHaveAttribute('aria-controls', configurationPanel.id);
-    expect(screen.queryByText('Reliability form')).not.toBeInTheDocument();
+    expect(screen.getByText('Reliability form')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Reliability' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reliability' }));
     expect(onChange).toHaveBeenCalledWith(['reliability']);
-    expect(container.querySelector('#integration-section-reliability-panel')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Reliability' })).toHaveAttribute('aria-current', 'true');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Basic Info' }));
-    expect(container.querySelector('#integration-section-reliability-panel')).not.toBeVisible();
-    expect(container.querySelector('#integration-section-configuration-panel')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Basic Info' }));
+    expect(screen.getByRole('button', { name: 'Basic Info' })).toHaveAttribute('aria-current', 'true');
+    expect(container.querySelector('#integration-section-reliability-panel')).toBeInTheDocument();
   });
 
-  it('keeps incomplete sections disabled and falls back when the selected section disappears', () => {
+  it('hides disabled sections and falls back when the selected section disappears', () => {
     const onChange = vi.fn();
     const { rerender } = render(
       <IntegrationSections activePanels={['authentication']} onChange={onChange} items={items} />,
     );
 
-    expect(screen.getByRole('tab', { name: 'Authentication' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('tab', { name: 'Basic Info' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('button', { name: 'Authentication' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Basic Info' })).toHaveAttribute('aria-current', 'true');
 
     rerender(
       <IntegrationSections
@@ -50,6 +54,6 @@ describe('IntegrationSections', () => {
         items={items.filter((item) => item.key !== 'reliability')}
       />,
     );
-    expect(screen.getByRole('tab', { name: 'Basic Info' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Basic Info' })).toHaveAttribute('aria-current', 'true');
   });
 });

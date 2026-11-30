@@ -91,7 +91,7 @@ npm run lint
 - Use plain `return null` only when you want a silent skip with no operator-facing explanation.
 - For COMMUNICATION action transformations, return an object with channel-specific fields (e.g., `to`, `subject`, `html` for EMAIL; `to`, `text`, `templateName` for WhatsApp).
 
-See [Outbound Lifecycle & Condition Delivery Guide](/Users/sai/Documents/GitHub/integration-control-plane/docs/guides/OUTBOUND-LIFECYCLE.md) for full examples.
+See [Outbound Lifecycle & Condition Delivery Guide](../docs/guides/OUTBOUND-LIFECYCLE.md) for full examples.
 See [Communication Adapters Guide](backend/docs/COMMUNICATION_ADAPTERS.md) for communication-specific patterns.
 
 ## Authentication: Token-in-Query-Parameter
