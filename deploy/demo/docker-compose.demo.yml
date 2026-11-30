@@ -45,7 +45,7 @@ services:
       DEMO_MAX_USERS: '50'
       REALTIME_SSE: 'true'
       REALTIME_CHANGE_STREAMS: 'true'
-      STAGE_MEMORY_MB: '48'
+      STAGE_MEMORY_MB: '${DEMO_STAGE_MEMORY_MB:-128}'
       LOGS_STORE: mongo
       NODE_OPTIONS: --max-old-space-size=384 --max-semi-space-size=32
     mem_limit: ${DEMO_BACKEND_MEMORY_LIMIT:-544m}
