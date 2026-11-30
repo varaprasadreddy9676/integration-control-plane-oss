@@ -1,26 +1,13 @@
 # Getting Started (Quick Reference)
 
-This quick guide covers the fastest way to run Integration Gateway with accurate current defaults.
+This quick guide covers the laptop setup and first sample delivery.
 
 ---
 
 ## 1. Recommended: Docker
 
 ```bash
-git clone https://github.com/varaprasadreddy9676/integration-control-plane-oss.git
-cd integration-control-plane-oss
-```
-
-Generate `.env` with random secrets (required; compose refuses to start without them):
-
-```bash
-./scripts/init-env.sh
-```
-
-Start stack:
-
-```bash
-docker compose up -d --build
+git clone https://github.com/varaprasadreddy9676/integration-control-plane-oss.git && cd integration-control-plane-oss && docker compose up -d
 ```
 
 Verify:
@@ -33,7 +20,7 @@ curl http://localhost:3545/health
 
 Open:
 
-- UI: `http://localhost/integration-gateway/` (root URL also works). Create the first account with the command under "Create first admin user" below, sign in, and create an organization under Org Directory.
+- UI: `http://localhost:80/integration-gateway/setup`. Complete the setup wizard, open **Examples**, install **Simple Webhook**, and send its sample event. Confirm the delivery is **SUCCESS**.
 - API base: `http://localhost:3545/api/v1` (also served by the UI at `/api/v1`)
 
 Health semantics:
@@ -97,11 +84,4 @@ Backend file logs (inside container):
 docker compose exec backend sh -lc "ls -la /app/logs"
 ```
 
-Create first admin user (Docker stack):
-
-```bash
-docker compose exec backend node scripts/create-user.js \
-  --email admin@example.com \
-  --password 'ChangeMe123!' \
-  --role SUPER_ADMIN
-```
+The setup wizard creates the first administrator, organization, and event source. No host `.env` file is required.
