@@ -8,7 +8,7 @@ try {
   const lines = fs.readFileSync('/run/icp-secrets/secrets.env', 'utf8').split('\n');
   for (const line of lines) {
     const at = line.indexOf('=');
-    if (at > 0 && process.env[line.slice(0, at)] === undefined) process.env[line.slice(0, at)] = line.slice(at + 1);
+    if (at > 0 && !process.env[line.slice(0, at)]) process.env[line.slice(0, at)] = line.slice(at + 1);
   }
 } catch (_error) {
   // No generated secrets file (not a Docker install): use the normal environment.
