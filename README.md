@@ -173,6 +173,8 @@ Keep `.env` private and backed up: `GATEWAY_SECRET_KEY` encrypts stored credenti
 
 3. Start MongoDB, the backend and the console. Set a project name and optional host ports first.
 
+The bundled MongoDB runs as a single-member replica set so change streams can drive live console updates. MongoDB stays inside the Compose network and is not published to a host port.
+
 ```bash
 export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-icp}
 export HTTP_PORT=${HTTP_PORT:-80}
