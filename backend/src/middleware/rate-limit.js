@@ -176,6 +176,12 @@ async function ensureIndexes(db) {
 }
 
 async function rateLimit(req, res, next) {
+  const healthPath = `${String(config.api?.basePrefix || '/api/v1').replace(/\/$/, '')}/health`;
+  // Scoped health reads must still report a database outage if limiter storage is unavailable.
+  if (req.method === 'GET' && [healthPath, `${healthPath}/details`].includes(req.path)) {
+    return next();
+  }
+
   try {
     const instanceSettings = require('../services/instance-settings');
     await instanceSettings.getEffectiveValues(await getDbSafe());

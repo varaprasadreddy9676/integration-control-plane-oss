@@ -2,12 +2,49 @@
 
 const express = require('express');
 const { resolveScopedOrgId } = require('../utils/org-context');
+const { withTimeoutFallback } = require('../services/dependency-health');
 
-function createHealthRouter({ getDependencies, getDelivery, authMiddleware = (_req, _res, next) => next(), deliveryPermission = (_req, _res, next) => next() } = {}) {
+function createHealthRouter({ apiPrefix = '/api/v1', healthTimeoutMs = 5000, getDependencies, getDelivery, authMiddleware = (_req, _res, next) => next(), deliveryPermission = (_req, _res, next) => next() } = {}) {
   const router = express.Router();
   router.get('/health', async (_req, res) => {
     try {
       const result = await getDependencies();
+      return res.status(result.statusCode || 200).json(result);
+    } catch (_error) {
+      return res.status(503).json({ status: 'critical', timestamp: new Date().toISOString(), error: 'Dependency health check failed' });
+    }
+  });
+  const scopedHealthPath = `${String(apiPrefix).replace(/\/$/, '')}/health`;
+  const timedOutHealth = () => ({
+    status: 'critical',
+    statusCode: 503,
+    timestamp: new Date().toISOString(),
+    checks: {
+      mongodb: { status: 'critical', reason: 'Health check timed out' },
+      clickhouse: { status: 'unknown' },
+      stageRunner: { status: 'unknown' },
+      queueLag: { status: 'unknown', seconds: null },
+      workers: {},
+    },
+    workers: {},
+    logShipper: { queued: null, lagSeconds: null },
+  });
+  router.get(scopedHealthPath, authMiddleware, async (_req, res) => {
+    try {
+      const result = await withTimeoutFallback(getDependencies(), healthTimeoutMs, timedOutHealth());
+      const uptimeSeconds = Number(result.metrics?.system?.uptime?.seconds);
+      const isStarting = ['critical', 'warning'].includes(String(result.status || '').toLowerCase()) && Number.isFinite(uptimeSeconds) && uptimeSeconds < 120;
+      return res.status(result.statusCode || 200).json({
+        status: isStarting ? 'starting' : result.status || 'unknown',
+        timestamp: result.timestamp || new Date().toISOString(),
+      });
+    } catch (_error) {
+      return res.status(503).json({ status: 'critical', timestamp: new Date().toISOString() });
+    }
+  });
+  router.get(`${scopedHealthPath}/details`, authMiddleware, deliveryPermission, async (_req, res) => {
+    try {
+      const result = await withTimeoutFallback(getDependencies(), healthTimeoutMs, timedOutHealth());
       return res.status(result.statusCode || 200).json(result);
     } catch (_error) {
       return res.status(503).json({ status: 'critical', timestamp: new Date().toISOString(), error: 'Dependency health check failed' });

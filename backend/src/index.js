@@ -12,6 +12,7 @@ const data = require('./data');
 const config = require('./config');
 const db = require('./db');
 const { describeMysqlHealth } = require('./utils/mysql-health');
+const { withTimeoutFallback } = require('./services/dependency-health');
 const { requestContextMiddleware } = require('./utils/request-context');
 const mongodb = require('./mongodb');
 const { stopLogStoreBeforeMongo } = require('./log-store/shutdown');
@@ -117,6 +118,7 @@ function captureRawJsonBody(req, _res, buf, encoding) {
 }
 
 const healthRouter = createHealthRouter({
+  apiPrefix: config.api.basePrefix,
   authMiddleware: auth,
   deliveryPermission: requirePermission('system:health'),
   async getDependencies() {
@@ -127,7 +129,7 @@ const healthRouter = createHealthRouter({
     const workers = checkWorkers();
     const activeLogsStore = logsStore || require('./log-store').getLogsStore();
     const [mongoConnected, queue] = await Promise.all([
-      mongodb.ping(),
+      withTimeoutFallback(mongodb.ping(), 3000, false),
       activeLogsStore.status().catch(() => ({ lagSeconds: null, unavailable: true })),
     ]);
     const clickhouseEnabled = Boolean(config.logs?.clickhouse?.enabled || String(config.logs?.store || '').toLowerCase() === 'clickhouse');

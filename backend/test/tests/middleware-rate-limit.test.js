@@ -126,4 +126,12 @@ describe('Global Rate Limit Middleware', () => {
     await rateLimit(req, createMockRes(), jest.fn());
     expect(findOneAndUpdate.mock.calls[0][0].key).toBe('8.8.8.8');
   });
+
+  it('does not require MongoDB-backed rate-limit storage for scoped health reads', async () => {
+    const rateLimit = require('../../src/middleware/rate-limit');
+    const next = jest.fn();
+    await rateLimit({ method: 'GET', path: '/api/v1/health/details' }, createMockRes(), next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
 });
