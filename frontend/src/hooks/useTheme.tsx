@@ -9,7 +9,7 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+export function ThemeProvider({ children, preferSystemTheme = false }: { children: ReactNode; preferSystemTheme?: boolean }) {
   const [theme, setTheme] = useState<Theme>(() => {
     // Check localStorage first
     if (typeof window !== 'undefined') {
@@ -20,6 +20,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
         return 'dark';
       }
+      if (preferSystemTheme) return 'light';
     }
     return 'dark';
   });
