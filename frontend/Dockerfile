@@ -29,8 +29,9 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_APP_NAME=${VITE_APP_NAME}
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 
-# Build the application and run the TypeScript project check before bundling.
-RUN npm run build
+# Keep the image bundle within the 1 GiB build heap for the small demo VM.
+# TypeScript project checking runs separately in frontend verification.
+RUN npx vite build
 
 # Stage 2: Serve with nginx
 FROM nginx:alpine AS production
