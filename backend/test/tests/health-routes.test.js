@@ -49,4 +49,14 @@ describe('health route dependency and delivery boundaries', () => {
     expect(status.statusCode).toBe(503);
     expect(status.checks.workers.schedulerWorker).toMatchObject({ status: 'critical', alive: false });
   });
+
+  it('keeps a worker in its startup grace period at HTTP 200 with starting status', async () => {
+    const app = appFor(async () => dependencyHealth({
+      mongoConnected: true,
+      workers: { deliveryWorker: { enabled: true, alive: true, status: 'starting' } },
+    }));
+    const response = await request(app).get('/health').expect(200);
+    expect(response.body.status).toBe('healthy');
+    expect(response.body.checks.workers.deliveryWorker.status).toBe('starting');
+  });
 });

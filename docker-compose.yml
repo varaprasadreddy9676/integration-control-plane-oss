@@ -114,6 +114,7 @@ services:
       # Stage scripts run in the stage-runner container, reached over its socket.
       STAGE_ISOLATION: sidecar
       STAGE_RUNNER_SOCKET: /run/stage-runner/runner.sock
+      STAGE_MEMORY_MB: ${STAGE_MEMORY_MB:-128}
     volumes:
       # Optional: Mount logs directory
       - backend_logs:/app/logs

@@ -78,7 +78,12 @@ async function probeIsolation(pool, { protectedFile, memoryMb = 128, parentUid =
   if (checks.user !== 'unprivileged') problems.push('Stages run as a privileged user');
   if (checks.protectedFile === 'missing') problems.push(`The protected file to test (${protectedFile}) does not exist`);
   else if (checks.protectedFile !== 'unreadable') problems.push('A stage can read protected files');
-  if (checks.memory !== 'capped') problems.push('Stage memory outside the JavaScript heap is not limited');
+  if (checks.memory !== 'capped') {
+    const memoryMessage = checks.memory === 'unknown'
+      ? 'The stage memory isolation probe ran out of memory or could not complete; raise STAGE_MEMORY_MB and restart the backend.'
+      : 'Stage memory outside the JavaScript heap is not limited; set and raise STAGE_MEMORY_MB, then restart the backend.';
+    problems.push(memoryMessage);
+  }
 
   if (checkCode) {
     const open = replaceableDirs(codeDir());

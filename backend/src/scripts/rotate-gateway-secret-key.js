@@ -40,6 +40,7 @@
  */
 
 const crypto = require('crypto');
+require('../config');
 const { MongoClient } = require('mongodb');
 
 const ALGORITHM = 'aes-256-gcm';

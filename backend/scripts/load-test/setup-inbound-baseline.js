@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+require('../../src/config');
 const { MongoClient } = require('mongodb');
 
 const orgId = Number(process.env.LOAD_TEST_ORG_ID || 999);
