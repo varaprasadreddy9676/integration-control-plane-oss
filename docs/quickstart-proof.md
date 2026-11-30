@@ -1,118 +1,51 @@
 # Fresh-clone quickstart proof
 
-Run on 2026-11-30 from a new clone of branch `codex/port-ledger`, commit `a684a71` (the public repo's local branch). Docker project `icppub` used only host ports 4745 (console) and 4788 (API); ClickHouse stayed disabled, so port 4723 was unused. No other Compose project was targeted.
+Run on 2026-11-30 from a fresh local clone of branch `codex/demo-deploy`, source commit `7f74db8` (the final code under proof; proof documentation and screenshots were added afterward). The local branch was not pushed to the hosted remote. The clone had no `.env` file. Compose project `icppub2` used host ports 6380 (console) and 6343 (API). No other Compose project was touched, and MongoDB was not published to a host port.
 
-## Clone and start
-
-Commands followed the README quickstart, with the requested isolated project and ports:
+## One-command start
 
 ```sh
-git clone --branch codex/port-ledger --single-branch \
-  public quickstart checkout /tmp/icp-public-quickstart-final
-cd /tmp/icp-public-quickstart-final
-git rev-parse --short HEAD
-./scripts/init-env.sh
-export COMPOSE_PROJECT_NAME=icppub HTTP_PORT=4745 API_PORT=4788
-docker compose -p "$COMPOSE_PROJECT_NAME" up -d --build
-docker compose -p "$COMPOSE_PROJECT_NAME" ps
-curl -fsS http://localhost:4788/
-curl -fsS http://localhost:4788/health
+# Run from the source checkout. This reproduces the local-branch proof.
+git clone --branch codex/demo-deploy --single-branch . /tmp/icppub2-final
+cd /tmp/icppub2-final
+test ! -e .env
+API_PORT=6343 HTTP_PORT=6380 docker compose -p icppub2 up -d
+docker compose -p icppub2 ps
+curl -fsS http://localhost:6343/health
 ```
 
-Observed clone and startup output:
+The source clone was at `7f74db8`. `docker compose up -d` created secrets inside the named volume, initialized the MongoDB 9 single-node replica set, and started backend, frontend, and stage-runner. Backend, frontend, and MongoDB became healthy. Published ports were `6343->3545` and `6380->80`; MongoDB showed only its internal `27017/tcp`. Health returned `status: healthy`; ClickHouse was disabled and delivery, scheduler, DLQ, follow-up, pending-delivery, and scheduled-job workers were healthy.
 
-```text
-a684a71
-Created .env with random secrets.
-Image integration-control-plane-backend:icppub Built
-Image integration-control-plane-frontend:icppub Built
-Container icppub-mongodb-1 Healthy
-Container icppub-backend-1 Started
-Container icppub-frontend-1 Started
-```
+At `http://localhost:6380/integration-gateway/setup`, the first-run wizard rendered the administrator step. `GET /api/v1/setup/status` returned `needsSetup: true`, `requiresSetupCode: true`, and `adminExists: false`. The one-time setup code was read from the local backend startup log and submitted only to the setup endpoint; its value and the generated admin password were not retained in this proof. The setup flow created the first super-admin, then organization `Quickstart Example` (`orgId: 1`, code `quickstart-example`), enabled its `http_push` event source, and issued an event-source key. The UI endpoint redirected to sign-in after the setup flow completed.
 
-After worker startup, `docker compose -p icppub ps` showed backend and frontend `Up (healthy)`, MongoDB `Up (healthy)`, and stage-runner `Up`. Published ports were `4788->3545` and `4745->80`; MongoDB had no host port. The health endpoint returned:
+Screenshots show the empty first-run administrator step and the post-setup sign-in screen:
 
-```json
-{"status":"healthy","checks":{"mongodb":"healthy","clickhouse":"disabled","stageRunner":"healthy","queueLag":"healthy"}}
-```
+- [Setup wizard](quickstart-proof/01-setup-wizard.png)
+- [Setup complete](quickstart-proof/02-setup-complete-signin.png)
 
-MongoDB reported one `PRIMARY` member, `mongodb:27017`. The README now documents the bundled single-member replica set because Mongo change streams power realtime console invalidation.
+## Event delivery and realtime ticket
 
-## Sign in and create an organization
+A temporary `node:26-alpine` echo service was attached to the private `icppub2` Compose network with no published host port. The organization allowlist included only `quickstart-echo`; an outbound `QUICKSTART_ECHO` integration targeted `http://quickstart-echo:8081/echo`.
 
-Created the first super-admin with the README command:
+The event was sent using `curl` with the generated key (shown here as a placeholder):
 
 ```sh
-docker compose -p icppub exec -T backend node scripts/create-user.js \
-  --email you@example.com --password 'ChangeMe123!' --role SUPER_ADMIN
+curl -X POST 'http://localhost:6343/api/v1/events/push?orgId=1' \
+  -H 'X-API-Key: <one-time event-source key>' \
+  -H 'Content-Type: application/json' \
+  -d '{"eventType":"QUICKSTART_ECHO","payload":{"message":"hello from quickstart"}}'
 ```
 
-Output: `Created user` with role `SUPER_ADMIN` and `orgId: null`.
-
-Opened `http://localhost:4745/integration-gateway/` in a browser, signed in with the local quickstart account, and reached **Org Directory**. Created `Quickstart Example` with code `QUICKSTART`; the console showed `Created org 1` and the row `1 | Quickstart Example | QUICKSTART`.
-
-## Send to a local echo target
-
-Started a temporary HTTP echo service on the private `icppub` Compose network, with no published host port:
-
-```sh
-docker run -d --rm --name icppub-quickstart-echo \
-  --network icppub_integration-gateway-network \
-  --network-alias quickstart-echo node:26-alpine node -e '
-  require("http").createServer((req,res)=>{
-    let body=""; req.on("data",c=>body+=c); req.on("end",()=>{
-      console.log(JSON.stringify({method:req.method,url:req.url,body}));
-      res.writeHead(200,{"content-type":"application/json"});
-      res.end(JSON.stringify({ok:true,echo:body?JSON.parse(body):null}));
-    });
-  }).listen(8081,"0.0.0.0")'
-```
-
-Using the super-admin session through the API, allowed `quickstart-echo` for org 1, set its event source to `http_push`, and created an outbound integration:
-
-```json
-{
-  "name": "Quickstart local echo",
-  "eventType": "QUICKSTART_ECHO",
-  "targetUrl": "http://quickstart-echo:8081/echo",
-  "httpMethod": "POST",
-  "outgoingAuthType": "NONE",
-  "scope": "ORG",
-  "timeoutMs": 5000,
-  "retryCount": 0
-}
-```
-
-Pushed an event with `POST /api/v1/events/push?orgId=1` and body `{"eventType":"QUICKSTART_ECHO","payload":{"message":"hello from quickstart"}}`. The API returned HTTP 202 and an `eventId`. The echo container logged:
-
-```json
-{"method":"POST","url":"/echo","body":"{\"message\":\"hello from quickstart\"}"}
-```
-
-The backend log showed `Event pushed` and `Delivering to integration` for `Quickstart local echo`. `GET /api/v1/execution-logs?orgId=1&limit=5` returned a matching record with `status: SUCCESS`, `eventType: QUICKSTART_ECHO`, `responseStatus: 200`, and the local target URL. The signed-in console **Logs** view showed `Quickstart local echo`, event `QUICKSTART_ECHO`, status **Delivered**, HTTP status **200**, and one attempt.
-
-## Realtime console update
-
-With the console Logs page open, pushed a second event (`{"message":"live console refresh"}`). The browser's log table updated without a manual refresh and displayed **1–2 of 2 delivery logs**, with both entries marked **Delivered / 200**.
-
-Separately confirmed the authenticated realtime path: `POST /api/v1/realtime/ticket?orgId=1` returned a ticket; `GET /api/v1/realtime/stream?ticket=…` returned HTTP 200 with `Content-Type: text/event-stream`. While the stream was open, a push caused an SSE frame:
-
-```text
-event: invalidate
-data: {"view":"logs","count":9}
-```
-
-The count is the hub's coalesced invalidation count at observation time; the view identifies the logs data the console should refresh.
+Observed: the event endpoint returned HTTP 202; the echo service received the POST; the execution log reached `SUCCESS` with response status 200. `POST /api/v1/realtime/ticket?orgId=1` returned HTTP 200. The health check also reported the Mongo change-stream-backed workers healthy. The setup and event flow were driven through the same setup and event-source API endpoints called by the wizard; browser access in this run could not submit the form because the computer-use browser host was unavailable.
 
 ## Teardown
 
-Stopped the local echo container and removed the quickstart stack, network, and volumes:
+Only the `icppub2` stack and its temporary echo container were removed after proof:
 
 ```sh
-docker stop icppub-quickstart-echo
-docker compose -p icppub down -v
-docker compose -p icppub ps -a
+docker stop icppub2-quickstart-echo
+docker compose -p icppub2 down -v
+docker compose -p icppub2 ps -a
 ```
 
-The echo container stopped, Compose removed the `icppub` services, network, and volumes, and `docker compose -p icppub ps -a` returned an empty table. The ClickHouse profile was off throughout.
+Compose removed the stack, its private networks, and named volumes. No unrelated Docker projects were targeted. No request was made to host MongoDB port 27017.
