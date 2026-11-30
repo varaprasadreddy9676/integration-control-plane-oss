@@ -1,0 +1,30 @@
+{
+  "id": "stage-invalid-result-rejected",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "before_send",
+          "effect": "gate",
+          "runner": { "type": "script", "config": { "code": "return { ok: true };" } }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "stage-script-probe",
+      "payload": { "probe": "stage-invalid-result-rejected" }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "stageOutcome": "error",
+    "errorIncludes": "A stage returns { status, done, data } (or nothing)",
+    "summary": "Returning an unsupported object key from a stage script is rejected clearly with BAD_RESULT."
+  }
+}

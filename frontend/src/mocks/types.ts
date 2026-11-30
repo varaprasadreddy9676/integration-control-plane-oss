@@ -197,6 +197,8 @@ export interface IntegrationConfig {
   } | null;
   customHeaders?: Record<string, string> | null;
   actions?: IntegrationAction[]; // Multi-action integration support
+  /** Explicitly opts this integration into the durable actions-as-steps engine. */
+  useStepsForActions?: boolean;
   isInherited?: boolean;
   sourceEntityName?: string;
   // Integration signing (opt-in security feature)

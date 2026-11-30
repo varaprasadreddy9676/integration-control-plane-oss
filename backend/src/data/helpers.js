@@ -142,6 +142,8 @@ function mapIntegrationFromMongo(doc) {
     customHeaders: doc.customHeaders || null,
     // Provider tag — human-readable label e.g. "QikChat WhatsApp", "ClevrTap", "Custom"
     provider: doc.provider || null,
+    versionMode: ['pinned', 'latest'].includes(doc.versionMode) ? doc.versionMode : null,
+    holdPaused: doc.holdPaused === true,
     // Legacy documents can contain malformed timestamps. A bad historical
     // value must not make a list or export request fail for every record.
     createdAt: toValidIsoDate(doc.createdAt),
@@ -168,7 +170,11 @@ function mapScheduledIntegrationFromMongo(doc) {
     payload: doc.payload,
     targetUrl: doc.targetUrl,
     httpMethod: doc.httpMethod,
+    timezone: doc.timezone || null,
     cancellationInfo: doc.cancellationInfo || null,
+    cancelReason: doc.cancelReason || null,
+    sendGeneration: Number.isInteger(doc.sendGeneration) && doc.sendGeneration > 0 ? doc.sendGeneration : 1,
+    attemptCount: doc.attemptCount || 0,
     subject: doc.subject || null,
     subjectExtraction: normalizeSubjectExtraction(doc.subjectExtraction, doc.subjectMapping),
     lifecycleRules: normalizeLifecycleRules(doc.lifecycleRules),
@@ -229,6 +235,8 @@ function mapLogFromMongo(doc) {
     actionIndex: Number.isFinite(doc.actionIndex) ? doc.actionIndex : null,
     status: doc.status,
     errorCategory: doc.errorCategory || doc.error?.category || null,
+    // Set when field-level redaction changed what was stored (replay must not resend it).
+    redaction: doc.redaction || null,
     responseStatus,
     responseTimeMs: doc.responseTimeMs,
     attemptCount: doc.attemptCount,

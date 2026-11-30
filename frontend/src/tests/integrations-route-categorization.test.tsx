@@ -37,6 +37,7 @@ vi.mock('../components/common/ModernTable', async () => {
 
 const mockApi = {
   getIntegrations: vi.fn(),
+  getIntegrationHealth: vi.fn().mockResolvedValue([]),
   deleteIntegration: vi.fn(),
   toggleIntegration: vi.fn(),
 };
@@ -140,5 +141,105 @@ describe('Outbound Integrations tab — categorization', () => {
 
     await waitFor(() => expect(mockApi.getIntegrations).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('No event rules yet')).toBeInTheDocument();
+  });
+});
+
+describe('Outbound Integrations tab — watchfulness', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi.getIntegrations.mockResolvedValue([
+      { id: 'out-1', name: 'CleverTap - Advance Created', direction: 'OUTBOUND', eventType: 'ADVANCE_CREATED', isActive: true },
+      { id: 'out-2', name: 'Visits to Analytics', direction: 'OUTBOUND', eventType: 'VISIT_COMPLETED', isActive: true },
+    ]);
+  });
+
+  it('shows how many integrations need attention, naming them in the tooltip', async () => {
+    mockApi.getIntegrationHealth.mockResolvedValue([
+      {
+        integrationId: 'out-2',
+        status: 'failing',
+        attempts7d: 18,
+        failures7d: 11,
+        attempts24h: 6,
+        failures24h: 5,
+        lastAttemptAt: new Date().toISOString(),
+        lastSuccessAt: null,
+        silenceHours: 0,
+        reason: '5 of 6 attempts in the last 24 hours failed.',
+      },
+      { integrationId: 'out-1', status: 'ok', attempts24h: 5, failures24h: 0, silenceHours: 0, reason: null },
+    ]);
+
+    const { IntegrationsRoute } = await import('../features/integrations/routes/IntegrationsRoute');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={qc}>
+          <App>
+            <MemoryRouter>
+              <IntegrationsRoute />
+            </MemoryRouter>
+          </App>
+        </QueryClientProvider>
+      </ThemeProvider>
+    );
+
+    expect(await screen.findByText('1 need attention')).toBeInTheDocument();
+  });
+
+  it('shows no badge when every integration is healthy or unused', async () => {
+    mockApi.getIntegrationHealth.mockResolvedValue([
+      { integrationId: 'out-1', status: 'ok', attempts24h: 5, failures24h: 0, silenceHours: 0, reason: null },
+      { integrationId: 'out-2', status: 'never', attempts24h: 0, failures24h: 0, silenceHours: null, reason: null },
+    ]);
+
+    const { IntegrationsRoute } = await import('../features/integrations/routes/IntegrationsRoute');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={qc}>
+          <App>
+            <MemoryRouter>
+              <IntegrationsRoute />
+            </MemoryRouter>
+          </App>
+        </QueryClientProvider>
+      </ThemeProvider>
+    );
+
+    await screen.findByText('CleverTap - Advance Created');
+    expect(screen.queryByText(/need attention/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Outbound Integrations tab — empty state', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi.getIntegrations.mockResolvedValue([]);
+    mockApi.getIntegrationHealth.mockResolvedValue([]);
+  });
+
+  const renderRoute = async () => {
+    const { IntegrationsRoute } = await import('../features/integrations/routes/IntegrationsRoute');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={qc}>
+          <App>
+            <MemoryRouter>
+              <IntegrationsRoute />
+            </MemoryRouter>
+          </App>
+        </QueryClientProvider>
+      </ThemeProvider>
+    );
+  };
+
+  it('explains an empty list and offers both ways to start one', async () => {
+    await renderRoute();
+
+    expect(await screen.findByText('No event rules yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create Event Rule/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Browse Templates/ })).toBeInTheDocument();
   });
 });

@@ -103,6 +103,32 @@ router.get('/:integrationId/revisions/:revision/diff', async (req, res) => {
   }
 });
 
+/**
+ * Run a saved revision and the live configuration on the same sample event and
+ * compare them, step by step. Stubbed HTTP, nothing sent, nothing stored.
+ */
+router.post('/:integrationId/revisions/:revision/shadow', async (req, res) => {
+  try {
+    const integration = await loadIntegration(req, res);
+    if (!integration) return;
+    const revision = parseRevision(req.params.revision);
+    const found = revision && (await history.getRevision(req.orgId, integration._id, revision));
+    if (!found) return res.status(404).json({ error: 'Revision not found' });
+
+    const { compareRevision } = require('../services/integration-shadow');
+    const result = await compareRevision({
+      orgId: req.orgId,
+      integration,
+      snapshot: found.snapshot,
+      sample: req.body && req.body.sample,
+    });
+    res.json({ integrationId: String(integration._id), revision, ...result });
+  } catch (error) {
+    logError(error, { scope: 'POST /integration-history/:id/revisions/:revision/shadow' });
+    res.status(500).json({ error: 'Failed to compare the revision' });
+  }
+});
+
 /** Make the restored configuration take effect the way a normal save would. */
 function applyRestoreSideEffects(before, after) {
   if (!SCHEDULED_DIRECTIONS.has(after.direction)) return;

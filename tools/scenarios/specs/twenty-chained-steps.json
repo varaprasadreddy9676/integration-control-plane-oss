@@ -1,0 +1,64 @@
+{
+  "id": "twenty-chained-steps",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "before_send",
+          "effect": "gate",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "return { status: 'OK' };"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "twenty-chained-steps"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "stageHook": "before_send",
+    "summary": "Chain 20 stages within per-hook limits (10 before_send + 10 after_response).",
+    "targetPayload": {
+      "probe": "twenty-chained-steps"
+    },
+    "stageOutcomes": [
+      { "id": "scn-stage-01", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-02", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-03", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-04", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-05", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-06", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-07", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-08", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-09", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-10", "outcome": "ok", "hook": "before_send" },
+      { "id": "scn-stage-11", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-12", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-13", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-14", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-15", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-16", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-17", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-18", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-19", "outcome": "ok", "hook": "after_response" },
+      { "id": "scn-stage-20", "outcome": "ok", "hook": "after_response" }
+    ]
+  }
+}

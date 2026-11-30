@@ -7,9 +7,17 @@ const fs = require('fs');
 const path = require('path');
 const eventSourceData = require('../data/event-sources');
 const { uuidv4 } = require('../utils/runtime');
+const { idempotencyFingerprint } = require('../services/integration-contract');
 const { createExportJobStore, exportSettings, parseBooleanQuery, writeFileChunk } = require('../services/export-jobs');
+const { resolveScopedOrgId } = require('../utils/org-context');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'event_catalogue:view', POST: 'event_catalogue:manage', PUT: 'event_catalogue:manage', PATCH: 'event_catalogue:manage', DELETE: 'event_catalogue:manage',
+}, { permissionForPath(method, path, fallback) {
+  if (method === 'POST' && path.indexOf('test-notification-queue') !== -1) return 'integration:test';
+  return fallback;
+} });
 const { asyncThreshold: EVENT_AUDIT_EXPORT_ASYNC_THRESHOLD, ttlMs: EVENT_AUDIT_EXPORT_JOB_TTL_MS } = exportSettings('EVENT_AUDIT');
 const exportJobs = createExportJobStore({
   collection: 'event_audit_export_jobs',
@@ -256,6 +264,9 @@ router.get(
 router.post(
   '/test-notification-queue',
   asyncHandler(async (req, res) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    }
     if (!db.isConfigured()) {
       return res.status(400).json({
         error: 'Database is not configured',
@@ -283,14 +294,25 @@ router.post(
       randomDaysForward,
     } = req.body || {};
 
-    const resolvedOrgId = Number.isFinite(Number(bodyEntityParentRid)) ? Number(bodyEntityParentRid) : req.orgId;
-    const resolvedOrgUnitRid = Number.isFinite(Number(bodyOrgUnitRid)) ? Number(bodyOrgUnitRid) : resolvedOrgId;
+    const resolvedOrgId = resolveScopedOrgId(req, bodyEntityParentRid || req.orgId);
+    if (bodyOrgUnitRid !== undefined && !Number.isInteger(Number(bodyOrgUnitRid))) {
+      return res.status(400).json({ error: 'orgUnitRid must be a valid integer', code: 'VALIDATION_ERROR' });
+    }
+    const resolvedOrgUnitRid = bodyOrgUnitRid !== undefined ? Number(bodyOrgUnitRid) : resolvedOrgId;
 
     if (!resolvedOrgUnitRid || !resolvedOrgId) {
       return res.status(400).json({
         error: 'orgUnitRid and orgId are required',
         code: 'VALIDATION_ERROR',
       });
+    }
+
+    if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user && req.user.role)) {
+      const store = require('../data/store');
+      const permittedUnits = store.getPermittedOrgUnitRids(resolvedOrgId);
+      if (!permittedUnits.includes(resolvedOrgUnitRid)) {
+        return res.status(403).json({ error: 'You do not have access to this organization unit', code: 'FORBIDDEN' });
+      }
     }
 
     const setupRootPath = path.join(__dirname, '..', '..', 'setup');
@@ -804,7 +826,7 @@ router.post(
   upload.single('file'),
   asyncHandler(async (req, res) => {
     const { dryRun = 'false', continueOnError = 'true' } = req.query;
-    const orgId = req.orgId;
+      const orgId = resolveScopedOrgId(req, (req.body && req.body.orgId) || req.orgId);
 
     try {
       let events = [];
@@ -824,6 +846,11 @@ router.post(
           code: 'NO_INPUT',
         });
       }
+
+      events = events.map((eventData) => {
+        if (!eventData || typeof eventData !== 'object' || Array.isArray(eventData)) return eventData;
+        return { ...eventData, orgId: resolveScopedOrgId(req, eventData.orgId || orgId) };
+      });
 
       // Validate event count
       try {
@@ -944,15 +971,40 @@ router.post(
       return res.status(400).json({ error: 'payload must be an object', code: 'VALIDATION_ERROR' });
     }
 
-    const eventId = `push-${orgId}-${eventType}-${uuidv4()}`;
+    const idempotencyKey = req.get('Idempotency-Key');
+    const normalizedEventType = eventType.trim();
+    const normalizedPayload = payload || {};
+    const fingerprint = idempotencyKey ? idempotencyFingerprint({ eventType: normalizedEventType, payload: normalizedPayload }) : null;
+    if (idempotencyKey) {
+      const existing = await eventSourceData.findPushEventByIdempotencyKey(orgId, idempotencyKey);
+      if (existing) {
+        if (existing.idempotencyFingerprint !== fingerprint) {
+          return res.status(409).json({ error: 'This Idempotency-Key was already used for a different request', code: 'IDEMPOTENCY_KEY_REUSED' });
+        }
+        return res.status(202).json({ eventId: existing.eventId, status: 'accepted', idempotentReplay: true });
+      }
+    }
 
-    await eventSourceData.enqueuePushEvent({
-      orgId,
-      eventId,
-      eventType: eventType.trim(),
-      payload: payload || {},
-      source: 'http_push',
-    });
+    const eventId = `push-${orgId}-${normalizedEventType}-${uuidv4()}`;
+
+    try {
+      await eventSourceData.enqueuePushEvent({
+        orgId,
+        eventId,
+        eventType: normalizedEventType,
+        payload: normalizedPayload,
+        source: 'http_push',
+        ...(idempotencyKey ? { idempotencyKey, idempotencyFingerprint: fingerprint } : {}),
+      });
+    } catch (error) {
+      if (!idempotencyKey || error.code !== 11000) throw error;
+      const existing = await eventSourceData.findPushEventByIdempotencyKey(orgId, idempotencyKey);
+      if (!existing) throw error;
+      if (existing.idempotencyFingerprint !== fingerprint) {
+        return res.status(409).json({ error: 'This Idempotency-Key was already used for a different request', code: 'IDEMPOTENCY_KEY_REUSED' });
+      }
+      return res.status(202).json({ eventId: existing.eventId, status: 'accepted', idempotentReplay: true });
+    }
 
     log('info', 'Event pushed', { orgId, eventId, eventType });
 

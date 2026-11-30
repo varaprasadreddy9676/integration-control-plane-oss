@@ -189,7 +189,7 @@ async function resolveOperationTemplate(orgId, providerKey, operationKey, placeh
       customHeaders: template.headers || {},
       transformationMode: template.transformationMode || 'PASSTHROUGH',
       transformation: template.transformation || {},
-      timeoutMs: template.timeoutMs || 15000,
+      timeoutMs: template.timeoutMs ?? 15000,
       retryCount: template.retryCount ?? 2,
     },
     placeholders

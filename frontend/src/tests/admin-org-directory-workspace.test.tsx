@@ -33,9 +33,9 @@ describe('Admin organization directory workspace', () => {
     api.listAdminOrgSummaries.mockResolvedValue([
       {
         orgId: 33,
-        name: 'Medics Prime',
+        name: 'Integration Gateway Prime',
         code: 'MED',
-        email: 'ops@medics.example',
+        email: 'ops@integration.example',
         phone: '+91 98765 43210',
         region: 'ap-south',
         tags: ['production'],
@@ -54,12 +54,12 @@ describe('Admin organization directory workspace', () => {
   it('searches organization data and reports the filtered total', async () => {
     await renderRoute();
     expect(screen.getByTestId('page-template')).toBeInTheDocument();
-    expect(await screen.findByText('Medics Prime')).toBeInTheDocument();
+    expect(await screen.findByText('Integration Gateway Prime')).toBeInTheDocument();
     expect(screen.getByText('North Clinic')).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations' }), { target: { value: 'ap-north' } });
 
-    expect(screen.queryByText('Medics Prime')).not.toBeInTheDocument();
+    expect(screen.queryByText('Integration Gateway Prime')).not.toBeInTheDocument();
     expect(screen.getByText('North Clinic')).toBeInTheDocument();
     expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument();
   });

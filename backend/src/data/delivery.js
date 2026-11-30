@@ -3,6 +3,7 @@ const { log, logError } = require('../logger');
 const mongodb = require('../mongodb');
 const { useMongo, fallbackDisabledError } = require('./helpers');
 const { applyCursorHint } = require('../utils/index-hints');
+const { parsePositiveInt } = require('../utils/org-context');
 
 // New functions for retry logic
 async function getFailedLogsForRetry(batchSize = 3) {
@@ -94,8 +95,10 @@ async function cleanupOldData() {
 }
 
 // Cleanup stuck RETRYING logs that are older than the retry window
-async function cleanupStuckRetryingLogs(hoursThreshold = 4) {
+async function cleanupStuckRetryingLogs(orgId, hoursThreshold = 4) {
   try {
+    orgId = parsePositiveInt(orgId);
+    if (!orgId) throw new Error('orgId is required to clean up stuck logs');
     if (useMongo()) {
       const db = await mongodb.getDbSafe();
       const thresholdTime = new Date(Date.now() - hoursThreshold * 60 * 60 * 1000);
@@ -103,6 +106,7 @@ async function cleanupStuckRetryingLogs(hoursThreshold = 4) {
       // Find logs stuck in RETRYING status beyond the retry window
       const result = await db.collection('execution_logs').updateMany(
         {
+          orgId,
           status: 'RETRYING',
           $or: [
             // Old logs with lastAttemptAt field
@@ -166,8 +170,8 @@ async function checkCircuitState(integrationId) {
 
     const circuitState = integration.circuitState || 'CLOSED';
     const consecutiveFailures = integration.consecutiveFailures || 0;
-    const circuitBreakerThreshold = integration.circuitBreakerThreshold || 10;
-    const circuitRecoveryTimeMs = integration.circuitRecoveryTimeMs || 5 * 60 * 1000; // 5 minutes
+    const circuitBreakerThreshold = integration.circuitBreakerThreshold ?? 10;
+    const circuitRecoveryTimeMs = integration.circuitRecoveryTimeMs ?? 5 * 60 * 1000; // 5 minutes
     const circuitOpenedAt = integration.circuitOpenedAt;
 
     // If circuit is OPEN, check if recovery time has passed
@@ -329,7 +333,7 @@ async function recordDeliveryFailure(integrationId, options = {}) {
         { $eq: ['$circuitState', 'HALF_OPEN'] },
         // CLOSED → open if threshold reached
         {
-          $and: [{ $eq: ['$circuitState', 'CLOSED'] }, { $gte: [newCount, threshold] }],
+          $and: [{ $eq: [{ $ifNull: ['$circuitState', 'CLOSED'] }, 'CLOSED'] }, { $gte: [newCount, threshold] }],
         },
       ],
     };
@@ -351,7 +355,7 @@ async function recordDeliveryFailure(integrationId, options = {}) {
                   { case: { $eq: ['$circuitState', 'HALF_OPEN'] }, then: 'OPEN' },
                   {
                     case: {
-                      $and: [{ $eq: ['$circuitState', 'CLOSED'] }, { $gte: [newCount, threshold] }],
+                      $and: [{ $eq: [{ $ifNull: ['$circuitState', 'CLOSED'] }, 'CLOSED'] }, { $gte: [newCount, threshold] }],
                     },
                     then: 'OPEN',
                   },

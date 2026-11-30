@@ -3,9 +3,8 @@
  * Fetches and extracts content from URLs (API docs, Swagger/OpenAPI specs)
  */
 
-const https = require('https');
-const http = require('http');
 const { log } = require('../../logger');
+const { requestForOrg } = require('../destination-http-client');
 
 /**
  * Fetch content from URL
@@ -13,72 +12,20 @@ const { log } = require('../../logger');
  * @param {number} maxRedirects - Maximum number of redirects to follow
  * @returns {Promise<{content: string, contentType: string}>}
  */
-async function fetchFromURL(url, maxRedirects = 5) {
-  return new Promise((resolve, reject) => {
-    if (maxRedirects === 0) {
-      return reject(new Error('Too many redirects'));
-    }
-
-    const protocol = url.startsWith('https') ? https : http;
-
-    const options = {
-      headers: {
-        'User-Agent': 'Integration-Gateway/2.0 (API Documentation Fetcher)',
-        Accept: 'text/html,application/json,application/x-yaml,text/plain,*/*',
-      },
-      timeout: 30000, // 30 second timeout
-    };
-
-    protocol
-      .get(url, options, (res) => {
-        // Handle redirects
-        if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
-          const redirectUrl = res.headers.location;
-          if (!redirectUrl) {
-            return reject(new Error('Redirect without location header'));
-          }
-
-          // Make redirect URL absolute
-          const absoluteUrl = redirectUrl.startsWith('http') ? redirectUrl : new URL(redirectUrl, url).toString();
-
-          log('info', 'Following redirect', { from: url, to: absoluteUrl });
-          return fetchFromURL(absoluteUrl, maxRedirects - 1)
-            .then(resolve)
-            .catch(reject);
-        }
-
-        // Handle errors
-        if (res.statusCode !== 200) {
-          return reject(new Error(`HTTP ${res.statusCode}: ${res.statusMessage}`));
-        }
-
-        // Collect response data
-        let data = '';
-        res.on('data', (chunk) => {
-          data += chunk;
-          // Limit to 5MB
-          if (data.length > 5 * 1024 * 1024) {
-            res.destroy();
-            reject(new Error('Response too large (max 5MB)'));
-          }
-        });
-
-        res.on('end', () => {
-          const contentType = res.headers['content-type'] || 'text/plain';
-          resolve({ content: data, contentType });
-        });
-
-        res.on('error', (err) => {
-          reject(err);
-        });
-      })
-      .on('error', (err) => {
-        reject(err);
-      })
-      .on('timeout', () => {
-        reject(new Error('Request timeout'));
-      });
-  });
+async function fetchFromURL(url, maxRedirects = 5, orgId = null) {
+  const response = await requestForOrg({
+    url,
+    timeoutMs: 30000,
+    maxResponseBytes: 5 * 1024 * 1024,
+    maxRedirects,
+    headers: {
+      'User-Agent': 'Integration-Gateway/2.0 (API Documentation Fetcher)',
+      Accept: 'text/html,application/json,application/x-yaml,text/plain,*/*',
+    },
+  }, orgId);
+  if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
+  if (response.bodyTruncated) throw new Error('Response too large (max 5MB)');
+  return { content: response.body, contentType: response.headers['content-type'] || 'text/plain' };
 }
 
 /**
@@ -313,12 +260,12 @@ function extractTextFromHTML(html) {
  * @param {string} urlOrContent - URL or raw content (JSON/YAML)
  * @returns {Promise<string>} Parsed documentation
  */
-async function fetchAPIDocumentation(urlOrContent) {
+async function fetchAPIDocumentation(urlOrContent, orgId = null) {
   // Check if it's a URL
   if (urlOrContent.startsWith('http://') || urlOrContent.startsWith('https://')) {
     try {
       log('info', 'Fetching API documentation from URL', { url: urlOrContent });
-      const { content, contentType } = await fetchFromURL(urlOrContent);
+      const { content, contentType } = await fetchFromURL(urlOrContent, 5, orgId);
       const parsed = parseDocumentation(content, contentType);
       log('info', 'Successfully fetched and parsed documentation', { url: urlOrContent, length: parsed.length });
       return parsed;

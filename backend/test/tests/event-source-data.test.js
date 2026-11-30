@@ -88,6 +88,7 @@ describe('HTTP push event queue data layer', () => {
   });
 
   test('stale recovery is scoped to one organization', async () => {
+    const before = Date.now();
     await eventSourceData.resetStalePendingEvents(90_000, 33);
 
     expect(mockCollection.updateMany).toHaveBeenCalledWith(
@@ -97,5 +98,8 @@ describe('HTTP push event queue data layer', () => {
         $unset: { claimedAt: '' },
       })
     );
+    const staleClaimCutoff = mockCollection.updateMany.mock.calls[0][0].claimedAt.$lt.getTime();
+    expect(staleClaimCutoff).toBeGreaterThanOrEqual(before - 90_050);
+    expect(staleClaimCutoff).toBeLessThanOrEqual(before - 89_950);
   });
 });

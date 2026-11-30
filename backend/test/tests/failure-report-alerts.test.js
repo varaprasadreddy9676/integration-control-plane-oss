@@ -19,7 +19,7 @@ jest.mock('../../src/mongodb', () => ({
 }));
 jest.mock('../../src/data', () => ({
   getUiConfigForEntity: jest.fn(async () => mockUiConfig),
-  getTenant: jest.fn(async () => ({ tenantName: 'Tailspin Clinic', tenantCode: 'OVAL', tenantEmail: null })),
+  getTenant: jest.fn(async () => ({ tenantName: 'Tailspin Clinic', tenantCode: 'ACME', tenantEmail: null })),
   recordAlertCenterLog: jest.fn(async () => true),
 }));
 jest.mock('../../src/logger', () => ({ log: jest.fn(), logError: jest.fn() }));

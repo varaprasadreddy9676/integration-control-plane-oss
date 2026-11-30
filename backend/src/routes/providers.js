@@ -6,6 +6,9 @@ const asyncHandler = require('../utils/async-handler');
 const providers = require('../data/providers');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
+});
 
 router.use(auth.requireEntity);
 

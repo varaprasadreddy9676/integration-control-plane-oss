@@ -1,0 +1,34 @@
+{
+  "id": "flaky-500-then-200",
+  "family": "03-target-behaviours",
+  "timeoutMs": 90000,
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "flaky",
+      "pattern": [
+        500,
+        200
+      ]
+    },
+    "integration": {
+      "retryCount": 1
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "flaky-500-then-200"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetBehavior": "flaky",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "flaky-500-then-200"
+    }
+  }
+}

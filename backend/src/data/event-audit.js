@@ -4,6 +4,8 @@ const { log, logError } = require('../logger');
 const mongodb = require('../mongodb');
 const config = require('../config');
 const { useMongo, normalizeOrgId, fallbackDisabledError } = require('./helpers');
+const { boundStoredDocument } = require('../utils/bounded-body');
+const { redactForStorage } = require('../stages/redaction');
 
 function buildEventAuditQuery(orgId, filters = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
@@ -132,12 +134,15 @@ async function recordEventAudit(auditData) {
 
   try {
     const db = await mongodb.getDbSafe();
-    const doc = {
+    let doc = {
       ...auditData,
       createdAt: new Date(),
       // No expiresAt — event_audit records are kept forever.
-      // Base64 blobs are redacted before storage (utils/payload-sanitizer).
+      // Base64 data is scrubbed by the daily scrub-base64-logs.js script (7-day lag).
     };
+
+    if (doc.orgId) ({ doc } = await redactForStorage(doc.orgId, doc.integrationConfigId, doc, ['payload', 'originalPayload', 'requestPayload']));
+    doc = boundStoredDocument(doc);
 
     const result = await db.collection('event_audit').insertOne(doc);
     return result.insertedId;
@@ -185,8 +190,12 @@ async function updateEventAudit(eventId, updates) {
     // Separate timeline updates from field updates
     const { timeline, timelinePush, ...fieldUpdates } = updates;
 
+    let boundedUpdates = fieldUpdates;
+    const prior = await db.collection('event_audit').findOne({ eventId }, { projection: { orgId: 1, integrationConfigId: 1 } });
+    const orgId = fieldUpdates.orgId || prior?.orgId;
+    if (orgId) ({ doc: boundedUpdates } = await redactForStorage(orgId, fieldUpdates.integrationConfigId || prior?.integrationConfigId, fieldUpdates, ['payload', 'originalPayload', 'requestPayload']));
     const updateDoc = {
-      $set: { ...fieldUpdates, updatedAt: new Date() },
+      $set: boundStoredDocument({ ...boundedUpdates, updatedAt: new Date() }),
     };
 
     const timelineEntry = timelinePush || timeline;

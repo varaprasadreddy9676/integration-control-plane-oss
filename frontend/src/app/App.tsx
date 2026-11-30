@@ -22,6 +22,7 @@ import { THEME_PACK_LIST, isThemePackId } from '../design-system/theme/packs';
 import { useAuth } from './auth-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePageViewTracking } from '../hooks/useActivityTracker';
+import { useRealtimeInvalidation, useRealtimeInterval } from '../hooks/useRealtimeInvalidation';
 import { PortalScopeBadge } from '../components/portal/PortalScopeBadge';
 import { TenantLoadingState } from '../components/common/TenantLoadingState';
 import { TenantErrorState } from '../components/common/TenantErrorState';
@@ -154,6 +155,7 @@ const RouteFallback = () => (
 );
 
 export const App = () => {
+  useRealtimeInvalidation();
   const { token, spacing, zIndex: zIndexTokens } = useDesignTokens();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
@@ -466,7 +468,7 @@ export const App = () => {
     queryFn: () => getLogStatsSummary(),
     enabled: !!orgId && orgId > 0,
     staleTime: 60_000,
-    refetchInterval: 60_000,
+    refetchInterval: useRealtimeInterval(60_000),
   });
   const failedCount = failedStats?.failed ?? 0;
   const failedDeliveryLabel = `${failedCount.toLocaleString()} ${failedCount === 1 ? 'failed delivery' : 'failed deliveries'}`;

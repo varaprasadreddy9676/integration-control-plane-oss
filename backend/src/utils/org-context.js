@@ -1,6 +1,12 @@
 function parsePositiveInt(value) {
+  if (
+    Array.isArray(value) ||
+    (typeof value !== 'string' && typeof value !== 'number') ||
+    value === '' ||
+    (typeof value === 'string' && value.trim() === '')
+  ) return null;
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 function getOrgIdFromQuery(query = {}) {
@@ -21,6 +27,10 @@ const CROSS_ORG_ROLES = new Set(['SUPER_ADMIN', 'ADMIN']);
 function resolveScopedOrgId(req, candidate) {
   const named = parsePositiveInt(candidate);
   const own = parsePositiveInt(req.orgId);
+  if (candidate !== undefined && candidate !== null && candidate !== '' && !named) {
+    const { ValidationError } = require('./errors');
+    throw new ValidationError('A valid orgId is required');
+  }
   if (CROSS_ORG_ROLES.has(req.user && req.user.role)) {
     const target = named || own;
     if (!target) {

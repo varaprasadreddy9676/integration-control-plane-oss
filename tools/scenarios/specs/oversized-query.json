@@ -1,0 +1,28 @@
+{
+  "id": "oversized-query",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "tenant-probe",
+      "payload": {
+        "probe": "oversized-query"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "httpStatus": [
+      400,
+      414,
+      422
+    ]
+  }
+}

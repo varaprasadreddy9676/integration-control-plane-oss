@@ -47,6 +47,9 @@ async function createUser(user) {
     createdAt: now,
     updatedAt: now,
   };
+  if (user.name) payload.name = user.name;
+  if (Array.isArray(user.permissions)) payload.permissions = user.permissions;
+  if (user.createdBy) payload.createdBy = user.createdBy;
 
   const dbClient = await mongodb.getDbSafe();
   const result = await dbClient.collection('users').insertOne(payload);

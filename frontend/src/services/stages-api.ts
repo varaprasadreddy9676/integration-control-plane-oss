@@ -52,6 +52,8 @@ export interface SchemaField {
   language?: string;
   valueType?: 'number';
   readOnly?: boolean;
+  /** The value accepts {{ }} data expressions. */
+  template?: boolean;
   columns?: SchemaField[];
 }
 
@@ -65,6 +67,8 @@ export interface RunnerPresentation {
   mayDecide?: boolean;
   /** What the step hands on: listed by the user on the stage, or named in a list in its configuration. */
   outputs?: { declaredOnStage?: boolean; fromConfig?: string };
+  /** Configuration fields that accept {{ }} data expressions. */
+  templateFields?: string[];
   defaultConfig?: Record<string, unknown>;
   defaultConfigByHook?: Partial<Record<StageHook, Record<string, unknown>>>;
 }
@@ -278,3 +282,27 @@ export interface SimilarFailures {
 export const getSimilarFailures = async (logId: string, minutes = 60): Promise<SimilarFailures> =>
   apiRequest(`/logs/${logId}/similar-failures?minutes=${minutes}`);
 
+
+/** A delivery dry run: run the named steps (or all of them) and get the real records back. */
+export interface StageDryRunRequest {
+  integrationId: string;
+  stageIds?: string[];
+  hook?: 'before_send' | 'after_response';
+  actionIndex?: number;
+  sample?: {
+    event?: Record<string, unknown>;
+    request?: Record<string, unknown>;
+    response?: Record<string, unknown>;
+  };
+}
+
+export interface StageDryRunResult {
+  dryRun: true;
+  records: StageRun[];
+  outcome: string;
+  status: string | null;
+  durationMs: number;
+}
+
+export const testDelivery = async (body: StageDryRunRequest): Promise<StageDryRunResult> =>
+  apiRequest('/stages/test', json({ ...body, delivery: true }));

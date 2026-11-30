@@ -1,7 +1,7 @@
 import type { ThemeConfig } from 'antd';
 import type { DefinedTheme } from '@astryxdesign/core/theme';
 import { resolveThemeTokens } from '@astryxdesign/core/theme/tokens';
-import { medicsConsoleTheme } from './medics-console';
+import { integrationConsoleTheme } from './integration-console';
 import { resolveThemeToken } from './resolve-theme-token';
 
 type ThemeMode = 'light' | 'dark';
@@ -12,7 +12,7 @@ const resolvedTokens = (mode: ThemeMode, theme: DefinedTheme) =>
 
 export const getAntdTheme = (
   mode: ThemeMode,
-  theme: DefinedTheme = medicsConsoleTheme,
+  theme: DefinedTheme = integrationConsoleTheme,
   accent?: { primary: string; hover: string; active: string; on: string } | null
 ): ThemeConfig => {
   const tokens = resolvedTokens(mode, theme);

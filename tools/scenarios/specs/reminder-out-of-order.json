@@ -1,0 +1,7 @@
+{
+  "id": "reminder-out-of-order",
+  "family": "07-scheduled-reminders",
+  "config": { "kind": "outbound", "target": { "behavior": "echo" }, "integration": {} },
+  "steps": [{ "action": "scheduled-reminder", "payload": { "appointmentId": "out-of-order-appointment-1" } }],
+  "expect": { "deliveryStatus": "RESCHEDULED", "summary": "A stale booking arriving after a reschedule must not restore the cancelled reminder." }
+}

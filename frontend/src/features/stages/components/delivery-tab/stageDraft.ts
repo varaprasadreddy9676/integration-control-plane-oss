@@ -21,6 +21,8 @@ export const newStageId = (name: string, taken: string[]): string => {
 };
 
 /** A new stage of `runner` at `hook`, with sensible defaults (the server fills in the rest). */
+export const RUNNERS_WITHOUT_STAGE_SCHEDULE = ['send', 'wait', 'condition', 'throttle', 'dedupe', 'wait_for_event'];
+
 export const defaultStage = (runner: StageRunner, hook: StageHook, name: string, taken: string[]): StageConfig => ({
   id: newStageId(name, taken),
   name,
@@ -31,7 +33,9 @@ export const defaultStage = (runner: StageRunner, hook: StageHook, name: string,
     type: runner.type,
     config: JSON.parse(JSON.stringify(runner.presentation?.defaultConfigByHook?.[hook] ?? runner.presentation?.defaultConfig ?? {})),
   },
-  ...(hook === 'after_delivery' ? { schedule: { checkAfterSeconds: [30, 300, 3600, 86400] } } : {}),
+  ...(hook === 'after_delivery' && !RUNNERS_WITHOUT_STAGE_SCHEDULE.includes(runner.type)
+    ? { schedule: { checkAfterSeconds: [30, 300, 3600, 86400] } }
+    : {}),
 });
 
 /** "4 checks: 30 seconds ... 1 day after the send", "every 10 minutes for 1 day". */

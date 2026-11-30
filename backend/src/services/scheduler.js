@@ -13,7 +13,9 @@ async function executeSchedulingScript(script, event, context = {}) {
   try {
     // Utility functions available in scheduling scripts: the shared ones every
     // script sees (epoch, datetime), plus the date arithmetic scheduling needs.
-    const { epoch, datetime } = getGlobalUtilities();
+    const { epoch } = getGlobalUtilities();
+    const defaultTimezone = context.timezone || context.orgTimezone || context.__KEEP_integrationConfig__?.timezone || context.__KEEP_integrationConfig__?.defaultTimezone || '+05:30';
+    const datetime = (date, time, timezone) => getGlobalUtilities().datetime(date, time, timezone || defaultTimezone);
 
     const utilities = {
       // Date/Time conversion utilities
@@ -31,38 +33,30 @@ async function executeSchedulingScript(script, event, context = {}) {
 
       // Time manipulation (hours)
       addHours: (date, hours) => {
-        const result = new Date(date);
-        result.setHours(result.getHours() + hours);
-        return result;
+        return new Date(new Date(date).getTime() + Number(hours) * 60 * 60 * 1000);
       },
       subtractHours: (date, hours) => {
-        const result = new Date(date);
-        result.setHours(result.getHours() - hours);
-        return result;
+        return new Date(new Date(date).getTime() - Number(hours) * 60 * 60 * 1000);
       },
 
       // Time manipulation (days)
       addDays: (date, days) => {
         const result = new Date(date);
-        result.setDate(result.getDate() + days);
+        result.setUTCDate(result.getUTCDate() + days);
         return result;
       },
       subtractDays: (date, days) => {
         const result = new Date(date);
-        result.setDate(result.getDate() - days);
+        result.setUTCDate(result.getUTCDate() - days);
         return result;
       },
 
       // Time manipulation (minutes)
       addMinutes: (date, minutes) => {
-        const result = new Date(date);
-        result.setMinutes(result.getMinutes() + minutes);
-        return result;
+        return new Date(new Date(date).getTime() + Number(minutes) * 60 * 1000);
       },
       subtractMinutes: (date, minutes) => {
-        const result = new Date(date);
-        result.setMinutes(result.getMinutes() - minutes);
-        return result;
+        return new Date(new Date(date).getTime() - Number(minutes) * 60 * 1000);
       },
 
       // Get current time
@@ -103,9 +97,11 @@ async function executeSchedulingScript(script, event, context = {}) {
 
     // Validate result
     if (typeof result === 'number') {
-      // DELAYED mode: allow past timestamps to support OVERDUE scheduled entries
-      if (result > Date.now() + 365 * 24 * 60 * 60 * 1000) {
-        throw new Error('Scheduled time cannot be more than 1 year in the future');
+      const now = Date.now();
+      const minTimestamp = Math.max(Date.UTC(2000, 0, 1), now - 5 * 365 * 24 * 60 * 60 * 1000);
+      const maxTimestamp = now + 5 * 365 * 24 * 60 * 60 * 1000;
+      if (!Number.isFinite(result) || result < minTimestamp || result > maxTimestamp) {
+        throw new Error('Scheduled time must be a finite timestamp within the past five years and no more than five years ahead (year 2000 minimum)');
       }
       return result;
     } else if (typeof result === 'object' && result !== null) {

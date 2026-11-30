@@ -1,6 +1,9 @@
 'use strict';
 const { log, logError } = require('../logger');
 const mongodb = require('../mongodb');
+const { redactForStorage } = require('../stages/redaction');
+const { boundStoredDocument } = require('../utils/bounded-body');
+const { redactSecrets } = require('../utils/secret-redaction');
 const {
   useMongo,
   normalizeOrgId,
@@ -152,6 +155,13 @@ function getCanonicalIntegrationRefKey(input) {
 
 // Keep alias for any remaining call sites
 const truncateLargeStrings = redactBase64;
+
+function buildLogKey(payload = {}) {
+  const { traceId, correlationId, actionIndex } = payload;
+  const integrationConfigId = payload.integrationConfigId || payload[LEGACY_INTEGRATION_CONFIG_ID_FIELD] || payload.webhookConfigId;
+  const base = `${String(integrationConfigId || '')}:${String(traceId || correlationId || '')}`;
+  return Number.isFinite(actionIndex) ? `${base}:action:${actionIndex}` : base;
+}
 
 function buildSearchableText(input = {}) {
   const requestPayload = input.requestPayload || {};
@@ -1088,6 +1098,21 @@ async function recordLog(orgId, logPayload) {
     throw new Error('orgId is required');
   }
 
+  const authHeaders = logPayload._redactionAuthHeaders || [];
+  const credentialValues = logPayload._redactionCredentialValues || [];
+  logPayload = redactSecrets(logPayload, { authHeaders, credentialValues });
+  delete logPayload._redactionAuthHeaders;
+  delete logPayload._redactionCredentialValues;
+
+  // Field-level redaction (organisation default + integration policy) before any
+  // copy is made: the log, its attempt rows and its search text all derive from
+  // logPayload. The request that was sent is not affected.
+  ({ doc: logPayload } = await redactForStorage(
+    normalizedOrgId,
+    logPayload.integrationConfigId || logPayload[LEGACY_INTEGRATION_CONFIG_ID_FIELD] || logPayload.webhookConfigId,
+    logPayload
+  ));
+
   if (useMongo()) {
     try {
       const db = await mongodb.getDbSafe();
@@ -1136,7 +1161,8 @@ async function recordLog(orgId, logPayload) {
         }
       } else if (typeof logPayload.traceId === 'string' && logPayload.traceId.trim()) {
         existingLogId = logPayload.traceId.trim();
-        queryField = 'traceId';
+        queryField = Number.isFinite(logPayload.actionIndex) ? 'logKey' : 'traceId';
+        if (queryField === 'logKey') existingLogId = buildLogKey(logPayload);
       } else if (typeof logPayload.correlationId === 'string' && logPayload.correlationId.trim()) {
         existingLogId = logPayload.correlationId.trim();
         queryField = 'correlationOrTraceId';
@@ -1208,6 +1234,7 @@ async function recordLog(orgId, logPayload) {
           integrationConfigId: integrationConfigIdObj || integrationConfigId || null,
           [LEGACY_INTEGRATION_CONFIG_ID_FIELD]: integrationConfigIdObj || integrationConfigId || null,
           searchableText,
+          ...(logPayload.redaction ? { redaction: logPayload.redaction } : {}),
           lastAttemptAt: new Date(),
           updatedAt: new Date(),
         };
@@ -1230,6 +1257,9 @@ async function recordLog(orgId, logPayload) {
         if (logPayload.triggerType) {
           updateDoc.triggerType = logPayload.triggerType;
         }
+        if (logPayload.scheduledIntegrationId) {
+          updateDoc.scheduledIntegrationId = String(logPayload.scheduledIntegrationId);
+        }
         // Set eventType from logPayload or fetched integration config
         if (eventType) {
           updateDoc.eventType = eventType;
@@ -1241,6 +1271,7 @@ async function recordLog(orgId, logPayload) {
         if (logPayload.actionIndex !== undefined) {
           updateDoc.actionIndex = logPayload.actionIndex;
         }
+        updateDoc.logKey = buildLogKey(logPayload);
 
         const actionScopedQuery = {};
         if (Number.isFinite(logPayload.actionIndex)) {
@@ -1262,7 +1293,9 @@ async function recordLog(orgId, logPayload) {
           integrationScopeClause ? { ...baseQuery, $and: [integrationScopeClause] } : baseQuery;
 
         const existingLogLookupQuery =
-          queryField === 'traceId'
+          queryField === 'logKey'
+            ? scopedAnd({ orgId: normalizedOrgId, logKey: existingLogId })
+            : queryField === 'traceId'
             ? scopedAnd({
                 traceId: existingLogId,
                 orgId: normalizedOrgId,
@@ -1292,7 +1325,7 @@ async function recordLog(orgId, logPayload) {
         const updateResult = resolvedExistingLogId
           ? await db
               .collection('execution_logs')
-              .updateOne({ _id: resolvedExistingLogId, orgId: normalizedOrgId }, withStageOutbox({ $set: updateDoc }, logPayload))
+          .updateOne({ _id: resolvedExistingLogId, orgId: normalizedOrgId }, withStageOutbox({ $set: boundStoredDocument(updateDoc) }, logPayload))
           : { matchedCount: 0 };
 
         // If the document was not found (edge case), fall back to insert
@@ -1322,7 +1355,7 @@ async function recordLog(orgId, logPayload) {
               retryReason: logPayload.attemptDetails.retryReason || null,
             };
 
-            await db.collection('delivery_attempts').insertOne(attemptDoc);
+            await db.collection('delivery_attempts').insertOne(boundStoredDocument(attemptDoc));
           }
 
           return existingLogId.toString();
@@ -1358,6 +1391,7 @@ async function recordLog(orgId, logPayload) {
           logPayload.correlationId ||
           `trc_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
         messageId: logPayload.messageId || null,
+        scheduledIntegrationId: logPayload.scheduledIntegrationId ? String(logPayload.scheduledIntegrationId) : null,
         orgId: normalizedOrgId,
         orgUnitRid: logPayload.orgUnitRid || logPayload.entityRid || normalizedOrgId,
         webhookName: integrationName || null,
@@ -1377,6 +1411,7 @@ async function recordLog(orgId, logPayload) {
         eventType: eventType,
         actionName: logPayload.actionName || null,
         actionIndex: Number.isFinite(logPayload.actionIndex) ? logPayload.actionIndex : null,
+        logKey: buildLogKey(logPayload),
         status: normalizeStatus(logPayload.status),
         responseStatus: logPayload.responseStatus,
         responseBody: logPayload.responseBody || null,
@@ -1406,6 +1441,7 @@ async function recordLog(orgId, logPayload) {
         ...(logPayload.clientIp ? { clientIp: logPayload.clientIp } : {}),
         ...(logPayload.executionTrace ? { executionTrace: logPayload.executionTrace } : {}),
         searchableText,
+        ...(logPayload.redaction ? { redaction: logPayload.redaction } : {}),
         request: {
           url: logPayload.requestUrl || logPayload.targetUrl,
           method: logPayload.requestMethod || logPayload.httpMethod,
@@ -1425,7 +1461,7 @@ async function recordLog(orgId, logPayload) {
         ...stageOutboxFields(logPayload),
       };
 
-      const result = await db.collection('execution_logs').insertOne(logDoc);
+      const result = await db.collection('execution_logs').insertOne(boundStoredDocument(logDoc));
 
       // Record detailed attempt information for enhanced UI
       if (logPayload.attemptDetails) {
@@ -1447,7 +1483,7 @@ async function recordLog(orgId, logPayload) {
           retryReason: logPayload.attemptDetails.retryReason || null,
         };
 
-        await db.collection('delivery_attempts').insertOne(attemptDoc);
+        await db.collection('delivery_attempts').insertOne(boundStoredDocument(attemptDoc));
       }
 
       return result.insertedId.toString();
@@ -1574,6 +1610,7 @@ async function bulkDeleteLogs(orgId, ids) {
 }
 
 module.exports = {
+  buildLogKey,
   buildLogsQuery,
   countLogs,
   getLogsPage,

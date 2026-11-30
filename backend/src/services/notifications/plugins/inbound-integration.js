@@ -1,9 +1,9 @@
 'use strict';
 
-const axios = require('axios');
 const config = require('../../../config');
 const mongodb = require('../../../mongodb');
 const { INTERNAL_CALL_HEADER, internalCallToken } = require('../../../utils/internal-call');
+const { requestAxiosForOrg } = require('../../destination-http-client');
 
 /** The inbound integration in this organization, or null. */
 async function findInbound(orgId, integrationId) {
@@ -47,14 +47,15 @@ module.exports = {
       integration.type
     )}?orgId=${encodeURIComponent(alert.orgId)}`;
     try {
-      await axios({
+      await requestAxiosForOrg({
         method: 'POST',
         url,
         headers: { 'Content-Type': 'application/json', [INTERNAL_CALL_HEADER]: internalCallToken() },
         data: JSON.stringify({ version: 1, ...alert }),
         timeout: 15000,
         maxRedirects: 0,
-      });
+        policy: { allowHosts: ['127.0.0.1'] },
+      }, alert.orgId);
     } catch (error) {
       const answer = error.response?.data?.error || error.response?.data?.message;
       throw new Error(answer ? `${error.message}: ${answer}` : error.message);

@@ -380,6 +380,7 @@ router.post(
       profileId,
       allowedIntegrationIds: profile.allowedIntegrationIds || [],
       allowedTags: profile.allowedTags || [],
+      allowAll: profile.allowAll === true,
       allowedViews: profile.allowedViews || ['dashboard', 'logs'],
       tokenVersion: profile.tokenVersion,
       type: 'portal_access',
@@ -415,6 +416,7 @@ router.post(
         role: profile.role,
         allowedIntegrationIds: profile.allowedIntegrationIds,
         allowedTags: profile.allowedTags,
+        allowAll: profile.allowAll === true,
         allowedViews: profile.allowedViews,
       },
     });
@@ -487,6 +489,7 @@ router.post(
       profileId,
       allowedIntegrationIds: profile.allowedIntegrationIds || [],
       allowedTags: profile.allowedTags || [],
+      allowAll: profile.allowAll === true,
       allowedViews: profile.allowedViews || ['dashboard', 'logs'],
       tokenVersion: profile.tokenVersion,
       type: 'portal_access',

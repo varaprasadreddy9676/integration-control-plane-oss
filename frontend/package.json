@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "dev": "vite --port 5175",
@@ -23,7 +23,8 @@
     "check:fix": "biome lint --write ./src",
     "lint:colors": "eslint \"src/**/*.{ts,tsx}\" && npm run ui:ratchet && npm run theme:check",
     "ui:ratchet": "node ../scripts/ui-ratchet.mjs",
-    "theme:check": "astryx theme build src/design-system/theme/medics-theme.ts --out src/design-system/theme/medics-theme.css --check"
+    "theme:check": "astryx theme build src/design-system/theme/integration-theme.ts --out src/design-system/theme/integration-theme.css --check",
+    "audit:states": "node scripts/audit-states.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "^5.3.7",
@@ -112,7 +113,7 @@
     "@typescript-eslint/eslint-plugin": "^8.43.0",
     "@typescript-eslint/parser": "^8.43.0",
     "@vitejs/plugin-react": "^4.2.1",
-    "@vitest/coverage-v8": "^2.0.0",
+    "@vitest/coverage-v8": "^4.1.12",
     "autoprefixer": "^10.4.24",
     "eslint": "^9.35.0",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -122,8 +123,8 @@
     "tailwindcss": "^4.2.0",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.3.3",
-    "vite": "^5.1.4",
-    "vitest": "^2.0.0"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "dompurify": "^3.4.15",

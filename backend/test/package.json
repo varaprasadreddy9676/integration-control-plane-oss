@@ -1,6 +1,9 @@
 {
   "name": "event-gateway-tests",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "description": "Unit tests for event gateway",
   "main": "index.js",
   "scripts": {
@@ -19,6 +22,9 @@
   "jest": {
     "testEnvironment": "node",
     "rootDir": "../",
+    "moduleNameMapper": {
+      "^mongodb$": "<rootDir>/test/setup/mongodb-driver.js"
+    },
     "testMatch": [
       "<rootDir>/test/tests/**/*.test.js"
     ],
@@ -34,10 +40,10 @@
     "coverageProvider": "v8",
     "coverageThreshold": {
       "global": {
-        "branches": 45,
-        "functions": 20,
-        "lines": 15,
-        "statements": 15
+        "branches": 65,
+        "functions": 61,
+        "lines": 50,
+        "statements": 50
       }
     },
     "coverageReporters": [
@@ -46,7 +52,8 @@
       "json-summary"
     ],
     "setupFiles": [
-      "<rootDir>/test/setup/loopback-test-servers.js"
+      "<rootDir>/test/setup/loopback-test-servers.js",
+      "<rootDir>/test/setup/block-default-mongo.js"
     ],
     "testTimeout": 20000
   }

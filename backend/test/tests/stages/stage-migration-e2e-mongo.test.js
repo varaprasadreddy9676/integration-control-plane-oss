@@ -112,6 +112,8 @@ describeMongo('migrating an integration to stages (MongoDB, end to end)', () => 
     base = `http://127.0.0.1:${server.address().port}`;
     db = await mongodb.connect();
     await ensureAllStageIndexes(db);
+    // The test target is loopback; the unified destination policy needs an explicit per-org allowlist.
+    await db.collection('organizations').updateOne({ orgId: ORG }, { $set: { orgId: ORG, internalNetworkAllowlist: ['127.0.0.1'] } }, { upsert: true });
     await startStageRuntime({ isolation: 'none', allowUnisolated: true, poolSize: 2, memoryMb: 64 });
 
     const created = await integrations.addIntegration(ORG, {

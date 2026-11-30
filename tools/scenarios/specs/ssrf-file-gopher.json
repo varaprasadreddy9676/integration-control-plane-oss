@@ -1,0 +1,25 @@
+{
+  "id": "ssrf-file-gopher",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {},
+    "probeUrl": "file:///etc/passwd"
+  },
+  "steps": [
+    {
+      "action": "ssrf-probe",
+      "payload": {
+        "probe": "ssrf-file-gopher"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "httpStatus": 400
+  }
+}

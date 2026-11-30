@@ -31,6 +31,7 @@ function fakeServer() {
 function fakeClient(overrides = {}) {
   return {
     getGatewayHealth: async () => ({ _env: 'test', status: 'healthy' }),
+    getDeliveryHealth: async () => ({ scope: 'delivery', informational: true, status: 'critical' }),
     listIntegrations: async () => ({ _env: 'test', data: [] }),
     diagnoseOrgFailures: async () => ({ _env: 'test' }),
     getIntegrationStatus: async () => ({ _env: 'test' }),
@@ -249,7 +250,7 @@ test('orgId must be a positive integer', () => {
   const { shape } = server.tools.get('list_integrations');
   assert.equal(shape.safeParse({ orgId: -1 }).success, false);
   assert.equal(shape.safeParse({ orgId: 1.5 }).success, false);
-  assert.equal(shape.safeParse({ orgId: 892 }).success, true);
+  assert.equal(shape.safeParse({ orgId: 10001 }).success, true);
 });
 
 test('create_outbound_integration requires the core fields and rejects an invalid scope', () => {
@@ -275,7 +276,7 @@ test('create_outbound_integration requires the core fields and rejects an invali
   );
   assert.equal(
     shape.safeParse({
-      orgId: 892,
+      orgId: 10001,
       name: 'Lab Result Webhook',
       eventType: 'LAB_RESULT_READY',
       targetUrl: 'https://partner.example.com/webhook',
@@ -316,7 +317,7 @@ test('create_scheduled_job accepts a CRON schedule and rejects an INTERVAL below
 
   assert.equal(
     shape.safeParse({
-      orgId: 892,
+      orgId: 10001,
       name: 'Daily Cleanup',
       direction: 'SCRIPT_JOB',
       schedule: { type: 'CRON', expression: '0 2 * * *' },
@@ -326,7 +327,7 @@ test('create_scheduled_job accepts a CRON schedule and rejects an INTERVAL below
   );
   assert.equal(
     shape.safeParse({
-      orgId: 892,
+      orgId: 10001,
       name: 'Too Frequent',
       schedule: { type: 'INTERVAL', intervalMs: 1000 },
       dataSource: { type: 'MYSQL' },
@@ -369,11 +370,11 @@ test('delete tools require orgId + the resource id, no reason', () => {
     'orgId must be required — the backend has no fallback for it on this route'
   );
   assert.equal(
-    server.tools.get('delete_outbound_integration').shape.safeParse({ orgId: 892, integrationId: 'abc' }).success,
+    server.tools.get('delete_outbound_integration').shape.safeParse({ orgId: 10001, integrationId: 'abc' }).success,
     true
   );
   assert.equal(
-    server.tools.get('delete_scheduled_job').shape.safeParse({ orgId: 892, jobId: 'abc' }).success,
+    server.tools.get('delete_scheduled_job').shape.safeParse({ orgId: 10001, jobId: 'abc' }).success,
     true
   );
 });

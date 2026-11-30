@@ -27,11 +27,11 @@ describe('Lookup Service Tests', () => {
   describe('Lookup Templates', () => {
     it('should render lookup templates from payload context', () => {
       const rendered = renderLookupTemplate('{{supplier.code}}|{{test.code}}', {
-        supplier: { code: 'TAILSPIN' },
+        supplier: { code: 'NOVA' },
         test: { code: 'LAB027' },
       });
 
-      expect(rendered).toBe('TAILSPIN|LAB027');
+      expect(rendered).toBe('NOVA|LAB027');
     });
   });
 
@@ -265,7 +265,7 @@ describe('Lookup Service Tests', () => {
       resolveLookup.mockResolvedValue('EXT123');
 
       const payload = {
-        compositeKey: 'TAILSPIN|LAB027'
+        compositeKey: 'NOVA|LAB027'
       };
 
       const lookupConfigs = [
@@ -283,7 +283,7 @@ describe('Lookup Service Tests', () => {
       const result = await applyLookups(payload, lookupConfigs, event);
 
       expect(result.supplierTestCode).toBe('EXT123');
-      expect(resolveLookup).toHaveBeenCalledWith('TAILSPIN|LAB027', 'LAB_TEST_MAP', 1, 100, 'code');
+      expect(resolveLookup).toHaveBeenCalledWith('NOVA|LAB027', 'LAB_TEST_MAP', 1, 100, 'code');
     });
 
     it('should resolve full target objects when returnMode=OBJECT', async () => {
@@ -294,7 +294,7 @@ describe('Lookup Service Tests', () => {
       });
 
       const payload = {
-        compositeKey: 'TAILSPIN|LAB027'
+        compositeKey: 'NOVA|LAB027'
       };
 
       const lookupConfigs = [
@@ -316,14 +316,14 @@ describe('Lookup Service Tests', () => {
         code: 'EXT123',
         name: 'Blood Urea'
       });
-      expect(resolveLookupObject).toHaveBeenCalledWith('TAILSPIN|LAB027', 'LAB_TEST_MAP', 1, 100);
+      expect(resolveLookupObject).toHaveBeenCalledWith('NOVA|LAB027', 'LAB_TEST_MAP', 1, 100);
     });
 
     it('should build composite keys from sourceTemplate', async () => {
       resolveLookup.mockResolvedValue('EXT123');
 
       const payload = {
-        supplier: { code: 'TAILSPIN' },
+        supplier: { code: 'NOVA' },
         orderedTest: { code: 'LAB027' }
       };
 
@@ -341,7 +341,7 @@ describe('Lookup Service Tests', () => {
       const result = await applyLookups(payload, lookupConfigs, event);
 
       expect(result.supplierTestCode).toBe('EXT123');
-      expect(resolveLookup).toHaveBeenCalledWith('TAILSPIN|LAB027', 'LAB_TEST_MAP', 1, 100);
+      expect(resolveLookup).toHaveBeenCalledWith('NOVA|LAB027', 'LAB_TEST_MAP', 1, 100);
     });
   });
 

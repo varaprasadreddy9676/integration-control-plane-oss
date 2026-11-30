@@ -16,12 +16,37 @@ const {
   normalizeDeliveryMode,
 } = require('../services/condition-config');
 const { normalizeOrgId, integrationOrgQuery, getCollection, mapIntegrationFromMongo } = require('./helpers');
+const { v2FieldsFor, assertParity } = require('../services/integration-contract');
 const { captureRevision } = require('./integration-revisions');
 
 const allowedParentsCache = {
   values: null,
   fetchedAt: 0,
 };
+
+/** A number when one was given; null and '' are "not given" (Number(null) is 0). */
+const { normalizeActionDelay } = require('../utils/action-delay');
+const numberOr = (value, fallback) =>
+  value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? fallback : Number(value);
+
+/**
+ * A create that was retried with the same `Idempotency-Key` returns the
+ * integration the first attempt created instead of making a second one.
+ */
+async function findIntegrationByIdempotencyKey(orgId, key) {
+  const normalizedOrgId = normalizeOrgId(orgId);
+  if (!normalizedOrgId || !key) return undefined;
+  try {
+    const db = await mongodb.getDbSafe();
+    const doc = await db.collection('integration_configs').findOne({
+      orgId: normalizedOrgId,
+      idempotencyKey: String(key).slice(0, 200),
+    });
+    return doc ? { ...mapIntegrationFromMongo(doc), idempotencyFingerprint: doc.idempotencyFingerprint || null } : undefined;
+  } catch (_error) {
+    return undefined;
+  }
+}
 
 async function getAllowedParentRids() {
   const config = require('../config');
@@ -419,8 +444,20 @@ async function addIntegration(orgId, payload) {
     ),
     ...stageFields,
     isActive: payload.isActive !== false,
-    timeoutMs: payload.timeoutMs,
-    retryCount: payload.retryCount,
+    // Defaults live here, not only in the route: every create path (API, import,
+    // duplicate, template) gets the same timing even when it omits them.
+    timeoutMs: numberOr(payload.timeoutMs, 30000),
+    retryCount: numberOr(payload.retryCount, 3),
+    // Pause between actions of a multi-action integration; null = use the org/default value.
+    actionDelayMs: normalizeActionDelay(payload.actionDelayMs),
+    useStepsForActions: payload.useStepsForActions === true,
+    circuitState: 'CLOSED',
+    consecutiveFailures: 0,
+    circuitBreakerThreshold: numberOr(payload.circuitBreakerThreshold, 10),
+    circuitRecoveryTimeMs: numberOr(payload.circuitRecoveryTimeMs, 300000),
+    // Set by a retried create (Idempotency-Key); a duplicate create finds it.
+    idempotencyKey: payload.idempotencyKey || null,
+    idempotencyFingerprint: payload.idempotencyFingerprint || null,
     transformationMode: payload.transformationMode || 'NONE',
     transformation: payload.transformation || null,
     transformMode: payload.transformationMode || 'NONE',
@@ -451,6 +488,7 @@ async function addIntegration(orgId, payload) {
     deliveryMode: normalizeDeliveryMode(payload.deliveryMode || 'IMMEDIATE'),
     schedulingConfig: payload.schedulingConfig || null,
     provider: payload.provider || null,
+    versionMode: ['pinned', 'latest'].includes(payload.versionMode) ? payload.versionMode : 'pinned',
     metadata: {
       ...payload.metadata,
       versioning: {
@@ -471,6 +509,17 @@ async function addIntegration(orgId, payload) {
     secretPrefix: signingSecret.substring(0, 10) + '...',
     enableSigning: true,
   });
+
+  // v2 is derived and stored beside the legacy fields the engine still reads.
+  // Rollback is dropping `schemaVersion` and `deliveries`: nothing else depends
+  // on them yet (slice 6 of the platform overhaul).
+  // Deriving v2 must never block a save: a document it cannot read is logged and
+  // saved without it (the engine reads the legacy fields).
+  try {
+    Object.assign(integration, v2FieldsFor(integration));
+  } catch (error) {
+    log('warn', 'Could not derive the v2 shape for a new integration', { orgId, error: error.message });
+  }
 
   const result = await db.collection('integration_configs').insertOne(integration);
   integration._id = result.insertedId;
@@ -507,6 +556,9 @@ async function updateIntegration(orgId, id, patch) {
   }
   if (Object.prototype.hasOwnProperty.call(updateDoc, 'deliveryFollowUp')) {
     updateDoc.deliveryFollowUp = normalizeDeliveryFollowUp(updateDoc.deliveryFollowUp);
+  }
+  if (Object.prototype.hasOwnProperty.call(updateDoc, 'actionDelayMs')) {
+    updateDoc.actionDelayMs = normalizeActionDelay(updateDoc.actionDelayMs);
   }
 
   const existing = await getIntegration(id);
@@ -588,6 +640,18 @@ async function updateIntegration(orgId, id, patch) {
     type: updateDoc.type,
     eventType: updateDoc.eventType,
   });
+
+  // Keep the derived v2 shape in step with the change (see addIntegration).
+  if (existing) {
+    try {
+      const after = { ...existing, ...updateDoc };
+      Object.assign(updateDoc, v2FieldsFor(after));
+      const parity = assertParity({ ...after, ...updateDoc });
+      if (!parity.ok) log('warn', 'Integration v2 parity drift', { id, differences: parity.differences });
+    } catch (error) {
+      log('warn', 'Could not derive the v2 shape for an integration update', { id, error: error.message });
+    }
+  }
 
   const updateOperation = { $set: updateDoc };
   if (Object.keys(unsetDoc).length > 0) {
@@ -794,4 +858,5 @@ module.exports = {
   listEventTypes,
   getIntegrationById,
   getOrgIntegration,
+  findIntegrationByIdempotencyKey,
 };

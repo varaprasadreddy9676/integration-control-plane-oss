@@ -51,10 +51,12 @@ async function setSecret(key, value, orgId = null) {
   log('info', 'Secret stored', { key, orgId });
 }
 
-async function getSecret(key, orgId = null) {
+async function getSecret(key, orgId = null, { includeGlobal = false } = {}) {
   const c = await col();
-  // Org-scoped first, then global fallback
-  const doc = (orgId ? await c.findOne({ key, orgId }) : null) || (await c.findOne({ key, orgId: null }));
+  // Global secrets are only reachable through an explicit privileged call.
+  const doc = orgId
+    ? await c.findOne({ key, orgId })
+    : includeGlobal ? await c.findOne({ key, orgId: null }) : null;
   if (!doc) return null;
   try {
     return decrypt(doc.encryptedValue);
@@ -64,9 +66,11 @@ async function getSecret(key, orgId = null) {
   }
 }
 
-async function listSecrets(orgId = null) {
+async function listSecrets(orgId = null, { includeGlobal = false } = {}) {
   const c = await col();
-  const filter = orgId ? { $or: [{ orgId }, { orgId: null }] } : {};
+  const filter = orgId
+    ? includeGlobal ? { $or: [{ orgId }, { orgId: null }] } : { orgId }
+    : includeGlobal ? { orgId: null } : { orgId: '__unreachable_global_scope__' };
   return c
     .find(filter, { projection: { encryptedValue: 0 } })
     .sort({ key: 1 })

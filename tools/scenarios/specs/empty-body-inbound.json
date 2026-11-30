@@ -1,0 +1,18 @@
+{
+  "id": "empty-body-inbound",
+  "family": "01-transformations",
+  "config": {
+    "kind": "inbound",
+    "target": { "behavior": "echo" },
+    "integration": { "inboundAuthType": "NONE" }
+  },
+  "steps": [
+    { "action": "inbound-call", "rawBody": "" }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetReceived": true,
+    "targetPayload": {},
+    "summary": "A zero-byte inbound request follows the configured empty-input behavior."
+  }
+}

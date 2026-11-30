@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useRealtimeInterval } from '../../hooks/useRealtimeInvalidation';
 import { Card, Col, Progress, Row, Space, Statistic, Switch, Tooltip } from "@/components/common/LegacyAntdControls";
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
@@ -29,12 +30,13 @@ export const StorageStatsRoute = () => {
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || user?.role === 'ORG_ADMIN';
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [manualRefreshPending, setManualRefreshPending] = useState(false);
+  const realtimeInterval = useRealtimeInterval(autoRefresh ? 30_000 : false);
 
   const { data, isLoading, error, dataUpdatedAt, refetch } = useQuery({
     queryKey: ['adminStorageStats'],
     queryFn: getAdminStorageStats,
     staleTime: 20_000,
-    refetchInterval: autoRefresh ? 30_000 : false,
+    refetchInterval: realtimeInterval,
     enabled: isAdmin,
   });
 

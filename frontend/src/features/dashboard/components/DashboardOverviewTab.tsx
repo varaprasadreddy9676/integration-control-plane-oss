@@ -36,6 +36,39 @@ export const DashboardOverviewTab = ({
 
   return (
     <div className="dashboard-overview-panels">
+      {/* One bucket is not a trend: for a single day the hourly shape is the
+          useful chart, so Today shows it first and does not draw a lone bar in a
+          wide empty plot. */}
+      {days === 1 && (
+        <Panel
+          title="Delivery Pattern (Today)"
+          description="Delivery outcomes hour by hour — the shape of today so far."
+        >
+          {analyticsLoading ? (
+            <DashboardLoadingState title="Loading hourly pattern" />
+          ) : hourlyPatternData.length > 0 ? (
+            <BarChart
+              data={hourlyPatternData}
+              bars={[
+                { dataKey: 'Successful', name: 'Successful', color: cssVar.success.text, stackId: 'a' },
+                { dataKey: 'Failed', name: 'Failed', color: cssVar.error.text, stackId: 'a' },
+                { dataKey: 'Skipped', name: 'Skipped', color: cssVar.warning.text, stackId: 'a' },
+              ]}
+              xAxisKey="hour"
+              height={320}
+              showLegend={false}
+              barSize={18}
+              onBarClick={onHourlyChartClick}
+              hiddenLegends={hiddenLegends}
+              onLegendClick={onLegendClick}
+            />
+          ) : (
+            <Text color="secondary">{noDataHint}</Text>
+          )}
+        </Panel>
+      )}
+
+      {days !== 1 && (
       <Panel
         title={`Delivery Trends (${rangeLabel})`}
         description="Daily delivery success and failure, aggregated by day."
@@ -54,7 +87,7 @@ export const DashboardOverviewTab = ({
             xAxisKey="date"
             height={320}
             animate={false}
-            showLegend={true}
+            showLegend={false}
             smooth={true}
             barSize={deliveryTrendData.length <= 7 ? 32 : deliveryTrendData.length <= 30 ? 18 : 10}
             onBarClick={onTrendChartClick}
@@ -65,7 +98,9 @@ export const DashboardOverviewTab = ({
           <Text color="secondary">{noDataHint}</Text>
         )}
       </Panel>
+      )}
 
+      {days !== 1 && (
       <Panel
         title="Hourly Delivery Pattern"
         description="Activity distribution across 24 hours — peak business traffic."
@@ -82,7 +117,7 @@ export const DashboardOverviewTab = ({
             ]}
             xAxisKey="hour"
             height={280}
-            showLegend={true}
+            showLegend={false}
             barSize={18}
             onBarClick={onHourlyChartClick}
             hiddenLegends={hiddenLegends}
@@ -92,6 +127,7 @@ export const DashboardOverviewTab = ({
           <Text color="secondary">{noDataHint}</Text>
         )}
       </Panel>
+      )}
     </div>
   );
 };

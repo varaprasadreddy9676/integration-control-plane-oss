@@ -5,12 +5,15 @@ const dotenv = require('dotenv');
 const ROOT_ENV_PATH = path.join(__dirname, '..', '..', '.env');
 const BACKEND_ENV_PATH = path.join(__dirname, '..', '.env');
 
-if (fs.existsSync(ROOT_ENV_PATH)) {
-  dotenv.config({ path: ROOT_ENV_PATH });
-}
+// Keep tests hermetic; loading repository dotenv files can expose developer secrets.
+if (process.env.NODE_ENV !== 'test') {
+  if (fs.existsSync(ROOT_ENV_PATH)) {
+    dotenv.config({ path: ROOT_ENV_PATH });
+  }
 
-if (fs.existsSync(BACKEND_ENV_PATH)) {
-  dotenv.config({ path: BACKEND_ENV_PATH, override: true });
+  if (fs.existsSync(BACKEND_ENV_PATH)) {
+    dotenv.config({ path: BACKEND_ENV_PATH, override: true });
+  }
 }
 
 const parseBoolean = (value, fallback) => {
@@ -26,6 +29,63 @@ const parsePositiveNumber = (value, fallback) => {
   const num = Number(value);
   return Number.isFinite(num) && num > 0 ? num : fallback;
 };
+
+function validateProductionSecrets(env) {
+  if ((env.NODE_ENV || '') !== 'production') return;
+  const jwt = env.JWT_SECRET || '';
+  if (Buffer.byteLength(jwt, 'utf8') < 32 || jwt === 'change_me_dev_jwt_secret') {
+    throw new Error('Production requires JWT_SECRET with at least 32 bytes and no development default');
+  }
+  if (!/^[a-f0-9]{64}$/i.test(env.GATEWAY_SECRET_KEY || '')) {
+    throw new Error('Production requires GATEWAY_SECRET_KEY as exactly 64 hexadecimal characters');
+  }
+  if (!env.FRONTEND_URL) throw new Error('Production requires FRONTEND_URL for the CORS allowlist');
+  if (String(env.MONGODB_AUTH_REQUIRED || '').toLowerCase() === 'true') {
+    let mongoUri;
+    try { mongoUri = new URL(env.MONGODB_URI || ''); } catch (_error) { mongoUri = null; }
+    if (!mongoUri || !mongoUri.username || !mongoUri.password || !/^mongodb(\+srv)?:$/.test(mongoUri.protocol)) {
+      throw new Error('This production deployment requires an authenticated MONGODB_URI');
+    }
+  }
+}
+
+// FRONTEND_URL is a full URL (it may carry a base path such as /event-gateway);
+// only its origin matters for CORS. CORS_ALLOWED_ORIGINS entries stay strict.
+function normalizeOrigin(raw, { allowPath = false } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(String(raw).trim());
+  } catch (_error) {
+    throw new Error(`Invalid CORS origin: ${raw}`);
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+      (!allowPath && ((parsed.pathname !== '/' && parsed.pathname !== '') || parsed.search || parsed.hash))) {
+    throw new Error(`CORS entries must be HTTP(S) origins without paths: ${raw}`);
+  }
+  return parsed.origin;
+}
+
+function getCorsOrigins(env) {
+  const present = (value) => String(value || '').trim();
+  const frontend = [env.FRONTEND_URL].filter(present).map((value) => normalizeOrigin(value, { allowPath: true }));
+  const extra = String(env.CORS_ALLOWED_ORIGINS || '').split(',').filter(present).map((value) => normalizeOrigin(value));
+  return Array.from(new Set(frontend.concat(extra)));
+}
+
+function isCorsOriginAllowed(origin, allowlist) {
+  return Boolean(origin) && allowlist.indexOf(origin) !== -1;
+}
+
+function securityHeadersMiddleware(req, res, next) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  if (req.secure) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+}
 
 const defaultConfig = {
   port: process.env.PORT || 4000,
@@ -113,6 +173,7 @@ const defaultConfig = {
     enabled: true,
     intervalMs: 60000,
     batchSize: 10,
+    concurrency: 4,
     dbOperationTimeoutMs: 30000,
   },
   eventAudit: {
@@ -177,6 +238,29 @@ const defaultConfig = {
     poolSize: parsePositiveNumber(process.env.STAGE_POOL_SIZE, 4),
     memoryMb: parsePositiveNumber(process.env.STAGE_MEMORY_MB, 128),
   },
+  logs: {
+    // Which store answers delivery-log reads: mongo (today) | clickhouse.
+    // MongoDB stays authoritative: a ClickHouse outage never loses a delivery,
+    // it only delays what the log screens read.
+    store: (process.env.LOGS_STORE || 'mongo').toLowerCase(),
+    clickhouse: {
+      url: process.env.CLICKHOUSE_URL || '',
+      database: process.env.CLICKHOUSE_DATABASE || 'integration_gateway',
+      user: process.env.CLICKHOUSE_USER || 'default',
+      password: process.env.CLICKHOUSE_PASSWORD || '',
+      table: process.env.CLICKHOUSE_TABLE || 'delivery_logs',
+      timeoutMs: parsePositiveNumber(process.env.CLICKHOUSE_TIMEOUT_MS, 15000),
+      batchSize: parsePositiveNumber(process.env.CLICKHOUSE_BATCH_SIZE, 200),
+      flushIntervalMs: parsePositiveNumber(process.env.CLICKHOUSE_FLUSH_INTERVAL_MS, 2000),
+      // Bounded so a ClickHouse outage costs memory, never deliveries.
+      maxPending: parsePositiveNumber(process.env.CLICKHOUSE_MAX_PENDING, 5000),
+      shipperEnabled: parseBoolean(process.env.LOGS_SHIPPER, true),
+      shipperMode: process.env.LOGS_SHIPPER_MODE || 'auto',
+      shipperIntervalMs: parsePositiveNumber(process.env.LOGS_SHIPPER_INTERVAL_MS, 2000),
+      shipperLeaseMs: parsePositiveNumber(process.env.LOGS_SHIPPER_LEASE_MS, 15000),
+      enabled: parseBoolean(process.env.CLICKHOUSE_ENABLED, false),
+    },
+  },
   // NOTE: Event types are now managed in MongoDB 'event_types' collection (56 events)
   // Do not specify eventTypes here - use the populate-event-types.js script instead
 };
@@ -219,6 +303,11 @@ const merged = {
   scheduler: { ...defaultConfig.scheduler, ...(fileConfig.scheduler || {}) },
   eventAudit: { ...defaultConfig.eventAudit, ...(fileConfig.eventAudit || {}) },
   logging: { ...defaultConfig.logging, ...(fileConfig.logging || {}) },
+  logs: {
+    ...defaultConfig.logs,
+    ...(fileConfig.logs || {}),
+    clickhouse: { ...defaultConfig.logs.clickhouse, ...((fileConfig.logs || {}).clickhouse || {}) },
+  },
   memory: { ...defaultConfig.memory, ...(fileConfig.memory || {}) },
   rateLimit: { ...defaultConfig.rateLimit, ...(fileConfig.rateLimit || {}) },
   portal: { ...defaultConfig.portal, ...(fileConfig.portal || {}) },
@@ -239,5 +328,14 @@ if (isDefaultFrontendUrl && process.env.NODE_ENV === 'production') {
 } else if (showStartupNotices) {
   console.info(`[config] Effective FRONTEND_URL: ${resolvedFrontendUrl}`);
 }
+
+merged.corsAllowedOrigins = getCorsOrigins({
+  FRONTEND_URL: merged.frontendUrl,
+  CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS,
+});
+merged.validateProductionSecrets = validateProductionSecrets;
+merged.getCorsOrigins = getCorsOrigins;
+merged.isCorsOriginAllowed = isCorsOriginAllowed;
+merged.securityHeadersMiddleware = securityHeadersMiddleware;
 
 module.exports = merged;

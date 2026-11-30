@@ -1,0 +1,23 @@
+{
+  "id": "idempotency-same-key",
+  "family": "05-multi-delivery",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "idempotency",
+      "payload": {
+        "probe": "idempotency-same-key"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "summary": "Exercise the real local gateway API and retain evidence."
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "id": "unicode-rtl",
+  "family": "01-transformations",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "text": "नमस्ते 👩🏽‍⚕️ مرحبا עברית",
+        "zeroWidth": "a​b",
+        "nul": "a\u0000b"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetReceived": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "text": "नमस्ते 👩🏽‍⚕️ مرحبا עברית",
+      "zeroWidth": "a​b",
+      "nul": "a\u0000b"
+    }
+  }
+}

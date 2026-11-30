@@ -38,6 +38,9 @@ export const parseFigure = (input: ReactNode): ParsedFigure | null => {
 };
 
 export const formatFigure = (value: number, figure: ParsedFigure): string => {
+  // Never print a negative zero, whatever arithmetic produced it.
+  const safe = Math.abs(value) < 0.5 * 10 ** -figure.decimals ? 0 : value;
+  value = safe;
   // The user's locale, as the screens' own toLocaleString() calls use.
   const digits = value.toLocaleString(undefined, {
     minimumFractionDigits: figure.decimals,
@@ -73,7 +76,10 @@ export const AnimatedNumber = ({ value }: AnimatedNumberProps) => {
     let frame = 0;
     const start = performance.now();
     const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / DURATION_MS);
+      // A frame's timestamp can precede `start` (it is the frame's origin), which
+      // made progress negative, the easing overshoot below zero, and the counter
+      // flash "-0" before settling.
+      const progress = Math.min(1, Math.max(0, (now - start) / DURATION_MS));
       setShown(from + (target - from) * easeOutExpo(progress));
       if (progress < 1) frame = requestAnimationFrame(step);
     };

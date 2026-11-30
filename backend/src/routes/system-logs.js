@@ -8,6 +8,9 @@ const { createExportJobStore, exportSettings, parseBooleanQuery } = require('../
 const { maskLogSecrets } = require('../utils/integration-secrets');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'system:worker_control', POST: 'system:worker_control', PUT: 'system:worker_control', PATCH: 'system:worker_control', DELETE: 'system:worker_control',
+}, { superAdminOnly: true });
 const { asyncThreshold: SYSTEM_LOG_EXPORT_ASYNC_THRESHOLD, ttlMs: SYSTEM_LOG_EXPORT_JOB_TTL_MS } = exportSettings('SYSTEM_LOG');
 const exportJobs = createExportJobStore({
   collection: 'system_log_export_jobs',

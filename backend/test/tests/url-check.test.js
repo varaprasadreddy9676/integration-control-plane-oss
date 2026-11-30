@@ -14,7 +14,7 @@ describe('validateTargetUrl', () => {
   test('rejects non-HTTP protocols', () => {
     const result = validateTargetUrl('ftp://example.com/webhook');
     expect(result.valid).toBe(false);
-    expect(result.reason).toContain('Only HTTP and HTTPS URLs are allowed');
+    expect(result.reason).toContain('Only http and https URLs are allowed');
   });
 
   test('can still enforce HTTPS when explicitly enabled', () => {

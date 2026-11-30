@@ -113,8 +113,22 @@ if (consoleLoggingEnabled) {
   );
 }
 
+function safeRequestUrl(req) {
+  const raw = req.originalUrl || req.url || '';
+  try {
+    const url = new URL(raw, 'http://localhost');
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(ticket|token|access_token|refresh_token|api_key|apikey)$/i.test(key)) url.searchParams.set(key, '[redacted]');
+    }
+    return `${url.pathname}${url.search}`;
+  } catch (_error) {
+    return raw.replace(/([?&](?:ticket|token|access_token|refresh_token|api_key|apikey)=)[^&]*/gi, '$1[redacted]');
+  }
+}
+
+morgan.token('safe-url', safeRequestUrl);
 // Morgan writes via accessLogger so rotation applies to access logs too
-const requestLogger = morgan(':date[iso] :method :url :status :res[content-length] - :response-time ms', {
+const requestLogger = morgan(':date[iso] :method :safe-url :status :res[content-length] - :response-time ms', {
   stream: { write: (msg) => accessLogger.http(msg.trim()) },
 });
 
@@ -168,4 +182,4 @@ function closeLogStreams() {
   }
 }
 
-module.exports = { log, logError, requestLogger, setDb, closeLogStreams };
+module.exports = { log, logError, requestLogger, safeRequestUrl, setDb, closeLogStreams };

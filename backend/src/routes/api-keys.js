@@ -12,14 +12,14 @@ const router = express.Router();
 
 router.use(auth);
 
-const KEY_PREFIX = 'mdcs_pat_';
+const KEY_PREFIX = 'icp_pat_';
 const MAX_NAME_LENGTH = 100;
 
 function generateKey() {
   const raw = KEY_PREFIX + crypto.randomBytes(24).toString('hex');
   const hash = crypto.createHash('sha256').update(raw).digest('hex');
   // Shown in the list UI to help identify a key without ever re-exposing the
-  // full value — e.g. "mdcs_pat_ab12cd34…". Same idea as GitHub/OpenAI PATs.
+  // full value — e.g. "icp_pat_ab12cd34…". Same idea as GitHub/OpenAI PATs.
   const displayPrefix = raw.slice(0, KEY_PREFIX.length + 8);
   return { raw, hash, displayPrefix };
 }

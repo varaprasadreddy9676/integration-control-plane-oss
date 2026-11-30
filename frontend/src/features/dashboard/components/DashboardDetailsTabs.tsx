@@ -2,12 +2,28 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { cssVar } from '../../../design-system/utils';
 
 interface DashboardDetailsTabsProps {
+  /** Series currently switched off by the page legend. */
+  hiddenLegends?: Set<string>;
+  onLegendClick?: (key: string) => void;
   activeKey: string;
   onChange: (key: string) => void;
   items: { key: string; label: string }[];
 }
 
-export const DashboardDetailsTabs = ({ activeKey, onChange, items }: DashboardDetailsTabsProps) => {
+export const DashboardDetailsTabs = ({
+  activeKey,
+  onChange,
+  items,
+  hiddenLegends = new Set<string>(),
+  onLegendClick,
+}: DashboardDetailsTabsProps) => {
+  // One legend for the page, and it is the interactive one: the charts below no
+  // longer repeat it at their feet.
+  const series = [
+    { name: 'Successful', color: cssVar.success.text },
+    { name: 'Failed', color: cssVar.error.text },
+    { name: 'Skipped', color: cssVar.warning.text },
+  ];
   return (
     <div className="dashboard-details-tabs">
       <div
@@ -39,18 +55,23 @@ export const DashboardDetailsTabs = ({ activeKey, onChange, items }: DashboardDe
           color: cssVar.text.secondary,
         }}
       >
-        <span className="console-inline-flex-center-gap-1">
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: cssVar.success.text }} />
-          Successful
-        </span>
-        <span className="console-inline-flex-center-gap-1">
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: cssVar.error.text }} />
-          Failed
-        </span>
-        <span className="console-inline-flex-center-gap-1">
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: cssVar.warning.text }} />
-          Skipped
-        </span>
+        {series.map(({ name, color }) => {
+          const off = hiddenLegends.has(name);
+          return (
+            <button
+              key={name}
+              type="button"
+              className="dashboard-legend-item"
+              data-off={off || undefined}
+              aria-pressed={!off}
+              onClick={() => onLegendClick?.(name)}
+              disabled={!onLegendClick}
+            >
+              <span className="dashboard-legend-dot" style={{ background: color }} />
+              {name}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

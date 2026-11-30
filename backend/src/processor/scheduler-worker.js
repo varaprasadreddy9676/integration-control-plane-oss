@@ -1,5 +1,9 @@
-const { fetch, AbortController, uuidv4 } = require('../utils/runtime');
+const { retryCountOrDefault } = require('../utils/retry-config');
+const { AbortController, uuidv4 } = require('../utils/runtime');
+const { requestFetchForOrg } = require('../services/destination-http-client');
 const config = require('../config');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
+const { resolveActionDelay } = require('../utils/action-delay');
 const data = require('../data');
 const { log, logError } = require('../logger');
 const { buildAuthHeaders } = require('./auth-helper');
@@ -19,13 +23,23 @@ const { createExecutionLogger } = require('../utils/execution-logger');
 const { checkRateLimit } = require('../middleware/rate-limiter');
 const { checkBeforeDelivery } = require('../services/pre-delivery-checks');
 const { createAttemptStages } = require('../stages/attempt');
+const { effectiveRedaction } = require('../stages/redaction');
 const { deliverSingleAction } = require('./delivery-engine');
+const { enqueueActionsAsSteps } = require('../stages/action-steps');
 const { headersObject, withQuery } = require('../stages/send-helpers');
 const { deliveryResponse } = require('../stages/delivery-shape');
 const { preDeliveryDecision } = require('../stages/migration/legacy-decisions');
+const { scheduledIdempotencyKey } = require('../utils/scheduled-idempotency-key');
 const { applyTransform } = transformer;
 const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
+
+function updateScheduledStatus(scheduled, status, details = {}) {
+  return data.updateScheduledIntegrationStatus(scheduled.id, status, {
+    ...details,
+    processingLeaseToken: scheduled.processingLeaseToken,
+  });
+}
 
 /**
  * Generate a correlation ID (trace ID) for distributed tracing
@@ -36,6 +50,19 @@ function generateCorrelationId() {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function mapWithConcurrencyInOrder(items, concurrency, worker) {
+  const limit = Math.max(1, Math.min(items.length || 1, Math.floor(Number(concurrency) || 1)));
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: limit }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      // Concurrent workers claim in order and take another row only when ready.
+      // eslint-disable-next-line no-await-in-loop
+      await worker(items[index], index);
+    }
+  }));
 }
 
 function parseAppointmentTimeValue(value) {
@@ -64,7 +91,7 @@ function parseAppointmentTimeValue(value) {
   return null;
 }
 
-function parseScheduledAppointmentDateTime(scheduled) {
+function parseScheduledAppointmentDateTime(scheduled, integration = {}) {
   const explicitDateTime =
     scheduled?.payload?.metadata?.appointmentDateTime ||
     scheduled?.payload?.appointmentDateTime ||
@@ -113,9 +140,9 @@ function parseScheduledAppointmentDateTime(scheduled) {
     return null;
   }
 
-  const combined = `${normalizedDate}T${normalizedTime}+05:30`;
-  const parsed = new Date(combined);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  const zone = scheduled?.timezone || integration?.timezone || integration?.defaultTimezone || '+05:30';
+  const seconds = require('../services/script-utilities').getGlobalUtilities().datetime(normalizedDate, normalizedTime, zone);
+  return Number.isFinite(seconds) ? new Date(seconds * 1000) : null;
 }
 
 function getReminderExpirationDetails(scheduled, integration, now = new Date()) {
@@ -126,7 +153,7 @@ function getReminderExpirationDetails(scheduled, integration, now = new Date()) 
     return { expired: false };
   }
 
-  const appointmentAt = parseScheduledAppointmentDateTime(scheduled);
+  const appointmentAt = parseScheduledAppointmentDateTime(scheduled, integration);
   const looksLikePreAppointmentReminder = Boolean(
     appointmentAt && scheduledFor.getTime() <= appointmentAt.getTime()
   );
@@ -192,6 +219,7 @@ async function resolveMultiActionDelayMs(orgId) {
 function startSchedulerWorker() {
   const intervalMs = config.scheduler?.intervalMs || 60000;
   const batchSize = config.scheduler?.batchSize || 10;
+  const concurrency = config.scheduler?.concurrency || 4;
   const enabled = config.scheduler?.enabled ?? true;
   const dbTimeout = config.scheduler?.dbOperationTimeoutMs || 30000;
 
@@ -218,11 +246,12 @@ function startSchedulerWorker() {
     intervalMs,
     meta: {
       batchSize,
+      concurrency,
       dbTimeout,
     },
   });
 
-  const timer = setInterval(async () => {
+  const runCycle = async () => {
     if (running) {
       log('debug', 'Scheduler still processing previous cycle, skipping this poll');
       return;
@@ -243,6 +272,7 @@ function startSchedulerWorker() {
       log('info', `[SCHEDULER #${pollCount}] Cycle started`, {
         intervalMs,
         batchSize,
+        concurrency,
       });
 
       // CRITICAL: Reset any integrations stuck in PROCESSING state (e.g., from worker crashes)
@@ -260,6 +290,16 @@ function startSchedulerWorker() {
         log('error', `[SCHEDULER #${pollCount}] Failed to reset stuck integrations: ${err.message}`);
       }
 
+      // SENT is durable evidence that a recurring occurrence was delivered. Repair
+      // the send/next-create crash window by idempotently ensuring its successor.
+      const sentRecurring = typeof data.getSentRecurringIntegrations === 'function'
+        ? await withTimeout(data.getSentRecurringIntegrations(500), dbTimeout, 'getSentRecurringIntegrations')
+        : [];
+      for (const recurring of sentRecurring) {
+        // eslint-disable-next-line no-await-in-loop
+        await ensureNextRecurringOccurrence(recurring, pollCount);
+      }
+
       // Fetch pending scheduled integrations (now with atomic claiming)
       const scheduledIntegrations = await withTimeout(
         data.getPendingScheduledIntegrations(batchSize),
@@ -275,7 +315,7 @@ function startSchedulerWorker() {
       let failedCount = 0;
       let recurringCreatedCount = 0;
 
-      for (const scheduled of scheduledIntegrations) {
+      await mapWithConcurrencyInOrder(scheduledIntegrations, concurrency, async (scheduled) => {
         const correlationId = generateCorrelationId();
         const orgId = scheduled.orgId;
 
@@ -309,7 +349,7 @@ function startSchedulerWorker() {
             });
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              data.updateScheduledIntegrationStatus(scheduled.id, 'FAILED', {
+              updateScheduledStatus(scheduled, 'FAILED', {
                 errorMessage: 'Integration configuration not found',
               }),
               dbTimeout,
@@ -320,8 +360,35 @@ function startSchedulerWorker() {
               });
             });
             failedCount++;
-            continue;
+            return;
           }
+
+          const successfulExecutions = await withTimeout(
+            data.getSuccessfulScheduledExecutions(scheduled.id, orgId),
+            dbTimeout,
+            'getSuccessfulScheduledExecutions'
+          );
+          const actionCount = Array.isArray(integration.actions) ? integration.actions.length : 0;
+          const allActionsSucceeded = actionCount > 0 && Array.from({ length: actionCount }, (_unused, index) => index)
+            .every((index) => successfulExecutions.actionIndexes.includes(index));
+          if (successfulExecutions.rowSucceeded || allActionsSucceeded) {
+            const statusUpdated = await updateScheduledStatus(scheduled, 'SENT', {
+              deliveredAt: new Date().toISOString(),
+              deliveryLogId: successfulExecutions.logId,
+              attemptCount: scheduled.attemptCount || 1,
+            });
+            if (statusUpdated) {
+              await data.recordDeliverySuccess(integration.id);
+              sentCount++;
+            }
+            log('info', `[SCHEDULER #${pollCount}] Recovered accepted scheduled integration without resending`, {
+              scheduledId: scheduled.id,
+              orgId,
+              statusUpdated,
+            });
+            return;
+          }
+          scheduled.successfulActionIndexes = successfulExecutions.actionIndexes;
 
           // Check if integration is still active
           if (!integration.isActive) {
@@ -332,7 +399,7 @@ function startSchedulerWorker() {
             });
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              data.updateScheduledIntegrationStatus(scheduled.id, 'CANCELLED', {
+              updateScheduledStatus(scheduled, 'CANCELLED', {
                 errorMessage: 'Integration configuration is inactive',
               }),
               dbTimeout,
@@ -342,7 +409,7 @@ function startSchedulerWorker() {
                 scheduledId: scheduled.id,
               });
             });
-            continue;
+            return;
           }
 
           // Check circuit breaker
@@ -361,7 +428,7 @@ function startSchedulerWorker() {
             });
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              data.updateScheduledIntegrationStatus(scheduled.id, 'FAILED', {
+              updateScheduledStatus(scheduled, 'FAILED', {
                 errorMessage: `Circuit breaker OPEN: ${circuitStatus.reason}`,
               }),
               dbTimeout,
@@ -372,7 +439,7 @@ function startSchedulerWorker() {
               });
             });
             failedCount++;
-            continue;
+            return;
           }
 
           const reminderExpiration = getReminderExpirationDetails(scheduled, integration);
@@ -414,7 +481,7 @@ function startSchedulerWorker() {
 
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              data.updateScheduledIntegrationStatus(scheduled.id, 'CANCELLED', {
+              updateScheduledStatus(scheduled, 'CANCELLED', {
                 errorMessage: reminderExpiration.reason,
               }),
               dbTimeout,
@@ -425,7 +492,7 @@ function startSchedulerWorker() {
               });
             });
 
-            continue;
+            return;
           }
 
           // Deliver the scheduled integration
@@ -441,7 +508,7 @@ function startSchedulerWorker() {
 
             // Update status - CRITICAL: Check if update succeeded
             // eslint-disable-next-line no-await-in-loop
-            const statusUpdateSuccess = await data.updateScheduledIntegrationStatus(scheduled.id, 'SENT', {
+            const statusUpdateSuccess = await updateScheduledStatus(scheduled, 'SENT', {
               deliveredAt: new Date().toISOString(),
               deliveryLogId: deliveryResult.logId,
               attemptCount: deliveryResult.attemptCount,
@@ -460,7 +527,7 @@ function startSchedulerWorker() {
               );
               // Don't continue to create next occurrence if we couldn't mark current one as SENT
               failedCount++;
-              continue;
+              return;
             }
 
             // CIRCUIT BREAKER: Record success
@@ -469,56 +536,14 @@ function startSchedulerWorker() {
 
             sentCount++;
 
-            // For recurring integrations, create the next occurrence
             if (scheduled.recurringConfig) {
-              const nextOccurrence = calculateNextOccurrence(
-                scheduled.recurringConfig,
-                scheduled.recurringConfig.occurrenceNumber + 1
-              );
-
-              if (nextOccurrence) {
-                // eslint-disable-next-line no-await-in-loop
-                await data.createScheduledIntegration({
-                  integrationConfigId: scheduled.integrationConfigId,
-                  integrationName: scheduled.integrationName,
-                  orgId,
-                  originalEventId: scheduled.originalEventId,
-                  eventType: scheduled.eventType,
-                  scheduledFor: nextOccurrence,
-                  payload: scheduled.payload,
-                  originalPayload: scheduled.originalPayload || scheduled.payload,
-                  targetUrl: scheduled.targetUrl,
-                  httpMethod: scheduled.httpMethod,
-                  subject: scheduled.subject || null,
-                  subjectExtraction: scheduled.subjectExtraction || null,
-                  lifecycleRules: scheduled.lifecycleRules || [],
-                  cancelOnEvents: scheduled.cancelOnEvents || [],
-                  recurringConfig: {
-                    ...scheduled.recurringConfig,
-                    occurrenceNumber: scheduled.recurringConfig.occurrenceNumber + 1,
-                  },
-                });
-
-                log('info', `[SCHEDULER #${pollCount}] Next occurrence scheduled`, {
-                  correlationId,
-                  scheduledId: scheduled.id,
-                  nextOccurrence: new Date(nextOccurrence).toISOString(),
-                  occurrenceNumber: scheduled.recurringConfig.occurrenceNumber + 1,
-                });
-
-                recurringCreatedCount++;
-              } else {
-                log('info', `[SCHEDULER #${pollCount}] Recurring series completed`, {
-                  correlationId,
-                  scheduledId: scheduled.id,
-                  totalOccurrences: scheduled.recurringConfig.occurrenceNumber,
-                });
-              }
+              const nextCreated = await ensureNextRecurringOccurrence(scheduled, pollCount, correlationId);
+              if (nextCreated) recurringCreatedCount++;
             }
           } else if (deliveryResult.status === 'SKIPPED') {
             // A before_send stage skipped it (logged SKIPPED): not a failure of the target.
             // eslint-disable-next-line no-await-in-loop
-            await data.updateScheduledIntegrationStatus(scheduled.id, 'CANCELLED', {
+            await updateScheduledStatus(scheduled, 'CANCELLED', {
               errorMessage: deliveryResult.errorMessage,
               attemptCount: deliveryResult.attemptCount,
             });
@@ -532,7 +557,7 @@ function startSchedulerWorker() {
 
             // Reschedule with backoff
             // eslint-disable-next-line no-await-in-loop
-            await data.updateScheduledIntegrationStatus(scheduled.id, 'PENDING', {
+            await updateScheduledStatus(scheduled, 'PENDING', {
               errorMessage: deliveryResult.errorMessage,
               scheduledFor: deliveryResult.nextAttemptAt,
               attemptCount: deliveryResult.attemptCount,
@@ -546,7 +571,7 @@ function startSchedulerWorker() {
 
             // Update status - Check if update succeeded
             // eslint-disable-next-line no-await-in-loop
-            const failedUpdateSuccess = await data.updateScheduledIntegrationStatus(scheduled.id, 'FAILED', {
+            const failedUpdateSuccess = await updateScheduledStatus(scheduled, 'FAILED', {
               errorMessage: deliveryResult.errorMessage,
               attemptCount: deliveryResult.attemptCount,
             });
@@ -574,13 +599,13 @@ function startSchedulerWorker() {
 
           // Update status
           // eslint-disable-next-line no-await-in-loop
-          await data.updateScheduledIntegrationStatus(scheduled.id, 'FAILED', {
+          await updateScheduledStatus(scheduled, 'FAILED', {
             errorMessage: err.message,
           });
 
           failedCount++;
         }
-      }
+      });
 
       const cycleTime = Date.now() - cycleStart;
       log('info', `[SCHEDULER #${pollCount}] Cycle completed`, {
@@ -611,13 +636,93 @@ function startSchedulerWorker() {
     } finally {
       running = false;
     }
-  }, intervalMs);
+  };
+
+  const timer = setInterval(runCycle, intervalMs);
+  const wakeup = createMongoChangeWakeup({
+    collection: 'scheduled_integrations',
+    checkpointId: 'scheduler-worker',
+    pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PENDING' } }],
+    onChange: runCycle,
+    onState: (active) => { if (active) runCycle(); },
+  });
+  wakeup.start();
+  runCycle();
 
   log('info', `Scheduler worker started (interval ${intervalMs}ms, batch ${batchSize})`);
-  return () => {
+  return async () => {
     clearInterval(timer);
+    await wakeup.stop();
     stopWorker('schedulerWorker');
   };
+}
+
+async function ensureNextRecurringOccurrence(scheduled, pollCount, correlationId = null) {
+  const recurringConfig = scheduled?.recurringConfig;
+  if (!recurringConfig) return false;
+  const markEnsured = () => typeof data.markRecurringOccurrenceEnsured === 'function'
+    ? data.markRecurringOccurrenceEnsured(scheduled.id)
+    : Promise.resolve(false);
+  const occurrenceNumber = recurringConfig.occurrenceNumber || 1;
+  let nextNumber = occurrenceNumber + 1;
+  if (typeof data.getRecurringOccurrence === 'function') {
+    const existingNext = await data.getRecurringOccurrence({
+      orgId: scheduled.orgId,
+      integrationConfigId: scheduled.integrationConfigId,
+      originalEventId: scheduled.originalEventId,
+      occurrenceNumber: nextNumber,
+    });
+    if (existingNext) { await markEnsured(); return true; }
+  }
+  let nextOccurrence = calculateNextOccurrence(recurringConfig, nextNumber);
+  if (!nextOccurrence) {
+    log('info', `[SCHEDULER #${pollCount}] Recurring series completed`, {
+      correlationId, scheduledId: scheduled.id, totalOccurrences: occurrenceNumber,
+    });
+    await markEnsured();
+    return false;
+  }
+  // Skip missed slots after downtime, but keep the next slot on the original
+  // anchor instead of resetting the cadence from the send completion time.
+  if (nextOccurrence <= Date.now() && recurringConfig.intervalMs > 0) {
+    nextNumber = Math.floor((Date.now() - recurringConfig.firstOccurrence) / recurringConfig.intervalMs) + 2;
+    nextOccurrence = calculateNextOccurrence(recurringConfig, nextNumber);
+  }
+  if (!nextOccurrence || (recurringConfig.endDate && nextOccurrence > recurringConfig.endDate)) {
+    await markEnsured();
+    return false;
+  }
+  let created;
+  try {
+    created = await data.createScheduledIntegration({
+      integrationConfigId: scheduled.integrationConfigId,
+      integrationName: scheduled.integrationName,
+      orgId: scheduled.orgId,
+      originalEventId: scheduled.originalEventId,
+      eventType: scheduled.eventType,
+      scheduledFor: nextOccurrence,
+      payload: scheduled.payload,
+      originalPayload: scheduled.originalPayload || scheduled.payload,
+      targetUrl: scheduled.targetUrl,
+      httpMethod: scheduled.httpMethod,
+      timezone: scheduled.timezone || recurringConfig.timezone || null,
+      subject: scheduled.subject || null,
+      subjectExtraction: scheduled.subjectExtraction || null,
+      lifecycleRules: scheduled.lifecycleRules || [],
+      cancelOnEvents: scheduled.cancelOnEvents || [],
+      recurringConfig: { ...recurringConfig, occurrenceNumber: nextNumber },
+    });
+  } catch (error) {
+    log('error', `[SCHEDULER #${pollCount}] Failed to ensure next recurring occurrence`, {
+      correlationId, scheduledId: scheduled.id, occurrenceNumber: nextNumber, error: error.message,
+    });
+    return false;
+  }
+  log('info', `[SCHEDULER #${pollCount}] Next occurrence ensured`, {
+    correlationId, scheduledId: scheduled.id, nextOccurrence: new Date(nextOccurrence).toISOString(), occurrenceNumber: nextNumber,
+  });
+  await markEnsured();
+  return !!created;
 }
 
 /**
@@ -672,7 +777,10 @@ async function deliverScheduledAction(
   const outcome = await deliverSingleAction(integration, action, evt, pollCount, actionIndex, traceId, executionLogger, {
     triggerType: 'SCHEDULED',
     noDlq: true,
-    extraHeaders: { 'X-Scheduled-Integration-ID': scheduled.id },
+    extraHeaders: {
+      'X-Scheduled-Integration-ID': scheduled.id,
+      'Idempotency-Key': scheduledIdempotencyKey(scheduled, actionIndex),
+    },
     onRecorded: (entry) => {
       logged = entry;
     },
@@ -697,7 +805,21 @@ async function deliverScheduledMultiAction(
 ) {
   const traceId = correlationId || generateCorrelationId();
   const orgId = scheduled.orgId || integration.orgId;
-  const multiActionDelayMs = await resolveMultiActionDelayMs(orgId);
+  const multiActionDelayMs = resolveActionDelay(integration, await resolveMultiActionDelayMs(orgId));
+
+  if (integration.useStepsForActions === true) {
+    try {
+      await enqueueActionsAsSteps({
+        integration,
+        evt: { id: scheduled.id, eventId: scheduled.originalEventId, event_type: scheduled.eventType, payload, orgId, sendGeneration: scheduled.sendGeneration },
+        executionLogger, traceId, delayMs: multiActionDelayMs, triggerType: 'SCHEDULED',
+      });
+      if (executionLogger) await executionLogger.updateStatus('pending');
+      return { status: 'SUCCESS', responseStatus: 200, errorMessage: null, attemptCount, queued: true };
+    } catch (error) {
+      return { status: 'FAILED', responseStatus: 500, errorMessage: error.message, attemptCount };
+    }
+  }
 
   let successCount = 0;
   let failureCount = 0;
@@ -706,6 +828,10 @@ async function deliverScheduledMultiAction(
   let lastError = null;
 
   for (let i = 0; i < (integration.actions || []).length; i++) {
+    if (scheduled.successfulActionIndexes?.includes(i)) {
+      successCount++;
+      continue;
+    }
     // eslint-disable-next-line no-await-in-loop
     const result = await deliverScheduledAction(
       integration.actions[i],
@@ -742,7 +868,7 @@ async function deliverScheduledMultiAction(
   } else if (failureCount === 0 && successCount === 0 && skippedCount > 0) {
     result = { status: 'SKIPPED', responseStatus: 204, errorMessage: 'All actions skipped', attemptCount };
   } else {
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     if (retryable && attemptCount < maxRetries) {
       const delaySeconds = computeRetryDelaySeconds(attemptCount);
       result = {
@@ -795,7 +921,7 @@ async function deliverScheduledMultiAction(
   return result;
 }
 
-async function deliverScheduledIntegration(scheduled, integration, pollCount = 0, correlationId = null) {
+async function deliverScheduledIntegrationCore(scheduled, integration, pollCount = 0, correlationId = null) {
   const prefix = pollCount > 0 ? `[SCHEDULER #${pollCount}] ` : '';
   const traceId = correlationId || generateCorrelationId();
   const start = Date.now();
@@ -843,11 +969,14 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
 
   // Pipeline stages (src/stages): inline hooks around the send, and deferred work
   // written with each log write. A no-op for integrations without stages.
+  const redaction = await effectiveRedaction(orgId, integration);
   const stages = createAttemptStages({
     integration,
     evt: { payload: scheduled.originalPayload || payload },
     orgId,
     attempt: attemptCount,
+    traceId,
+    redaction,
   });
   const recordAttempt = async (logPayload, outcome) => {
     const recordedId = await data.recordLog(orgId, await stages.decorate(logPayload, { outcome }));
@@ -860,8 +989,9 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
     integrationConfigId: integration.id,
     integrationName: integration.name,
     eventType: scheduled.eventType,
-    direction: 'OUTBOUND',
+    direction: 'SCHEDULED',
     triggerType: 'SCHEDULED',
+    scheduledIntegrationId: String(scheduled.id),
     attemptCount,
     originalPayload: scheduled.originalPayload || payload,
     targetUrl: scheduled.targetUrl,
@@ -873,7 +1003,9 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
   let outgoing = payload;
 
   try {
-    const urlCheck = validateTargetUrl(scheduled.targetUrl, config.security);
+    // The final request still passes through requestFetchForOrg, which enforces
+    // the org destination allowlist before resolving or opening the socket.
+    const urlCheck = validateTargetUrl(scheduled.targetUrl, { ...config.security, allowPrivate: true });
     if (!urlCheck.valid) {
       // Log validation failure
       await executionLogger
@@ -920,6 +1052,7 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
       requestPayload: payload,
       eventPayload: scheduled.originalPayload || payload,
       urlOptions: config.security,
+      orgId: scheduled.orgId || integration.orgId,
       executionLogger,
     });
     // While migrating, the stage that takes them over runs alongside and is compared.
@@ -954,7 +1087,7 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
       }
     }
     if (checkFailure) {
-      const maxRetries = integration.retryCount || 3;
+      const maxRetries = retryCountOrDefault(integration);
       const willRetry = checkFailure.retryable && attemptCount < maxRetries;
       const errorMessage = `${prefix}${checkFailure.errorMessage}`;
 
@@ -1055,7 +1188,7 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
 
     // Build HTTP request
     const controller = new AbortController();
-    const timeout = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+    const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const timer = setTimeout(() => controller.abort(), timeout);
 
     const headers = await buildAuthHeaders(integration, scheduled.httpMethod, scheduled.targetUrl);
@@ -1065,6 +1198,7 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
     headers['X-Correlation-ID'] = traceId;
     headers['X-Trace-ID'] = traceId;
     headers['X-Scheduled-Integration-ID'] = scheduled.id;
+    headers['Idempotency-Key'] = scheduledIdempotencyKey(scheduled, 0);
 
     // WEBHOOK SIGNING: Generate signature
     let messageId = null;
@@ -1099,12 +1233,12 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
 
     // Make HTTP request
     const httpStart = Date.now();
-    const resp = await fetch(withQuery(scheduled.targetUrl, gate.query), {
+    const resp = await requestFetchForOrg(withQuery(scheduled.targetUrl, gate.query), {
       method: scheduled.httpMethod,
       headers,
       body: JSON.stringify(outgoing),
       signal: controller.signal,
-    });
+    }, scheduled.orgId);
 
     clearTimeout(timer);
     const responseTimeMs = Date.now() - start;
@@ -1153,9 +1287,9 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
       .catch(() => {});
 
     // Record delivery log (a failure that will be retried is logged FAILED but is not terminal)
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     const willRetry = deliveryStatus !== 'SUCCESS' && shouldRetry && attemptCount < maxRetries;
-    await recordAttempt({
+    const deliveryLogId = await recordAttempt({
       ...baseLog,
       status: deliveryStatus,
       responseStatus: resp.status,
@@ -1213,10 +1347,10 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
       responseStatus: resp.status,
       errorMessage,
       attemptCount,
-      logId: null, // Would need to capture log ID from recordLog
+      logId: deliveryLogId,
     };
   } catch (err) {
-    const timeoutMs = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+    const timeoutMs = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const responseTimeMs = Date.now() - start;
     const errorMessage = err.name === 'AbortError' ? `Request timeout after ${timeoutMs}ms` : err.message;
 
@@ -1230,7 +1364,7 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
       .catch(() => {});
 
     // Record failure (logged FAILED; terminal only when it will not be retried)
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     const willRetry = err.code !== 'SIGNING_FAILED' && attemptCount < maxRetries;
     await recordAttempt({
       ...baseLog,
@@ -1279,9 +1413,29 @@ async function deliverScheduledIntegration(scheduled, integration, pollCount = 0
   }
 }
 
+async function deliverScheduledIntegration(scheduled, integration, pollCount = 0, correlationId = null) {
+  return withProcessingHeartbeat(scheduled.id, () => deliverScheduledIntegrationCore(scheduled, integration, pollCount, correlationId), { leaseToken: scheduled.processingLeaseToken });
+}
+
+async function withProcessingHeartbeat(id, operation, { heartbeat = (scheduledId, leaseToken) => data.refreshScheduledProcessingHeartbeat(scheduledId, leaseToken), leaseToken, intervalMs = 30000 } = {}) {
+  const timer = setInterval(() => {
+    heartbeat(id, leaseToken).catch((error) => {
+      log('warn', 'Scheduled integration heartbeat failed', { scheduledId: id, error: error.message });
+    });
+  }, intervalMs);
+  try {
+    return await operation();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 module.exports = {
   startSchedulerWorker,
+  mapWithConcurrencyInOrder,
+  scheduledIdempotencyKey,
   getReminderExpirationDetails,
   deliverScheduledIntegration,
   deliverScheduledAction,
+  withProcessingHeartbeat,
 };

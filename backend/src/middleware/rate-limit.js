@@ -1,5 +1,8 @@
 const config = require('../config');
 const { log } = require('../logger');
+const { boundStoredDocument } = require('../utils/bounded-body');
+const { redactSecrets } = require('../utils/secret-redaction');
+const { redactForStorage } = require('../stages/redaction');
 const { getDbSafe } = require('../mongodb');
 
 const DEFAULT_MAX_REQUESTS = 100;
@@ -8,14 +11,7 @@ const COLLECTION_NAME = 'api_rate_limits';
 let indexInitPromise = null;
 
 function maskHeaders(headers = {}) {
-  const masked = { ...headers };
-  const sensitive = ['authorization', 'x-api-key', 'cookie', 'set-cookie', 'proxy-authorization'];
-  for (const key of sensitive) {
-    if (masked[key] !== undefined) masked[key] = '[REDACTED]';
-    const upper = key.toUpperCase();
-    if (masked[upper] !== undefined) masked[upper] = '[REDACTED]';
-  }
-  return masked;
+  return redactSecrets({ headers }).headers;
 }
 
 function extractInboundContext(req) {
@@ -66,7 +62,7 @@ async function logInboundRateLimitFailure(req, retryAfter) {
     const traceId = req.id || `trc_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
     const requestHeaders = maskHeaders(req.headers || {});
 
-    await db.collection('execution_logs').insertOne({
+    const logDoc = {
       traceId,
       messageId: null,
       orgId: context.orgId,
@@ -131,7 +127,9 @@ async function logInboundRateLimitFailure(req, retryAfter) {
       metadata: { source: 'global_rate_limit_middleware' },
       createdAt: now,
       updatedAt: now,
-    });
+    };
+    const { doc: redactedLog } = await redactForStorage(context.orgId, integrationId, logDoc);
+    await db.collection('execution_logs').insertOne(boundStoredDocument(redactedLog));
   } catch (error) {
     log('warn', 'Failed to write inbound rate-limit failure log', {
       path: req.path,

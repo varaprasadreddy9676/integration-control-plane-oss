@@ -62,12 +62,12 @@ describe('auth middleware — personal access tokens', () => {
   });
 
   it('authenticates a valid personal access token as the user who created it', async () => {
-    const raw = 'mdcs_pat_abc123';
+    const raw = 'icp_pat_abc123';
     storedKeys.push({
       _id: { toString: () => 'key-1' },
       keyHash: hashOf(raw),
       role: 'ORG_ADMIN',
-      orgId: 892,
+      orgId: 10001,
       createdBy: 'user-42',
       createdByEmail: 'someone@org.com',
       revokedAt: null,
@@ -80,17 +80,17 @@ describe('auth middleware — personal access tokens', () => {
 
     expect(next).toHaveBeenCalledWith();
     expect(req.user).toMatchObject({ id: 'user-42', role: 'ORG_ADMIN', apiKeyId: 'key-1' });
-    expect(req.orgId).toBe(892);
+    expect(req.orgId).toBe(10001);
     expect(mockCollection.updateOne).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a revoked personal access token', async () => {
-    const raw = 'mdcs_pat_revoked';
+    const raw = 'icp_pat_revoked';
     storedKeys.push({
       _id: { toString: () => 'key-2' },
       keyHash: hashOf(raw),
       role: 'ORG_ADMIN',
-      orgId: 892,
+      orgId: 10001,
       createdBy: 'user-42',
       revokedAt: new Date(),
     });
@@ -118,7 +118,7 @@ describe('auth middleware — personal access tokens', () => {
   });
 
   it('does not fail the request if the lastUsedAt write fails', async () => {
-    const raw = 'mdcs_pat_stillworks';
+    const raw = 'icp_pat_stillworks';
     storedKeys.push({
       _id: { toString: () => 'key-3' },
       keyHash: hashOf(raw),
@@ -141,7 +141,7 @@ describe('auth middleware — personal access tokens', () => {
   });
 
   it('a SUPER_ADMIN token can override orgId via the query param', async () => {
-    const raw = 'mdcs_pat_superadmin';
+    const raw = 'icp_pat_superadmin';
     storedKeys.push({
       _id: { toString: () => 'key-4' },
       keyHash: hashOf(raw),
@@ -151,17 +151,17 @@ describe('auth middleware — personal access tokens', () => {
       revokedAt: null,
     });
 
-    const req = makeReq({ apiKey: raw, query: { orgId: '892' } });
+    const req = makeReq({ apiKey: raw, query: { orgId: '10001' } });
     const next = jest.fn();
 
     await auth(req, {}, next);
 
-    expect(req.orgId).toBe(892);
+    expect(req.orgId).toBe(10001);
   });
 
   it.each(['API_KEY', 'ORG_ADMIN'])('an org-bound %s key cannot name another org', async (role) => {
-    storedKeys.push({ _id: { toString: () => 'k1' }, keyHash: hashOf('mdcs_pat_bound'), role, orgId: 84, createdBy: 'u1' });
-    const req = makeReq({ apiKey: 'mdcs_pat_bound', query: { orgId: '33' } });
+    storedKeys.push({ _id: { toString: () => 'k1' }, keyHash: hashOf('icp_pat_bound'), role, orgId: 84, createdBy: 'u1' });
+    const req = makeReq({ apiKey: 'icp_pat_bound', query: { orgId: '33' } });
     const next = jest.fn();
     await auth(req, {}, next);
     const err = next.mock.calls[0][0];
@@ -169,8 +169,8 @@ describe('auth middleware — personal access tokens', () => {
   });
 
   it('an org-bound key works for its own org', async () => {
-    storedKeys.push({ _id: { toString: () => 'k2' }, keyHash: hashOf('mdcs_pat_own'), role: 'API_KEY', orgId: 84, createdBy: 'u1' });
-    const req = makeReq({ apiKey: 'mdcs_pat_own', query: { orgId: '84' } });
+    storedKeys.push({ _id: { toString: () => 'k2' }, keyHash: hashOf('icp_pat_own'), role: 'API_KEY', orgId: 84, createdBy: 'u1' });
+    const req = makeReq({ apiKey: 'icp_pat_own', query: { orgId: '84' } });
     const next = jest.fn();
     await auth(req, {}, next);
     expect(next).toHaveBeenCalledWith();

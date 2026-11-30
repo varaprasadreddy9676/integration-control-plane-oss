@@ -1,0 +1,28 @@
+{
+  "id": "status-204",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "empty",
+      "status": 204
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "status-204"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetBehavior": "empty",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "status-204"
+    }
+  }
+}

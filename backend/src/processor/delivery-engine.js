@@ -1,10 +1,13 @@
+const { retryCountOrDefault } = require('../utils/retry-config');
 const { fetch, AbortController } = require('../utils/runtime');
 const config = require('../config');
+const { resolveActionDelay } = require('../utils/action-delay');
 const data = require('../data');
 const _mongodb = require('../mongodb');
 const { log } = require('../logger');
 const transformer = require('../services/transformer');
 const { validateTargetUrl } = require('../utils/url-check');
+const { requestFetchForOrg } = require('../services/destination-http-client');
 const { buildAuthHeaders } = require('./auth-helper');
 const { resolveReplayCustomHeaders } = require('../utils/custom-headers');
 const { generateSignatureHeaders } = require('../services/integration-signing');
@@ -22,6 +25,7 @@ const { sendMllpMessage } = require('../services/hl7/mllp-client');
 const { checkBeforeDelivery } = require('../services/pre-delivery-checks');
 const { scheduleFollowUp } = require('../services/delivery-follow-up');
 const { createAttemptStages, NOOP: NO_STAGES } = require('../stages/attempt');
+const { effectiveRedaction } = require('../stages/redaction');
 const { headersObject, withQuery, afterHttpResponse } = require('../stages/send-helpers');
 const { deliveryResponse } = require('../stages/delivery-shape');
 const { preDeliveryDecision, responseDecision } = require('../stages/migration/legacy-decisions');
@@ -30,6 +34,7 @@ const { preDeliveryDecision, responseDecision } = require('../stages/migration/l
 const adapterRegistry = require('../services/communication/adapter-registry');
 const { isSenderRoutingEnabled, resolveSenderRoute } = require('../services/communication/sender-routing');
 const { applyProviderRef } = require('../services/operation-templates');
+const { enqueueActionsAsSteps } = require('../stages/action-steps');
 
 /**
  * Returns true for SMTP/communication credential errors that will never
@@ -67,13 +72,22 @@ function mllpTargetOf(action, integration) {
 const communicationTargetOf = (action, provider = (action.communicationConfig || {}).provider) =>
   action.communicationConfig ? `${action.communicationConfig.channel}:${provider}` : 'unknown';
 
+function authHeaderNames(integration, action = null) {
+  const auth = integration?.outgoingAuthConfig || integration?.authConfig || {};
+  const names = [...Object.keys(auth.headers || {}), ...Object.keys(action?.customHeaders || {})];
+  for (const [key, value] of Object.entries(auth)) {
+    if (/^(?:headerName|signatureHeader|signatureHeaderName|apiKeyHeader|apiKeyHeaderName|tokenHeader|tokenHeaderName|customHeader|customHeaderName)$/i.test(key) && typeof value === 'string') names.push(value);
+  }
+  return [...new Set(names)];
+}
+
 function loggedMethodOf(action, integration) {
   if (action.kind === 'COMMUNICATION' || action.kind === 'HL7_MLLP') return action.kind;
   return action.httpMethod || integration.httpMethod || 'POST';
 }
 
 async function resolveMultiActionDelayMs(orgId) {
-  const defaultDelay = config.worker?.multiActionDelayMs || 0;
+  const defaultDelay = config.worker?.multiActionDelayMs ?? 0;
 
   if (!orgId) {
     return defaultDelay;
@@ -118,7 +132,20 @@ async function deliverSingleAction(
 
   // Pipeline stages of this action (src/stages): the same hooks as a single
   // delivery, whatever the action sends. A no-op for actions without stages.
-  const stages = createAttemptStages({ integration, actionIndex, evt, orgId, attempt: attemptCount, isTest, deliveryId: existingLogId });
+  // The redaction policy (organisation default + integration) applies to every
+  // stage, cached per org so a delivery never waits on configuration.
+  const redaction = await effectiveRedaction(orgId, integration);
+  const stages = createAttemptStages({
+    integration,
+    actionIndex,
+    evt,
+    orgId,
+    attempt: attemptCount,
+    isTest,
+    deliveryId: existingLogId,
+    traceId,
+    redaction,
+  });
   const recordAttempt = async (payload) => {
     const recordedId = await data.recordLog(orgId, await stages.decorate(payload));
     await stages.drain(recordedId);
@@ -138,10 +165,13 @@ async function deliverSingleAction(
     triggerType,
     actionName,
     actionIndex,
+    _redactionAuthHeaders: authHeaderNames(integration, action),
     attemptCount,
     originalPayload: evt.payload,
     correlationId: traceId,
     traceId,
+    ...(options.parentDeliveryId ? { parentDeliveryId: String(options.parentDeliveryId) } : {}),
+    ...(options.parentTraceId ? { parentTraceId: String(options.parentTraceId) } : {}),
   };
 
   const maybeCreateActionDLQ = async ({ logId, errorMessage, errorCode, responseStatus, responseBody }) => {
@@ -219,7 +249,11 @@ async function deliverSingleAction(
 
   // Validate target URL for HTTP actions only
   if (!isProtocolAction) {
-    const urlCheck = validateTargetUrl(targetUrl, config.security);
+    // This is only a synchronous URL-shape check. The actual request goes
+    // through requestFetchForOrg below, which applies the org allowlist and
+    // resolves/pins DNS. Let that transport decide whether this private host is
+    // allowed; rejecting here would prevent explicitly allowlisted destinations.
+    const urlCheck = validateTargetUrl(targetUrl, { ...config.security, allowPrivate: true });
     if (!urlCheck.valid) {
       if (executionLogger) {
         await executionLogger
@@ -369,6 +403,7 @@ async function deliverSingleAction(
     requestPayload: transformed,
     eventPayload: evt.payload,
     urlOptions: config.security,
+    orgId: evt.orgId || integration.orgId,
     executionLogger,
     stepMetadata: { actionName, actionIndex },
   });
@@ -408,7 +443,7 @@ async function deliverSingleAction(
     }
   }
   if (checkFailure) {
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     const retryable = checkFailure.retryable && !isTest;
     const finalStatus = !retryable ? 'FAILED' : attemptCount > maxRetries ? 'ABANDONED' : 'RETRYING';
     let errorMessage = `${prefix}${actionName}: ${checkFailure.errorMessage}`;
@@ -878,7 +913,7 @@ async function deliverSingleAction(
   let signatureHeaders = null;
   try {
     const controller = new AbortController();
-    const timeout = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+    const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const timer = setTimeout(() => controller.abort(), timeout);
 
     const httpMethod = resolvedAction.httpMethod || action.httpMethod || integration.httpMethod || 'POST';
@@ -954,12 +989,12 @@ async function deliverSingleAction(
       }
     }
 
-    const resp = await fetch(requestUrl, {
+    const resp = await requestFetchForOrg(requestUrl, {
       method: httpMethod,
       headers,
       body: JSON.stringify(transformed),
       signal: controller.signal,
-    });
+    }, evt.orgId || integration.orgId);
 
     clearTimeout(timer);
     const responseTimeMs = Date.now() - start;
@@ -1127,7 +1162,7 @@ async function deliverSingleAction(
     // Note: attemptCount is already incremented (current attempt)
     // maxRetries is the TOTAL number of attempts allowed
     // So if maxRetries=3, we allow attempts 1, 2, 3 (stop at 4)
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     let finalStatus = statusOk ? 'SUCCESS' : shouldRetry ? 'RETRYING' : 'FAILED';
     if (shouldRetry && attemptCount > maxRetries) {
       finalStatus = 'ABANDONED';
@@ -1217,7 +1252,7 @@ async function deliverSingleAction(
     }
 
     // Network/connection errors should be retried (timeout, DNS, connection refused, etc.)
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     // attemptCount > maxRetries means we've exceeded the limit
     const isSigningFailure = err.code === 'SIGNING_FAILED';
     const finalStatus = isTest || isSigningFailure ? 'FAILED' : attemptCount > maxRetries ? 'ABANDONED' : 'RETRYING';
@@ -1297,7 +1332,19 @@ async function deliverMultiActionIntegration(
   const traceId = correlationId || generateCorrelationId();
   const actions = integration.actions || [];
   const orgId = evt.orgId || integration.orgId;
-  const multiActionDelayMs = await resolveMultiActionDelayMs(orgId);
+  const multiActionDelayMs = resolveActionDelay(integration, await resolveMultiActionDelayMs(orgId));
+
+  if (integration.useStepsForActions === true) {
+    try {
+      const queued = await enqueueActionsAsSteps({ integration, evt, executionLogger, traceId, delayMs: multiActionDelayMs, triggerType: 'EVENT' });
+      if (executionLogger) await executionLogger.updateStatus('pending');
+      return { status: queued ? 'SUCCESS' : 'SKIPPED', logIds: [], queued: Boolean(queued) };
+    } catch (error) {
+      log('error', 'Could not queue actions-as-steps', { integrationId: integration.id, error: error.message });
+      if (executionLogger) await executionLogger.updateStatus('failed');
+      return { status: 'FAILED', logIds: [], errorMessage: error.message };
+    }
+  }
 
   log('info', `${prefix}Processing multi-action integration`, {
     correlationId: traceId,
@@ -1419,7 +1466,9 @@ async function deliverMultiActionIntegration(
     await data.recordDeliveryFailure(integration.id);
   }
 
-  if (executionLogger) {
+  // Action rows have independent keys. Updating the shared execution logger
+  // here matches by trace alone and can overwrite one action's final status.
+  if (executionLogger && integration.useStepsForActions === true) {
     const hasRetrying = results.some((result) => result.status === 'RETRYING');
     if (overallStatus === 'SUCCESS') {
       await executionLogger
@@ -1533,6 +1582,7 @@ async function deliverToIntegration(
         attempt: (evt.attempt_count || 0) + 1,
         isTest: isTestEvent(evt),
         deliveryId: logIdForUpdates,
+        traceId,
       });
   const recordAttempt = async (payload) => {
     const recordedId = await data.recordLog(orgId, await stages.decorate(payload));
@@ -1551,6 +1601,7 @@ async function deliverToIntegration(
     httpMethod: integration.httpMethod || 'POST',
     correlationId: traceId,
     traceId,
+    _redactionAuthHeaders: authHeaderNames(integration),
   };
 
   // CIRCUIT BREAKER: Check if circuit is open before attempting delivery
@@ -1564,11 +1615,11 @@ async function deliverToIntegration(
       reason: circuitStatus.reason,
     });
 
-    const circuitRecoveryMs = integration.circuitRecoveryTimeMs || 5 * 60 * 1000;
+    const circuitRecoveryMs = integration.circuitRecoveryTimeMs ?? 5 * 60 * 1000;
     const nextRetryAt = new Date(Date.now() + circuitRecoveryMs);
     const errorMessage = `${prefix}Circuit breaker OPEN: ${circuitStatus.reason}`;
     const circuitAttemptCount = (evt.attempt_count || 0) + 1;
-    const circuitMaxRetries = integration.retryCount || 3;
+    const circuitMaxRetries = retryCountOrDefault(integration);
     const circuitFinalStatus = circuitAttemptCount > circuitMaxRetries ? 'ABANDONED' : 'RETRYING';
 
     const logId = await recordAttempt({
@@ -1604,7 +1655,7 @@ async function deliverToIntegration(
           direction: 'OUTBOUND',
           payload: evt.payload,
           error: circuitError,
-          maxRetries: integration.retryCount || 3,
+          maxRetries: retryCountOrDefault(integration),
           nextRetryAt, // pin retry to circuit recovery time
           retryStrategy: 'exponential',
           metadata: {
@@ -1645,7 +1696,9 @@ async function deliverToIntegration(
   }
 
   // Legacy single-action integration delivery
-  const urlCheck = validateTargetUrl(integration.targetUrl, config.security);
+  // Private-address authorization is enforced by requestFetchForOrg using the
+  // organization allowlist; this preliminary check validates URL shape only.
+  const urlCheck = validateTargetUrl(integration.targetUrl, { ...config.security, allowPrivate: true });
   if (!urlCheck.valid) {
     // Log validation step failure
     await executionLogger
@@ -1801,6 +1854,7 @@ async function deliverToIntegration(
     requestPayload: transformed,
     eventPayload: evt.payload,
     urlOptions: config.security,
+    orgId: evt.orgId || integration.orgId,
     executionLogger,
   });
   // While migrating, the stage that takes them over runs alongside and is compared.
@@ -1840,7 +1894,7 @@ async function deliverToIntegration(
   }
   if (checkFailure) {
     const attemptCount = (evt.attempt_count || 0) + 1;
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     const retryable = checkFailure.retryable && !isTestEvent(evt);
     const finalStatus = !retryable ? 'FAILED' : attemptCount > maxRetries ? 'ABANDONED' : 'RETRYING';
     let errorMessage = `${prefix}${checkFailure.errorMessage}`;
@@ -1950,7 +2004,7 @@ async function deliverToIntegration(
 
   try {
     const controller = new AbortController();
-    const timeout = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+    const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const timer = setTimeout(() => controller.abort(), timeout);
 
     // Build headers with authentication
@@ -2019,12 +2073,12 @@ async function deliverToIntegration(
     }
 
     const httpStart = Date.now();
-    const resp = await fetch(legacyRequestUrl, {
+    const resp = await requestFetchForOrg(legacyRequestUrl, {
       method: httpMethod,
       headers,
       body: JSON.stringify(transformed),
       signal: controller.signal,
-    });
+    }, evt.orgId || integration.orgId);
     clearTimeout(timer);
     const responseTimeMs = Date.now() - start;
     const httpDuration = Date.now() - httpStart;
@@ -2208,7 +2262,7 @@ async function deliverToIntegration(
     // Note: attemptCount is already incremented (current attempt)
     // maxRetries is the TOTAL number of attempts allowed
     // So if maxRetries=3, we allow attempts 1, 2, 3 (stop at 4)
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     let finalStatus = statusOk ? 'SUCCESS' : shouldRetry ? 'RETRYING' : 'FAILED';
     if (shouldRetry && attemptCount > maxRetries) {
       finalStatus = 'ABANDONED';
@@ -2315,7 +2369,7 @@ async function deliverToIntegration(
     // Network/connection errors should be retried (timeout, DNS, connection refused, etc.)
     // These are transient errors, not permanent failures like 4xx client errors
     const attemptCount = (evt.attempt_count || 0) + 1;
-    const maxRetries = integration.retryCount || 3;
+    const maxRetries = retryCountOrDefault(integration);
     // isTest is already defined earlier in the try block
     const isSigningFailure = err.code === 'SIGNING_FAILED';
     const finalStatus = isTest || isSigningFailure ? 'FAILED' : attemptCount > maxRetries ? 'ABANDONED' : 'RETRYING';

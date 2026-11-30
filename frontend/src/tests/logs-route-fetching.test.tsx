@@ -171,8 +171,8 @@ describe('LogsRoute fetching', () => {
     mockApi.getIntegrations.mockResolvedValue([
       {
         id: 'integration-1',
-        name: 'Pathkind results',
-        provider: 'pathkind',
+        name: 'Example Diagnostics results',
+        provider: 'example-diagnostics',
       },
     ]);
 
@@ -187,7 +187,7 @@ describe('LogsRoute fetching', () => {
     render(
       <QueryClientProvider client={queryClient}>
         <App>
-          <MemoryRouter initialEntries={['/logs?provider=pathkind']}>
+          <MemoryRouter initialEntries={['/logs?provider=example-diagnostics']}>
             <LogsRoute />
           </MemoryRouter>
         </App>
@@ -195,11 +195,11 @@ describe('LogsRoute fetching', () => {
     );
 
     await waitFor(() => {
-      expect(mockApi.getLogs).toHaveBeenCalledWith(expect.objectContaining({ provider: 'pathkind' }));
+      expect(mockApi.getLogs).toHaveBeenCalledWith(expect.objectContaining({ provider: 'example-diagnostics' }));
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     expect(screen.getByRole('combobox', { name: 'Provider filter' })).toBeInTheDocument();
-    expect(screen.getAllByText('pathkind').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('example-diagnostics').length).toBeGreaterThan(0);
   });
 });

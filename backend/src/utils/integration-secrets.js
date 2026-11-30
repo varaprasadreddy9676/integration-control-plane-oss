@@ -17,6 +17,8 @@ const SECRET_FIELDS = new Set(
     'password',
     'secret',
     'secrets',
+    'signingSecret',
+    'signingSecrets',
     'apiKey',
     'api_key',
     'token',
@@ -257,6 +259,8 @@ function maskLogSecrets(value, parentKey = '') {
         ? maskUrlSecrets(child)
         : String(key).toLowerCase() === 'curlcommand' && typeof child === 'string'
           ? child.replace(/https?:\/\/[^\s"']+/g, maskUrlSecrets)
+      : (SECRET_FIELDS.has(String(key).toLowerCase()) && !['payload', 'requestpayload', 'responsebody'].includes(String(parentKey).toLowerCase()))
+          ? maskValue(child)
           : isSecretHeader(key, parentKey)
           ? maskValue(child)
           : maskLogSecrets(child, key);

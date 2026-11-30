@@ -92,10 +92,20 @@ async function enqueuePushEvent(event) {
     attempts: 0,
     availableAt: new Date(),
     createdAt: new Date(),
+    ...(event.idempotencyKey ? { idempotencyKey: String(event.idempotencyKey).slice(0, 200), idempotencyFingerprint: event.idempotencyFingerprint } : {}),
   };
   const result = await db.collection(PENDING_COLLECTION).insertOne(doc);
   log('debug', 'Enqueued push event', { eventId: event.eventId, orgId: event.orgId });
   return result.insertedId.toString();
+}
+
+async function findPushEventByIdempotencyKey(orgId, idempotencyKey) {
+  if (!orgId || !idempotencyKey) return null;
+  const db = await mongodb.getDbSafe();
+  return db.collection(PENDING_COLLECTION).findOne(
+    { orgId, idempotencyKey: String(idempotencyKey).slice(0, 200) },
+    { projection: { eventId: 1, idempotencyFingerprint: 1 } }
+  );
 }
 
 /**
@@ -143,6 +153,14 @@ async function markPendingEventDone(id) {
   await db
     .collection(PENDING_COLLECTION)
     .updateOne({ _id: mongodb.toObjectId(id) }, { $set: { status: 'done', completedAt: new Date() } });
+}
+
+async function renewPendingEventClaim(id) {
+  const db = await mongodb.getDbSafe();
+  return db.collection(PENDING_COLLECTION).updateOne(
+    { _id: mongodb.toObjectId(id), status: 'processing' },
+    { $set: { claimedAt: new Date() } }
+  );
 }
 
 /**
@@ -216,8 +234,10 @@ module.exports = {
 
   // pending_events
   enqueuePushEvent,
+  findPushEventByIdempotencyKey,
   claimPendingEvents,
   markPendingEventDone,
+  renewPendingEventClaim,
   markPendingEventFailed,
   requeuePendingEvent,
   resetStalePendingEvents,

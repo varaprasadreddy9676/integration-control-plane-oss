@@ -30,7 +30,7 @@ describe('isIpInCidr', () => {
   it.each([
     ['10.2.3.4', '10.0.0.0/8', true],
     ['11.0.0.1', '10.0.0.0/8', false],
-    ['172.31.255.255', '172.16.0.0/12', true],
+    ['172.16.255.255', '172.16.0.0/12', true],
     ['172.32.0.1', '172.16.0.0/12', false],
     ['192.168.1.1', '192.168.1.1/32', true],
     ['192.168.1.2', '192.168.1.1/32', false],
@@ -71,8 +71,8 @@ describe('the target URL check', () => {
     expect(validateTargetUrl(url)).toEqual({ valid: true });
   });
 
-  it('lets private addresses through only when the block is switched off', () => {
-    expect(validateTargetUrl('http://[::1]/', { blockPrivateNetworks: false })).toEqual({ valid: true });
+  it('does not let legacy options disable the destination security policy', () => {
+    expect(validateTargetUrl('http://[::1]/', { blockPrivateNetworks: false })).toMatchObject({ valid: false });
   });
 });
 

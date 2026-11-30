@@ -1,0 +1,43 @@
+{
+  "id": "prototype-keys",
+  "family": "01-transformations",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "__proto__": {
+          "polluted": true
+        },
+        "constructor": {
+          "prototype": {
+            "polluted": true
+          }
+        },
+        "safe": 1
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetReceived": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "__proto__": {
+        "polluted": true
+      },
+      "constructor": {
+        "prototype": {
+          "polluted": true
+        }
+      },
+      "safe": 1
+    }
+  }
+}

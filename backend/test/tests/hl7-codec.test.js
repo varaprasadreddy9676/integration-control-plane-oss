@@ -11,14 +11,10 @@ describe('HL7 codec', () => {
     expect(hl7.unescapeValue(escaped)).toBe(raw);
   });
 
-  it('escapes on Node 14, which has no String.prototype.replaceAll (production runtime)', () => {
-    const { replaceAll } = String.prototype;
-    delete String.prototype.replaceAll;
-    try {
-      expect(hl7.escapeValue('A|B^C~D&E\\F')).toBe('A\\F\\B\\S\\C\\R\\D\\T\\E\\E\\F');
-    } finally {
-      String.prototype.replaceAll = replaceAll;
-    }
+  it('escapes repeated delimiters using literal replacement', () => {
+    expect(hl7.escapeValue('A|B|C^D^E~F~G&E&E\\F\\F')).toBe(
+      'A\\F\\B\\F\\C\\S\\D\\S\\E\\R\\F\\R\\G\\T\\E\\T\\E\\E\\F\\E\\F',
+    );
   });
 
   it('builds segments from structured fields without leaking delimiters', () => {

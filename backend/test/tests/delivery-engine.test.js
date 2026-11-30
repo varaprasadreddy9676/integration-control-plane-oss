@@ -10,6 +10,21 @@ jest.mock('../../src/utils/runtime', () => ({
   },
 }));
 
+jest.mock('../../src/services/destination-http-client', () => {
+  const { fetch } = jest.requireMock('../../src/utils/runtime');
+  return {
+    requestFetchForOrg: (url, options) => fetch(url, options),
+    requestForOrg: async (options) => {
+      const response = await fetch(options.url, options);
+      let body = '';
+      if (typeof response.text === 'function') body = await response.text();
+      else if (typeof response.arrayBuffer === 'function') body = Buffer.from(await response.arrayBuffer()).toString('utf8');
+      return { status: response.status, headers: { 'content-type': response.headers.get('content-type') }, body, bodyTruncated: false };
+    },
+    getOrgDestinationPolicy: async () => ({ allowHosts: [] }),
+  };
+});
+
 jest.mock('../../src/config', () => ({
   security: {},
   worker: {},
@@ -338,7 +353,7 @@ describe('delivery-engine', () => {
 
     const integration = {
       id: 'integration-1',
-      name: 'Fabrikam Confirmation',
+      name: 'Clinic Confirmation',
       orgId: 812,
       targetUrl: 'https://example.com/hook',
       httpMethod: 'POST',

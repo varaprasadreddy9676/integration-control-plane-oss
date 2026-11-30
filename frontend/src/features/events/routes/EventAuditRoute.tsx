@@ -343,9 +343,6 @@ export const EventAuditRoute = () => {
 
       <Card className="event-audit-filter-panel" styles={{ body: { padding: spacing[3] } }}>
         <Space wrap size={spacingToNumber(spacing[2])} className="event-audit-filter-row">
-          <Text type="label" size="sm" color="secondary">
-            Filters
-          </Text>
           <Select
             placeholder="Status"
           aria-label="Filter by status"
@@ -555,7 +552,7 @@ export const EventAuditRoute = () => {
                 title: 'Received At',
                 dataIndex: 'receivedAt',
                 key: 'receivedAt',
-                width: 152,
+                width: 140,
                 render: (value: string) => (value ? formatDateTimeWithSeconds(value) : '—'),
                 sorter: (a: any, b: any) =>
                   new Date(a.receivedAt || 0).getTime() - new Date(b.receivedAt || 0).getTime(),
@@ -564,14 +561,14 @@ export const EventAuditRoute = () => {
                 title: 'Event Type',
                 dataIndex: 'eventType',
                 key: 'eventType',
-                width: 160,
+                width: 150,
                 render: (value: string) => <MetaTag variant="event">{value || '—'}</MetaTag>,
               },
               {
                 title: 'Status',
                 dataIndex: 'status',
                 key: 'status',
-                width: 100,
+                width: 96,
                 render: (value: string) => (
                   <StatusBadge
                     label={value || '—'}
@@ -595,7 +592,7 @@ export const EventAuditRoute = () => {
                 title: 'Source',
                 dataIndex: 'source',
                 key: 'source',
-                width: 130,
+                width: 118,
                 render: (value: string, record: EventAuditRecord) => (
                   <Space direction="vertical" size={0} className="console-min-width-0">
                     <MetaTag variant="neutral">{(value || '—').toUpperCase()}</MetaTag>
@@ -617,7 +614,7 @@ export const EventAuditRoute = () => {
               {
                 title: 'Delivery',
                 key: 'delivery',
-                width: 150,
+                width: 190,
                 render: (_: any, record: EventAuditRecord) => {
                   const delivery = record.deliveryStatus || {};
                   return (
@@ -632,7 +629,7 @@ export const EventAuditRoute = () => {
                 title: 'Skip / Reason',
                 dataIndex: 'skipReason',
                 key: 'skipReason',
-                width: 210,
+                width: 158,
                 ellipsis: true,
                 render: (_: any, record: EventAuditRecord) => {
                   const reason = `${record.skipCategory ? `${record.skipCategory}: ` : ''}${record.skipReason || record.errorMessage || '—'}`;
@@ -647,7 +644,7 @@ export const EventAuditRoute = () => {
                 title: 'Event ID',
                 dataIndex: 'eventId',
                 key: 'eventId',
-                width: 150,
+                width: 140,
                 render: (value: string) => (
                   <Text type="code" maxLines={1} hasTruncateTooltip>
                     {value || '—'}
@@ -657,19 +654,19 @@ export const EventAuditRoute = () => {
               {
                 title: '',
                 key: 'actions',
-                width: 80,
+                width: 56,
+                align: 'right' as const,
                 render: (_: any, record: EventAuditRecord) => (
                   <Button
                     type="text"
+                    aria-label={`View ${record.eventId}`}
                     icon={<GatewayIcon name="EyeOutlined" />}
                     onClick={() => {
                       setSelectedEvent(record);
                       setSelectedEventId(record.eventId);
                       setDrawerOpen(true);
                     }}
-                  >
-                    View
-                  </Button>
+                  />
                 ),
               },
             ]}

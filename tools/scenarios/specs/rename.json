@@ -1,0 +1,34 @@
+{
+  "id": "rename",
+  "family": "01-transformations",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "transformationMode": "SCRIPT",
+      "transformation": {
+        "script": "return { firstName: payload.first_name, lastName: payload.last_name };"
+      }
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "first_name": "Mina",
+        "last_name": "Rao"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetReceived": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "firstName": "Mina",
+      "lastName": "Rao"
+    }
+  }
+}

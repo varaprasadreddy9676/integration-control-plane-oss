@@ -24,13 +24,18 @@ function isTestEvent(evt) {
   return evt?.event_type === 'TEST_EVENT' || payload?.testMode === true || nestedPayload?.testMode === true;
 }
 
-async function safeRead(resp) {
-  try {
-    const text = await resp.text();
-    return text.slice(0, 5000);
-  } catch (err) {
-    return `unable to read response: ${err.message}`;
+const responseBodyReads = new WeakMap();
+function safeRead(resp) {
+  if (!resp || (typeof resp !== 'object' && typeof resp !== 'function')) {
+    return Promise.resolve('');
   }
+  if (!responseBodyReads.has(resp)) {
+    responseBodyReads.set(resp, Promise.resolve().then(() => resp.text()).then(
+      (text) => text.slice(0, 5000),
+      (err) => `unable to read response: ${err.message}`
+    ));
+  }
+  return responseBodyReads.get(resp);
 }
 
 module.exports = {

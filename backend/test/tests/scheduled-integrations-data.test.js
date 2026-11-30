@@ -7,13 +7,13 @@ const mockScheduledCollection = {
   insertOne: jest.fn(),
   updateMany: jest.fn(),
 };
+const mockCancelTombstoneCollection = { find: jest.fn(), insertOne: jest.fn() };
 
 const mockDb = {
   collection: jest.fn((name) => {
-    if (name !== 'scheduled_integrations') {
-      throw new Error(`Unexpected collection: ${name}`);
-    }
-    return mockScheduledCollection;
+    if (name === 'scheduled_integrations') return mockScheduledCollection;
+    if (name === 'scheduled_cancel_tombstones') return mockCancelTombstoneCollection;
+    throw new Error(`Unexpected collection: ${name}`);
   }),
 };
 
@@ -40,13 +40,108 @@ describe('scheduled-integrations data layer', () => {
     mockScheduledCollection.findOneAndUpdate.mockResolvedValue({ value: null });
     mockScheduledCollection.insertOne.mockResolvedValue({ insertedId: 'scheduled-1' });
     mockScheduledCollection.updateMany.mockResolvedValue({ modifiedCount: 0 });
+    mockCancelTombstoneCollection.find.mockReturnValue({ sort: jest.fn().mockReturnThis(), toArray: jest.fn().mockResolvedValue([]) });
+    mockCancelTombstoneCollection.insertOne.mockResolvedValue({ insertedId: 'tombstone-1' });
+  });
+
+  it('creates a cancelled row when a matching cancel tombstone exists', async () => {
+    mockCancelTombstoneCollection.find.mockReturnValue({ sort: jest.fn().mockReturnThis(), toArray: jest.fn().mockResolvedValue([{
+      orgId: 648,
+      subject: { subjectType: 'appointment', data: { appointmentId: 'appt-1' } },
+      action: 'CANCEL_PENDING',
+      eventType: 'APPOINTMENT_CANCELLATION',
+      cancelledAt: new Date('2026-11-29T00:00:00Z'),
+    }]) });
+    await scheduledIntegrations.createScheduledIntegration({
+      integrationConfigId: 'cfg-1', integrationName: 'Reminder', orgId: 648,
+      eventType: 'APPOINTMENT_CONFIRMATION', scheduledFor: new Date(Date.now() + 3600000),
+      payload: {}, subject: { subjectType: 'appointment', data: { appointmentId: 'appt-1' } },
+      lifecycleRules: [{ eventTypes: ['APPOINTMENT_CANCELLATION'], action: 'CANCEL_PENDING', matchKeys: ['appointmentId'] }],
+    });
+    expect(mockScheduledCollection.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'CANCELLED',
+      cancellationInfo: expect.objectContaining({ reason: 'cancel-before-create', eventType: 'APPOINTMENT_CANCELLATION' }),
+    }));
+  });
+
+  it('uses the newest matching lifecycle tombstone when an appointment is rescheduled after cancellation', async () => {
+    const cursor = { sort: jest.fn().mockReturnThis(), toArray: jest.fn().mockResolvedValue([
+      {
+        action: 'RESCHEDULE_PENDING',
+        eventType: 'APPOINTMENT_RESCHEDULED',
+        rescheduledFor: new Date('2026-11-29T19:00:00Z'),
+        subject: { subjectType: 'appointment', data: { appointmentId: 'appt-1' } },
+        createdAt: new Date('2026-11-29T18:00:00Z'),
+      },
+      {
+        action: 'CANCEL_PENDING',
+        eventType: 'APPOINTMENT_CANCELLATION',
+        subject: { subjectType: 'appointment', data: { appointmentId: 'appt-1' } },
+        createdAt: new Date('2026-11-29T17:00:00Z'),
+      },
+    ]) };
+    mockCancelTombstoneCollection.find.mockReturnValue(cursor);
+    await scheduledIntegrations.createScheduledIntegration({
+      integrationConfigId: 'cfg-1', integrationName: 'Reminder', orgId: 648,
+      eventType: 'APPOINTMENT_CONFIRMATION', scheduledFor: new Date('2026-11-29T20:00:00Z'),
+      payload: {}, subject: { subjectType: 'appointment', data: { appointmentId: 'appt-1' } },
+      lifecycleRules: [
+        { eventTypes: ['APPOINTMENT_CANCELLATION'], action: 'CANCEL_PENDING', matchKeys: ['appointmentId'] },
+        { eventTypes: ['APPOINTMENT_RESCHEDULED'], action: 'RESCHEDULE_PENDING', matchKeys: ['appointmentId'] },
+      ],
+    });
+    expect(cursor.sort).toHaveBeenCalledWith({ cancelledAt: -1, createdAt: -1, _id: -1 });
+    expect(mockScheduledCollection.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+      scheduledFor: new Date('2026-11-29T19:00:00Z'),
+    }));
+  });
+
+  it('does not carry a replacement appointment time onto a tombstone for the previous appointment id', async () => {
+    mockScheduledCollection.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) });
+    const lifecycleRule = {
+      eventTypes: ['APPOINTMENT_RESCHEDULED'], action: 'RESCHEDULE_PENDING', matchKeys: ['appointmentId'],
+      rescheduleTimePath: 'appointmentTime',
+    };
+    await scheduledIntegrations.cancelScheduledIntegrationsByMatch(648, {
+      eventType: 'APPOINTMENT_RESCHEDULED', integrationConfigId: 'cfg-1',
+      subject: { subjectType: 'appointment', data: { appointmentId: 'appt-old' } },
+      lifecycleRule,
+      subjectExtraction: { mode: 'PATHS', paths: { appointmentId: 'appointmentId' } },
+      eventPayload: {
+        appointmentId: 'appt-new', previousValues: { appointmentId: 'appt-old' },
+        appointmentTime: '2026-11-30T03:00:00.000Z',
+      },
+    });
+
+    expect(mockCancelTombstoneCollection.insertOne).toHaveBeenCalledWith(expect.not.objectContaining({
+      rescheduledFor: expect.any(Date),
+    }));
+  });
+
+  it('keeps the new due time on a reschedule tombstone when the appointment id is unchanged', async () => {
+    mockScheduledCollection.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) });
+    const dueAt = '2026-11-30T03:00:00.000Z';
+    await scheduledIntegrations.cancelScheduledIntegrationsByMatch(648, {
+      eventType: 'APPOINTMENT_RESCHEDULED', integrationConfigId: 'cfg-1',
+      subject: { subjectType: 'appointment', data: { appointmentId: 'appt-same' } },
+      lifecycleRule: {
+        eventTypes: ['APPOINTMENT_RESCHEDULED'], action: 'RESCHEDULE_PENDING', matchKeys: ['appointmentId'],
+        rescheduleTimePath: 'appointmentTime',
+      },
+      subjectExtraction: { mode: 'PATHS', paths: { appointmentId: 'appointmentId' } },
+      eventPayload: { appointmentId: 'appt-same', appointmentTime: dueAt },
+    });
+
+    expect(mockCancelTombstoneCollection.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+      rescheduledFor: new Date(dueAt),
+    }));
   });
 
   it('suppresses duplicate reminder creation when an identical reminder was already sent', async () => {
     mockScheduledCollection.findOne.mockResolvedValue({
       _id: 'existing-1',
       __KEEP___KEEP_integrationConfig__Id__: 'oid:cfg-1',
-      __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+      __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
       orgId: 648,
       status: 'SENT',
       scheduledFor: new Date('2026-03-11T05:30:00.000Z'),
@@ -68,7 +163,7 @@ describe('scheduled-integrations data layer', () => {
 
     const result = await scheduledIntegrations.createScheduledIntegration({
       __KEEP___KEEP_integrationConfig__Id__: 'cfg-1',
-      __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+      __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
       orgId: 648,
       originalEventId: 903865,
       eventType: 'APPOINTMENT_CONFIRMATION',
@@ -102,7 +197,7 @@ describe('scheduled-integrations data layer', () => {
     mockScheduledCollection.findOne.mockResolvedValue({
       _id: 'existing-2',
       __KEEP___KEEP_integrationConfig__Id__: 'oid:cfg-1',
-      __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+      __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
       orgId: 648,
       status: 'PENDING',
       scheduledFor: new Date('2026-03-11T05:30:00.000Z'),
@@ -125,7 +220,7 @@ describe('scheduled-integrations data layer', () => {
       value: {
         _id: 'existing-2',
         __KEEP___KEEP_integrationConfig__Id__: 'oid:cfg-1',
-        __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+        __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
         orgId: 648,
         status: 'PENDING',
         scheduledFor: new Date('2026-03-11T05:30:00.000Z'),
@@ -148,7 +243,7 @@ describe('scheduled-integrations data layer', () => {
 
     const result = await scheduledIntegrations.createScheduledIntegration({
       __KEEP___KEEP_integrationConfig__Id__: 'cfg-1',
-      __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+      __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
       orgId: 648,
       originalEventId: 903864,
       eventType: 'APPOINTMENT_CONFIRMATION',
@@ -183,7 +278,7 @@ describe('scheduled-integrations data layer', () => {
     mockScheduledCollection.findOne.mockResolvedValue({
       _id: 'existing-3',
       __KEEP___KEEP_integrationConfig__Id__: 'oid:cfg-1',
-      __KEEP_integrationName__: 'Fabrikam - Reminder 1 (D-24hrs)',
+      __KEEP_integrationName__: 'Clinic - Reminder 1 (D-24hrs)',
       orgId: 648,
       status: 'PENDING',
       scheduledFor: new Date('2026-03-10T04:00:00.000Z'),
@@ -200,7 +295,7 @@ describe('scheduled-integrations data layer', () => {
       value: {
         _id: 'existing-3',
         __KEEP___KEEP_integrationConfig__Id__: 'oid:cfg-1',
-        __KEEP_integrationName__: 'Fabrikam - Reminder 1 (D-24hrs)',
+        __KEEP_integrationName__: 'Clinic - Reminder 1 (D-24hrs)',
         orgId: 648,
         status: 'PENDING',
         scheduledFor: new Date('2026-03-10T05:52:00.000Z'),
@@ -217,7 +312,7 @@ describe('scheduled-integrations data layer', () => {
 
     const result = await scheduledIntegrations.createScheduledIntegration({
       __KEEP___KEEP_integrationConfig__Id__: 'cfg-1',
-      __KEEP_integrationName__: 'Fabrikam - Reminder 1 (D-24hrs)',
+      __KEEP_integrationName__: 'Clinic - Reminder 1 (D-24hrs)',
       orgId: 648,
       originalEventId: 821777,
       eventType: 'APPOINTMENT_CONFIRMATION',
@@ -455,7 +550,7 @@ describe('scheduled-integrations data layer', () => {
       expect.objectContaining({
         orgId: 648,
         integrationConfigId: 'oid:cfg-2',
-        status: { $in: ['PENDING', 'OVERDUE'] },
+        status: { $in: ['PENDING', 'OVERDUE', 'PROCESSING'] },
       }),
       expect.any(Object)
     );
@@ -534,14 +629,14 @@ describe('scheduled-integrations data layer', () => {
   });
 
   it('cancels old-format rows (no subjectExtraction on row) by falling back to criteria.subjectExtraction', async () => {
-    // This is the Fabrikam production scenario: rows were created before the config had subjectExtraction.
+    // This is the Clinic production scenario: rows were created before the config had subjectExtraction.
     // The row has cancelOnEvents + originalPayload but subject=null and subjectExtraction=null.
     // The system must fall back to criteria.subjectExtraction to re-extract from originalPayload.
     mockScheduledCollection.find.mockReturnValue({
       toArray: jest.fn().mockResolvedValue([
         {
           _id: 'scheduled-old-format',
-          __KEEP_integrationName__: 'Fabrikam - Reminder 1 (D-24hrs)',
+          __KEEP_integrationName__: 'Clinic - Reminder 1 (D-24hrs)',
           status: 'PENDING',
           scheduledFor: new Date('2026-04-14T04:30:00.000Z'),
           eventType: 'APPOINTMENT_CONFIRMATION',
@@ -592,7 +687,7 @@ describe('scheduled-integrations data layer', () => {
       toArray: jest.fn().mockResolvedValue([
         {
           _id: 'scheduled-old-format-other',
-          __KEEP_integrationName__: 'Fabrikam - Reminder 1 (D-24hrs)',
+          __KEEP_integrationName__: 'Clinic - Reminder 1 (D-24hrs)',
           status: 'PENDING',
           scheduledFor: new Date('2026-04-14T04:30:00.000Z'),
           eventType: 'APPOINTMENT_CONFIRMATION',
@@ -635,7 +730,7 @@ describe('scheduled-integrations data layer', () => {
       toArray: jest.fn().mockResolvedValue([
         {
           _id: 'scheduled-old-reschedule',
-          __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+          __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
           status: 'PENDING',
           scheduledFor: new Date('2026-03-28T05:00:00.000Z'),
           eventType: 'APPOINTMENT_CONFIRMATION',

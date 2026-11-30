@@ -3,9 +3,9 @@ import { neutralTheme } from '@astryxdesign/theme-neutral';
 import {
   foundationTokens,
   legacyColorAliases,
-  medicsTheme,
+  integrationTheme,
   paletteTokens,
-} from './medics-theme';
+} from './integration-theme';
 
 /**
  * Theme packs for the console.

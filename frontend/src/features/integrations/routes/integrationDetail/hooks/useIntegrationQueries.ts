@@ -8,6 +8,8 @@ import {
   getUIConfig
 } from '../../../../../services/api';
 import { useTenant } from '../../../../../app/tenant-context';
+import { getAuthUser } from '../../../../../utils/auth-storage';
+import { canReadUiConfig } from '../../../../../utils/permissions';
 
 export const useIntegrationQueries = (id: string | undefined, selectedEventType?: string) => {
   const { orgId } = useTenant();
@@ -37,9 +39,11 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
     staleTime: 5 * 60 * 1000, // event catalogue changes rarely — 5 min matches backend cache TTL
   });
 
+  const allowUiConfig = canReadUiConfig(getAuthUser());
   const { data: uiConfig } = useQuery({
     queryKey: ['uiConfig'],
     queryFn: getUIConfig,
+    enabled: allowUiConfig,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -50,7 +54,10 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
   const { data: selectedEventTypeData } = useQuery({
     queryKey: ['eventType', selectedEventType],
     queryFn: () => getEventType(selectedEventType!),
-    enabled: Boolean(selectedEventType) && selectedEventType !== '*',
+    // An integration can reference an event type whose field schema is not
+    // registered in this tenant. Avoid a guaranteed 404 in that case; callers
+    // can still use the integration's own sample payload.
+    enabled: Boolean(selectedEventType) && selectedEventType !== '*' && eventTypes.some((eventType) => eventType.eventType === selectedEventType),
     staleTime: 5 * 60 * 1000, // backend caches for 5 min — match it
   });
 

@@ -56,16 +56,16 @@ function classifyMemory(result) {
  */
 async function probeIsolation(pool, { protectedFile, memoryMb = 128, parentUid = process.getuid ? process.getuid() : null, checkCode = false } = {}) {
   const problems = [];
-  const escape = await pool.run({ code: ESCAPE_CHECKS, globals: { probe: { protectedFile } }, helpers: {}, timeoutMs: 10000 });
+  const escapeCheck = await pool.run({ code: ESCAPE_CHECKS, globals: { probe: { protectedFile } }, helpers: {}, timeoutMs: 10000 });
   const checks = { network: 'unknown', user: 'unknown', protectedFile: 'unknown', memory: 'unknown' };
 
-  if (escape.outcome === 'ok' && escape.value) {
-    checks.network = escape.value.network;
-    const uid = escape.value.uid;
+  if (escapeCheck.outcome === 'ok' && escapeCheck.value) {
+    checks.network = escapeCheck.value.network;
+    const uid = escapeCheck.value.uid;
     checks.user = uid !== null && uid !== 0 && uid !== parentUid ? 'unprivileged' : 'privileged';
-    checks.protectedFile = escape.value.protectedFile;
+    checks.protectedFile = escapeCheck.value.protectedFile;
   } else {
-    problems.push(`The probe could not run: ${escape.error || escape.outcome}`);
+    problems.push(`The probe could not run: ${escapeCheck.error || escapeCheck.outcome}`);
   }
 
   // Allocate well past the OS limit, outside the JS heap where V8's limit does not apply.

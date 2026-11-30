@@ -1,0 +1,27 @@
+{
+  "id": "connection-reset",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "reset"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "connection-reset"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "targetBehavior": "reset",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "connection-reset"
+    }
+  }
+}

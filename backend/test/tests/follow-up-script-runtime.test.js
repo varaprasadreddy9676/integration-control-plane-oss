@@ -13,6 +13,9 @@ jest.mock('../../src/processor/auth-helper', () => ({
 }));
 const mockAxios = { get: jest.fn() };
 jest.mock('axios', () => mockAxios);
+jest.mock('../../src/services/destination-http-client', () => ({
+  requestAxiosForOrg: (options) => mockAxios.get(options.url, options),
+}));
 
 const followUp = require('../../src/services/delivery-follow-up');
 

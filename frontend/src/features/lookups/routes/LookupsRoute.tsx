@@ -468,7 +468,7 @@ export const LookupsRoute = () => {
           onChange={setSearchQuery}
           isNarrow={isNarrow}
           label="Search lookup mappings"
-          placeholder="Search source, target, label, or type"
+          placeholder="Search mappings"
           width={280}
         />
         <Select

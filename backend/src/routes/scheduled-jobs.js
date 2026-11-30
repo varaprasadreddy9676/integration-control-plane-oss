@@ -520,7 +520,7 @@ router.put('/:id', requirePermission('scheduled:edit'), async (req, res) => {
     // not the document itself. Every other call site in this codebase unwraps
     // `.value`; this one didn't, so `result.isActive` was always undefined and
     // every PUT silently unscheduled the job instead of rescheduling it, with no
-    // error anywhere (this is what caused Tailspin/HTTP Transfer Report to go silent).
+    // error anywhere (this is what caused Nova/HTTP Transfer Report to go silent).
     const result = updateResult?.value || null;
 
     if (!result) {

@@ -87,7 +87,7 @@ const followUp = {
     const real = await integrationHeaders(integration).catch(() => ({}));
     const names = Object.keys(real);
     const { refs, tokens, contains } = credentialReferences(names);
-    const valueOf = new Map(names.map((name) => [refs[name], real[name]]));
+    const resolvedCredentials = new Map(names.map((name) => [refs[name], real[name]]));
     const allowed = new Set((ctx.stage.runner.config.allowedOrigins || []).map(originOf));
     const response = ctx.scope.delivery.response || {};
 
@@ -106,7 +106,7 @@ const followUp = {
         });
       }
       for (const [name, token] of carried) {
-        const value = valueOf.get(token);
+        const value = resolvedCredentials.get(token);
         if (ctx.addSecret) ctx.addSecret(value);
         headers[name] = value;
       }

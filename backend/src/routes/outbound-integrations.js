@@ -3,6 +3,8 @@ const data = require('../data');
 const { log } = require('../logger');
 const transformer = require('../services/transformer');
 const { validateTargetUrl } = require('../utils/url-check');
+const { getOrgDestinationPolicy } = require('../services/destination-http-client');
+const { requestFetchForOrg } = require('../services/destination-http-client');
 const config = require('../config');
 const { buildAuthHeaders } = require('../processor/auth-helper');
 const asyncHandler = require('../utils/async-handler');
@@ -45,9 +47,108 @@ const getTransformationSkipReason = transformer.getTransformationSkipReason || (
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
 
 const router = express.Router();
+async function validateTargetUrlForOrg(targetUrl, orgId) {
+  const policy = await getOrgDestinationPolicy(orgId);
+  return validateTargetUrl(targetUrl, { ...config.security, allowHosts: policy.allowHosts });
+}
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
+}, { permissionForPath(method, path, fallback) {
+  if (method === 'POST' && path.indexOf('test') !== -1) return 'integration:test';
+  if (method === 'POST' && (path.endsWith('/hold') || path.endsWith('/resume'))) return 'integrations:write';
+  if (method === 'POST' && path.includes('/resume/') && path.endsWith('/cancel')) return 'ops:replay';
+  if (method === 'POST' && (path.indexOf('replay') !== -1 || path.indexOf('retry') !== -1)) return 'ops:replay';
+  if (method === 'GET' && path.indexOf('credentials') !== -1) return 'credentials:view';
+  return fallback;
+}, pathPermissions: [
+  { method: 'POST', path: '/:id/hold', permission: 'integrations:write' },
+  { method: 'POST', path: '/:id/resume', permission: 'integrations:write' },
+  { method: 'GET', path: '/:id/resume/:jobId', permission: 'ops:read' },
+  { method: 'POST', path: '/:id/resume/:jobId/cancel', permission: 'ops:replay' },
+  { method: 'GET', path: '/:id/actions-to-steps/preview', permission: 'integration:view' },
+  { method: 'PUT', path: '/:id/actions-to-steps/opt-in', permission: 'stages:edit' },
+] });
+
+router.get('/:id/actions-to-steps/preview', assertViewAllowed('dashboard'), asyncHandler(async (req, res) => {
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  const uiConfig = await data.getUiConfigForEntity(req.orgId).catch(() => null);
+  const configuredDelay = uiConfig?.worker?.multiActionDelayMs ?? config.scheduler?.multiActionDelayMs ?? config.worker?.multiActionDelayMs ?? 0;
+  const delayMs = require('../utils/action-delay').resolveActionDelay(integration, configuredDelay);
+  const preview = require('../stages/actions-converter').previewActionsAsSteps(integration, delayMs);
+  return res.json({ ...preview, diff: { before: preview.before, after: preview.after } });
+}));
+
+router.put('/:id/actions-to-steps/opt-in', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be a boolean', code: 'VALIDATION_ERROR' });
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  if (!Array.isArray(integration.actions) || integration.actions.length === 0) return res.status(409).json({ error: 'This integration has no multi-action list to convert', code: 'NO_ACTIONS' });
+  await data.updateIntegration(req.orgId, req.params.id, { useStepsForActions: enabled });
+  await auditIntegration.updated(req, req.params.id, { useStepsForActions: { before: integration.useStepsForActions === true, after: enabled } }, { operation: enabled ? 'actions-to-steps-opt-in' : 'actions-to-steps-opt-out' });
+  return res.json({ integrationId: req.params.id, useStepsForActions: enabled });
+}));
+
+router.post('/:id/hold', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  await data.updateIntegration(req.orgId, req.params.id, { holdPaused: true });
+  await require('../stages/store/jobs').holdJobs(req.orgId, req.params.id);
+  const heldCount = await require('../stages/integration-hold').count(req.orgId, req.params.id);
+  await auditIntegration.updated(req, req.params.id, { holdPaused: { before: Boolean(integration.holdPaused), after: true } }, { operation: 'hold' });
+  return res.json({ integrationId: req.params.id, held: true, queuedCount: heldCount });
+}));
+
+router.post('/:id/resume', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  const ratePerSecond = req.body?.ratePerSecond === undefined ? 5 : Number(req.body.ratePerSecond);
+  if (!Number.isInteger(ratePerSecond) || ratePerSecond < 1 || ratePerSecond > 100) return res.status(400).json({ error: 'ratePerSecond must be an integer from 1 to 100', code: 'VALIDATION_ERROR' });
+  let result;
+  try {
+    result = await require('../stages/integration-hold-release-jobs').create({ orgId: req.orgId, integration, ratePerSecond });
+  } catch (error) {
+    if (/capped at 10,000/.test(error.message)) return res.status(413).json({ error: error.message, code: 'RESUME_LIMIT' });
+    throw error;
+  }
+  if (!result.locked) return res.status(409).json({ error: 'Another backend is already resuming this integration', code: 'RESUME_IN_PROGRESS' });
+  await auditIntegration.updated(req, req.params.id, { resumeJob: { before: null, after: result.job._id } }, { operation: 'resume-job-created', ratePerSecond, total: result.job.total });
+  return res.status(202).json({ integrationId: req.params.id, held: true, ...result.job });
+}));
+
+router.get('/:id/resume/:jobId', asyncHandler(async (req, res) => {
+  const job = await require('../stages/integration-hold-release-jobs').get(req.params.jobId, req.orgId, req.params.id);
+  if (!job) return res.status(404).json({ error: 'Resume job not found', code: 'NOT_FOUND' });
+  return res.json(job);
+}));
+
+router.post('/:id/resume/:jobId/cancel', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const jobs = require('../stages/integration-hold-release-jobs');
+  const cancelled = await jobs.cancel(req.params.jobId, req.orgId, req.params.id);
+  const job = await jobs.get(req.params.jobId, req.orgId, req.params.id);
+  if (!job) return res.status(404).json({ error: 'Resume job not found', code: 'NOT_FOUND' });
+  if (!cancelled && job.status !== 'CANCELLED') return res.status(409).json({ error: 'Resume job is already finished', code: 'JOB_FINISHED' });
+  return res.json(job);
+}));
 
 // Changing stages or the Send bindings is its own permission (stages:edit).
 const { assertMayEditStages } = require('../stages/integration-config');
+const { normalizeCreatePayload, idempotencyFingerprint } = require('../services/integration-contract');
+
+/** The answer to a create retried with a used Idempotency-Key. */
+function replayIdempotentCreate(res, existing, fingerprint) {
+  const { idempotencyFingerprint: storedFingerprint, ...integration } = existing;
+  if (storedFingerprint && storedFingerprint !== fingerprint) {
+    return res.status(409).json({
+      error: 'This Idempotency-Key was already used for a different request',
+      code: 'IDEMPOTENCY_KEY_REUSED',
+    });
+  }
+  return res.status(200).json(maskIntegrationSecrets(integration));
+}
+const { integrationHealth } = require('../data/integration-health');
+const { executeDeps } = require('../stages/executor');
 
 router.get(
   '/',
@@ -57,6 +158,62 @@ router.get(
     // Full document (listIntegrations) is only needed when opening the detail/edit page.
     const integrations = await data.listIntegrationsSummary(req.orgId);
     res.json(filterIntegrationScope(req, integrations).map(maskIntegrationSecrets));
+  })
+);
+
+/**
+ * Auth canary: ask the partner whether it still accepts this integration's
+ * credential, before a business event has to fail first. One HEAD through the
+ * ordinary recorder, so the probe is masked and readable as a cURL.
+ */
+router.post(
+  '/:id/canary',
+  assertPortalNotReadOnly,
+  asyncHandler(async (req, res) => {
+    // The probe calls the partner with the stored credential: an editor's action.
+    const { userHasPermission } = require('../rbac/permissions');
+    if (!userHasPermission(req.user, 'integration:edit')) {
+      return res.status(403).json({ error: 'Testing a credential needs the integration:edit permission', code: 'FORBIDDEN' });
+    }
+    const integration = await data.getIntegration(req.orgId, req.params.id);
+    if (!integration) {
+      return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+    }
+    const { effectiveRedaction } = require('../stages/redaction');
+    const { probeIntegration } = require('../services/auth-canary');
+    const redaction = await effectiveRedaction(req.orgId, integration);
+    const result = await probeIntegration({
+      orgId: req.orgId,
+      integration,
+      redaction,
+      admit: executeDeps().admit,
+    });
+    log('info', 'Integration credential probed', {
+      orgId: req.orgId,
+      integrationId: integration.id,
+      outcome: result.outcome,
+      statusCode: result.statusCode,
+    });
+    return res.json(result);
+  })
+);
+
+/**
+ * Health per integration: failing, silent, auth-broken, never, ok. Read on demand
+ * from the delivery log window; nothing is stored, so it cannot drift.
+ */
+router.get(
+  '/health',
+  assertViewAllowed('dashboard'),
+  asyncHandler(async (req, res) => {
+    const integrations = await data.listIntegrationsSummary(req.orgId);
+    const allowed = new Set(filterIntegrationScope(req, integrations).map((row) => String(row.id || row._id)));
+    // Which store answers is config: MongoDB by default, ClickHouse when the
+    // analytics track is switched on. The classifier is shared, so the statuses
+    // cannot differ between them.
+    const store = require('../log-store').getLogsStore();
+    const rows = store.kind === 'clickhouse' ? await store.health(req.orgId) : await integrationHealth(req.orgId);
+    res.json({ integrations: rows.filter((row) => allowed.has(row.integrationId)) });
   })
 );
 
@@ -304,12 +461,32 @@ router.post(
       req.body.type = req.body.eventType;
     }
 
+    // One contract decides required fields, defaults and the error shape for
+    // both payload versions (v2 deliveries[], legacy targetUrl). It never
+    // changes what is stored: the derived legacy fields are what goes on.
+    const contract = normalizeCreatePayload(req.body);
+    if (!contract.ok) {
+      return res.status(400).json({ error: contract.error, code: contract.code, fields: contract.fields });
+    }
+    req.body = contract.legacy;
+
+    // A create retried with the same Idempotency-Key returns the first result.
+    const idempotencyKey = req.get('Idempotency-Key') || req.body.idempotencyKey;
+    if (idempotencyKey) {
+      const key = String(idempotencyKey).slice(0, 200);
+      const fingerprint = idempotencyFingerprint(req.body);
+      const existing = await data.findIntegrationByIdempotencyKey(req.orgId, key);
+      if (existing) return replayIdempotentCreate(res, existing, fingerprint);
+      req.body.idempotencyKey = key;
+      req.body.idempotencyFingerprint = fingerprint;
+    }
+
     // Check if this is a multi-action integration
     const isMultiAction = req.body.actions && Array.isArray(req.body.actions) && req.body.actions.length > 0;
 
     if (isMultiAction) {
-      // Multi-action integration validation
-      const required = ['name', 'eventType', 'scope', 'outgoingAuthType', 'timeoutMs', 'retryCount', 'actions'];
+      // Action-level required fields; name/eventType/timing come from the contract.
+      const required = ['scope', 'outgoingAuthType', 'timeoutMs', 'retryCount', 'actions'];
       const missing = required.filter((field) => req.body[field] === undefined || req.body[field] === null);
       if (missing.length) {
         return res.status(400).json({ error: `Missing fields: ${missing.join(', ')}`, code: 'VALIDATION_ERROR' });
@@ -329,7 +506,7 @@ router.post(
 
         // Validate action's target URL if present
         if (action.targetUrl) {
-          const urlCheck = validateTargetUrl(action.targetUrl, config.security);
+          const urlCheck = await validateTargetUrlForOrg(action.targetUrl, req.orgId);
           if (!urlCheck.valid) {
             return res.status(400).json({
               error: `Action ${i + 1}: ${urlCheck.reason}`,
@@ -351,7 +528,7 @@ router.post(
 
       // Validate integration-level targetUrl if provided
       if (req.body.targetUrl) {
-        const urlCheck = validateTargetUrl(req.body.targetUrl, config.security);
+        const urlCheck = await validateTargetUrlForOrg(req.body.targetUrl, req.orgId);
         if (!urlCheck.valid) {
           return res.status(400).json({ error: urlCheck.reason, code: 'TARGET_URL_INVALID' });
         }
@@ -373,7 +550,7 @@ router.post(
         return res.status(400).json({ error: `Missing fields: ${missing.join(', ')}`, code: 'VALIDATION_ERROR' });
       }
 
-      const urlCheck = validateTargetUrl(req.body.targetUrl, config.security);
+      const urlCheck = await validateTargetUrlForOrg(req.body.targetUrl, req.orgId);
       if (!urlCheck.valid) {
         return res.status(400).json({ error: urlCheck.reason, code: 'TARGET_URL_INVALID' });
       }
@@ -437,7 +614,17 @@ router.post(
     }
 
     assertMayEditStages(req);
-    const integration = await data.addIntegration(req.orgId, req.body);
+    let integration;
+    try {
+      integration = await data.addIntegration(req.orgId, req.body);
+    } catch (error) {
+      // Two retries raced: the unique index let one insert; answer with it.
+      if (error && error.code === 11000 && req.body.idempotencyKey) {
+        const existing = await data.findIntegrationByIdempotencyKey(req.orgId, req.body.idempotencyKey);
+        if (existing) return replayIdempotentCreate(res, existing, req.body.idempotencyFingerprint);
+      }
+      throw error;
+    }
     log('info', 'Integration created', { id: integration.id, orgId: req.orgId, isMultiAction });
     await auditIntegration.created(req, integration);
     return res.status(201).json(maskIntegrationSecrets(integration));
@@ -463,9 +650,16 @@ router.put(
       return res.status(400).json({ error: 'A hidden value could not be matched to the stored one. Enter the full value again (for example the whole URL).', code: 'MASKED_VALUE_UNMATCHED' });
     }
     if (req.body.targetUrl) {
-      const urlCheck = validateTargetUrl(req.body.targetUrl, config.security);
+      const urlCheck = await validateTargetUrlForOrg(req.body.targetUrl, req.orgId);
       if (!urlCheck.valid) {
         return res.status(400).json({ error: urlCheck.reason, code: 'TARGET_URL_INVALID' });
+      }
+    }
+    if (Array.isArray(req.body.actions)) {
+      for (const action of req.body.actions) {
+        if (!action?.targetUrl) continue;
+        const urlCheck = await validateTargetUrlForOrg(action.targetUrl, req.orgId);
+        if (!urlCheck.valid) return res.status(400).json({ error: urlCheck.reason, code: 'TARGET_URL_INVALID' });
       }
     }
     if (req.body.transformationMode === 'SCRIPT' && req.body.transformation?.script) {
@@ -931,7 +1125,7 @@ router.post(
             throw new Error('No target URL specified for action');
           }
 
-          const urlCheck = validateTargetUrl(targetUrl, config.security);
+          const urlCheck = await validateTargetUrlForOrg(targetUrl, req.orgId);
           if (!urlCheck.valid) {
             throw new Error(urlCheck.reason);
           }
@@ -957,7 +1151,7 @@ router.post(
 
           // Execute action
           const controller = new AbortController();
-          const timeout = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+          const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
           const timer = setTimeout(() => controller.abort(), timeout);
 
           const httpMethod = action.httpMethod || integration.httpMethod || 'POST';
@@ -973,12 +1167,12 @@ router.post(
             );
           }
 
-          const resp = await fetch(targetUrl, {
+          const resp = await requestFetchForOrg(targetUrl, {
             method: httpMethod,
             headers,
             body: JSON.stringify(transformed),
             signal: controller.signal,
-          });
+          }, integration.orgId || req.orgId);
 
           clearTimeout(timer);
           actionResponseStatus = resp.status;
@@ -1041,7 +1235,7 @@ router.post(
 
     // Handle traditional single-action integrations
     // Validate target URL
-    const urlCheck = validateTargetUrl(integration.targetUrl, config.security);
+    const urlCheck = await validateTargetUrlForOrg(integration.targetUrl, req.orgId);
     if (!urlCheck.valid) {
       return res.status(400).json({
         error: urlCheck.reason,
@@ -1116,7 +1310,7 @@ router.post(
     // Step 2: Actually deliver the integration (like worker.js does)
     try {
       const controller = new AbortController();
-      const timeout = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+      const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
       const timer = setTimeout(() => controller.abort(), timeout);
 
       // Build headers with authentication
@@ -1134,12 +1328,12 @@ router.post(
       }
 
       // Make the actual HTTP request
-      const resp = await fetch(integration.targetUrl, {
+      const resp = await requestFetchForOrg(integration.targetUrl, {
         method: httpMethod,
         headers,
         body: JSON.stringify(transformed),
         signal: controller.signal,
-      });
+      }, integration.orgId || req.orgId);
 
       clearTimeout(timer);
       const responseTimeMs = Date.now() - start;

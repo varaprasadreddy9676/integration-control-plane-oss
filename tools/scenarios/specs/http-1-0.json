@@ -1,0 +1,27 @@
+{
+  "id": "http-1-0",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "http-1-0"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "http-1-0"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetBehavior": "echo",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "http-1-0"
+    }
+  }
+}

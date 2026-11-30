@@ -4,6 +4,9 @@ const data = require('../data');
 const { auditVersion } = require('../middleware/audit');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'integration:version_history', POST: 'integration:edit', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
+});
 const { maskIntegrationSecrets, restoreMaskedSecrets } = require('../utils/integration-secrets');
 
 // Versions are full integration snapshots; nothing this router returns may

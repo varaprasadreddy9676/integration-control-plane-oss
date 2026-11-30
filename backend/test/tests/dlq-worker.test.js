@@ -72,6 +72,11 @@ jest.mock('../../src/utils/runtime', () => ({
   },
 }));
 
+jest.mock('../../src/services/destination-http-client', () => ({
+  requestFetchForOrg: (...args) => jest.requireMock('../../src/utils/runtime').fetch(...args),
+  requestAxiosForOrg: (...args) => require('axios')(...args),
+}));
+
 jest.mock('../../src/config', () => ({
   worker: {},
 }));
@@ -300,7 +305,8 @@ describe('dlq-worker', () => {
           'x-partner-id': 'P-1001',
           'x-partner-name': 'Northwind Clinic',
         }),
-      })
+      }),
+      812
     );
   });
 });

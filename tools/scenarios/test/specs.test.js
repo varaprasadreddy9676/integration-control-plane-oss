@@ -1,0 +1,27 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadSpecs, validateSpec } = require('../lib/specs');
+
+test('all scenario files have valid required fields and unique ids', () => {
+  const specs = loadSpecs();
+  assert.ok(specs.length >= 60);
+  assert.equal(new Set(specs.map((s) => s.id)).size, specs.length);
+  for (const spec of specs) assert.deepEqual(validateSpec(spec), []);
+});
+
+test('loader rejects duplicate ids and missing required fields', () => {
+  assert.match(validateSpec({ id: 'x', family: 'y' }).join(' '), /missing config/);
+});
+
+test('catalogue contains no observation-only or unverifiable delivery expectations', () => {
+  const specs = loadSpecs();
+  assert.equal(specs.some((spec) => ['OBSERVE', 'UNVERIFIABLE'].includes(spec.expect.deliveryStatus)), false);
+  assert.equal(specs.filter((spec) => spec.steps[0].action === 'fire' && ['SUCCESS', 'FAILED'].includes(spec.expect.deliveryStatus) && !Object.hasOwn(spec.expect, 'targetPayload')).length, 0);
+});
+
+test('observation-only and payload-free fired specs are rejected', () => {
+  assert.match(validateSpec({ id: 'observe-test', family: 'x', config: {}, steps: [{ action: 'fire' }], expect: { deliveryStatus: 'OBSERVE' } }).join(' '), /OBSERVE and UNVERIFIABLE/);
+  assert.match(validateSpec({ id: 'payload-test', family: 'x', config: {}, steps: [{ action: 'fire' }], expect: { deliveryStatus: 'SUCCESS' } }).join(' '), /targetPayload/);
+});

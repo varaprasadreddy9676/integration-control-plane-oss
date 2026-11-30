@@ -1,0 +1,32 @@
+{
+  "id": "hmac",
+  "family": "02-auth-to-target",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "outgoingAuthType": "HMAC",
+      "outgoingAuthConfig": {
+        "secret": "scenario-value"
+      }
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "authProbe": "hmac"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "secretMustNotAppear": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "authProbe": "hmac"
+    }
+  }
+}

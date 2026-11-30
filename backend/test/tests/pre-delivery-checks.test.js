@@ -1,14 +1,18 @@
 'use strict';
 
 const http = require('http');
+const mockOrganizations = { 84: { internalNetworkAllowlist: ['localhost'] } };
+jest.mock('../../src/mongodb', () => ({
+  getDbSafe: jest.fn(async () => ({ collection: () => ({ findOne: async ({ orgId }) => mockOrganizations[orgId] || null }) })),
+}));
 const {
   validatePreDeliveryChecks,
   normalizePreDeliveryChecks,
   runPreDeliveryChecks,
 } = require('../../src/services/pre-delivery-checks');
 
-// Loopback is a private address; the real gateway blocks it by default.
-const urlOptions = { blockPrivateNetworks: false };
+// Unit-test DNS is deterministic. Loopback is allowed only for this test org.
+const urlOptions = { resolve: async (hostname) => hostname === 'localhost' ? ['127.0.0.1'] : [] };
 
 describe('pre-delivery-checks', () => {
   let server;
@@ -39,13 +43,13 @@ describe('pre-delivery-checks', () => {
       return res.end();
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
+    baseUrl = `http://localhost:${server.address().port}`;
   });
 
   afterAll(() => new Promise((resolve) => server.close(resolve)));
 
   const run = (check, requestPayload, eventPayload = {}) =>
-    runPreDeliveryChecks([{ urlPath: 'doc.link', ...check }], { requestPayload, eventPayload, urlOptions });
+    runPreDeliveryChecks([{ urlPath: 'doc.link', ...check }], { requestPayload, eventPayload, urlOptions, orgId: 84 });
 
   describe('validatePreDeliveryChecks', () => {
     it('accepts no checks', () => {
@@ -116,6 +120,7 @@ describe('pre-delivery-checks', () => {
     const result = await runPreDeliveryChecks([{ urlPath: 'parts.1.url' }], {
       requestPayload: { parts: [{}, { url: `${baseUrl}/pdf` }] },
       urlOptions,
+      orgId: 84,
     });
     expect(result.outcome).toBe('PASS');
   });
@@ -143,7 +148,7 @@ describe('pre-delivery-checks', () => {
   });
 
   it('treats a refused connection as retryable', async () => {
-    const result = await run({}, { doc: { link: 'http://127.0.0.1:1/x' } });
+    const result = await run({}, { doc: { link: 'http://localhost:1/x' } });
     expect(result.outcome).toBe('RETRYABLE');
     expect(result.failed.message).toMatch(/^request failed:/);
   });
@@ -174,16 +179,17 @@ describe('pre-delivery-checks', () => {
     const result = await runPreDeliveryChecks([{ urlPath: 'u' }], {
       requestPayload: { u: 'http://127.0.0.1/x' },
       urlOptions: {},
+      orgId: 84,
     });
     expect(result.outcome).toBe('PERMANENT');
-    expect(result.failed.message).toBe('URL not allowed: Private IP not allowed');
+    expect(result.failed.message).toBe('URL not allowed: Destination not allowed: private or reserved address');
   });
 
   it('stops at the first failing check', async () => {
     hits = {};
     const result = await runPreDeliveryChecks(
       [{ urlPath: 'a' }, { urlPath: 'b' }],
-      { requestPayload: { a: `${baseUrl}/status/404`, b: `${baseUrl}/pdf` }, urlOptions }
+      { requestPayload: { a: `${baseUrl}/status/404`, b: `${baseUrl}/pdf` }, urlOptions, orgId: 84 }
     );
     expect(result.outcome).toBe('PERMANENT');
     expect(result.results).toHaveLength(1);

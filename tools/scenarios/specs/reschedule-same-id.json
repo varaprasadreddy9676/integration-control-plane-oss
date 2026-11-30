@@ -1,0 +1,7 @@
+{
+  "id": "reschedule-same-id",
+  "family": "07-scheduled-reminders",
+  "config": { "kind": "outbound", "target": { "behavior": "echo" }, "integration": {} },
+  "steps": [{ "action": "scheduled-reminder", "payload": { "appointmentId": "same-id-appointment-1" } }],
+  "expect": { "deliveryStatus": "RESCHEDULED", "summary": "Rescheduling with the same appointment id updates the due time." }
+}

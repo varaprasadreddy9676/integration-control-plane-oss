@@ -1,0 +1,24 @@
+{
+  "id": "appointment-id-reuse",
+  "family": "07-scheduled-reminders",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "scheduled-reminder",
+      "payload": {
+        "appointmentId": "appointment-id-reuse-1",
+        "scheduledAt": "2026-11-29T00:00:00Z"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SCHEDULED",
+    "summary": "Exercise the real local gateway API and retain evidence."
+  }
+}

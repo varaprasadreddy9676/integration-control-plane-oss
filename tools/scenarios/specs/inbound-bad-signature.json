@@ -1,0 +1,26 @@
+{
+  "id": "inbound-bad-signature",
+  "family": "06-inbound-integrations",
+  "config": {
+    "kind": "inbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "inboundAuthType": "HMAC"
+    }
+  },
+  "steps": [
+    {
+      "action": "inbound-call",
+      "payload": {
+        "probe": "inbound-bad-signature"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_401",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "publicStatus": 401
+  }
+}

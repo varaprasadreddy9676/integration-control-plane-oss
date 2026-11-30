@@ -23,10 +23,10 @@ function getPuppeteer() {
       log('warn', '[DashboardCapture] Puppeteer not installed; PDF/PNG capture disabled');
       return null;
     }
-    // Puppeteer is ESM-only now; Node 14 (production) cannot require it.
+    // Preserve a clear error if a dependency changes to an async-only ESM graph.
     if (error?.code === 'ERR_REQUIRE_ESM') {
       puppeteerLoadFailed = true;
-      log('warn', '[DashboardCapture] Puppeteer needs a newer Node than this runtime; PDF/PNG capture disabled');
+      log('warn', '[DashboardCapture] Puppeteer cannot be loaded synchronously; PDF/PNG capture disabled');
       return null;
     }
     throw error;

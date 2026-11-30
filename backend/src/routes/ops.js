@@ -6,7 +6,7 @@ const { ValidationError, NotFoundError, ForbiddenError } = require('../utils/err
 const data = require('../data');
 const dlqData = require('../data/dlq');
 const { getDbSafe } = require('../mongodb');
-const { replayEvent } = require('../processor/retry-handler');
+const recoveryJobs = require('../services/ops-recovery-jobs');
 const { applyTransform } = require('../services/transformer');
 const { logMcpAudit } = require('../services/mcp-audit');
 const { ACTION_TYPES, RESOURCE_TYPES } = require('../services/audit-logger');
@@ -16,6 +16,66 @@ const { maskLogResponses } = require('../middleware/mask-log-responses');
 
 const router = express.Router();
 router.use(maskLogResponses);
+router.authorizationMatrix = { pathPermissions: [
+  { method: 'POST', path: '/recover', permission: 'ops:replay' },
+  { method: 'GET', path: '/recover/:jobId', permission: 'ops:read' },
+  { method: 'POST', path: '/recover/:jobId/cancel', permission: 'ops:replay' },
+] };
+
+router.post('/recover', requirePermission('ops:replay'), asyncHandler(async (req, res) => {
+  const orgId = parseOrgId(req);
+  const reason = String(req.body?.reason || 'Bulk recovery request').trim();
+  const { integrationId, from, to, status, dryRun } = req.body || {};
+  const logIds = Array.isArray(req.body?.logIds) ? req.body.logIds.map(String) : null;
+  const fromDate = from ? new Date(from) : null;
+  const toDate = to ? new Date(to) : null;
+  if (!orgId || !Number.isInteger(Number(orgId)) || Number(orgId) <= 0 || !['FAILED', 'MISSING'].includes(status) || typeof dryRun !== 'boolean') {
+    throw new ValidationError('orgId, status FAILED|MISSING, and boolean dryRun are required');
+  }
+  if (logIds && (logIds.length < 1 || logIds.length > 10000 || logIds.some((id) => !id.trim()))) throw new ValidationError('logIds must contain from 1 to 10,000 delivery ids');
+  if (!logIds && (!fromDate || !toDate || !Number.isFinite(fromDate.getTime()) || !Number.isFinite(toDate.getTime()) || fromDate > toDate)) {
+    throw new ValidationError('Valid from/to dates are required when logIds are not supplied');
+  }
+  const db = await getDbSafe();
+  const query = { orgId: Number(orgId), status };
+  if (logIds) query._id = { $in: logIds.map((id) => require('../mongodb').toObjectId(id) || id) };
+  else query.createdAt = { $gte: fromDate, $lte: toDate };
+  if (integrationId) query.integrationConfigId = integrationId;
+  const candidates = await db.collection('execution_logs').find(query, { projection: { _id: 1 } }).sort({ createdAt: 1, _id: 1 }).limit(10001).toArray();
+  if (candidates.length > 10000) throw new ValidationError('Recovery is capped at 10,000 deliveries per call');
+  const counts = { candidates: candidates.length, enqueued: 0, skipped: 0, failed: 0 };
+  await logMcpAudit(req, { toolName: 'bulk_recover_deliveries', action: ACTION_TYPES.UPDATE, resourceType: RESOURCE_TYPES.INTEGRATION, resourceId: integrationId || null, orgId: Number(orgId), reason, arguments: { integrationId: integrationId || null, logIds, from: fromDate?.toISOString(), to: toDate?.toISOString(), status, dryRun }, result: counts });
+  if (dryRun) return res.json({ success: true, data: { dryRun: true, ...counts } });
+
+  let job;
+  try {
+    job = await recoveryJobs.create({
+      orgId: Number(orgId), candidateIds: candidates.map((row) => String(row._id)), reason,
+      integrationId: integrationId || null, ratePerSecond: req.body.ratePerSecond === undefined ? 5 : req.body.ratePerSecond,
+    });
+  } catch (error) {
+    throw new ValidationError(error.message);
+  }
+  return res.status(202).json({ success: true, data: { jobId: job._id, ...job } });
+}));
+
+router.get('/recover/:jobId', requirePermission('ops:read'), asyncHandler(async (req, res) => {
+  const orgId = parseOrgId(req);
+  const job = await recoveryJobs.get(req.params.jobId, orgId);
+  if (!job) throw new NotFoundError('Recovery job not found');
+  res.json({ success: true, data: job });
+}));
+
+router.post('/recover/:jobId/cancel', requirePermission('ops:replay'), asyncHandler(async (req, res) => {
+  const orgId = parseOrgId(req);
+  const cancelled = await recoveryJobs.cancel(req.params.jobId, orgId);
+  if (!cancelled) {
+    const job = await recoveryJobs.get(req.params.jobId, orgId);
+    if (!job) throw new NotFoundError('Recovery job not found');
+    return res.json({ success: true, data: job });
+  }
+  return res.json({ success: true, data: await recoveryJobs.get(req.params.jobId, orgId) });
+}));
 
 function parseOrgId(req) {
   // Org-bound callers may only act on their own org, even if the body names another.

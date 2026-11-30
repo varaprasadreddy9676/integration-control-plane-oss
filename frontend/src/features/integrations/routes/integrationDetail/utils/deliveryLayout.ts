@@ -1,29 +1,11 @@
 /**
- * Two ways to edit what happens around a delivery, over one engine:
- *   classic  the familiar tabs (Transformation, Response Transform, Delivery follow-up)
- *   steps    the Delivery tab, where each of those is a step
- * Each person chooses (and it is remembered); nothing that is actually in effect is ever hidden.
+ * One document: the steps are where a delivery is edited. The classic tabs are
+ * not a mode any more — they appear only while an old setting they own is still
+ * in effect (`visibleDeliveryTabs`), so nothing that is actually in effect is
+ * ever hidden, and nothing offers two ways to say the same thing.
  */
 
 export type DeliveryLayout = 'classic' | 'steps';
-
-const KEY = 'delivery-layout';
-
-export const readDeliveryLayout = (): DeliveryLayout => {
-  try {
-    return window.localStorage.getItem(KEY) === 'steps' ? 'steps' : 'classic';
-  } catch {
-    return 'classic';
-  }
-};
-
-export const saveDeliveryLayout = (layout: DeliveryLayout) => {
-  try {
-    window.localStorage.setItem(KEY, layout);
-  } catch {
-    // The choice just is not remembered.
-  }
-};
 
 interface LayoutFacts {
   layout: DeliveryLayout;

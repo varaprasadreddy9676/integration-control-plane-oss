@@ -11,6 +11,9 @@ const {
 } = require('../services/export-jobs');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'admin:audit_logs', POST: 'admin:notifications', PUT: 'admin:notifications', PATCH: 'admin:notifications', DELETE: 'admin:notifications',
+});
 const { asyncThreshold: ALERT_CENTER_EXPORT_ASYNC_THRESHOLD, ttlMs: ALERT_CENTER_EXPORT_JOB_TTL_MS } = exportSettings('ALERT_CENTER');
 const exportJobs = createExportJobStore({
   collection: 'alert_center_export_jobs',

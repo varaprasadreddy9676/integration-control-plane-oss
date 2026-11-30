@@ -229,14 +229,18 @@ export const StageRunView = ({ run }: { run: StageRun }) => {
             description={describeErrorCode(run.errorCode)}
           />
         )}
-        {run.reason && <AstryxText>Skipped: {run.reason}</AstryxText>}
+        {run.reason && (
+          <AstryxText>
+            {run.outcome === 'skipped' ? `Skipped: ${run.reason}` : run.reason}
+          </AstryxText>
+        )}
 
         {run.result !== undefined && run.result !== null && (
           <div>
             <AstryxText type="supporting" color="secondary" className="console-type-caption">
               Result
             </AstryxText>
-            <pre style={blockStyle}>{asText(run.result)}</pre>
+            <pre style={blockStyle} tabIndex={0}>{asText(run.result)}</pre>
           </div>
         )}
         {run.logs.length > 0 && (
@@ -244,7 +248,7 @@ export const StageRunView = ({ run }: { run: StageRun }) => {
             <AstryxText type="supporting" color="secondary" className="console-type-caption">
               Logs
             </AstryxText>
-            <pre style={blockStyle}>
+            <pre style={blockStyle} tabIndex={0}>
               {run.logs.map((entry) => `${entry.level.toUpperCase()} ${entry.message}`).join('\n')}
             </pre>
             {run.logsOmitted ? (

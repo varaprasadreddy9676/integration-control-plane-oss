@@ -20,7 +20,7 @@ describe('scheduler-worker reminder expiry guard', () => {
     const now = new Date('2026-03-11T06:54:22.000Z');
     const result = getReminderExpirationDetails(
       {
-        __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+        __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
         scheduledFor: '2026-03-11T05:30:00.000Z',
         payload: {
           metadata: {
@@ -29,7 +29,7 @@ describe('scheduler-worker reminder expiry guard', () => {
         },
       },
       {
-        name: 'Fabrikam - Reminder 2 (T-3hrs)',
+        name: 'Clinic - Reminder 2 (T-3hrs)',
       },
       now
     );
@@ -67,7 +67,7 @@ describe('scheduler-worker reminder expiry guard', () => {
     const now = new Date('2026-03-11T05:50:00.000Z');
     const result = getReminderExpirationDetails(
       {
-        __KEEP_integrationName__: 'Fabrikam - Reminder 2 (T-3hrs)',
+        __KEEP_integrationName__: 'Clinic - Reminder 2 (T-3hrs)',
         scheduledFor: '2026-03-11T05:30:00.000Z',
         payload: {
           metadata: {
@@ -76,7 +76,7 @@ describe('scheduler-worker reminder expiry guard', () => {
         },
       },
       {
-        name: 'Fabrikam - Reminder 2 (T-3hrs)',
+        name: 'Clinic - Reminder 2 (T-3hrs)',
       },
       now
     );
@@ -88,7 +88,7 @@ describe('scheduler-worker reminder expiry guard', () => {
     const now = new Date('2026-03-11T06:00:00.000Z');
     const result = getReminderExpirationDetails(
       {
-        __KEEP_integrationName__: 'Fabrikam WhatsApp Template',
+        __KEEP_integrationName__: 'Clinic WhatsApp Template',
         scheduledFor: '2026-03-11T03:30:00.000Z',
         originalPayload: {
           appt: {
@@ -101,7 +101,7 @@ describe('scheduler-worker reminder expiry guard', () => {
         },
       },
       {
-        name: 'Fabrikam WhatsApp Template',
+        name: 'Clinic WhatsApp Template',
       },
       now
     );
@@ -118,7 +118,7 @@ describe('scheduler-worker reminder expiry guard', () => {
     const now = new Date('2026-03-11T12:00:00.000Z');
     const result = getReminderExpirationDetails(
       {
-        __KEEP_integrationName__: 'Fabrikam Post Visit Follow-up',
+        __KEEP_integrationName__: 'Clinic Post Visit Follow-up',
         scheduledFor: '2026-03-11T09:30:00.000Z',
         originalPayload: {
           appt: {
@@ -133,7 +133,7 @@ describe('scheduler-worker reminder expiry guard', () => {
         },
       },
       {
-        name: 'Fabrikam Post Visit Follow-up',
+        name: 'Clinic Post Visit Follow-up',
       },
       now
     );

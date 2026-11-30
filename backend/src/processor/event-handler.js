@@ -39,13 +39,15 @@ function summarizeIntegrationSkipReasons(deliveryResults = []) {
   return `All integrations skipped: ${uniqueReasons.join(' | ')}`;
 }
 
-function summarizeNoWebhookOutcome(cancelledCount) {
+function summarizeNoWebhookOutcome(cancelledCount, processingSkippedCount = 0) {
   if (cancelledCount > 0) {
     const reminderLabel = cancelledCount === 1 ? 'scheduled reminder' : 'scheduled reminders';
-    return `Cancelled ${cancelledCount} ${reminderLabel}; no direct outbound integrations matched this event`;
+    return `Cancelled ${cancelledCount} ${reminderLabel}${processingSkippedCount ? `; skipped ${processingSkippedCount} already-processing scheduled integration(s)` : ''}; no direct outbound integrations matched this event`;
   }
 
-  return 'No active integrations matched this event';
+  return processingSkippedCount > 0
+    ? `No active integrations matched this event; skipped ${processingSkippedCount} already-processing scheduled integration(s)`
+    : 'No active integrations matched this event';
 }
 
 /**
@@ -177,17 +179,17 @@ function createEventHandler(sourceType) {
 
         if (config.eventAudit?.enabled) {
           await data.updateEventAudit(stableEventId, {
-            status: 'SKIPPED',
+            status: 'DUPLICATE_SKIPPED',
             skipCategory: 'DUPLICATE',
             skipReason: `Duplicate detected (${duplicateType})`,
             duplicateType,
             processingCompletedAt: new Date(),
             processingTimeMs: Date.now() - startTime,
-            timeline: { ts: new Date(), stage: 'SKIPPED', details: `Duplicate event (${duplicateType})` },
+            timeline: { ts: new Date(), stage: 'DUPLICATE_SKIPPED', details: `Accepted event skipped as duplicate (${duplicateType})` },
           });
         }
 
-        await data.markEventComplete(event.id, 'SKIPPED', `Duplicate event (${duplicateType})`);
+        await data.markEventComplete(event.id, 'DUPLICATE_SKIPPED', `Duplicate detected (${duplicateType})`);
         await ctx.ack();
         return;
       }
@@ -197,6 +199,7 @@ function createEventHandler(sourceType) {
       // cleanup happens even when no outbound delivery config exists for this event type.
       const invalidationProfiles = await data.listInvalidationProfiles(orgId, event.event_type);
       let cancelledCount = 0;
+      let processingSkippedCount = 0;
 
       for (const profile of invalidationProfiles) {
         try {
@@ -230,13 +233,18 @@ function createEventHandler(sourceType) {
           }
 
           // eslint-disable-next-line no-await-in-loop
+          const lifecycleResult = {};
           cancelledCount += await data.cancelScheduledIntegrationsByMatch(orgId, {
             eventType: event.event_type,
             integrationConfigId: profile.integrationId,
             subject,
             lifecycleRule: profile.lifecycleRule,
             subjectExtraction: profile.subjectExtraction,
+            schedulingConfig: profile.schedulingConfig,
+            eventPayload: event.payload,
+            lifecycleResult,
           });
+          processingSkippedCount += lifecycleResult.processingSkippedCount || 0;
         } catch (error) {
           log('warn', 'Lifecycle invalidation profile failed', {
             eventType: event.event_type,
@@ -251,6 +259,7 @@ function createEventHandler(sourceType) {
         log('info', 'Lifecycle invalidation: auto-cancelled scheduled integrations', {
           eventType: event.event_type,
           cancelledCount,
+          processingSkippedCount,
           orgId,
           profileCount: invalidationProfiles.length,
         });
@@ -410,7 +419,7 @@ function createEventHandler(sourceType) {
 
         log('info', 'No matching integrations', { eventId: stableEventId, eventType: event.event_type, orgId });
 
-        const noWebhookReason = summarizeNoWebhookOutcome(cancelledCount);
+        const noWebhookReason = summarizeNoWebhookOutcome(cancelledCount, processingSkippedCount);
 
         if (config.eventAudit?.enabled) {
           await data.updateEventAudit(stableEventId, {

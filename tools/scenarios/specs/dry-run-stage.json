@@ -1,0 +1,49 @@
+{
+  "id": "dry-run-stage",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "before_send",
+          "effect": "gate",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "return { status: 'DRY_RUN_OK' };"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "dry-run-stage"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "stageHook": "before_send",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "dry-run-stage"
+    },
+    "stageOutcomes": [
+      {
+        "id": "scn-stage",
+        "outcome": "ok",
+        "hook": "before_send"
+      }
+    ]
+  }
+}

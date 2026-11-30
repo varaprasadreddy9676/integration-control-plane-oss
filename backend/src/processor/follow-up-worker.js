@@ -9,6 +9,7 @@
  */
 
 const queue = require('../data/delivery-follow-ups');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 const followUp = require('../services/delivery-follow-up');
 const { log } = require('../logger');
 const { markWorkerRunError, markWorkerRunStart, markWorkerRunSuccess, setWorkerState, stopWorker } = require('../worker-heartbeat');
@@ -20,6 +21,26 @@ const CONCURRENCY = Number(process.env.FOLLOW_UP_CONCURRENCY) || 4;
 
 let timer = null;
 let running = false;
+let streamActive = false;
+let fallbackPollMs = POLL_MS;
+const SAFETY_POLL_MS = 30_000;
+const wakeup = createMongoChangeWakeup({
+  collection: 'delivery_follow_ups',
+  checkpointId: 'delivery-follow-up-worker',
+  pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PENDING' } }],
+  onChange: async () => scheduleRun(0),
+  onState: (active) => { streamActive = active; scheduleRun(0); },
+});
+
+function scheduleRun(delayMs) {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(async () => {
+    timer = null;
+    await runOnce();
+    if (!timer) scheduleRun(streamActive ? SAFETY_POLL_MS : fallbackPollMs);
+  }, delayMs);
+  if (timer.unref) timer.unref();
+}
 
 /** Check due jobs until none are left or the per-run cap is reached. Resolves to how many were checked. */
 async function processDueFollowUps(now = new Date()) {
@@ -61,6 +82,8 @@ async function runOnce() {
 
 function startFollowUpWorker() {
   if (timer) return;
+  fallbackPollMs = POLL_MS;
+  wakeup.start();
   setWorkerState(WORKER, {
     enabled: true,
     running: true,
@@ -68,16 +91,18 @@ function startFollowUpWorker() {
     thresholdMs: POLL_MS * 6,
     meta: { everyMs: POLL_MS, maxPerRun: MAX_PER_RUN, concurrency: CONCURRENCY },
   });
-  timer = setInterval(runOnce, POLL_MS);
-  if (typeof timer.unref === 'function') timer.unref();
+  scheduleRun(0);
   log('info', 'Delivery follow-up worker started', { everyMs: POLL_MS });
 }
 
 function stopFollowUpWorker() {
-  if (!timer) return;
-  clearInterval(timer);
-  timer = null;
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  const stopping = wakeup.stop();
   stopWorker(WORKER);
+  return stopping;
 }
 
 module.exports = {

@@ -1,0 +1,27 @@
+{
+  "id": "duplicate-json-keys",
+  "family": "01-transformations",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "rawJson": "{\"k\":1,\"k\":2}"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetReceived": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "rawJson": "{\"k\":1,\"k\":2}"
+    }
+  }
+}

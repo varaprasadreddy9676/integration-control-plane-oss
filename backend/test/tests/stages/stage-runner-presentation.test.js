@@ -10,7 +10,7 @@ jest.mock('../../../src/config', () => ({ security: {}, worker: {}, stages: {} }
 const runners = require('../../../src/stages/runners');
 
 const all = runners.list({ includeInternal: true });
-const fieldNames = (runner) => new Set(runner.configSchema.fields.map((field) => field.name.split('.')[0]));
+const fieldNames = (runner) => new Set(runner.configSchema.fields.flatMap((field) => [field.name, field.name.split('.')[0]]));
 
 describe.each(all.map((runner) => [runner.type, runner]))('the %s runner', (_type, runner) => {
   it('describes how it is shown', () => {

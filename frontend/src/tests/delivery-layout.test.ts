@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { readDeliveryLayout, saveDeliveryLayout, visibleDeliveryTabs } from '../features/integrations/routes/integrationDetail/utils/deliveryLayout';
+import { visibleDeliveryTabs } from '../features/integrations/routes/integrationDetail/utils/deliveryLayout';
 
 const base = { layout: 'classic' as const, isMultiAction: false, stageCount: 0, migrationState: undefined, responseCheckOn: false, followUpOn: false };
 
@@ -34,17 +34,5 @@ describe('which delivery tabs an integration shows', () => {
 
   it('multi-action has only steps for these jobs, in either layout', () => {
     expect(visibleDeliveryTabs({ ...base, isMultiAction: true })).toMatchObject({ steps: true, responseTransform: false, followUp: false, stepsShownAnyway: false });
-  });
-});
-
-describe('the remembered layout', () => {
-  beforeEach(() => window.localStorage.clear());
-
-  it('is classic until someone chooses, then remembered', () => {
-    expect(readDeliveryLayout()).toBe('classic');
-    saveDeliveryLayout('steps');
-    expect(readDeliveryLayout()).toBe('steps');
-    window.localStorage.setItem('delivery-layout', 'nonsense');
-    expect(readDeliveryLayout()).toBe('classic');
   });
 });

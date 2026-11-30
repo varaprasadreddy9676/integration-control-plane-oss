@@ -103,12 +103,12 @@ describe('event source health watcher', () => {
   it('treats a source that failed to start as failing', async () => {
     const t = setup({
       adapters: [],
-      desiredConfigs: [{ orgId: 892, state: 'error', error: { message: 'Access denied for user' } }],
+      desiredConfigs: [{ orgId: 10001, state: 'error', error: { message: 'Access denied for user' } }],
     });
     await t.watcher.check();
     t.advance(FAILING_ALERT_AFTER_MS);
     await t.watcher.check();
-    expect(t.alerts[0]).toMatchObject({ orgId: 892, type: 'EVENT_SOURCE_DOWN' });
+    expect(t.alerts[0]).toMatchObject({ orgId: 10001, type: 'EVENT_SOURCE_DOWN' });
     expect(t.alerts[0].errorMessage).toContain('Access denied');
   });
 

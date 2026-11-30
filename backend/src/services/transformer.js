@@ -148,7 +148,16 @@ async function applyTransform(integration, payload, context = {}, _spansOut = nu
  * Allows scripts to make external API calls with security controls
  */
 function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
-  const axios = require('axios');
+  const { requestAxiosForOrg } = require('./destination-http-client');
+  const requestHttp = (method, url, data, options = {}) => requestAxiosForOrg({
+    method,
+    url,
+    data,
+    timeout: options.timeout || 30000,
+    headers: options.headers || {},
+    params: options.params || {},
+    responseType: options.responseType,
+  }, context && (context.orgId || context.orgUnitRid));
 
   // Only a caller that asks (context.captureHttpHeaders) gets request headers on the span, masked.
   const headersFor = (options) =>
@@ -201,14 +210,7 @@ function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
       log('debug', 'Script HTTP GET request', { url, context: context.eventType });
       try {
         return await recordSpan('GET', url, null, options, () =>
-          axios
-            .get(url, {
-              timeout: options.timeout || 30000,
-              headers: options.headers || {},
-              params: options.params || {},
-              validateStatus: () => true,
-            })
-            .then((r) => ({ status: r.status, data: r.data, headers: r.headers }))
+          requestHttp('GET', url, undefined, options)
         );
       } catch (error) {
         log('error', 'Script HTTP GET failed', { url, error: error.message });
@@ -220,13 +222,7 @@ function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
       log('debug', 'Script HTTP POST request', { url, context: context.eventType });
       try {
         return await recordSpan('POST', url, data, options, () =>
-          axios
-            .post(url, data, {
-              timeout: options.timeout || 30000,
-              headers: options.headers || {},
-              validateStatus: () => true,
-            })
-            .then((r) => ({ status: r.status, data: r.data, headers: r.headers }))
+          requestHttp('POST', url, data, options)
         );
       } catch (error) {
         log('error', 'Script HTTP POST failed', { url, error: error.message });
@@ -238,13 +234,7 @@ function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
       log('debug', 'Script HTTP PUT request', { url, context: context.eventType });
       try {
         return await recordSpan('PUT', url, data, options, () =>
-          axios
-            .put(url, data, {
-              timeout: options.timeout || 30000,
-              headers: options.headers || {},
-              validateStatus: () => true,
-            })
-            .then((r) => ({ status: r.status, data: r.data, headers: r.headers }))
+          requestHttp('PUT', url, data, options)
         );
       } catch (error) {
         log('error', 'Script HTTP PUT failed', { url, error: error.message });
@@ -256,13 +246,7 @@ function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
       log('debug', 'Script HTTP PATCH request', { url, context: context.eventType });
       try {
         return await recordSpan('PATCH', url, data, options, () =>
-          axios
-            .patch(url, data, {
-              timeout: options.timeout || 30000,
-              headers: options.headers || {},
-              validateStatus: () => true,
-            })
-            .then((r) => ({ status: r.status, data: r.data, headers: r.headers }))
+          requestHttp('PATCH', url, data, options)
         );
       } catch (error) {
         log('error', 'Script HTTP PATCH failed', { url, error: error.message });
@@ -274,13 +258,7 @@ function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
       log('debug', 'Script HTTP DELETE request', { url, context: context.eventType });
       try {
         return await recordSpan('DELETE', url, null, options, () =>
-          axios
-            .delete(url, {
-              timeout: options.timeout || 30000,
-              headers: options.headers || {},
-              validateStatus: () => true,
-            })
-            .then((r) => ({ status: r.status, data: r.data, headers: r.headers }))
+          requestHttp('DELETE', url, undefined, options)
         );
       } catch (error) {
         log('error', 'Script HTTP DELETE failed', { url, error: error.message });
@@ -292,12 +270,7 @@ function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
       log('debug', 'Script HTTP getBuffer request', { url, context: context.eventType });
       const startedAt = Date.now();
       try {
-        const response = await axios.get(url, {
-          timeout: options.timeout || 30000,
-          headers: options.headers || {},
-          responseType: 'arraybuffer',
-          validateStatus: () => true,
-        });
+        const response = await requestHttp('GET', url, undefined, { ...options, responseType: 'arraybuffer' });
         const base64 = Buffer.from(response.data).toString('base64');
         const contentType = response.headers['content-type'] || 'application/octet-stream';
         if (_spansOut) {

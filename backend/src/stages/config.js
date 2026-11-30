@@ -300,7 +300,8 @@ function validateStages(stages, { send, runners, parts = requestParts('http') })
     if (!isInt(stage.timeoutMs) || stage.timeoutMs < 100 || stage.timeoutMs > maxTimeout) {
       add(`${at}.timeoutMs`, `timeoutMs is 100 to ${maxTimeout} at ${stage.hook}`);
     }
-    if (stage.hook === 'after_delivery') checkSchedule(stage.schedule, `${at}.schedule`, add);
+      const deferredChainRunner = stage.runner && ['send', 'wait', 'condition', 'throttle', 'dedupe', 'wait_for_event'].includes(stage.runner.type);
+    if (stage.hook === 'after_delivery' && !deferredChainRunner) checkSchedule(stage.schedule, `${at}.schedule`, add);
     else if (stage.schedule !== undefined) add(`${at}.schedule`, `Only stages after delivery run on a schedule`);
     checkOnError(stage.onError, stage.hook, stage.effect, `${at}.onError`, add);
     if (stage.allowDeliveryRetry && !(inline && stage.effect === 'gate')) {
@@ -388,6 +389,14 @@ function validateStages(stages, { send, runners, parts = requestParts('http') })
     if (!isPlainObject(stage) || !HOOKS.includes(stage.hook)) return;
     const visible = visibleOutputs(normalized, index, outputsOf);
     checkTemplates(stage.inputs, 'inputs', OUTPUT_NAME, visible, `stages[${index}].inputs`, add, LIMITS.maxInputs);
+    if (stage.runner && stage.runner.type === 'condition') {
+      for (const branch of ['then', 'else']) {
+        const action = stage.runner.config && stage.runner.config[branch];
+        if (typeof action !== 'string' || !action.startsWith('goto:')) continue;
+        const targetIndex = normalized.findIndex((candidate) => candidate && candidate.id === action.slice(5));
+        if (targetIndex <= index || targetIndex < 0 || normalized[targetIndex].hook !== stage.hook || stage.hook !== 'after_delivery') add(`stages[${index}].runner.config.${branch}`, 'goto must name an existing later stage in this deferred chain; backward jumps and cycles are not allowed');
+      }
+    }
   });
 
   if (send !== undefined && send !== null) {

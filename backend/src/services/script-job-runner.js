@@ -19,7 +19,7 @@
  */
 
 const mysql2 = require('mysql2/promise');
-const axios = require('axios');
+const { requestAxiosForOrg } = require('./destination-http-client');
 const { VM } = require('../utils/secure-vm');
 const { resolveProfile } = require('./connection-profiles');
 const { getSecret } = require('./gateway-secrets');
@@ -227,23 +227,25 @@ function makeEmailHelper(orgId) {
   return {
     async send({ from, to, subject, html, text }) {
       const toArr = Array.isArray(to) ? to : [to];
-      const res = await axios.post(
-        `${base}/api/v1/public/integrations/email?orgId=${orgId}`,
-        { from, to: toArr, subject, html, text },
-        { timeout: 15000 }
-      );
+      const res = await requestAxiosForOrg({
+        method: 'POST',
+        url: `${base}/api/v1/public/integrations/email?orgId=${orgId}`,
+        data: { from, to: toArr, subject, html, text },
+        timeout: 15000,
+        policy: process.env.GATEWAY_INTERNAL_URL ? undefined : { allowHosts: ['localhost'] },
+      }, orgId);
       return res.data;
     },
   };
 }
 
 // ── HTTP helper ───────────────────────────────────────────────────────────────
-function makeHttpHelper() {
+function makeHttpHelper(orgId) {
   const call = (method) => async (url, bodyOrOptions, options = {}) => {
     const hasBody = ['post', 'put', 'patch'].includes(method);
     const body = hasBody ? bodyOrOptions : undefined;
     const opts = hasBody ? options : (bodyOrOptions || {});
-    const res = await axios({ method, url, data: body, headers: opts.headers || {}, timeout: opts.timeout || 15000 });
+    const res = await requestAxiosForOrg({ method, url, data: body, headers: opts.headers || {}, timeout: opts.timeout || 15000 }, orgId);
     return res.data;
   };
   return { get: call('get'), post: call('post'), put: call('put'), patch: call('patch'), delete: call('delete') };
@@ -313,7 +315,7 @@ async function runScriptJob(jobConfig) {
   const sandbox = {
     mysql: mysqlHelper,
     email: makeEmailHelper(orgId),
-    http: makeHttpHelper(),
+    http: makeHttpHelper(orgId),
     report: makeReportHelpers(),
     date: makeDateHelpers(),
     env,

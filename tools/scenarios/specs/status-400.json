@@ -1,0 +1,28 @@
+{
+  "id": "status-400",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "status",
+      "status": 400
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "status-400"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "targetBehavior": "status",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "status-400"
+    }
+  }
+}

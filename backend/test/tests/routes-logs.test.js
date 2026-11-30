@@ -161,6 +161,10 @@ describe('Logs Routes', () => {
     });
   });
 
+  it.each(['=HYPERLINK("https://bad.test")', '+SUM(1,1)', '-1+2', '@SUM(A1)'])('neutralizes spreadsheet formulas in CSV cells (%s)', (value) => {
+    expect(require('../../src/routes/logs').escapeCsvCell(value).replace(/^"|"$/g, '')).toMatch(/^'/);
+  });
+
   describe('GET /api/v1/logs', () => {
     it('returns 200 with logs and pagination', async () => {
       const res = await request(app).get('/api/v1/logs');
@@ -367,10 +371,18 @@ describe('Logs Routes', () => {
 
   describe('GET /api/v1/logs/export', () => {
     it('streams csv export without running a full count preflight', async () => {
+      const secretLog = {
+        ...mockLogDoc,
+        targetUrl: 'https://hooks.slack.com/services/T0/B0/slack-secret',
+        requestHeaders: { Authorization: 'Bearer header-secret' },
+        requestPayload: { access_token: 'payload-secret' },
+        responseBody: 'echo payload-secret',
+        errorMessage: 'failed with payload-secret',
+      };
       const streamCursor = {
         close: jest.fn().mockResolvedValue(undefined),
         async *[Symbol.asyncIterator]() {
-          yield mockLogDoc;
+          yield secretLog;
         },
       };
 
@@ -396,6 +408,7 @@ describe('Logs Routes', () => {
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toContain('text/csv');
       expect(res.text).toContain('Log ID,Timestamp');
+      expect(res.text).not.toMatch(/slack-secret|header-secret|payload-secret/);
       expect(mockCollection.countDocuments).not.toHaveBeenCalled();
       expect(streamCursor.close).toHaveBeenCalled();
     });
@@ -572,8 +585,8 @@ describe('GET /api/v1/logs/stats/delivery-follow-up', () => {
   it('limits a portal session to its allowed integrations', async () => {
     const scoped = buildAppWithRequestMutator((req) => {
       req.isPortalSession = true;
-      req.portalScope = { allowedIntegrationIds: ['int-1', 'int-2'] };
-      req.user = { ...req.user, isPortalSession: true, allowedViews: ['logs'] };
+      req.portalScope = { allowedIntegrationIds: ['int-1', 'int-2'], allowedViews: ['logs'] };
+      req.user = { ...req.user, isPortalSession: true };
     });
     await request(scoped).get('/api/v1/logs/stats/delivery-follow-up');
     const [, filters] = mockFollowUpStats.mock.calls[0];

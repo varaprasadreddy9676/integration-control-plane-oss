@@ -1,0 +1,33 @@
+{
+  "id": "many-attempts-one-delivery",
+  "family": "10-logging-and-clickhouse",
+  "timeoutMs": 540000,
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "status",
+      "status": 500
+    },
+    "integration": {
+      "retryCount": 5,
+      "timeoutMs": 500
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "many-attempts-one-delivery"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "parity": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "attemptsAtLeast": 5,
+    "targetPayload": {
+      "probe": "many-attempts-one-delivery"
+    }
+  }
+}

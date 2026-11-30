@@ -17,6 +17,7 @@
 const client = require('./http/client');
 const { createMasker } = require('./mask');
 const { parseBody } = require('./delivery-shape');
+const { markerFor } = require('../utils/bounded-body');
 
 const DEFAULT_LIMITS = {
   maxCalls: 25, // calls one run may make
@@ -71,7 +72,7 @@ function withParams(url, params) {
 function capBody(body, max) {
   if (body === undefined || body === null) return { body };
   const text = typeof body === 'string' ? body : JSON.stringify(body);
-  return text.length > max ? { body: text.slice(0, max), cut: 'recording' } : { body };
+  return Buffer.byteLength(text) > max ? { body: markerFor(body, max, max), cut: 'recording' } : { body };
 }
 
 /**
@@ -129,7 +130,7 @@ function createRecorder({
     }
     const remaining = deadline ? deadline - Date.now() : lim.callTimeoutMs;
     if (remaining <= 0) throw new StageCallError('TIMEOUT', 'No time left in this stage for another call');
-    const timeoutMs = Math.max(1, Math.min(Number(options.timeout) || lim.callTimeoutMs, lim.callTimeoutMs, remaining));
+    const timeoutMs = Math.max(1, Math.min(Number(options.timeout ?? lim.callTimeoutMs), lim.callTimeoutMs, remaining));
 
     let credentialApplied = false;
     try {
@@ -245,7 +246,7 @@ function createRecorder({
     };
     if (scrubbed.result !== undefined) {
       const text = JSON.stringify(scrubbed.result);
-      record.result = text && text.length > lim.maxResultChars ? { truncated: true, preview: text.slice(0, lim.maxResultChars) } : scrubbed.result;
+      record.result = text && Buffer.byteLength(text) > lim.maxResultChars ? markerFor(scrubbed.result, lim.maxResultChars, lim.maxResultChars) : scrubbed.result;
     }
     if (scrubbed.error) record.error = String(scrubbed.error).slice(0, lim.maxErrorChars);
     return record;

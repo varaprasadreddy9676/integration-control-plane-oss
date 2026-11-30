@@ -177,7 +177,12 @@ function createMasker({ sensitivePaths = [], sensitiveKeys = [], secrets = [] } 
     }
     const pattern = new RegExp([...variants].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|'), 'g');
     const walk = (item) => {
-      if (typeof item === 'string') return item.replace(pattern, REDACTED);
+      if (typeof item === 'string') {
+        const replaced = item.replace(pattern, REDACTED);
+        // A credential inside a URL is masked wherever the URL is copied, not
+        // only where the recorder happens to call maskUrl.
+        return replaced.includes('://') ? maskUrl(replaced) : replaced;
+      }
       if (Array.isArray(item)) return item.map(walk);
       if (isPlainObject(item)) {
         const out = {};

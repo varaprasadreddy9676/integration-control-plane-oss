@@ -82,7 +82,7 @@ function buildApp() {
 
   app.use((req, _res, next) => {
     req.orgId = 1;
-    req.user = { id: 'user-123' };
+    req.user = { id: 'user-123', role: 'ORG_ADMIN' };
     next();
   });
 

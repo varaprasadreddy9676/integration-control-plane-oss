@@ -5,15 +5,14 @@ import type { DeliveryFollowUp, FollowUpCheck, FollowUpHttpCall } from '../../..
 import { formatDateTimeWithSeconds } from '../../../utils/format';
 import { followUpStatusLabel, followUpStatusVariant } from './followUpStatus';
 import { cssVar } from '../../../design-system/utils';
+import { buildCurl } from '../../../utils/curl';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 
 const { Text } = Typography;
 
 /** The follow-up request written like the delivery's cURL. Credentials arrive already masked. */
-export const buildFollowUpCurl = (call: FollowUpHttpCall): string => {
-  const headers = Object.entries(call.headers || {}).map(([name, value]) => `  -H "${name}: ${value}"`);
-  return [`curl -X ${call.method} "${call.url}"`, ...headers].join(' \\\n');
-};
+export const buildFollowUpCurl = (call: FollowUpHttpCall): string =>
+  buildCurl({ method: call.method, url: call.url, headers: call.headers });
 
 /** A JSON body laid out for reading; anything else as it is. */
 const prettyBody = (body: string): string => {

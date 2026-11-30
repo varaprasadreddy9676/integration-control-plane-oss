@@ -206,7 +206,7 @@ describe('Scheduled Jobs Routes', () => {
       const res = await request(app)
         .post('/api/v1/scheduled-jobs')
         .send({
-          name: 'Tailspin Sync Script',
+          name: 'Nova Sync Script',
           direction: 'SCRIPT_JOB',
           schedule: { type: 'CRON', expression: '0 6 * * *' },
           script: "log.info('ok');",
@@ -215,7 +215,7 @@ describe('Scheduled Jobs Routes', () => {
       expect(res.status).toBe(201);
       expect(configCollection.insertOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Tailspin Sync Script',
+          name: 'Nova Sync Script',
           direction: 'SCRIPT_JOB',
           orgId: 1,
           httpMethod: undefined,
@@ -230,7 +230,7 @@ describe('Scheduled Jobs Routes', () => {
       const res = await request(app)
         .post('/api/v1/scheduled-jobs')
         .send({
-          name: 'Tailspin Sync Script',
+          name: 'Nova Sync Script',
           direction: 'SCRIPT_JOB',
           schedule: { type: 'CRON', expression: '0 6 * * *' },
           script: "return env.NOVA_DB_PASSWORD;",
@@ -419,7 +419,7 @@ describe('Scheduled Jobs Routes', () => {
     // undefined (falsy), so it always took the "inactive" branch and called
     // worker.unscheduleJob() instead of worker.scheduleJob() on every single save,
     // no matter what isActive/schedule actually were. This is exactly what caused
-    // the real "Tailspin Daily Sync Report" and "Daily HTTP Transfer Report" jobs to
+    // the real "Nova Daily Sync Report" and "Daily HTTP Transfer Report" jobs to
     // silently stop firing at 6am in production — confirmed via the audit log,
     // which showed isActive: true and a valid CRON schedule both before and after
     // the save that broke them. These tests pin the fix: the wrapper must be
@@ -521,13 +521,13 @@ describe('Scheduled Jobs Routes', () => {
     // — true whenever the field was present at all, regardless of whether its
     // contents actually changed — so every save silently reset a validated
     // "installed" depsStatus back to "pending", even though node_modules on disk
-    // was untouched. Caught live on the real "Tailspin Daily Sync Report" job after
+    // was untouched. Caught live on the real "Nova Daily Sync Report" job after
     // saving an unrelated environment variable edit.
     describe('depsStatus reset only on an actual dependency/script change', () => {
       const nodeProcessJobDoc = {
         _id: { toString: () => VALID_JOB_ID },
         orgId: 1,
-        name: 'Tailspin Daily Sync Report',
+        name: 'Nova Daily Sync Report',
         direction: 'SCRIPT_JOB',
         runtime: 'NODE_PROCESS',
         script: 'console.log("hi")',
@@ -706,7 +706,7 @@ describe('Scheduled Jobs Routes', () => {
     const scriptJobDoc = {
       _id: { toString: () => VALID_JOB_ID },
       orgId: 1,
-      name: 'Tailspin Daily Sync Report',
+      name: 'Nova Daily Sync Report',
       direction: 'SCRIPT_JOB',
       runtime: 'NODE_PROCESS',
       environmentVariables: [
@@ -730,7 +730,7 @@ describe('Scheduled Jobs Routes', () => {
 
     it('returns the decrypted value for a valid key', async () => {
       const { getSecret } = require('../../src/services/gateway-secrets');
-      getSecret.mockResolvedValueOnce('dev@example.com');
+      getSecret.mockResolvedValueOnce('sai.varaprasad@ubq.in');
       mockDb.collection('integration_configs').findOne.mockResolvedValueOnce(scriptJobDoc);
 
       const res = await request(superAdminApp).get(
@@ -738,7 +738,7 @@ describe('Scheduled Jobs Routes', () => {
       );
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ key: 'EMAIL_TO', value: 'dev@example.com' });
+      expect(res.body).toEqual({ key: 'EMAIL_TO', value: 'sai.varaprasad@ubq.in' });
       expect(getSecret).toHaveBeenCalledWith('script-job:job-1:EMAIL_TO', 1);
     });
 

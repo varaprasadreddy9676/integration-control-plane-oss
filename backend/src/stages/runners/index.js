@@ -21,7 +21,7 @@
  * `exportOmits` (on the runner) lists configuration fields that stay out of an export without sensitive data.
  */
 
-const RUNNERS = [require('./script'), require('./http'), require('./url-check')];
+const RUNNERS = [require('./script'), require('./http'), require('./url-check'), require('./send'), require('./wait'), require('./condition'), require('./throttle'), require('./dedupe'), require('./wait-for-event')];
 
 const byType = new Map(RUNNERS.map((runner) => [runner.type, runner]));
 

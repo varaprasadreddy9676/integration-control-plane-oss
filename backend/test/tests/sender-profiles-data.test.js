@@ -55,12 +55,12 @@ describe('sender-profiles data layer', () => {
     expect(() =>
       senderProfiles.validateSenderProfileInput({
         key: 'purchase',
-        fromEmail: 'purchase@contoso-hospital.example',
+        fromEmail: 'purchase@unityhospital.in',
         provider: 'SMTP',
         providerConfig: {
           host: 'smtp.bzsecure.in',
           port: 587,
-          username: 'purchase@contoso-hospital.example',
+          username: 'purchase@unityhospital.in',
           password: 'secret',
         },
         isDefault: true,
@@ -73,12 +73,12 @@ describe('sender-profiles data layer', () => {
     await expect(
       senderProfiles.createSenderProfile(784, {
         key: 'purchase',
-        fromEmail: 'purchase@contoso-hospital.example',
+        fromEmail: 'purchase@unityhospital.in',
         provider: 'SMTP',
         providerConfig: {
           host: 'smtp.bzsecure.in',
           port: 587,
-          username: 'purchase@contoso-hospital.example',
+          username: 'purchase@unityhospital.in',
           password: 'secret',
         },
         isActive: false,

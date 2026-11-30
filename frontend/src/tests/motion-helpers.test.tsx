@@ -109,13 +109,13 @@ describe('scrambleReveal', () => {
       return frames.length;
     });
     const seen: string[] = [];
-    scrambleReveal('mdcs_pat_abc123', (text) => seen.push(text), 100);
+    scrambleReveal('icp_pat_abc123', (text) => seen.push(text), 100);
     for (const t of [30, 60, 100]) {
       now = t;
       frames.shift()?.(t);
     }
-    expect(seen[0]).toHaveLength('mdcs_pat_abc123'.length);
-    expect(seen.at(-1)).toBe('mdcs_pat_abc123');
+    expect(seen[0]).toHaveLength('icp_pat_abc123'.length);
+    expect(seen.at(-1)).toBe('icp_pat_abc123');
   });
 
   it('shows the value immediately for reduced motion', () => {

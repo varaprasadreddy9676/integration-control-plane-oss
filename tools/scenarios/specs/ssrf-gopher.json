@@ -1,0 +1,20 @@
+{
+  "id": "ssrf-gopher",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "probeUrl": "gopher://localhost:70/"
+  },
+  "steps": [
+    {
+      "action": "ssrf-probe",
+      "payload": {
+        "probe": "gopher"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "httpStatus": 400
+  }
+}

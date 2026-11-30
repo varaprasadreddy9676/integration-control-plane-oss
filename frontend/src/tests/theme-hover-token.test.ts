@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { getAntdTheme } from '../design-system/theme/antd-theme';
-import { medicsTheme } from '../design-system/theme/medics-theme';
+import { integrationTheme } from '../design-system/theme/integration-theme';
 import { resolveThemeToken } from '../design-system/theme/resolve-theme-token';
 
 describe('console theme hover tokens', () => {
   it.each(['light', 'dark'] as const)('derives a visible surface color from semantic tokens in %s mode', (mode) => {
-    const tokens = medicsTheme.localTokens as Record<string, string | [string, string]>;
+    const tokens = integrationTheme.localTokens as Record<string, string | [string, string]>;
     const expectedHover =
       'color-mix(in srgb, var(--color-text-primary) 4%, var(--color-background-surface))';
 

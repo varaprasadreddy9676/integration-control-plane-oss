@@ -1,0 +1,27 @@
+{
+  "id": "cross-tenant-log-read",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "tenant-probe",
+      "payload": {
+        "probe": "cross-tenant-log-read"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "httpStatus": [
+      403,
+      404
+    ]
+  }
+}

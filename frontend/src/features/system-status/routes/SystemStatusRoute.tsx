@@ -6,6 +6,7 @@ import { Tab, TabList } from '@astryxdesign/core';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader } from '../../../components/common/PageHeader';
+import { cssVar } from '../../../design-system/utils';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { Row as ItemRow, RowList } from '../../../design-system/primitives';
 import { RefreshCountdown } from '../../../components/common/RefreshCountdown';
@@ -14,6 +15,7 @@ import { PortalScopeBadge } from '../../../components/portal/PortalScopeBadge';
 import { useAuth } from '../../../app/auth-context';
 import { useTenant } from '../../../app/tenant-context';
 import { useDesignTokens } from '../../../design-system/utils';
+import { useRealtimeInterval } from '../../../hooks/useRealtimeInvalidation';
 import {
   getSystemStatus,
   type SystemStatusAdapter,
@@ -54,7 +56,7 @@ function statusTag(label: string, color: string) {
     red: 'red',
     warning: 'warning',
   };
-  return <StatusBadge label={label} variant={variants[color] || 'neutral'} showIcon={false} />;
+  return <StatusBadge label={label} variant={variants[color] || 'neutral'} />;
 }
 
 function DataAgeLabel({ timestamp }: { timestamp?: string | null }) {
@@ -561,6 +563,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   const [searchParams, setSearchParams] = useSearchParams();
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [manualRefreshPending, setManualRefreshPending] = useState(false);
+  const realtimeInterval = useRealtimeInterval(autoRefresh ? AUTO_REFRESH_INTERVAL_MS : false);
   const activeTab = (searchParams.get('tab') || 'overview') as TabKey;
   const selectedTab = TAB_KEYS.includes(activeTab) ? activeTab : 'overview';
   const [visitedTabs, setVisitedTabs] = useState(() => new Set<TabKey>([selectedTab]));
@@ -582,7 +585,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
     queryFn: () => getSystemStatus(isGlobalAdminMode ? null : effectiveOrgId),
     enabled: canViewPortalStatus && (effectiveOrgId > 0 || isGlobalAdminMode),
     staleTime: 20000,
-    refetchInterval: autoRefresh ? AUTO_REFRESH_INTERVAL_MS : false,
+    refetchInterval: realtimeInterval,
   });
 
   // The countdown lives in <RefreshCountdown>, a leaf that re-renders itself
@@ -695,6 +698,16 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                 <Statistic
                   title="Overall Health"
                   value={overallStatus.label}
+                  // Health is a status, so it carries the one colour the design
+                  // allows: green when well, amber when degraded, red when down.
+                  valueStyle={{
+                    color:
+                      overallStatus.color === 'green'
+                        ? cssVar.success.text
+                        : overallStatus.color === 'red'
+                          ? cssVar.error.text
+                          : cssVar.warning.text,
+                  }}
                   prefix={
                     overallStatus.color === 'green' ? (
                       <GatewayIcon name="CheckCircleOutlined" />

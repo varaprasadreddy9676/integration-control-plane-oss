@@ -20,6 +20,7 @@ const {
 const { getDeliveryWorkerManager } = require('./delivery-worker-manager');
 const { processRetries } = require('./retry-handler');
 const { startBase64RedactScheduler, stopBase64RedactScheduler } = require('../services/base64-redact-scheduler');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 
 // Re-export for backward compatibility
 const { startPendingDeliveriesWorker } = require('./pending-deliveries-worker');
@@ -50,6 +51,23 @@ function startDeliveryWorker() {
   // Retry processor — runs once, processes all orgs' failed deliveries
   const retryIntervalMs = config.worker?.retryIntervalMs || 60_000;
   const dbTimeout = config.worker?.dbOperationTimeoutMs || 30_000;
+  let retryRunning = false;
+
+  const runRetries = async () => {
+    if (retryRunning) return;
+    retryRunning = true;
+    try {
+      markWorkerRunStart('deliveryWorker');
+      const retryCount = await processRetries(0, dbTimeout);
+      markWorkerRunSuccess('deliveryWorker', { meta: { lastRetryBatchCount: retryCount } });
+      if (retryCount > 0) log('info', 'Processed retry attempts', { retryCount });
+    } catch (err) {
+      markWorkerRunError('deliveryWorker', err);
+      log('error', 'Retry processing failed', { error: err.message });
+    } finally {
+      retryRunning = false;
+    }
+  };
 
   setWorkerState('deliveryWorker', {
     enabled: true,
@@ -62,29 +80,25 @@ function startDeliveryWorker() {
     },
   });
 
-  const retryTimer = setInterval(async () => {
-    try {
-      markWorkerRunStart('deliveryWorker');
-      const retryCount = await processRetries(0, dbTimeout);
-      markWorkerRunSuccess('deliveryWorker', {
-        meta: {
-          lastRetryBatchCount: retryCount,
-        },
-      });
-      if (retryCount > 0) {
-        log('info', 'Processed retry attempts', { retryCount });
-      }
-    } catch (err) {
-      markWorkerRunError('deliveryWorker', err);
-      log('error', 'Retry processing failed', { error: err.message });
-    }
-  }, retryIntervalMs);
+  const retryTimer = setInterval(runRetries, retryIntervalMs);
+  const retryWakeup = createMongoChangeWakeup({
+    collection: 'execution_logs',
+    checkpointId: 'delivery-retry-worker',
+    pipeline: [{ $match: {
+      operationType: { $in: ['insert', 'update', 'replace'] },
+      'fullDocument.status': { $in: ['RETRYING', 'FAILED'] },
+      'fullDocument.shouldRetry': true,
+      'fullDocument.triggerType': { $nin: ['SCHEDULE', 'SCHEDULED'] },
+    } }],
+    onChange: runRetries,
+  });
+  retryWakeup.start();
 
   // Watchdog — marks STUCK events (stuck in PROCESSING state)
   let watchdogTimer = null;
   if (config.eventAudit?.enabled && config.eventAudit?.watchdogEnabled) {
     const watchdogIntervalMs = config.eventAudit?.watchdogIntervalMs || 300_000;
-    const stuckThresholdMs = config.eventAudit?.stuckThresholdMs || 300_000;
+    const stuckThresholdMs = config.eventAudit?.stuckThresholdMs ?? 300_000;
 
     watchdogTimer = setInterval(async () => {
       try {
@@ -136,6 +150,7 @@ function startDeliveryWorker() {
   return async () => {
     log('info', 'Stopping delivery worker...');
     clearInterval(retryTimer);
+    await retryWakeup.stop();
     if (watchdogTimer) clearInterval(watchdogTimer);
     stopBase64RedactScheduler();
     await manager.stop();

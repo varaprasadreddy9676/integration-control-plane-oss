@@ -3,14 +3,14 @@ import { resolveThemeTokens } from '@astryxdesign/core/theme/tokens';
 import type { DefinedTheme } from '@astryxdesign/core/theme';
 import { useThemeMode } from '../../app/theme-provider';
 import { accentForMode } from './accents';
-import { medicsConsoleTheme } from './medics-console';
+import { integrationConsoleTheme } from './integration-console';
 import { typography } from '../tokens/typography';
 
 type ThemeMode = 'light' | 'dark';
 
 const makeChartTheme = (
   mode: ThemeMode,
-  theme: DefinedTheme = medicsConsoleTheme,
+  theme: DefinedTheme = integrationConsoleTheme,
   accent: ReturnType<typeof accentForMode> = null,
 ) => {
   const tokens = resolveThemeTokens(theme, { mode });

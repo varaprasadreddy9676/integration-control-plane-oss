@@ -53,7 +53,7 @@ async function markLog(orgId, logId, followUp) {
   const id = mongodb.toObjectId(logId);
   if (!id) return;
   const db = await mongodb.getDbSafe();
-  await db.collection('execution_logs').updateOne({ _id: id, orgId }, { $set: { followUp } });
+  await db.collection('execution_logs').updateOne({ _id: id, orgId }, { $set: { followUp, updatedAt: new Date() } });
 }
 
 /**

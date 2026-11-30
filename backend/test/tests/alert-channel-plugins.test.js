@@ -2,6 +2,14 @@
 
 const mockAxios = jest.fn();
 jest.mock('axios', () => mockAxios);
+jest.mock('../../src/services/destination-http-client', () => ({
+  requestAxiosForOrg: (options) => {
+    if (/^http:\/\/127\.0\.0\.1:8080\//i.test(options.url)) {
+      return Promise.reject(new Error('Destination not allowed: private or reserved address'));
+    }
+    return mockAxios(options);
+  },
+}));
 jest.mock('../../src/logger', () => ({ log: jest.fn(), logError: jest.fn() }));
 const mockSendEmail = jest.fn();
 jest.mock('../../src/services/email-service', () => ({ sendEmail: (...args) => mockSendEmail(...args) }));

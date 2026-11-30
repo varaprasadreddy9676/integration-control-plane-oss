@@ -1,6 +1,6 @@
 'use strict';
 
-const { maskLogSecrets } = require('../utils/integration-secrets');
+const { redactSecrets } = require('../utils/secret-redaction');
 
 /**
  * For routers whose responses include delivery logs: every JSON response has
@@ -8,7 +8,7 @@ const { maskLogSecrets } = require('../utils/integration-secrets');
  */
 function maskLogResponses(_req, res, next) {
   const json = res.json.bind(res);
-  res.json = (body) => json(maskLogSecrets(body));
+  res.json = (body) => json(redactSecrets(body));
   next();
 }
 

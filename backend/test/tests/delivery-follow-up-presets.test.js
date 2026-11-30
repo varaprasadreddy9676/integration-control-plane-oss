@@ -64,6 +64,9 @@ describe('the Qikchat script, run for real', () => {
   const { testFollowUpScript } = (() => {
     jest.resetModules();
     jest.doMock('axios', () => ({ get: mockGet }));
+    jest.doMock('../../src/services/destination-http-client', () => ({
+      requestAxiosForOrg: (options) => mockGet(options.url, options),
+    }));
     jest.doMock('../../src/data/delivery-follow-ups', () => ({}));
     jest.doMock('../../src/processor/auth-helper', () => ({
       buildAuthHeaders: jest.fn(async () => ({ 'QIKCHAT-API-KEY': 'key', 'Content-Type': 'application/json' })),
@@ -117,8 +120,8 @@ describe('the Qikchat script, run for real', () => {
     expect(bare.errorMessage).toBe('Qikchat reported the message as failed without giving a reason');
   });
 
-  it('says it is done once the message is read or failed, and not before', async () => {
-    for (const [qikchatStatus, done] of [['processing', false], ['sent', false], ['delivered', false], ['read', true], ['failed', true]]) {
+  it('says it is done once the message arrived (delivered), was read, or failed, and not before', async () => {
+    for (const [qikchatStatus, done] of [['processing', false], ['sent', false], ['delivered', true], ['read', true], ['failed', true]]) {
       dlr({ status: qikchatStatus });
       expect((await run()).result.done).toBe(done);
     }
@@ -148,11 +151,19 @@ describe('the Qikchat script, run for real', () => {
 const mockGet = jest.fn();
 
 describe('earlier scripts', () => {
-  it('keeps the script that was first deployed, so integrations that still have it can be upgraded', () => {
+  it('keeps every script that was deployed, so integrations that still have one can be upgraded', () => {
     const preset = presets.PRESETS.find((p) => p.id === 'qikchat');
-    expect(preset.previousScripts).toHaveLength(1);
-    expect(preset.previousScripts[0]).toContain('api.qikchat.in/v1/messages?msgid=');
-    expect(preset.previousScripts[0]).not.toBe(preset.config.script);
+    expect(preset.previousScripts).toHaveLength(2);
+    for (const earlier of preset.previousScripts) {
+      expect(earlier).toContain('api.qikchat.in/v1/messages?msgid=');
+      expect(earlier).not.toBe(preset.config.script);
+    }
+    expect(new Set(preset.previousScripts).size).toBe(2);
+  });
+
+  it('the script before this one waited for a read after DELIVERED; this one stops at DELIVERED', () => {
+    const preset = presets.PRESETS.find((p) => p.id === 'qikchat');
+    expect(preset.previousScripts[1]).toContain("done: status === 'READ' || status === 'FAILED'");
+    expect(preset.config.script).toContain("done: status === 'DELIVERED' || status === 'READ' || status === 'FAILED'");
   });
 });
-

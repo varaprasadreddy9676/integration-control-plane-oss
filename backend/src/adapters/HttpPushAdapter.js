@@ -8,13 +8,20 @@
 
 const { EventSourceAdapter } = require('./EventSourceAdapter');
 const eventSourceData = require('../data/event-sources');
+const executionLogs = require('../data/execution-logs');
 const { log, logError } = require('../logger');
 const { updateHeartbeat } = require('../worker-heartbeat');
+const timers = require('timers');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 
 const DEFAULT_POLL_INTERVAL_MS = 1000;
 const DEFAULT_BATCH_SIZE = 10;
 const DEFAULT_MAX_ATTEMPTS = 5;
-const DEFAULT_STALE_AFTER_MS = 5 * 60 * 1000;
+// A two-minute claim lease bounds crash recovery while allowing normal handlers
+// time to finish. Completed deliveries are checked by eventId before replay.
+const DEFAULT_STALE_AFTER_MS = 2 * 60 * 1000;
+const DEFAULT_RECOVERY_INTERVAL_MS = 30 * 1000;
+const DEFAULT_SAFETY_POLL_INTERVAL_MS = 30 * 1000;
 const DEFAULT_RETRY_DELAY_MS = 60 * 1000;
 
 function positiveInteger(value, fallback) {
@@ -28,11 +35,17 @@ class HttpPushAdapter extends EventSourceAdapter {
     if (!config.orgId) throw new Error('HttpPushAdapter: orgId is required');
 
     this.orgId = config.orgId;
+    this.queueData = config.queueData || eventSourceData;
+    this.executionLogs = config.executionLogs || executionLogs;
     this.pollIntervalMs = positiveInteger(config.pollIntervalMs, DEFAULT_POLL_INTERVAL_MS);
     this.batchSize = positiveInteger(config.batchSize, DEFAULT_BATCH_SIZE);
     this.maxAttempts = positiveInteger(config.maxAttempts, DEFAULT_MAX_ATTEMPTS);
     this.staleAfterMs = positiveInteger(config.staleAfterMs, DEFAULT_STALE_AFTER_MS);
+    this.recoveryIntervalMs = positiveInteger(config.recoveryIntervalMs, DEFAULT_RECOVERY_INTERVAL_MS);
+    this.safetyPollIntervalMs = positiveInteger(config.safetyPollIntervalMs, DEFAULT_SAFETY_POLL_INTERVAL_MS);
+    this.claimHeartbeatMs = positiveInteger(config.claimHeartbeatMs, 30 * 1000);
     this.timer = null;
+    this.recoveryTimer = null;
     this.handler = null;
     this.stopped = true;
     this.polling = false;
@@ -47,6 +60,21 @@ class HttpPushAdapter extends EventSourceAdapter {
     this.lastErrorAt = null;
     this.lastErrorMessage = null;
     this.consecutiveErrors = 0;
+    this.streamActive = false;
+    this.wakeup = createMongoChangeWakeup({
+      collection: 'pending_events',
+      checkpointId: `http-push-${this.orgId}`,
+      pipeline: [{ $match: {
+        operationType: { $in: ['insert', 'update', 'replace'] },
+        'fullDocument.orgId': { $in: [Number(this.orgId), String(this.orgId)] },
+      } }],
+      onChange: async () => this._wakeNow(),
+      onState: (active) => {
+        this.streamActive = active;
+        if (active) this._wakeNow();
+      },
+      ...(config.getDb ? { getDb: config.getDb } : {}),
+    });
   }
 
   async start(handler) {
@@ -58,7 +86,13 @@ class HttpPushAdapter extends EventSourceAdapter {
 
     this.handler = handler;
     this.stopped = false;
-    await eventSourceData.resetStalePendingEvents(this.staleAfterMs, this.orgId);
+    await this.queueData.resetStalePendingEvents(this.staleAfterMs, this.orgId);
+    this.wakeup.start();
+    this.recoveryTimer = setInterval(() => {
+      this.queueData.resetStalePendingEvents(this.staleAfterMs, this.orgId)
+        .catch((error) => logError(error, { scope: `HttpPushAdapter[${this.orgId}].staleRecovery` }));
+    }, this.recoveryIntervalMs);
+    if (this.recoveryTimer.unref) this.recoveryTimer.unref();
     log('info', `[HttpPush:${this.orgId}] Starting`, {
       pollIntervalMs: this.pollIntervalMs,
       batchSize: this.batchSize,
@@ -70,10 +104,12 @@ class HttpPushAdapter extends EventSourceAdapter {
   async stop() {
     if (this.stopped) return;
     this.stopped = true;
+    await this.wakeup.stop();
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    if (this.recoveryTimer) { clearInterval(this.recoveryTimer); this.recoveryTimer = null; }
     if (this.currentPoll) await this.currentPoll;
     this.handler = null;
     log('info', `[HttpPush:${this.orgId}] Stopped`);
@@ -88,10 +124,19 @@ class HttpPushAdapter extends EventSourceAdapter {
         .catch((error) => logError(error, { scope: `HttpPushAdapter[${this.orgId}].poll` }))
         .finally(() => {
           this.currentPoll = null;
-          this._schedulePoll(this.pollIntervalMs);
+          this._schedulePoll(this.streamActive ? this.safetyPollIntervalMs : this.pollIntervalMs);
         });
     }, delayMs);
     if (typeof this.timer.unref === 'function') this.timer.unref();
+  }
+
+  _wakeNow() {
+    if (this.stopped) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this._schedulePoll(0);
   }
 
   async _runPoll() {
@@ -118,7 +163,7 @@ class HttpPushAdapter extends EventSourceAdapter {
 
   async _pollOnce(handler) {
     if (typeof handler !== 'function') throw new Error('HttpPushAdapter: no event handler is registered');
-    const events = await eventSourceData.claimPendingEvents(this.orgId, this.batchSize);
+    const events = await this.queueData.claimPendingEvents(this.orgId, this.batchSize);
     for (const event of events) {
       // Preserve FIFO processing within each claimed batch.
       // eslint-disable-next-line no-await-in-loop
@@ -127,11 +172,16 @@ class HttpPushAdapter extends EventSourceAdapter {
   }
 
   async _processEvent(event, handler) {
+    if (event.eventId && await this.executionLogs.hasSuccessfulExecutionForEvent(event.eventId)) {
+      await this.queueData.markPendingEventDone(event._id);
+      this.processedCount += 1;
+      return;
+    }
     let settled = false;
     const ctx = {
       ack: async () => {
         if (settled) return;
-        await eventSourceData.markPendingEventDone(event._id);
+        await this.queueData.markPendingEventDone(event._id);
         settled = true;
         this.processedCount += 1;
       },
@@ -142,6 +192,11 @@ class HttpPushAdapter extends EventSourceAdapter {
       },
     };
     const normalizedEvent = { ...event, id: event._id, orgId: event.orgId || this.orgId };
+    const claimHeartbeat = timers.setInterval(() => {
+      this.queueData.renewPendingEventClaim(event._id)
+        .catch((error) => logError(error, { scope: `HttpPushAdapter[${this.orgId}].claimHeartbeat` }));
+    }, this.claimHeartbeatMs);
+    if (claimHeartbeat.unref) claimHeartbeat.unref();
 
     try {
       await handler(normalizedEvent, ctx);
@@ -152,6 +207,8 @@ class HttpPushAdapter extends EventSourceAdapter {
       } else {
         logError(error, { scope: `HttpPushAdapter[${this.orgId}].handlerAfterSettlement` });
       }
+    } finally {
+      timers.clearInterval(claimHeartbeat);
     }
   }
 
@@ -159,7 +216,7 @@ class HttpPushAdapter extends EventSourceAdapter {
     const attempts = positiveInteger(event.attempts, 1);
     const safeMessage = String(errorMessage || 'Event processing failed').slice(0, 2000);
     if (attempts >= this.maxAttempts) {
-      await eventSourceData.markPendingEventFailed(
+      await this.queueData.markPendingEventFailed(
         event._id,
         `Event processing failed after ${attempts} attempts: ${safeMessage}`
       );
@@ -168,7 +225,7 @@ class HttpPushAdapter extends EventSourceAdapter {
     }
 
     const safeDelayMs = positiveInteger(retryDelayMs, DEFAULT_RETRY_DELAY_MS);
-    await eventSourceData.requeuePendingEvent(event._id, safeDelayMs, safeMessage);
+    await this.queueData.requeuePendingEvent(event._id, safeDelayMs, safeMessage);
     this.retriedCount += 1;
   }
 
@@ -184,8 +241,8 @@ class HttpPushAdapter extends EventSourceAdapter {
       connectionStatus: this.lastErrorMessage ? 'degraded' : 'not_applicable',
       running: !this.stopped,
       polling: this.polling,
-      mode: 'push',
-      pollIntervalMs: this.pollIntervalMs,
+      mode: this.streamActive ? 'change-stream' : 'poll',
+      pollIntervalMs: this.streamActive ? this.safetyPollIntervalMs : this.pollIntervalMs,
       batchSize: this.batchSize,
       maxAttempts: this.maxAttempts,
       pollCount: this.pollCount,

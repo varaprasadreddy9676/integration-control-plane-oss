@@ -18,6 +18,7 @@ async function processEvent(evt, pollCount = 0) {
   const orgId = data.resolveOrgIdFromEvent(evt);
 
   try {
+    await require('../stages/waiters').claimEvent(evt, orgId);
     // Note: Duplicate check is now handled by the event source adapter handler
     // This function focuses only on integration matching and delivery
 
@@ -44,7 +45,9 @@ async function processEvent(evt, pollCount = 0) {
 
     for (const integration of integrations) {
       const deliveryMode = normalizeDeliveryMode(integration.deliveryMode);
-      if (deliveryMode === 'WAIT_FOR_CONDITION') {
+      if (integration.holdPaused) {
+        heldIntegrations.push(integration);
+      } else if (deliveryMode === 'WAIT_FOR_CONDITION') {
         heldIntegrations.push(integration);
       } else if (deliveryMode === 'IMMEDIATE' || !deliveryMode) {
         immediateIntegrations.push(integration);
@@ -112,9 +115,13 @@ async function processEvent(evt, pollCount = 0) {
 
         // Execute scheduling script
         // eslint-disable-next-line no-await-in-loop
+        const organizationTimezone = typeof data.getOrganizationTimezone === 'function'
+          ? await data.getOrganizationTimezone(orgId).catch(() => null)
+          : null;
         const scheduleResult = await executeSchedulingScript(integration.schedulingConfig?.script, evt.payload, {
           eventType: evt.event_type,
           orgId,
+          timezone: integration.schedulingConfig?.timezone || integration.timezone || organizationTimezone || '+05:30',
           __KEEP_integrationConfig__: integration,
         });
 
@@ -192,6 +199,7 @@ async function processEvent(evt, pollCount = 0) {
             originalPayload: evt.payload,
             targetUrl: integration.targetUrl,
             httpMethod: integration.httpMethod || 'POST',
+            timezone: integration.schedulingConfig?.timezone || integration.timezone || organizationTimezone || '+05:30',
             subject: scheduledSubject,
             subjectExtraction: integration.subjectExtraction || null,
             lifecycleRules: integration.lifecycleRules || [],
@@ -267,10 +275,13 @@ async function processEvent(evt, pollCount = 0) {
             originalPayload: evt.payload,
             targetUrl: integration.targetUrl,
             httpMethod: integration.httpMethod || 'POST',
-            recurrenceConfig: {
-              interval: scheduleResult.interval,
-              until: scheduleResult.until || null,
-              count: scheduleResult.count || null,
+            timezone: integration.schedulingConfig?.timezone || integration.timezone || organizationTimezone || '+05:30',
+            recurringConfig: {
+              firstOccurrence: scheduleResult.firstOccurrence,
+              intervalMs: scheduleResult.intervalMs ?? scheduleResult.interval,
+              endDate: scheduleResult.endDate ?? scheduleResult.until ?? null,
+              maxOccurrences: scheduleResult.maxOccurrences ?? scheduleResult.count ?? null,
+              occurrenceNumber: 1,
             },
             subject: scheduledSubject,
             subjectExtraction: integration.subjectExtraction || null,
@@ -298,12 +309,48 @@ async function processEvent(evt, pollCount = 0) {
           stack: err.stack,
         });
         failureCount++;
-        deliveryResults.push({ integrationId: integration.id, status: 'FAILED', logId: null });
+        let logId = null;
+        if (err.message?.includes('Scheduling script execution failed')) {
+          // Keep invalid script output visible in execution logs and trace views.
+          // eslint-disable-next-line no-await-in-loop
+          logId = await data.recordLog(orgId, {
+            integrationConfigId: integration.id,
+            integrationName: integration.name,
+            eventId: evt.id || null,
+            eventType: evt.event_type,
+            status: 'FAILED',
+            errorCategory: 'INVALID_SCHEDULED_TIME',
+            responseStatus: 400,
+            responseTimeMs: 0,
+            attemptCount: 1,
+            originalPayload: evt.payload,
+            requestPayload: null,
+            errorMessage: err.message,
+            targetUrl: integration.targetUrl,
+            httpMethod: integration.httpMethod || 'POST',
+            correlationId,
+            traceId: correlationId,
+            requestHeaders: null,
+          });
+        }
+        deliveryResults.push({ integrationId: integration.id, status: 'FAILED', logId, failureReason: err.message });
       }
     }
 
     for (const integration of heldIntegrations) {
       try {
+        if (integration.holdPaused) {
+          await require('../stages/integration-hold').enqueue({ orgId, integration, event: evt });
+          const logId = await data.recordLog(orgId, {
+            integrationConfigId: integration.id, integrationName: integration.name, eventId: evt.id || null,
+            eventType: evt.event_type, status: 'HELD', responseStatus: 202, responseTimeMs: 0, attemptCount: 1,
+            originalPayload: evt.payload, requestPayload: null, errorMessage: 'Queued while integration is held',
+            targetUrl: integration.targetUrl, httpMethod: integration.httpMethod || 'POST', correlationId, traceId: correlationId,
+          });
+          heldCount += 1;
+          deliveryResults.push({ integrationId: integration.id, status: 'HELD', logId });
+          continue;
+        }
         log('info', `[POLL #${pollCount}] Holding outbound delivery until condition`, {
           correlationId,
           integrationId: integration.id,

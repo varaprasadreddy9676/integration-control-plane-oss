@@ -1,9 +1,10 @@
 const { getConnection } = require('../db');
 const mysql = require('mysql2/promise');
 const { getDb } = require('../mongodb');
-const axios = require('axios');
 const { log } = require('../logger');
 const { MongoClient } = require('mongodb');
+const { requestForOrg } = require('./destination-http-client');
+const { decrypt } = require('../utils/secret-crypto');
 
 /**
  * Data Source Executor Service
@@ -47,18 +48,16 @@ const getVariableValue = (variable, context) => {
     }
   }
 
-  // Environment variables: {{env.VAR_NAME}}
-  if (variable.startsWith('env.')) {
-    const key = variable.substring(4);
-    return process.env[key];
-  }
+  // Preserve this token as an unresolved placeholder; never consult process.env.
+  if (variable.startsWith('env.')) return undefined;
 
   return variable;
 };
 
 /**
  * Replace variables in a string
- * Supports: {{config.key}}, {{date.today()}}, {{env.VAR}}
+ * Supports: {{config.key}} and the documented date helpers. Environment
+ * variables are intentionally never exposed to tenant-authored data sources.
  */
 const replaceVariables = (str, context) => {
   if (typeof str !== 'string') return str;
@@ -70,6 +69,43 @@ const replaceVariables = (str, context) => {
 };
 
 const normalizeDataSourceType = (type) => String(type || '').trim().toUpperCase();
+
+async function readOrgSecret(key, orgId) {
+  const db = await getDb();
+  const doc = await db.collection('gateway_secrets').findOne({ key, orgId });
+  if (!doc) throw new Error(`Per-organization secret is not configured: ${key}`);
+  return decrypt(doc.encryptedValue);
+}
+
+async function resolveSecretReferences(value, orgId, secretReader = readOrgSecret) {
+  if (typeof value === 'string') {
+    const matches = value.match(/\{\{secret\.([A-Za-z0-9_.-]+)\}\}/g) || [];
+    let resolved = value;
+    for (const match of matches) {
+      const key = match.slice(9, -2);
+      if (key.split('.').some((part) => ['__proto__', 'constructor', 'prototype'].includes(part))) {
+        throw new Error('Invalid secret reference');
+      }
+      const secretValue = await secretReader(key, orgId);
+      resolved = resolved.split(match).join(String(secretValue));
+    }
+    return resolved;
+  }
+  if (Array.isArray(value)) {
+    const output = [];
+    for (const entry of value) output.push(await resolveSecretReferences(entry, orgId, secretReader));
+    return output;
+  }
+  if (value && typeof value === 'object') {
+    const output = {};
+    for (const key of Object.keys(value)) {
+      if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error('Invalid data source property');
+      output[key] = await resolveSecretReferences(value[key], orgId, secretReader);
+    }
+    return output;
+  }
+  return value;
+}
 
 function assertReadOnlySqlQuery(query, dataSourceConfig) {
   if (dataSourceConfig.allowUnsafeQuery === true) return;
@@ -276,16 +312,12 @@ const executeApiCall = async (dataSourceConfig, context) => {
     const url = replaceVariables(dataSourceConfig.url, context);
     const method = dataSourceConfig.method || 'GET';
 
-    const requestConfig = {
-      method,
-      url,
-      headers: dataSourceConfig.headers || {},
-      timeout: 30000,
-    };
+    const headers = { ...(dataSourceConfig.headers || {}) };
+    let requestBody;
 
     // Replace variables in headers
-    for (const key in requestConfig.headers) {
-      requestConfig.headers[key] = replaceVariables(requestConfig.headers[key], context);
+    for (const key in headers) {
+      headers[key] = replaceVariables(headers[key], context);
     }
 
     // Add body for POST/PUT
@@ -308,7 +340,9 @@ const executeApiCall = async (dataSourceConfig, context) => {
         return obj;
       };
 
-      requestConfig.data = replaceInObject(body);
+      const resolvedBody = replaceInObject(body);
+      headers['content-type'] = headers['content-type'] || 'application/json';
+      requestBody = JSON.stringify(resolvedBody);
     }
 
     log('info', 'Executing API call', {
@@ -317,7 +351,13 @@ const executeApiCall = async (dataSourceConfig, context) => {
       orgId: context.config.orgId,
     });
 
-    const response = await axios(requestConfig);
+    const response = await requestForOrg({ method, url, headers, body: requestBody, timeoutMs: 30000 }, context.config.orgId);
+    if (response.bodyTruncated) throw new Error('API response exceeded the 1 MiB data source limit');
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`HTTP ${response.status}: ${String(response.body || '').slice(0, 500)}`);
+    }
+    let responseData = response.body;
+    try { responseData = JSON.parse(response.body); } catch (_error) { /* preserve text response */ }
 
     log('info', 'API call executed successfully', {
       url,
@@ -325,7 +365,7 @@ const executeApiCall = async (dataSourceConfig, context) => {
       orgId: context.config.orgId,
     });
 
-    return response.data;
+    return responseData;
   } catch (error) {
     log('error', 'API call failed', {
       error: error.message,
@@ -340,6 +380,7 @@ const executeApiCall = async (dataSourceConfig, context) => {
  * Routes to appropriate handler based on data source type
  */
 const executeDataSource = async (dataSourceConfig, integrationConfig) => {
+  const scopedDataSource = await resolveSecretReferences(dataSourceConfig, integrationConfig.orgId);
   const context = {
     config: {
       orgId: integrationConfig.orgId,
@@ -348,25 +389,26 @@ const executeDataSource = async (dataSourceConfig, integrationConfig) => {
     },
   };
 
-  switch (normalizeDataSourceType(dataSourceConfig.type)) {
+  switch (normalizeDataSourceType(scopedDataSource.type)) {
     case 'SQL':
     case 'MYSQL':
-      return await executeSqlQuery(dataSourceConfig, context);
+      return await executeSqlQuery(scopedDataSource, context);
 
     case 'MONGODB':
     case 'MONGO':
-      return await executeMongoQuery(dataSourceConfig, context);
+      return await executeMongoQuery(scopedDataSource, context);
 
     case 'API':
     case 'HTTP':
-      return await executeApiCall(dataSourceConfig, context);
+      return await executeApiCall(scopedDataSource, context);
 
     default:
-      throw new Error(`Unsupported data source type: ${dataSourceConfig.type}`);
+      throw new Error(`Unsupported data source type: ${scopedDataSource.type}`);
   }
 };
 
 module.exports = {
   executeDataSource,
   replaceVariables, // Export for testing
+  resolveSecretReferences,
 };

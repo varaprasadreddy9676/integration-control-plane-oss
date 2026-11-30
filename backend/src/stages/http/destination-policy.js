@@ -34,6 +34,7 @@ const BLOCKED_V4 = [
 ];
 
 const BLOCKED_NAME = /(^|\.)(localhost|internal|local|localdomain|home\.arpa)\.?$/i;
+const BLOCKED_SERVICES = new Set(['mongodb', 'mongo', 'clickhouse', 'stage-runner', 'redis']);
 
 const v4ToNumber = (ip) => ip.split('.').reduce((acc, part) => acc * 256 + Number(part), 0);
 
@@ -78,7 +79,7 @@ function isBlockedAddress(address) {
  * Check a URL before resolving it. Resolves to { ok: true, url } or
  * { ok: false, reason }. `allowPrivate` is for development and tests only.
  */
-function checkUrl(raw, { allowPrivate = false } = {}) {
+function checkUrl(raw, { allowPrivate = false, allowHosts = [] } = {}) {
   let url;
   try {
     url = new URL(String(raw));
@@ -91,9 +92,13 @@ function checkUrl(raw, { allowPrivate = false } = {}) {
   if (url.username || url.password) {
     return { ok: false, reason: 'Do not put credentials in the URL; use the stage credential' };
   }
-  if (allowPrivate) return { ok: true, url };
-
   const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (host === '169.254.169.254') return { ok: false, reason: 'Cloud metadata destination is not allowed' };
+  const explicitlyAllowed = (allowHosts || []).some((entry) => String(entry).toLowerCase() === host.toLowerCase());
+  if (!allowPrivate && !explicitlyAllowed && (BLOCKED_SERVICES.has(host.toLowerCase()) || host.toLowerCase().endsWith('.internal'))) {
+    return { ok: false, reason: 'Destination not allowed: internal host name' };
+  }
+  if (allowPrivate || explicitlyAllowed) return { ok: true, url };
   if (net.isIP(host)) {
     if (isBlockedAddress(host)) return { ok: false, reason: 'Destination not allowed: private or reserved address' };
   } else if (BLOCKED_NAME.test(host)) {

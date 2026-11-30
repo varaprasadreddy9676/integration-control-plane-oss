@@ -16,7 +16,7 @@ const auth = require('../../src/middleware/auth');
 
 function makeReq(orgId) {
   return {
-    query: orgId === undefined ? {} : { orgId: String(orgId) },
+    query: orgId === undefined ? {} : { orgId: Array.isArray(orgId) ? orgId : String(orgId) },
     body: {},
     header: (name) => (name.toLowerCase() === 'x-api-key' ? 'system-shared-key' : undefined),
     ip: '127.0.0.1',
@@ -27,8 +27,9 @@ function makeReq(orgId) {
 async function run(orgId) {
   const req = makeReq(orgId);
   const next = jest.fn();
-  await auth(req, {}, next);
-  return { req, err: next.mock.calls[0][0] };
+  const res = { status: jest.fn(() => res), json: jest.fn() };
+  await auth(req, res, next);
+  return { req, err: next.mock.calls[0] && next.mock.calls[0][0], res };
 }
 
 describe('shared system API key org allowlist', () => {
@@ -62,5 +63,12 @@ describe('shared system API key org allowlist', () => {
     const { err } = await run(undefined);
     expect(err).toBeDefined();
     expect(err.statusCode || err.status).toBe(403);
+  });
+
+  it('rejects duplicate orgId query values with HTTP 400', async () => {
+    const { err, res } = await run(['33', '84']);
+    expect(err).toBeUndefined();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
   });
 });

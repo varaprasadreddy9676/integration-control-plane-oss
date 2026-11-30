@@ -17,7 +17,7 @@ export const IntegrationHistoryButton = ({ integrationId, label = 'History', onR
   if (!integrationId) return null;
   return (
     <>
-      <Button aria-label={label} icon={<GatewayIcon name="HistoryOutlined" />} onClick={() => setOpen(true)}>
+      <Button type="text" aria-label={label} icon={<GatewayIcon name="HistoryOutlined" />} onClick={() => setOpen(true)}>
         {label}
       </Button>
       <IntegrationHistoryDrawer

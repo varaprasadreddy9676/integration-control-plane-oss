@@ -51,7 +51,8 @@ export const RevealCredentialsButton = ({
 
   return (
     <Tooltip title="Show the stored passwords, keys and tokens (super admin only, audited)">
-      <Button icon={<GatewayIcon name="EyeOutlined" />} onClick={reveal} loading={loading}>
+      {/* A header holds one primary action; this is a quiet way into a secret. */}
+      <Button type="text" icon={<GatewayIcon name="EyeOutlined" />} onClick={reveal} loading={loading}>
         Reveal credentials
       </Button>
     </Tooltip>

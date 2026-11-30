@@ -42,7 +42,7 @@ describe('gateway secret key health', () => {
     });
 
     it('reports the MONGODB_URI fallback when no key is set', () => {
-      process.env.MONGODB_URI = 'mongodb://user:pass@host/db';
+      process.env.MONGODB_URI = 'mongodb://mongodb:27017/integration_gateway';
       const result = describeKeySource();
       expect(result.source).toBe('mongodb-uri');
       expect(result.reason).toMatch(/not set/i);
@@ -79,7 +79,7 @@ describe('gateway secret key health', () => {
     });
 
     it('warns loudly — naming the consequence — when falling back to MONGODB_URI', () => {
-      process.env.MONGODB_URI = 'mongodb://user:pass@host/db';
+      process.env.MONGODB_URI = 'mongodb://mongodb:27017/integration_gateway';
       const result = assertSecretKeyHealth();
 
       expect(result).toEqual({ source: 'mongodb-uri', healthy: false });

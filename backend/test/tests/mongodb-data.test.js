@@ -205,12 +205,19 @@ describe('MongoDB Data Layer', () => {
         requestPayload: { patientId: '123' }
       };
 
+      // Earlier tests can leave one-time findOne answers queued; recordLog now
+      // reads the redaction policy first, so start this test from a clean mock.
+      mockCollection.findOne.mockReset().mockResolvedValue(null);
+      mockCollection.insertOne.mockClear();
       mockCollection.insertOne.mockResolvedValueOnce({ insertedId: 'log123' });
 
       const result = await data.recordLog(1, logData);
 
       expect(mockCollection.insertOne).toHaveBeenCalled();
-      const insertCall = mockCollection.insertOne.mock.calls[0][0];
+      // An earlier test's integration insert can still be settling; pick the log.
+      const insertCall = mockCollection.insertOne.mock.calls
+        .map((call) => call[0])
+        .find((doc) => doc && Object.prototype.hasOwnProperty.call(doc, 'requestPayload'));
       expect(insertCall.status).toBe('SUCCESS');
       expect(insertCall.requestPayload).toEqual({ patientId: '123' }); // Native object, not stringified!
     });
@@ -305,19 +312,15 @@ describe('MongoDB Data Layer', () => {
       expect(mockCollection.find).toHaveBeenNthCalledWith(
         1,
         expect.objectContaining({
-          traceId: 'trc-shared',
+          logKey: 'int-1:trc-shared:action:0',
           orgId: 1,
-          actionName: 'Profile Upload',
-          actionIndex: 0,
         }),
       );
       expect(mockCollection.find).toHaveBeenNthCalledWith(
         2,
         expect.objectContaining({
-          traceId: 'trc-shared',
+          logKey: 'int-1:trc-shared:action:1',
           orgId: 1,
-          actionName: 'Event Upload',
-          actionIndex: 1,
         }),
       );
       expect(mockCollection.updateOne).not.toHaveBeenCalled();

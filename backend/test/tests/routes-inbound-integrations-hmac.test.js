@@ -4,6 +4,7 @@ const express = require('express');
 const request = require('supertest');
 
 const mockFindOne = jest.fn();
+const mockDedupeInsert = jest.fn().mockResolvedValue({ insertedId: 'dedupe-1' });
 const mockRecordLog = jest.fn();
 const mockAxios = jest.fn();
 
@@ -11,6 +12,7 @@ jest.mock('../../src/mongodb', () => ({
   getDbSafe: jest.fn().mockResolvedValue({
     collection: jest.fn(() => ({
       findOne: mockFindOne,
+      insertOne: mockDedupeInsert,
     })),
   }),
 }));
@@ -69,6 +71,9 @@ jest.mock('../../src/services/request-policy', () => ({
 }));
 
 jest.mock('axios', () => mockAxios);
+jest.mock('../../src/services/destination-http-client', () => ({
+  requestAxiosForOrg: (options) => mockAxios(options),
+}));
 
 const {
   generateSigningSecret,

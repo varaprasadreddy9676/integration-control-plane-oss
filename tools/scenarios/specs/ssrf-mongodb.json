@@ -1,0 +1,25 @@
+{
+  "id": "ssrf-mongodb",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {},
+    "probeUrl": "http://mongodb:27017/"
+  },
+  "steps": [
+    {
+      "action": "ssrf-probe",
+      "payload": {
+        "probe": "ssrf-mongodb"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "httpStatus": 400
+  }
+}

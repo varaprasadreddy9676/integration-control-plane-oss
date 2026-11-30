@@ -3,8 +3,6 @@ import type { ReactNode } from 'react';
 import type { IntegrationSectionItem } from './IntegrationSections';
 import { spacingToNumber } from '../../../../../design-system/utils';
 import { DeliveryModeSelector } from './DeliveryModeSelector';
-import { DeliveryLayoutSwitch } from './DeliveryLayoutSwitch';
-import type { DeliveryLayout } from '../utils/deliveryLayout';
 import { FormActionFooter } from './FormActionFooter';
 import { IntegrationSections } from './IntegrationSections';
 import { RuleStatusBar } from './RuleStatusBar';
@@ -22,8 +20,6 @@ interface IntegrationFormBodyProps {
   colors: any;
   deliveryModeChoice: 'single' | 'multi';
   onChangeDeliveryMode: (value: 'single' | 'multi') => void;
-  deliveryLayout: DeliveryLayout;
-  onChangeDeliveryLayout: (value: DeliveryLayout) => void;
   onExpandAll: () => void;
   onCollapseAll: () => void;
   activePanels: string[];
@@ -56,8 +52,6 @@ export const IntegrationFormBody = ({
   colors,
   deliveryModeChoice,
   onChangeDeliveryMode,
-  deliveryLayout,
-  onChangeDeliveryLayout,
   onExpandAll,
   onCollapseAll,
   activePanels,
@@ -100,10 +94,11 @@ export const IntegrationFormBody = ({
         />
       )}
 
-      <section className="configuration-view-tools" aria-label="Configuration layout">
-        <DeliveryLayoutSwitch value={deliveryLayout} onChange={onChangeDeliveryLayout} />
-        {(isCreate || isEditMode) && <DeliveryModeSelector value={deliveryModeChoice} onChange={onChangeDeliveryMode} />}
-      </section>
+      {(isCreate || isEditMode) && (
+        <section className="configuration-view-tools" aria-label="Configuration layout">
+          <DeliveryModeSelector value={deliveryModeChoice} onChange={onChangeDeliveryMode} />
+        </section>
+      )}
 
       <IntegrationSections
         activePanels={activePanels}

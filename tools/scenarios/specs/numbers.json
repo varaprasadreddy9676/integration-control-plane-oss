@@ -1,0 +1,33 @@
+{
+  "id": "numbers",
+  "family": "01-transformations",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "max": 1e+308,
+        "negativeZero": "-0",
+        "bigint": "900719925474099312345",
+        "notANumber": "NaN"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetReceived": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "max": 1e+308,
+      "negativeZero": "-0",
+      "bigint": "900719925474099312345",
+      "notANumber": "NaN"
+    }
+  }
+}

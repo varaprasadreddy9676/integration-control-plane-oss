@@ -35,7 +35,7 @@ describe('condition predicates', () => {
       ],
       {
         approval: {
-          approvedAt: 1987654322000,
+          approvedAt: 1774177201000,
         },
       }
     );

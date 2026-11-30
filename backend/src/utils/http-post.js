@@ -14,45 +14,23 @@
  * (when timeoutMs is given) a timeout.
  */
 
-const http = require('http');
-const https = require('https');
 const { URL } = require('url');
+const { requestForOrg } = require('../services/destination-http-client');
 
 function target({ url, hostname, path }) {
-  if (!url) return { transport: https, hostname, path };
-  const parsed = new URL(url);
-  const secure = parsed.protocol === 'https:';
-  return {
-    transport: secure ? https : http,
-    hostname: parsed.hostname,
-    port: parsed.port || (secure ? 443 : 80),
-    path: `${parsed.pathname}${parsed.search}`,
-  };
+  if (url) return new URL(url).href;
+  return `https://${hostname}${path || '/'}`;
 }
 
-function httpPost({ url, hostname, path, headers = {}, body = '', timeoutMs } = {}) {
-  return new Promise((resolve, reject) => {
-    const { transport, ...where } = target({ url, hostname, path });
-    const request = transport.request(
-      {
-        ...where,
-        method: 'POST',
-        headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
-        ...(timeoutMs ? { timeout: timeoutMs } : {}),
-      },
-      (res) => {
-        let text = '';
-        res.on('data', (chunk) => {
-          text += chunk;
-        });
-        res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers, body: text }));
-      }
-    );
-    request.on('error', reject);
-    request.on('timeout', () => request.destroy(new Error('Request timed out')));
-    request.write(body);
-    request.end();
-  });
+async function httpPost({ url, hostname, path, headers = {}, body = '', timeoutMs, orgId } = {}) {
+  const response = await requestForOrg({
+    method: 'POST',
+    url: target({ url, hostname, path }),
+    headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
+    body,
+    timeoutMs,
+  }, orgId);
+  return { status: response.status || 0, headers: response.headers, body: response.body };
 }
 
 module.exports = { httpPost };

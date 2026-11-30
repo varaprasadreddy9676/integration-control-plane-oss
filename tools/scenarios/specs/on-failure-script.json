@@ -1,0 +1,50 @@
+{
+  "id": "on-failure-script",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "status",
+      "status": 400
+    },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "on_failure",
+          "effect": "observe",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "return { status: 'NOTED' };"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "on-failure-script"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "stageHook": "on_failure",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "on-failure-script"
+    },
+    "stageOutcomes": [
+      {
+        "id": "scn-stage",
+        "outcome": "ok",
+        "hook": "on_failure"
+      }
+    ]
+  }
+}

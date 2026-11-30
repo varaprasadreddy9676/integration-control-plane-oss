@@ -8,14 +8,21 @@ const { uuidv4 } = require('../utils/runtime');
 const COLLECTION = 'credential_placeholders';
 const ALLOWED_ENVIRONMENTS = new Set(['validation', 'production']);
 const ALLOWED_STATUSES = new Set(['PENDING', 'PROVIDED', 'TESTED', 'FAILED']);
+let warnedAboutDevelopmentKey = false;
 
 function getEncryptionKey() {
-  const seed =
-    process.env.CREDENTIAL_ENCRYPTION_KEY ||
-    config.security?.credentialEncryptionKey ||
-    config.security?.jwtSecret ||
-    config.security?.apiKey ||
-    'integration-control-plane-development-key';
+  const configured = process.env.CREDENTIAL_ENCRYPTION_KEY || config.security?.credentialEncryptionKey ||
+    config.security?.jwtSecret || config.security?.apiKey;
+  if (process.env.NODE_ENV === 'production' && !configured) {
+    throw new Error('A credential encryption key is required in production');
+  }
+  if (!configured || (process.env.NODE_ENV !== 'production' && config.security?.jwtSecret === 'change_me_dev_jwt_secret')) {
+    if (!warnedAboutDevelopmentKey) {
+      warnedAboutDevelopmentKey = true;
+      console.warn('[credentials] WARNING: development fallback encryption key is active; configure CREDENTIAL_ENCRYPTION_KEY.');
+    }
+  }
+  const seed = configured || 'integration-control-plane-development-key';
   return crypto.createHash('sha256').update(String(seed)).digest();
 }
 

@@ -6,6 +6,9 @@ const templates = require('../data/templates');
 const asyncHandler = require('../utils/async-handler');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:activate', DELETE: 'integration:delete',
+});
 
 // Bulk create outbound integrations
 router.post(

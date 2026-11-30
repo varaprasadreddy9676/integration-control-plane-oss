@@ -10,6 +10,7 @@ function mapOrganizationSummary(doc) {
     code: doc.code || `ORG-${doc.orgId}`,
     region: doc.region || null,
     timezone: doc.timezone || null,
+    internalNetworkAllowlist: Array.isArray(doc.internalNetworkAllowlist) ? doc.internalNetworkAllowlist : [],
     email: doc.email || null,
     phone: doc.phone || null,
     address: doc.address || null,
@@ -36,6 +37,16 @@ async function getOrganization(orgId) {
   if (!org) return null;
   const units = await dbClient.collection('org_units').find({ orgId }).sort({ rid: 1 }).toArray();
   return { ...org, units };
+}
+
+async function getOrganizationTimezone(orgId) {
+  if (!useMongo()) {
+    return fallbackDisabledError('getOrganizationTimezone:mongo');
+  }
+
+  const dbClient = await mongodb.getDbSafe();
+  const org = await dbClient.collection('organizations').findOne({ orgId }, { projection: { timezone: 1 } });
+  return org && org.timezone ? org.timezone : null;
 }
 
 async function getNextSequenceValue(sequenceName) {
@@ -70,6 +81,7 @@ async function createOrganization(payload) {
     tags: Array.isArray(payload.tags) ? payload.tags : [],
     region: payload.region || null,
     timezone: payload.timezone || null,
+    internalNetworkAllowlist: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -276,6 +288,7 @@ module.exports = {
   mapOrganizationSummary,
   listOrganizations,
   getOrganization,
+  getOrganizationTimezone,
   getNextSequenceValue,
   createOrganization,
   updateOrganization,

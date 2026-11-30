@@ -20,8 +20,8 @@ jest.mock('../../src/config', () => ({
 }));
 
 jest.mock('../../src/middleware/auth', () => (req, _res, next) => {
-  req.user = { id: 'user-1', email: 'admin@example.com', role: 'ORG_ADMIN', orgId: 892 };
-  req.orgId = 892;
+  req.user = { id: 'user-1', email: 'admin@example.com', role: 'ORG_ADMIN', orgId: 10001 };
+  req.orgId = 10001;
   next();
 });
 

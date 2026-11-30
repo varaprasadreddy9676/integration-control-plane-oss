@@ -94,6 +94,7 @@ function buildApp() {
 
   app.use((req, _res, next) => {
     req.orgId = 1;
+    req.user = { id: 'test-org-admin', role: 'ORG_ADMIN', orgId: 1 };
     next();
   });
 

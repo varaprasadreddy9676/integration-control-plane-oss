@@ -1,0 +1,53 @@
+{
+  "id": "ordered-fanout",
+  "family": "05-multi-delivery",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "actions": [
+        {
+          "name": "target-1",
+          "targetUrl": "http://icptest-scn-target:8787/ordered-fanout/1",
+          "httpMethod": "POST",
+          "outgoingAuthType": "NONE"
+        },
+        {
+          "name": "target-2",
+          "targetUrl": "http://icptest-scn-target:8787/ordered-fanout/2",
+          "httpMethod": "POST",
+          "outgoingAuthType": "NONE"
+        },
+        {
+          "name": "target-3",
+          "targetUrl": "http://icptest-scn-target:8787/ordered-fanout/3",
+          "httpMethod": "POST",
+          "outgoingAuthType": "NONE"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "ordered-fanout"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "deliveryCount": 3,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "order": [
+      "1",
+      "2",
+      "3"
+    ],
+    "targetPayload": {
+      "probe": "ordered-fanout"
+    }
+  }
+}

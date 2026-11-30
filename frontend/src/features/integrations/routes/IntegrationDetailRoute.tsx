@@ -4,7 +4,7 @@ import { useParams, useLocation } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { App, Form, Space, Collapse } from "@/components/common/LegacyAntdControls";
 import { InlineNotice as Notice } from '../../../components/common';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import {
   createIntegration,
@@ -12,6 +12,8 @@ import {
   rotateIntegrationSecret,
   removeIntegrationSecret,
   getIntegrationCredentials,
+  getLogs,
+  getLogById,
 } from '../../../services/api';
 import type {} from '../../../mocks/types';
 import { IntegrationSigningSection } from '../components/IntegrationSigningSection';
@@ -35,6 +37,7 @@ import { useDeliveryModeSwitch } from './integrationDetail/hooks/useDeliveryMode
 import { useIntegrationTest } from './integrationDetail/hooks/useIntegrationTest';
 import { useIntegrationImportExport } from './integrationDetail/hooks/useIntegrationImportExport';
 import { IntegrationPageHeader } from './integrationDetail/components/IntegrationPageHeader';
+import { CredentialCheckButton } from './integrationDetail/components/CredentialCheckButton';
 import { PageHeader as SharedPageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { IntegrationContextRail } from '../components/IntegrationContextRail';
@@ -42,13 +45,12 @@ import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { RevealCredentialsButton } from '../../../components/common/RevealCredentialsButton';
 import { IntegrationHistoryButton } from '../../integration-history';
-import { ReviewConfirmDrawer } from './integrationDetail/components/ReviewConfirmDrawer';
 import { buildIntegrationSectionItems } from './integrationDetail/components/IntegrationSectionsContent';
 import { IntegrationFormContainer } from './integrationDetail/components/IntegrationFormContainer';
 import { useUnsavedChangesWarning } from '../../../hooks/useUnsavedChangesWarning';
 import { IntegrationFormBody } from './integrationDetail/components/IntegrationFormBody';
-import { readDeliveryLayout, saveDeliveryLayout } from './integrationDetail/utils/deliveryLayout';
 import { buildFollowUpStep } from '../../../services/stages-api';
+import { ActionsToStepsPreview } from './integrationDetail/components/ActionsToStepsPreview';
 import { applyClassicToSteps, classicFromSteps } from './integrationDetail/utils/classicSteps';
 import type { ClassicSteps } from './integrationDetail/utils/classicSteps';
 import type { DeliveryLayout } from './integrationDetail/utils/deliveryLayout';
@@ -85,18 +87,13 @@ export const IntegrationDetailRoute = () => {
   const [scriptValue, setScriptValue] = useState('');
   // For an integration that runs on steps: what the classic tabs showed when it loaded, to write back only what changes.
   const classicOnLoad = useRef<ClassicSteps | null>(null);
-  const [deliveryLayout, setDeliveryLayout] = useState<DeliveryLayout>(readDeliveryLayout);
-  const changeDeliveryLayout = (layout: DeliveryLayout) => {
-    saveDeliveryLayout(layout);
-    setDeliveryLayout(layout);
-  };
   const [responseTransformEnabled, setResponseTransformEnabled] = useState(false);
   const [responseTransformScript, setResponseTransformScript] = useState(`// Inspect the remote API's response body.
 // Call skip(reason) to signal a business-level failure.
 // Call skip(reason, { shouldRetry: true }) to also schedule a retry.
 // Return undefined (or any value) to let the delivery succeed.
 //
-// Example — Pathkind-style { statusCode: "0" } success envelope:
+// Example — Example Diagnostics-style { statusCode: "0" } success envelope:
 // if (responseBody?.statusCode !== '0') {
 //   return skip(responseBody?.message || 'Remote API returned failure', { shouldRetry: true });
 // }
@@ -150,7 +147,6 @@ export const IntegrationDetailRoute = () => {
   const [sampleInput, setSampleInput] = useState<string>('');
   const [sampleOutput, setSampleOutput] = useState<string>('Awaiting preview…');
   const [isSigningModalOpen, setIsSigningModalOpen] = useState(false);
-  const [isReviewDrawerOpen, setIsReviewDrawerOpen] = useState(false);
   const prevSingleConfigRef = useRef<{ targetUrl?: string; httpMethod?: string } | null>(null);
   const prevSingleTransformRef = useRef<{ script?: string } | null>(null);
   const [deliveryModeChoice, setDeliveryModeChoice] = useState<'single' | 'multi'>('single');
@@ -251,6 +247,21 @@ export const IntegrationDetailRoute = () => {
     eventOptions,
     selectedEventTypeData,
   } = useIntegrationQueries(id, formState.selectedEventType);
+
+  const hasConfiguredSample = Boolean(sampleInput.trim() || selectedEventTypeData?.samplePayload);
+  const { data: recentEventSample } = useQuery({
+    queryKey: ['integration-stage-sample', id],
+    queryFn: async () => {
+      if (!id) return null;
+      const recent = await getLogs({ integrationId: id, page: 1, limit: 1, groupBy: 'log' });
+      const logId = recent.data[0]?.id;
+      if (!logId) return null;
+      const log = await getLogById(logId);
+      return log?.originalPayload ?? null;
+    },
+    enabled: Boolean(id && id !== 'new' && !hasConfiguredSample),
+    staleTime: 30_000,
+  });
 
   // Compute isActive value with fallback (form value takes precedence, then DB value, then default to true)
   const isActiveValue =
@@ -820,30 +831,10 @@ const firstTime = addHours(now(), 1);
     setActivePanels([]);
   };
 
-  // Review & Confirm handlers
-  const handleOpenReview = () => {
-    setIsReviewDrawerOpen(true);
-  };
-
+  // One primary action: save the document as it stands. The header's Active
+  // switch is how a draft stays inactive; there is no separate review step.
   const handlePrimarySave = () => {
-    if (isCreate) {
-      handleOpenReview();
-      return;
-    }
     form.submit();
-  };
-
-  const handleConfirmReview = async (action: 'activate' | 'draft') => {
-    // Set the isActive field based on the action choice
-    form.setFieldsValue({ isActive: action === 'activate' });
-
-    // Submit the form
-    await form.submit();
-
-    // Close the drawer after successful submission
-    if (!isSaving) {
-      setIsReviewDrawerOpen(false);
-    }
   };
 
   const { handleDuplicate, handleExport, handleImport } = useIntegrationImportExport({
@@ -1025,6 +1016,8 @@ const firstTime = addHours(now(), 1);
                     integrationId={isCreate ? undefined : id}
                     onRestored={() => queryClient.invalidateQueries({ queryKey: ['integration', id] })}
                   />
+                  {isMultiAction && <ActionsToStepsPreview integrationId={isCreate ? undefined : id} enabled={existingIntegration?.useStepsForActions === true} isReadOnly={isPortalSession} />}
+                  <CredentialCheckButton integrationId={isCreate ? undefined : id} />
                   <RevealCredentialsButton
                     integrationId={isCreate ? undefined : id}
                     form={form}
@@ -1057,8 +1050,6 @@ const firstTime = addHours(now(), 1);
               colors={colors}
               deliveryModeChoice={deliveryModeChoice}
               onChangeDeliveryMode={handleSwitchMode}
-              deliveryLayout={deliveryLayout}
-              onChangeDeliveryLayout={changeDeliveryLayout}
               onExpandAll={handleExpandAll}
               onCollapseAll={handleCollapseAll}
               activePanels={activePanels}
@@ -1133,7 +1124,7 @@ const firstTime = addHours(now(), 1);
                 formatScriptForDisplay,
                 selectedAuthType: formState.selectedAuthType,
                 deliveryModeValue: formState.deliveryModeValue,
-                samplePayload: sampleInput,
+                samplePayload: sampleInput || JSON.stringify(selectedEventTypeData?.samplePayload ?? recentEventSample ?? {}),
                 schedulingScriptValidation,
                 isValidatingScript,
                 onValidateScript: handleValidateSchedulingScript,
@@ -1142,7 +1133,6 @@ const firstTime = addHours(now(), 1);
                 selectedEventType: formState.selectedEventType || existingIntegration?.eventType,
                 scriptValue,
                 transformationEditor,
-                deliveryLayout,
                 isReadOnly: !isCreate && !isEditMode,
                 isLoading: isDetailLoading,
                 integrationId: existingIntegration?.id,
@@ -1175,60 +1165,7 @@ const firstTime = addHours(now(), 1);
           </div>
         </IntegrationFormContainer>
 
-        {/* Review & Confirm Drawer */}
-        <ReviewConfirmDrawer
-          open={isReviewDrawerOpen}
-          onClose={() => setIsReviewDrawerOpen(false)}
-          onConfirm={handleConfirmReview}
-          isCreating={isCreate}
-          ruleName={formState.nameValue || 'Untitled Rule'}
-          eventType={formState.eventTypeValue || 'Not configured'}
-          targetUrl={formState.targetUrlValue || 'Not configured'}
-          httpMethod={formState.httpMethodValue || 'POST'}
-          scope={formState.scopeValue || 'ALL'}
-          deliveryMode={formState.deliveryModeValue || 'IMMEDIATE'}
-          retryPolicy={`${formState.retryValue ?? 3} retries, ${formState.timeoutValue ?? 30000}ms timeout`}
-          authMethod={formState.authTypeValue || 'NONE'}
-          transformationType={transformationHasContent ? 'JavaScript Transform' : 'None'}
-          readinessChecks={[
-            {
-              label: 'Rule name and event type configured',
-              isComplete: !!(formState.nameValue && formState.eventTypeValue),
-              warning: !formState.nameValue || !formState.eventTypeValue ? 'Required field missing' : undefined,
-            },
-            {
-              label: 'Target endpoint configured',
-              isComplete: !!(formState.targetUrlValue && formState.httpMethodValue),
-              warning: !formState.targetUrlValue || !formState.httpMethodValue ? 'Required field missing' : undefined,
-            },
-            {
-              label: 'Authentication configured',
-              isComplete: !!formState.authTypeValue,
-              warning: !formState.authTypeValue ? 'Authentication method not selected' : undefined,
-            },
-            {
-              label: 'Transformation configured',
-              isComplete: transformationHasContent || isMultiAction,
-              // Without a transformation the event payload is sent as-is, which is valid.
-              advisory: true,
-              warning:
-                !transformationHasContent && !isMultiAction
-                  ? 'No transformation: the event payload is sent as-is'
-                  : undefined,
-            },
-            {
-              label: 'No validation errors',
-              isComplete: multiActionValidationErrors.length === 0,
-              warning:
-                multiActionValidationErrors.length > 0
-                  ? `${multiActionValidationErrors.length} errors to fix`
-                  : undefined,
-            },
-          ]}
-          isSaving={isSaving}
-        />
-
-        {/* Integration Signing Modal - TEMPORARILY HIDDEN */}
+{/* Integration Signing Modal - TEMPORARILY HIDDEN */}
         {/*
         <Modal
           title={

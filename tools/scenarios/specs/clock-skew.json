@@ -1,0 +1,29 @@
+{
+  "id": "clock-skew",
+  "family": "11-concurrency-ordering",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "entityId": "entity-1",
+        "sequence": "clock-skew"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "eventCount": 20,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "entityId": "entity-1",
+      "sequence": "clock-skew"
+    }
+  }
+}

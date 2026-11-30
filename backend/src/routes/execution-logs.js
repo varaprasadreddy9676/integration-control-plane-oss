@@ -5,6 +5,9 @@ const { log } = require('../logger');
 const { maskLogResponses } = require('../middleware/mask-log-responses');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'execution_logs:view', POST: 'logs:delete', PUT: 'logs:delete', PATCH: 'logs:delete', DELETE: 'logs:delete',
+});
 router.use(maskLogResponses);
 
 /**
@@ -173,7 +176,10 @@ router.delete(
       });
     }
 
-    const deletedCount = await executionLogsData.deleteOldExecutionLogs(daysOld);
+    if (!req.orgId) {
+      return res.status(400).json({ success: false, error: 'orgId is required', code: 'VALIDATION_ERROR' });
+    }
+    const deletedCount = await executionLogsData.deleteOldExecutionLogs(req.orgId, daysOld);
 
     log('info', 'Manual execution logs cleanup', {
       orgId: req.orgId,

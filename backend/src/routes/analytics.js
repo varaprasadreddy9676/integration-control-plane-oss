@@ -7,6 +7,9 @@ const asyncHandler = require('../utils/async-handler');
 const dashboardRollups = require('../services/dashboard-analytics-rollups');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'analytics:view', POST: 'analytics:export', PUT: 'analytics:export', PATCH: 'analytics:export', DELETE: 'analytics:export',
+});
 
 const RESPONSE_BUCKETS = [0, 100, 500, 1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000, 600000, 1000000000];
 const RESPONSE_BUCKET_LABELS = [

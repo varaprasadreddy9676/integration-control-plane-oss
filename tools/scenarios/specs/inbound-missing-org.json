@@ -1,0 +1,26 @@
+{
+  "id": "inbound-missing-org",
+  "family": "06-inbound-integrations",
+  "config": {
+    "kind": "inbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "inboundAuthType": "NONE"
+    }
+  },
+  "steps": [
+    {
+      "action": "inbound-call",
+      "payload": {
+        "probe": "inbound-missing-org"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "publicStatus": 400
+  }
+}

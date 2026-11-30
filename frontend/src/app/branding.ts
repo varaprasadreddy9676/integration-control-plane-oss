@@ -5,7 +5,7 @@
  *   3. the generic defaults below.
  *
  * A fork sets environment values; an organisation can override them from the
- * console. Nothing here is Medics-specific — the wordmark in the rail, the
+ * console. Nothing here is Integration Gateway-specific — the wordmark in the rail, the
  * login screen, the document title and the mobile header all read from this.
  */
 export interface Branding {

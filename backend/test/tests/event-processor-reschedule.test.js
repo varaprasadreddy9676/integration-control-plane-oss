@@ -30,6 +30,8 @@ jest.mock('../../src/utils/event-utils', () => ({
   generateCorrelationId: jest.fn(() => 'corr-reschedule-1'),
 }));
 
+jest.mock('../../src/stages/waiters', () => ({ claimEvent: jest.fn().mockResolvedValue([]) }));
+
 jest.mock('../../src/processor/delivery-engine', () => ({
   deliverToIntegration: jest.fn(),
 }));
@@ -46,7 +48,7 @@ describe('event-processor reschedule scheduling', () => {
     data.listIntegrationsForProcessing.mockResolvedValue([
       {
         id: 'cfg-reminder-2',
-        name: 'Fabrikam - Reminder 2 (T-3hrs)',
+        name: 'Clinic - Reminder 2 (T-3hrs)',
         type: 'APPOINTMENT_CONFIRMATION',
         eventType: 'APPOINTMENT_CONFIRMATION',
         deliveryMode: 'DELAYED',
@@ -102,7 +104,7 @@ describe('event-processor reschedule scheduling', () => {
           },
         },
         visit: { reasonName: 'New Patient' },
-        patient: { phone: '9876543221', fullName: 'Jane Doe' },
+        patient: { phone: '7003106385', fullName: 'Zigyasa Tryoon' },
       },
     };
 
@@ -122,7 +124,7 @@ describe('event-processor reschedule scheduling', () => {
     expect(data.createScheduledIntegration).toHaveBeenCalledWith(
       expect.objectContaining({
         integrationConfigId: 'cfg-reminder-2',
-        integrationName: 'Fabrikam - Reminder 2 (T-3hrs)',
+        integrationName: 'Clinic - Reminder 2 (T-3hrs)',
         orgId: 648,
         eventType: 'APPOINTMENT_RESCHEDULED',
         originalPayload: event.payload,

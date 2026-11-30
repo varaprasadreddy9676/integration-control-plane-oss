@@ -8,6 +8,7 @@ import {
   getIntegrationRevisionDiff,
   getIntegrationRevisions,
   restoreIntegrationRevision,
+  compareIntegrationRevision,
   type IntegrationRevisionSummary,
 } from '../../services/api';
 import { cssVar } from '../../design-system/utils';
@@ -147,6 +148,12 @@ export const IntegrationHistoryDrawer = ({
     onError: (error: Error) => message.error(error.message || 'Could not restore this revision'),
   });
 
+  // Shadow versions: what would the revision have done to the same event?
+  const shadow = useMutation({
+    mutationFn: (revision: number) => compareIntegrationRevision(integrationId, revision),
+    onError: (error: Error) => message.error(error.message || 'Could not compare the revision'),
+  });
+
   const confirmRestore = (revision: number) => {
     modal.confirm({
       title: `Restore revision ${revision}?`,
@@ -280,18 +287,61 @@ export const IntegrationHistoryDrawer = ({
                   />
                 </Space>
                 {selected !== latest && (
-                  <Button
-                    type="primary"
-                    icon={<GatewayIcon name="RollbackOutlined" />}
-                    loading={restore.isPending}
-                    onClick={() => confirmRestore(selected)}
-                  >
-                    Restore revision {selected}
-                  </Button>
+                  <Space wrap>
+                    <Button
+                      icon={<GatewayIcon name="PlayCircleOutlined" />}
+                      loading={shadow.isPending}
+                      onClick={() => shadow.mutate(selected)}
+                    >
+                      Run both
+                    </Button>
+                    <Button
+                      type="primary"
+                      icon={<GatewayIcon name="RollbackOutlined" />}
+                      loading={restore.isPending}
+                      onClick={() => confirmRestore(selected)}
+                    >
+                      Restore revision {selected}
+                    </Button>
+                  </Space>
                 )}
               </div>
             )}
             {renderDetails()}
+            {shadow.data && (
+              <div className="console-stack-vertical-gap-2 console-margin-top-2" aria-live="polite">
+                <Text weight="semibold">
+                  {shadow.data.same
+                    ? 'Both versions answer the same event identically.'
+                    : `${shadow.data.differences.length} difference${shadow.data.differences.length === 1 ? '' : 's'} on the same event`}
+                </Text>
+                {!shadow.data.same && (
+                  <ul className="console-stack-vertical-gap-1">
+                    {shadow.data.differences.map((difference, index) => (
+                      <li key={`${difference.kind}-${difference.stepId || 'outcome'}-${index}`}>
+                        <Text type="supporting" color="secondary">
+                          {difference.kind === 'outcome'
+                            ? `The run ends ${difference.current} now, ${difference.candidate} in revision ${selected}.`
+                            : difference.kind === 'added'
+                              ? `Revision ${selected} adds ${difference.name}.`
+                              : difference.kind === 'removed'
+                                ? `Revision ${selected} removes ${difference.name}.`
+                                : difference.kind === 'runs'
+                                  ? `${difference.name} runs ${difference.current} time(s) now, ${difference.candidate} in revision ${selected}.`
+                                  : `${difference.name}: ${difference.current} now, ${difference.candidate} in revision ${selected}.`}
+                        </Text>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {shadow.data.current.steps.length === 0 && shadow.data.candidate.steps.length === 0 && (
+                  <Text type="supporting" color="secondary">
+                    Neither version has an inline step to compare; only before-send and after-response steps can run
+                    without a delivery.
+                  </Text>
+                )}
+              </div>
+            )}
           </section>
         </div>
       )}

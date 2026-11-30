@@ -1,12 +1,3 @@
-if (!Object.hasOwn) {
-  Object.hasOwn = (obj, prop) => {
-    if (obj === null || obj === undefined) {
-      throw new TypeError('Cannot convert undefined or null to object');
-    }
-    return Object.prototype.hasOwnProperty.call(obj, prop);
-  };
-}
-
 const express = require('express');
 const cors = require('cors');
 
@@ -22,8 +13,8 @@ const config = require('./config');
 const db = require('./db');
 const { describeMysqlHealth } = require('./utils/mysql-health');
 const { requestContextMiddleware } = require('./utils/request-context');
-const { getWorkerHealthState } = require('./utils/worker-health-state');
 const mongodb = require('./mongodb');
+const { stopLogStoreBeforeMongo } = require('./log-store/shutdown');
 const { startDeliveryWorker } = require('./processor/worker');
 const { startPendingDeliveriesWorker, stopPendingDeliveriesWorker } = require('./processor/pending-deliveries-worker');
 const { startSchedulerWorker } = require('./processor/scheduler-worker');
@@ -40,6 +31,9 @@ const { createDeliveryFailureHealthWatcher } = require('./services/delivery-fail
 const emailService = require('./services/email-service');
 const dailyReportsScheduler = require('./services/daily-reports-scheduler');
 const { startDashboardAnalyticsRollupWorker } = require('./services/dashboard-analytics-rollups');
+const recoveryJobs = require('./services/ops-recovery-jobs');
+const holdReleaseJobs = require('./stages/integration-hold-release-jobs');
+const { dependencyHealth } = require('./services/dependency-health');
 
 const authRouter = require('./routes/auth');
 const usersRouter = require('./routes/users');
@@ -79,11 +73,14 @@ const senderProfilesRouter = require('./routes/sender-profiles');
 const providersRouter = require('./routes/providers');
 const credentialsRouter = require('./routes/credentials');
 const opsRouter = require('./routes/ops');
+const { createHealthRouter } = require('./routes/health');
+const { requirePermission } = require('./middleware/permission');
 const executionLogsRouter = require('./routes/execution-logs');
 const dlqRouter = require('./routes/dlq');
 const portalProfilesRouter = require('./routes/portal-profiles');
 const connectionProfilesRouter = require('./routes/connection-profiles');
 const gatewaySecretsRouter = require('./routes/gateway-secrets');
+const { createRealtimeRouter } = require('./services/realtime');
 const healthMonitor = require('./services/health-monitor');
 const { initializeCommunicationAdapters } = require('./services/communication/bootstrap');
 const { assertSecretKeyHealth } = require('./services/gateway-secrets');
@@ -100,8 +97,11 @@ let stopFailureEmailReportScheduler = () => {};
 let stopDeliveryFailureHealthWatcher = () => {};
 let stopDlqBacklogWatcher = () => {};
 let stopDashboardAnalyticsRollupWorker = () => {};
+let stopRecoveryJobsWorker = () => {};
 let dailyCleanupTimer = null;
 let stageJobWorker = null;
+let logsStore = null;
+let stopRealtimePublisher = async () => {};
 
 let shutdownState = {
   draining: false,
@@ -114,15 +114,49 @@ function captureRawJsonBody(req, _res, buf, encoding) {
   req.rawBody = buf.length > 0 ? buf.toString(encoding || 'utf8') : '';
 }
 
-function normalizeHealthStatus(status) {
-  const normalized = String(status || '').toLowerCase();
-  if (normalized === 'ok') return 'healthy';
-  if (normalized === 'degraded') return 'warning';
-  if (normalized === 'healthy' || normalized === 'warning' || normalized === 'critical' || normalized === 'error') {
-    return normalized;
-  }
-  return 'unknown';
-}
+const healthRouter = createHealthRouter({
+  authMiddleware: auth,
+  deliveryPermission: requirePermission('system:health'),
+  async getDependencies() {
+    if (shutdownState.draining) {
+      return { status: 'draining', statusCode: 503, timestamp: new Date().toISOString(), reason: shutdownState.reason, startedAt: shutdownState.startedAt };
+    }
+    const { checkWorkers } = require('./worker-heartbeat');
+    const workers = checkWorkers();
+    const activeLogsStore = logsStore || require('./log-store').getLogsStore();
+    const [mongoConnected, queue] = await Promise.all([
+      mongodb.ping(),
+      activeLogsStore.status().catch(() => ({ lagSeconds: null, unavailable: true })),
+    ]);
+    const clickhouseEnabled = Boolean(config.logs?.clickhouse?.enabled || String(config.logs?.store || '').toLowerCase() === 'clickhouse');
+    const clickhouseAvailable = clickhouseEnabled
+      ? Boolean(activeLogsStore._client && await activeLogsStore._client.ping())
+      : true;
+    const stageRunner = require('./stages/runtime').getStageRuntime();
+    const result = dependencyHealth({
+      mongoConnected,
+      clickhouseEnabled,
+      clickhouseAvailable,
+      stageRunnerEnabled: config.stages?.disabled !== true,
+      stageRunnerReady: Boolean(stageRunner.ready),
+      workers,
+      queueLagSeconds: queue.lagSeconds,
+    });
+    const mysql = describeMysqlHealth({ configured: db.isConfigured(), available: data.isMysqlAvailable() });
+    return {
+      ...result,
+      workers,
+      workerSummary: result.checks.workers,
+      mysql: mysql.report,
+      logShipper: queue,
+      logsStore: { kind: activeLogsStore.kind },
+      metrics: { system: { ...healthMonitor.getMemoryStats(), uptime: healthMonitor.getUptimeStats() } },
+    };
+  },
+  async getDelivery(orgId) {
+    return healthMonitor.getSystemHealth(orgId);
+  },
+});
 
 
 async function closeHttpServer() {
@@ -184,14 +218,17 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
     Promise.resolve().then(() => stageJobWorker && stageJobWorker.stop()),
     Promise.resolve().then(() => stopStageRuntime()),
     Promise.resolve().then(() => stopDashboardAnalyticsRollupWorker()),
+    Promise.resolve().then(() => stopRecoveryJobsWorker()),
+    Promise.resolve().then(() => holdReleaseJobs.stop()),
     Promise.resolve().then(() => getScheduledJobWorker().stop()),
     Promise.resolve().then(() => stopFailureEmailReportScheduler()),
     Promise.resolve().then(() => stopDeliveryFailureHealthWatcher()),
     Promise.resolve().then(() => stopDlqBacklogWatcher()),
+    Promise.resolve().then(() => stopRealtimePublisher()),
     Promise.resolve().then(() => closeHttpServer()),
     Promise.resolve().then(() => db.closePool?.()),
-    Promise.resolve().then(() => mongodb.close?.()),
   ]);
+  await stopLogStoreBeforeMongo(logsStore, mongodb);
 
   await processLifecycle
     .markProcessStopped(reason, error, {
@@ -212,6 +249,7 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
 }
 
 async function bootstrap() {
+  config.validateProductionSecrets(process.env);
   const lifecycleInfo = await processLifecycle.markProcessStart({
     status: 'starting',
     pid: process.pid,
@@ -228,6 +266,11 @@ async function bootstrap() {
   }
 
   await data.initDataLayer();
+
+  logsStore = require('./log-store').initLogsStore();
+  if (logsStore.shipperEnabled && config.logs.clickhouse.shipperEnabled !== false) {
+    logsStore.startShipper().catch((error) => log('warn', 'ClickHouse log shipper failed to start', { error: error.message }));
+  }
 
   // Initialize communication adapters (email, SMS, WhatsApp, etc.)
   initializeCommunicationAdapters();
@@ -285,9 +328,10 @@ async function bootstrap() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.server?.trustProxy ?? false);
+  app.use(config.securityHeadersMiddleware);
   app.use(
     cors({
-      origin: true,
+      origin: (origin, callback) => callback(null, config.isCorsOriginAllowed(origin, config.corsAllowedOrigins) ? origin : false),
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: [
@@ -306,12 +350,14 @@ async function bootstrap() {
   app.use(requestContextMiddleware); // Lets the data layer see who is making a change
   app.use(requestLogger);
   app.use(rateLimit); // Rate limiting before auth
+  app.use(require('./middleware/search-length-cap'));
 
   // Public inbound runtime endpoint. Uses per-integration inbound auth inside the runtime handler.
   app.use(`${config.api.basePrefix}/public/integrations`, inboundRuntimePublicRouter);
 
   // Auth routes (no API key required)
   app.use(`${config.api.basePrefix}/auth`, authRouter);
+  app.use(`${config.api.basePrefix}/realtime`, createRealtimeRouter());
   app.use(`${config.api.basePrefix}/users`, usersRouter); // User management (auth required inside routes)
   // IMPORTANT: Mount more specific routes BEFORE general routes
   app.use(`${config.api.basePrefix}/admin/audit`, auth, auditRouter);
@@ -320,78 +366,11 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/mcp-server`, auth, mcpServerRouter);
   app.use(`${config.api.basePrefix}/admin`, auth, adminRouter);
 
-  // Liveness: the process is up and serving. /health reports dependencies.
+  // Liveness and dependency readiness remain separate from customer delivery outcomes.
   app.get('/', (req, res) => {
     res.json({ status: 'ok', service: 'integration-gateway' });
   });
-
-  app.get('/health', async (req, res) => {
-    try {
-      if (shutdownState.draining) {
-        return res.status(503).json({
-          status: 'draining',
-          timestamp: new Date().toISOString(),
-          reason: shutdownState.reason,
-          startedAt: shutdownState.startedAt,
-        });
-      }
-
-      const { checkWorkers } = require('./worker-heartbeat');
-
-      // Get orgId from auth middleware if present, otherwise use default
-      const orgId = req.orgId || 1;
-
-      const healthStatus = await healthMonitor.getSystemHealth(orgId);
-      const workerStatus = checkWorkers();
-      const mysql = describeMysqlHealth({ configured: db.isConfigured(), available: data.isMysqlAvailable() });
-
-      const coreWorkers = {
-        deliveryWorker: getWorkerHealthState(workerStatus.deliveryWorker),
-        schedulerWorker: getWorkerHealthState(workerStatus.schedulerWorker),
-      };
-      const workerHardFailure = Object.values(coreWorkers).some((worker) => worker.hardFailure);
-      const workerDegraded = Object.values(coreWorkers).some((worker) => worker.degraded);
-
-      // Set appropriate HTTP status based on health AND worker status
-      let statusCode = 200;
-      let overallStatus = normalizeHealthStatus(healthStatus.status);
-
-      // A configured MySQL that is down is a warning, not a critical failure (API/UI still work)
-      if (mysql.degradesHealth && overallStatus === 'healthy') {
-        overallStatus = 'warning';
-      }
-
-      if (workerHardFailure) {
-        statusCode = 503; // Service Unavailable - core worker is stopped/unavailable
-        overallStatus = 'critical';
-      } else if (workerDegraded && overallStatus === 'healthy') {
-        overallStatus = 'warning';
-      } else if (overallStatus === 'critical') {
-        statusCode = 503;
-      } else if (overallStatus === 'error') {
-        statusCode = 500;
-      }
-
-      res.status(statusCode).json({
-        ...healthStatus,
-        status: overallStatus,
-        workers: workerStatus,
-        workerSummary: {
-          coreWorkers,
-          hardFailure: workerHardFailure,
-          degraded: workerDegraded,
-        },
-        mysql: mysql.report,
-      });
-    } catch (err) {
-      logError(err, { scope: 'health endpoint' });
-      res.status(500).json({
-        status: 'error',
-        timestamp: new Date().toISOString(),
-        error: 'Health check failed',
-      });
-    }
-  });
+  app.use(healthRouter);
 
   app.use(`${config.api.basePrefix}/outbound-integrations`, auth, outboundIntegrationsRouter);
   app.use(`${config.api.basePrefix}/inbound-integrations`, auth, inboundIntegrationsRouter);
@@ -478,6 +457,9 @@ async function bootstrap() {
       .catch((markerError) => {
         log('error', 'Failed to write running process marker', { error: markerError.message });
       });
+    const publisher = require('./services/realtime-change-publisher').realtimeChangePublisher;
+    publisher.start();
+    stopRealtimePublisher = () => publisher.stop();
   });
 
   // Prove stage isolation before any stage may run; stages stay off if it fails.
@@ -499,6 +481,9 @@ async function bootstrap() {
     onDeadLetter: createDeadLetterAlerter({ raise: raiseAlert, log }),
   });
   stageJobWorker.start();
+  recoveryJobs.start();
+  holdReleaseJobs.start();
+  stopRecoveryJobsWorker = () => recoveryJobs.stop();
 
   stopDeliveryWorker = await startDeliveryWorker();
   stopSchedulerWorker = startSchedulerWorker(); // Start scheduler for delayed/recurring integrations

@@ -19,11 +19,13 @@ const DEFER_NOT_STARTED_MS = 60 * 1000;
 const DEFER_LIMITED_MS = 30 * 1000;
 const KEEP_FINISHED_MS = 30 * 24 * 3600 * 1000;
 const EXPIRY_GRACE_MS = 24 * 3600 * 1000;
+const { LIMITS } = require('./config');
 
 const addMs = (date, ms) => new Date(new Date(date).getTime() + ms);
 
 function firstRunAt(stage, startedAt) {
   if (stage.hook !== 'after_delivery') return new Date(startedAt);
+  if (stage.runner && ['send', 'wait', 'condition', 'throttle', 'dedupe', 'wait_for_event'].includes(stage.runner.type)) return new Date(startedAt);
   const schedule = stage.schedule || {};
   const offset = schedule.checkAfterSeconds ? schedule.checkAfterSeconds[0] : schedule.everySeconds;
   return addMs(startedAt, offset * 1000);
@@ -34,6 +36,7 @@ function lastRunBy(stage, startedAt) {
   const onError = stage.onError || {};
   const retries = (onError.backoffSeconds || []).reduce((sum, s) => sum + s, 0) * 1000;
   if (stage.hook !== 'after_delivery') return addMs(startedAt, retries);
+  if (stage.runner && ['send', 'wait', 'condition', 'throttle', 'dedupe', 'wait_for_event'].includes(stage.runner.type)) return addMs(startedAt, 365 * 24 * 3600 * 1000 + retries);
   const schedule = stage.schedule || {};
   const span = schedule.checkAfterSeconds
     ? schedule.checkAfterSeconds[schedule.checkAfterSeconds.length - 1]
@@ -103,6 +106,7 @@ function nextJobState({ job, stage, result, now }) {
   }
 
   if (result.outcome === 'ok') {
+    if (result.nextRunAt && new Date(result.nextRunAt) > now) return { record: true, set: { state: 'PENDING', nextRunAt: new Date(result.nextRunAt), waitUntilAt: new Date(result.nextRunAt), lease: null, ...last } };
     if (result.done) return { record: true, set: finalState('COMPLETED', now, { checksDone: (job.checksDone || 0) + 1, ...last }) };
     return { record: true, set: advance(stage, job, now, last) };
   }

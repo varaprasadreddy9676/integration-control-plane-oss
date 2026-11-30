@@ -11,6 +11,7 @@ const runners = require('../../../src/stages/runners');
 const { executeStage } = require('../../../src/stages/executor');
 const { createRuntimePool } = require('../../../src/stages/runtime/pool');
 const { REDACTED } = require('../../../src/stages/mask');
+const { listFlowTemplates, buildFlowTemplate } = require('../../../src/stages/flow-templates');
 
 jest.setTimeout(30000);
 
@@ -111,6 +112,33 @@ describe('validateStages', () => {
   it('lets the Send step bind only outputs of stages that run before sending', () => {
     const errors = errorsFor(valid, { send: { bindings: { headers: { 'X-Y': '{{ stages.classify.output.z }}' } } } });
     expect(errors.join()).toMatch(/does not run before/);
+  });
+});
+
+describe('built-in stage flow templates', () => {
+  it.each([
+    'whatsapp-sms-fallback',
+    'reminder-quiet-hours',
+    'cancel-on-appointment-change',
+  ])('builds %s as a valid steps v2 integration', (id) => {
+    const flow = buildFlowTemplate(id, {
+      whatsappUrl: 'https://api.example.test/whatsapp',
+      smsUrl: 'https://api.example.test/sms',
+      sendUrl: 'https://api.example.test/reminders',
+      eventType: 'APPOINTMENT_CHANGED',
+    });
+    const result = validateIntegrationStages(flow.integration, { runners });
+    expect(result.errors).toEqual([]);
+    expect(flow.integration.lifecycleRules || []).toEqual(expect.any(Array));
+  });
+
+  it('lists the three requested flows without exposing builders', () => {
+    expect(listFlowTemplates().map((template) => template.id)).toEqual([
+      'whatsapp-sms-fallback',
+      'reminder-quiet-hours',
+      'cancel-on-appointment-change',
+    ]);
+    expect(listFlowTemplates().every((template) => template.build === undefined)).toBe(true);
   });
 });
 

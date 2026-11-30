@@ -76,7 +76,7 @@ describe('LogDetailRoute states', () => {
     expect(breadcrumb).not.toHaveTextContent('record-1');
     expect(await screen.findByText('Delivered')).toBeInTheDocument();
     expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
-    expect(screen.getByText('202').tagName).toBe('CODE');
+    expect(screen.getAllByText('202').every((node) => node.tagName === 'CODE')).toBe(true);
   });
 
   it('uses a single description column at phone widths', async () => {

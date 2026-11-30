@@ -1,6 +1,6 @@
 'use strict';
 
-const { mapLogFromMongo } = require('../../src/data/helpers');
+const { mapLogFromMongo, mapIntegrationFromMongo } = require('../../src/data/helpers');
 
 describe('data helpers', () => {
   it('does not expose finishedAt as deliveredAt for failed logs', () => {
@@ -16,5 +16,11 @@ describe('data helpers', () => {
 
     expect(mapped.deliveredAt).toBeUndefined();
     expect(mapped.finishedAt).toBe('2026-03-11T10:01:00.000Z');
+  });
+
+  it('preserves backend-only integration version and hold controls in the runtime mapping', () => {
+    const mapped = mapIntegrationFromMongo({ _id: { toString: () => 'integration-1' }, orgId: 1, name: 'I', isActive: true, versionMode: 'latest', holdPaused: true });
+    expect(mapped).toMatchObject({ versionMode: 'latest', holdPaused: true });
+    expect(mapIntegrationFromMongo({ _id: { toString: () => 'integration-2' }, orgId: 1, name: 'Old', isActive: true })).toMatchObject({ versionMode: null, holdPaused: false });
   });
 });

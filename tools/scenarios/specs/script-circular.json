@@ -1,0 +1,48 @@
+{
+  "id": "script-circular",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "before_send",
+          "effect": "gate",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "const x={}; x.self=x; return x;"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "script-circular"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "stageHook": "before_send",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": null,
+    "targetReceived": false,
+    "stageOutcomes": [
+      {
+        "id": "scn-stage",
+        "outcome": "error",
+        "hook": "before_send"
+      }
+    ]
+  }
+}

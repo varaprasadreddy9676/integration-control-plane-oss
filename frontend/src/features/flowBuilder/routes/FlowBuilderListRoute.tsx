@@ -248,8 +248,10 @@ export const FlowBuilderListRoute: React.FC = () => {
 
         return (
           <Space size="small">
-            <Button type="primary" size="small" icon={<GatewayIcon name="EditOutlined" />} onClick={() => handleEdit(record)}>
-              Edit Flow
+            {/* One primary action per view (Create, in the header): a row action is
+                a quiet way in, repeated on every line. */}
+            <Button type="text" size="small" icon={<GatewayIcon name="EditOutlined" />} onClick={() => handleEdit(record)}>
+              Edit
             </Button>
             <Dropdown menu={{ items: menuItems }} trigger={['click']}>
               <Button size="small" icon={<GatewayIcon name="EllipsisOutlined" />} />
@@ -313,8 +315,8 @@ export const FlowBuilderListRoute: React.FC = () => {
           value={searchText}
           onChange={setSearchText}
           label="Search integrations"
-          placeholder="Search name, event type, or target URL"
-          width={360}
+          placeholder="Search name, event or target"
+          width={420}
         />
         <Segmented
           aria-label="Filter integrations by mode"

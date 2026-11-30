@@ -48,6 +48,7 @@ interface StageTestPanelProps {
   integrationId?: string;
   /** The kind of delivery the stage belongs to (http, email, sms, hl7...). */
   protocol?: string;
+  eventSample?: unknown;
 }
 
 /**
@@ -55,9 +56,11 @@ interface StageTestPanelProps {
  * runs. HTTP is answered by stand-ins unless "live" is switched on; a test
  * schedules nothing, changes no delivery, and is not kept.
  */
-export const StageTestPanel = ({ stage, integrationId, protocol = 'http' }: StageTestPanelProps) => {
+export const StageTestPanel = ({ stage, integrationId, protocol = 'http', eventSample }: StageTestPanelProps) => {
   const [source, setSource] = useState<'sample' | 'delivery'>('sample');
-  const [eventText, setEventText] = useState('{\n  "patientId": "P-1001"\n}');
+  const [eventText, setEventText] = useState(() =>
+    JSON.stringify(eventSample ?? { patientId: 'P-1001' }, null, 2)
+  );
   const [bodyText, setBodyText] = useState('{\n  "data": [{ "id": "message-id" }]\n}');
   const [code, setCode] = useState(protocol === 'http' ? '200' : 'SENT');
   const [deliveryId, setDeliveryId] = useState('');
@@ -193,8 +196,16 @@ export const StageTestPanel = ({ stage, integrationId, protocol = 'http' }: Stag
         </div>
       )}
 
+      {stage.runner.type === 'send' && (
+        <Notice
+          type="info"
+          message="Send steps do not call the target in a test by default"
+          description="Turn on “Call the real APIs” to confirm a live test. The gateway may require the stages:test_live permission."
+        />
+      )}
+
       <Button type="primary" icon={<GatewayIcon name="PlayCircleOutlined" />} loading={run.isPending} onClick={start}>
-        Run the stage
+        Test this step
       </Button>
 
       {problem && <Notice type="error" message={problem} role="alert" />}

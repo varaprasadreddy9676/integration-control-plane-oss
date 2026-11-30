@@ -1,0 +1,27 @@
+{
+  "id": "redirect-loop",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "redirect-loop"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "redirect-loop"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "targetBehavior": "redirect-loop",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "redirect-loop"
+    }
+  }
+}

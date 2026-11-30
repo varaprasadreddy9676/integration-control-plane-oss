@@ -1,0 +1,33 @@
+{
+  "id": "stage-limit-before-send-rejected",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "integration": {
+      "stages": [
+        { "id": "scn-stage-01", "name": "stage 1", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-02", "name": "stage 2", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-03", "name": "stage 3", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-04", "name": "stage 4", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-05", "name": "stage 5", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-06", "name": "stage 6", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-07", "name": "stage 7", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-08", "name": "stage 8", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-09", "name": "stage 9", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-10", "name": "stage 10", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } },
+        { "id": "scn-stage-11", "name": "stage 11", "hook": "before_send", "effect": "gate", "runner": { "type": "script", "config": { "code": "return { status: 'OK' };" } } }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "stage-validation-probe",
+      "payload": { "probe": "stage-limit-before-send-rejected" }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "errorIncludes": "Up to 10 stages at before_send",
+    "summary": "Exceeding 10 stages at before_send is rejected clearly by stage validation."
+  }
+}

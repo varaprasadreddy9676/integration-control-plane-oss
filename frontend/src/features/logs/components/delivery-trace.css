@@ -1,0 +1,277 @@
+/* Delivery trace: attempts → steps → calls/logs. Hairline structure, status colour
+   only on the status dot, mono for anything you would copy. */
+
+.dt-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--console-type-caption);
+  color: var(--color-text-secondary);
+}
+
+.dt-scheduling {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--console-type-caption);
+  color: var(--color-text-secondary);
+}
+
+.dt-attempts {
+  display: flex;
+  flex-direction: column;
+}
+
+.dt-attempt {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dt-attempt:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.dt-attempt__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--console-type-body);
+  color: var(--color-text-primary);
+}
+
+.dt-attempt__status {
+  font-family: var(--font-mono);
+  font-size: var(--console-type-caption);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary);
+}
+
+.dt-attempt__steps {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.dt-step {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dt-step:last-child {
+  border-bottom: 0;
+}
+
+.dt-step__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--console-type-body);
+  text-align: left;
+}
+
+.dt-step__head:hover .dt-step__name {
+  text-decoration: underline;
+}
+
+.dt-step__name {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.dt-step__status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.dt-status-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.dt-status-icon--success {
+  color: var(--color-success);
+}
+
+.dt-status-icon--error {
+  color: var(--color-error);
+}
+
+.dt-status-icon--warning {
+  color: var(--color-warning);
+}
+
+.dt-status-icon--neutral {
+  color: var(--color-text-muted);
+}
+
+.dt-step__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-3) var(--space-4);
+}
+
+.dt-call {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.dt-call__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--console-type-caption);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dt-call__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-caret {
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
+.dt-call__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.dt-call__curl-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.dt-label {
+  font-size: var(--console-type-caption);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.dt-code {
+  margin: 0;
+  padding: var(--space-2);
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-background-muted);
+  font-family: var(--font-mono);
+  font-size: var(--console-type-caption);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+.dt-call__curl .dt-code {
+  border-color: var(--color-border);
+}
+
+.dt-mono {
+  font-family: var(--font-mono);
+  font-size: var(--console-type-caption);
+}
+
+.dt-muted {
+  font-size: var(--console-type-caption);
+  color: var(--color-text-secondary);
+}
+
+.dt-note {
+  margin: 0;
+  font-size: var(--console-type-caption);
+  color: var(--color-text-secondary);
+}
+
+.dt-error {
+  margin: 0;
+  font-size: var(--console-type-caption);
+  color: var(--color-error-text);
+}
+
+.dt-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+  font-size: var(--console-type-caption);
+  color: var(--color-text-secondary);
+}
+
+.dt-logs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--console-type-caption);
+  color: var(--color-text-primary);
+}
+
+.dt-logs li[data-level='warn'] {
+  color: var(--color-warning-text);
+}
+
+.dt-logs li[data-level='error'] {
+  color: var(--color-error-text);
+}
+
+.dt-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.dt-dot--success {
+  background: var(--color-success);
+}
+
+.dt-dot--error {
+  background: var(--color-error);
+}
+
+.dt-dot--warning {
+  background: var(--color-warning);
+}
+
+.dt-dot--neutral {
+  background: var(--color-text-muted);
+}

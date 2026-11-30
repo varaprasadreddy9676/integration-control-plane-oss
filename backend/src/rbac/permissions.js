@@ -27,6 +27,7 @@ const PERMISSIONS = {
   'integration:configure_auth': 'Configure authentication',
   'integration:configure_rate_limit': 'Configure rate limits',
   'integration:version_history': 'Access version history',
+  'integrations:write': 'Hold or resume an outbound integration',
 
   // Pipeline stages
   'stages:edit': 'Edit pipeline stages and the Send step bindings',
@@ -159,6 +160,7 @@ const ROLES = {
       'integration:configure_auth',
       'integration:configure_rate_limit',
       'integration:version_history',
+      'integrations:write',
 
       // Pipeline stages
       'stages:edit',
@@ -257,6 +259,7 @@ const ROLES = {
       'integration:activate',
       'integration:test',
       'integration:version_history',
+      'integrations:write',
 
       // Pipeline stages
       'stages:edit',

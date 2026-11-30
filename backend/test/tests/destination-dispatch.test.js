@@ -16,6 +16,9 @@
 
 const mockAxios = jest.fn();
 jest.mock('axios', () => (...args) => mockAxios(...args));
+jest.mock('../../src/services/destination-http-client', () => ({
+  requestAxiosForOrg: (options) => mockAxios(options),
+}));
 
 const mockQueuePush = jest.fn();
 jest.mock('../../src/data/queue', () => ({ push: (...args) => mockQueuePush(...args) }));

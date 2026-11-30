@@ -191,7 +191,7 @@ async function runScript(message) {
     addExtras(sandbox, Array.isArray(message.extras) ? message.extras : []);
     const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
     const script = new vm.Script(`(async () => { 'use strict';\n${message.code}\n})()`, { filename: 'stage.js' });
-    const raw = await script.runInContext(context, { timeout: message.timeoutMs || 5000 });
+    const raw = await script.runInContext(context, { timeout: message.timeoutMs ?? 5000 });
 
     if (raw && raw.__stageSkip === true) {
       let details = null;

@@ -24,6 +24,7 @@ import { PageTemplate } from '../../../components/common/PageTemplate';
 import { FilterBar } from '../../../components/common/FilterBar';
 import { Metric, MetricStrip } from '../../../design-system/primitives';
 import { SearchInput } from '../../../components/common/ListControls';
+import { listEmptyState } from '../../../components/common/listEmptyState';
 import { ModernTable } from '../../../components/common/ModernTable';
 import {
   exportAlertCenterLogsToCsv,
@@ -43,6 +44,8 @@ import { usePaginatedTable } from '../../../hooks/usePaginatedTable';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
+import { getAuthUser } from '../../../utils/auth-storage';
+import { canReadUiConfig } from '../../../utils/permissions';
 
 const alertStatusCopy: Record<string, { label: string; status: string }> = {
   SENT: { label: 'Delivered', status: 'SUCCESS' },
@@ -174,9 +177,11 @@ export const AlertCenterRoute = () => {
     queryFn: getAlertCenterStatus,
     staleTime: 60 * 1000,
   });
+  const allowUiConfig = canReadUiConfig(getAuthUser());
   const { data: uiConfig } = useQuery({
     queryKey: ['uiConfig'],
     queryFn: getUIConfig,
+    enabled: allowUiConfig,
     staleTime: 5 * 60 * 1000,
   });
   const { data: tenantInfo } = useQuery({
@@ -544,6 +549,14 @@ export const AlertCenterRoute = () => {
             pagination={getPaginationConfig(logs.length)}
             scroll={{ x: 900 }}
             size="small"
+            emptyState={listEmptyState({
+              entity: 'alert',
+              plural: 'alerts',
+              // The toolbar already carries Clear Filters; the empty state only
+              // explains, so the screen does not offer the same action twice.
+              hasFilters: Boolean(statusFilter || channelFilter || typeFilter || dateRange),
+              hint: 'Alerts appear here when a failure notification is sent.',
+            })}
           />
         </Card>
       </div>

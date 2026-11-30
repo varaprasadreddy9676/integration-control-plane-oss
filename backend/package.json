@@ -19,8 +19,8 @@
     "check:fix": "biome lint --write ./src",
     "seed:schemas": "node src/data/seed-event-schemas.js && node src/data/mark-inactive-events.js",
     "db:ensure-indexes": "node src/scripts/ensure-mongodb-indexes.js",
+    "seed:clevertap-template": "node src/data/seed-clevertap-template.js",
     "seed:ui-config": "node src/data/seed-ui-config.js",
-    "backfill:dashboard-analytics-rollups": "node src/scripts/backfill-dashboard-analytics-rollups.js",
     "test": "cd test && npm install && npm test",
     "test:ci": "cd test && npm install --prefer-offline && npm run test:ci",
     "test:install": "cd test && npm install",
@@ -30,7 +30,6 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "abort-controller": "^3.0.0",
     "archiver": "^5.3.2",
     "axios": "^1.20.0",
     "bcryptjs": "3.0.3",
@@ -42,13 +41,11 @@
     "kafkajs": "^2.2.4",
     "mongodb": "7.7.0",
     "morgan": "^1.12.1",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "mysql2": "^3.24.4",
-    "node-cron": "^3.0.3",
-    "node-fetch": "^2.7.0",
+    "node-cron": "^4.6.0",
     "nodemailer": "^10.1.6",
-    "puppeteer": "^25.1.0",
-    "uuid": "^13.0.0",
+    "puppeteer": "^25.19.0",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0"
   },
@@ -66,9 +63,6 @@
   "overrides": {
     "exceljs": {
       "uuid": "^11.1.1"
-    },
-    "node-cron": {
-      "uuid": "^9.0.1"
     }
   }
 }

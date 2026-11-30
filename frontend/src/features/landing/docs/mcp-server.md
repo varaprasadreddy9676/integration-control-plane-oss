@@ -1,6 +1,6 @@
 # MCP Server — AI-Operated Gateway
 
-The gateway ships with an MCP (Model Context Protocol) server that lets AI agents — Claude Code, Codex, Cursor, or any MCP client — operate the platform conversationally. Ask *"why is org 892 failing deliveries?"* and the agent diagnoses the org, checks circuit breakers, and pulls failing traces. Ask it to create an integration and it builds, tests, and audits one.
+The gateway ships with an MCP (Model Context Protocol) server that lets AI agents — Claude Code, Codex, Cursor, or any MCP client — operate the platform conversationally. Ask *"why is org 10001 failing deliveries?"* and the agent diagnoses the org, checks circuit breakers, and pulls failing traces. Ask it to create an integration and it builds, tests, and audits one.
 
 ---
 
@@ -37,7 +37,7 @@ When you create an API key, the creation dialog shows a ready-to-paste config wi
       "env": {
         "ICP_ENV": "production",
         "ICP_API_BASE_URL": "https://<gateway-host>/integration-gateway-server/api/v1",
-        "ICP_API_KEY": "mdcs_pat_..."
+        "ICP_API_KEY": "icp_pat_..."
       }
     }
   }

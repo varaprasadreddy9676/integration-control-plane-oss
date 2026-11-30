@@ -1,0 +1,27 @@
+{
+  "id": "reset-mid-body",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "reset-mid-body"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "reset-mid-body"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "targetBehavior": "reset-mid-body",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "reset-mid-body"
+    }
+  }
+}

@@ -4,6 +4,9 @@ const data = require('../data');
 const { log, logError } = require('../logger');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'system:config', POST: 'system:edit_config', PUT: 'system:edit_config', PATCH: 'system:edit_config', DELETE: 'system:edit_config',
+});
 
 // UI Configuration endpoint
 // Returns all dynamic configuration values for the frontend
@@ -166,7 +169,7 @@ router.delete('/ui/entity', async (req, res) => {
 
 // Worker checkpoint/offset endpoints
 // Returns different data based on event source type (MySQL vs Kafka)
-router.get('/checkpoint', async (_req, res) => {
+router.get('/checkpoint', require('../middleware/permission').requireSuperAdmin, async (_req, res) => {
   try {
     const config = require('../config');
     const sourceType = config.eventSource?.type;
@@ -265,7 +268,7 @@ router.get('/checkpoint', async (_req, res) => {
   }
 });
 
-router.patch('/checkpoint', async (req, res) => {
+router.patch('/checkpoint', require('../middleware/permission').requireSuperAdmin, async (req, res) => {
   try {
     const config = require('../config');
     const sourceType = config.eventSource?.type;

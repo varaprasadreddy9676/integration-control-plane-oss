@@ -28,6 +28,10 @@ jest.mock('../../src/logger', () => ({
 const buildApp = () => {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = { id: 'root', role: 'SUPER_ADMIN' };
+    next();
+  });
   const router = require('../../src/routes/system-logs');
   app.use('/api/v1/system-logs', router);
   return app;

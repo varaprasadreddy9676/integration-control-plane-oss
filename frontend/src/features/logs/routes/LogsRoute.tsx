@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
+import { useRealtimeInterval } from '../../../hooks/useRealtimeInvalidation';
 import {
   App,
   Card,
@@ -18,6 +19,7 @@ import {
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { logsCountLabel } from '../utils/countLabel';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { RetainedTabs, type RetainedTabItem } from '../../../components/common/RetainedTabs';
 import { ModernTable } from '../../../components/common/ModernTable';
@@ -75,6 +77,7 @@ import { ReplayPayloadModal } from '../components/ReplayPayloadModal';
 import dayjs, { type Dayjs } from 'dayjs';
 import { Button } from '../../../components/common/LegacyButton';
 import { Text } from '@astryxdesign/core/Text';
+import { BulkRecoveryPanel } from '../components/BulkRecoveryPanel';
 
 const { RangePicker } = DatePicker;
 
@@ -317,7 +320,8 @@ const TraceWaterfall = ({ spans }: { spans: ExecutionSpan[] }) => {
 
 export const LogsRoute = () => {
   const { spacing, token } = useDesignTokens();
-  const { isSuperAdmin } = usePermissions();
+  const { retryDLQ, isSuperAdmin } = usePermissions();
+  const { orgId } = useTenant();
   // cURL previews mask credentials by default — they get pasted into tickets.
   // Admins can reveal them to get a command that actually runs; deliberately
   // per-visit state, so it never persists into someone's next session.
@@ -362,7 +366,6 @@ export const LogsRoute = () => {
   };
   const colors = cssVar.legacy;
   const { user } = useAuth();
-  const { orgId } = useTenant();
   const isPortalSession = !!(user as any)?.isPortalSession;
   const { message: msgApi, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
@@ -575,14 +578,17 @@ export const LogsRoute = () => {
     syncWithUrl: true, // Enable URL params for bookmarkable pages
   });
 
+  const canReadUi = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || Boolean((user as any)?.permissions?.includes?.('system:config'));
   const { data: uiConfig } = useQuery({
-    queryKey: ['uiConfig'],
+    queryKey: ['uiConfig', user?.role ?? null],
     queryFn: getUIConfig,
+    enabled: canReadUi && !isPortalSession,
     staleTime: 5 * 60 * 1000,
   });
   const { data: uiOverride } = useQuery({
-    queryKey: ['uiConfigOverride'],
+    queryKey: ['uiConfigOverride', user?.role ?? null],
     queryFn: getUIConfigOverride,
+    enabled: canReadUi && !isPortalSession,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -593,6 +599,7 @@ export const LogsRoute = () => {
   // filter row and discards a half-picked range, so hold refreshes until the
   // picker closes.
   const refreshInterval = refreshSeconds > 0 && !datePickerOpen ? refreshSeconds * 1000 : false;
+  const realtimeInterval = useRealtimeInterval(refreshInterval);
   const logsQueryStaleTime = refreshInterval || 30_000;
 
   const resolvedDirection =
@@ -657,7 +664,7 @@ export const LogsRoute = () => {
         limit: pageSize,
         groupBy: 'message',
       }),
-    refetchInterval: refreshInterval,
+    refetchInterval: realtimeInterval,
     staleTime: logsQueryStaleTime,
   });
 
@@ -696,7 +703,7 @@ export const LogsRoute = () => {
         dateRange: resolvedDateRange,
         groupBy: 'message',
       }),
-    refetchInterval: refreshInterval,
+    refetchInterval: realtimeInterval,
     staleTime: logsQueryStaleTime,
   });
 
@@ -709,7 +716,7 @@ export const LogsRoute = () => {
         integrationId: integrationFilter,
         dateRange: resolvedDateRange,
       }),
-    refetchInterval: refreshInterval,
+    refetchInterval: realtimeInterval,
     staleTime: logsQueryStaleTime,
   });
 
@@ -2078,9 +2085,12 @@ export const LogsRoute = () => {
       title="Delivery logs"
       description={
         <>
-          {pagination?.total && pagination.total > filtered.length
-            ? `Showing ${filtered.length} of ${pagination.total}`
-            : `${filtered.length} record${filtered.length === 1 ? '' : 's'}`}
+          {logsCountLabel({
+            filteredCount: filtered.length,
+            paginationTotal: pagination?.total,
+            statusFilter,
+            allStatusesTotal: stats?.total,
+          })}
           {logsUpdatedAt > 0 && ` · Updated ${formatDateTimeWithSeconds(new Date(logsUpdatedAt).toISOString())}`}
         </>
       }
@@ -2212,6 +2222,7 @@ export const LogsRoute = () => {
                     Force retry
                   </Button>
                 )}
+                {!isPortalSession && <BulkRecoveryPanel orgId={orgId} logIds={selectedRowKeys.map(String)} isReadOnly={!retryDLQ()} />}
                 <Dropdown
                   trigger={['click']}
                   disabled={exportLoading}

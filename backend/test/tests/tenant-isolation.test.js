@@ -25,8 +25,9 @@ async function call({ claims, query = {} }) {
     connection: {},
   };
   const next = jest.fn();
-  await auth(req, {}, next);
-  return { req, err: next.mock.calls[0][0] };
+  const response = { statusCode: null, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  await auth(req, response, next);
+  return { req, err: next.mock.calls[0] && next.mock.calls[0][0], response };
 }
 
 describe('org-bound callers cannot name another org', () => {
@@ -36,8 +37,10 @@ describe('org-bound callers cannot name another org', () => {
   });
 
   it('rejects when any of several ?orgId= values is foreign', async () => {
-    const { err } = await call({ claims: { role: 'ORG_USER', orgId: 84 }, query: { orgId: ['84', '33'] } });
-    expect(err && (err.statusCode || err.status)).toBe(403);
+    const { err, response } = await call({ claims: { role: 'ORG_USER', orgId: 84 }, query: { orgId: ['84', '33'] } });
+    expect(err).toBeUndefined();
+    expect(response.statusCode).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
   });
 
   it('allows their own org', async () => {

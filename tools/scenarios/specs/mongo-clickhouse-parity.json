@@ -1,0 +1,27 @@
+{
+  "id": "mongo-clickhouse-parity",
+  "family": "10-logging-and-clickhouse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "mongo-clickhouse-parity"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "parity": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "mongo-clickhouse-parity"
+    }
+  }
+}

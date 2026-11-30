@@ -208,7 +208,7 @@ async function touchApiKey(rawKey) {
 }
 
 async function addApiKey(orgId, description) {
-  const keyValue = `mdcs_${uuidv4().replace(/-/g, '').slice(0, 16)}`;
+  const keyValue = `icp_${uuidv4().replace(/-/g, '').slice(0, 16)}`;
   const newKey = {
     id: `ak_${uuidv4()}`,
     orgId,
@@ -294,7 +294,7 @@ async function markEventComplete(eventId, status, message) {
 
 function getFailedLogsForRetry(batchSize = 5) {
   return state.deliveryLogs
-    .filter((log) => ['FAILED', 'RETRYING'].includes(log.status) && log.attemptCount < (log.retryCount || 3))
+    .filter((log) => ['FAILED', 'RETRYING'].includes(log.status) && log.attemptCount < (log.retryCount ?? 3))
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
     .slice(0, batchSize)
     .map((log) => ({

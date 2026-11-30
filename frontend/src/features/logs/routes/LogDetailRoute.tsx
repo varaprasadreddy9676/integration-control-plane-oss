@@ -5,25 +5,30 @@ import {
   Descriptions,
   Space,
   Collapse,
+  Modal,
   message,
   Timeline,
   Divider,
 } from '@/components/common/LegacyAntdControls';
+import { Banner } from '@astryxdesign/core/Banner';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { getLogById, retryLog, getApiBaseUrl } from '../../../services/api';
+import { getDeliveryStages } from '../../../services/stages-api';
+import { DeliveryTrace } from '../components/DeliveryTrace';
 import { formatDateTime } from '../../../utils/format';
-import { resolveGatewayUrl } from '../../../utils/curl';
+import { resolveGatewayUrl, isCredentialField } from '../../../utils/curl';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useDesignTokens, spacingToNumber, withAlpha, cssVar } from '../../../design-system/utils';
-import { isCredentialField } from '../../../utils/curl';
+import { getAuthUser } from '../../../utils/auth-storage';
 import { DeliveryAttempt } from '../../../mocks/types';
 import { useTenant } from '../../../app/tenant-context';
 import { RequestPolicySummary } from '../../integrations/components/detail/shared/RequestPolicySummary';
 import { Hl7LogPanel, isHl7LogLike } from '../components/Hl7LogPanel';
+import { ReplayPayloadModal } from '../components/ReplayPayloadModal';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -31,37 +36,119 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 const { Panel } = Collapse;
 const { Text, Title } = Typography;
 
+const LOG_DETAIL_PANELS_KEY = 'icp.logDetail.openPanels';
+const LOG_DETAIL_ATTEMPT_PANELS_KEY = 'icp.logDetail.attemptPanels';
+const DEFAULT_OPEN_PANELS = ['request', 'response', 'retry-timeline'];
+const DEFAULT_FIRST_ATTEMPT_PANELS = ['request', 'response'];
+
+const readStoredPanels = (storageKey: string, fallback: string[]): string[] => {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const writeStoredPanels = (storageKey: string, keys: string[]) => {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(keys));
+  } catch {
+    // Ignore storage errors.
+  }
+};
+
 export const LogDetailRoute = () => {
   const { spacing, token } = useDesignTokens();
   const colors = cssVar.legacy;
   const { id } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { orgId } = useTenant();
+  const isPortalSession = Boolean((getAuthUser() as { isPortalSession?: boolean } | null)?.isPortalSession);
+  const [replayConfirmOpen, setReplayConfirmOpen] = useState(false);
+  const [replayPayloadOpen, setReplayPayloadOpen] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  const [openPanels, setOpenPanels] = useState<string[]>(() =>
+    readStoredPanels(LOG_DETAIL_PANELS_KEY, DEFAULT_OPEN_PANELS)
+  );
+  const [firstAttemptPanels, setFirstAttemptPanels] = useState<string[]>(() =>
+    readStoredPanels(LOG_DETAIL_ATTEMPT_PANELS_KEY, DEFAULT_FIRST_ATTEMPT_PANELS)
+  );
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['log', id],
     queryFn: () => (id ? getLogById(id) : Promise.resolve(undefined)),
     enabled: Boolean(id),
   });
+  const { data: stageDetails } = useQuery({
+    queryKey: ['delivery-stages', id],
+    queryFn: () => (id ? getDeliveryStages(id) : Promise.resolve({ states: [], runs: [] })),
+    enabled: Boolean(id),
+    retry: false,
+  });
+
+  const handlePanelsChange = (keys: string | string[]) => {
+    const next = Array.isArray(keys) ? keys.map(String) : [String(keys)];
+    setOpenPanels(next);
+    writeStoredPanels(LOG_DETAIL_PANELS_KEY, next);
+  };
+
+  const handleFirstAttemptPanelsChange = (keys: string | string[]) => {
+    const next = Array.isArray(keys) ? keys.map(String) : [String(keys)];
+    setFirstAttemptPanels(next);
+    writeStoredPanels(LOG_DETAIL_ATTEMPT_PANELS_KEY, next);
+  };
+
+  const handleReplay = async () => {
+    if (!id) return;
+    setReplaying(true);
+    try {
+      await retryLog(id, { reason: 'Manual replay from UI' });
+      message.success('Delivery replay initiated.');
+      setReplayConfirmOpen(false);
+      await Promise.all([
+        refetch(),
+        queryClient.invalidateQueries({ queryKey: ['delivery-trace', id] }),
+        queryClient.invalidateQueries({ queryKey: ['delivery-stages', id] }),
+      ]);
+    } catch (error: any) {
+      message.error(error?.message || 'Failed to replay delivery');
+    } finally {
+      setReplaying(false);
+    }
+  };
 
   const handleReplayWithPayload = async (options: { payload: unknown; reason: string; force: boolean }) => {
     if (!id) return;
+    setReplaying(true);
     try {
       await retryLog(id, options);
       message.success(
         options.force ? 'Force replay initiated with edited payload.' : 'Replay initiated with edited payload.'
       );
-      await refetch();
+      setReplayPayloadOpen(false);
+      await Promise.all([
+        refetch(),
+        queryClient.invalidateQueries({ queryKey: ['delivery-trace', id] }),
+        queryClient.invalidateQueries({ queryKey: ['delivery-stages', id] }),
+      ]);
     } catch (error: any) {
       message.error(error?.message || 'Failed to replay delivery');
       throw error;
+    } finally {
+      setReplaying(false);
     }
   };
 
   // Use integration configuration from the log response (no separate API call needed)
-  const integration = data?.integrationConfig;
+  const integration = data?.integrationConfig || (data as any)?.__KEEP_integrationConfig__;
   const responseStatus = data?.responseStatus;
   const hasResponseStatus = typeof responseStatus === 'number';
   const responseOk = hasResponseStatus && responseStatus >= 200 && responseStatus < 300;
+  const displayStatus = data?.status === 'SKIPPED' && responseOk ? 'SUCCESS' : data?.status;
   const metadata = data?.metadata;
   const dataFetched = metadata?.dataFetched;
   const transformedPayload = metadata?.transformedPayload;
@@ -278,9 +365,11 @@ export const LogDetailRoute = () => {
   const AttemptTimelineItem = ({
     attempt,
     integrationConfig,
+    isFirstAttempt,
   }: {
     attempt: DeliveryAttempt;
     integrationConfig?: any;
+    isFirstAttempt: boolean;
   }) => (
     <Timeline.Item
       dot={getAttemptIcon(attempt)}
@@ -294,7 +383,7 @@ export const LogDetailRoute = () => {
             </Title>
             <StatusBadge status={attempt.status} />
           </Space>
-          <Text type="secondary">{formatDateTime(attempt.attemptedAt)}</Text>
+          <Text type="secondary">{attempt.attemptedAt ? formatDateTime(attempt.attemptedAt) : '—'}</Text>
         </div>
 
         {attempt.retryReason && (
@@ -304,17 +393,19 @@ export const LogDetailRoute = () => {
         )}
 
         <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3, lg: 3, xl: 3, xxl: 3 }}>
-          {attempt.responseStatus && (
+          {typeof attempt.responseStatus === 'number' && (
             <Descriptions.Item label="HTTP Status">{renderHttpStatus(attempt.responseStatus)}</Descriptions.Item>
           )}
-          {attempt.responseTimeMs && (
+          {typeof attempt.responseTimeMs === 'number' && (
             <Descriptions.Item label="Response Time">{attempt.responseTimeMs} ms</Descriptions.Item>
           )}
-          <Descriptions.Item label="Target">
-            <Text code className="console-type-caption">
-              {attempt.targetUrl}
-            </Text>
-          </Descriptions.Item>
+          {attempt.targetUrl && (
+            <Descriptions.Item label="Target">
+              <Text code className="console-type-caption">
+                {attempt.targetUrl}
+              </Text>
+            </Descriptions.Item>
+          )}
         </Descriptions>
 
         {attempt.errorMessage && (
@@ -328,7 +419,13 @@ export const LogDetailRoute = () => {
           </div>
         )}
 
-        <Collapse size="small" ghost>
+        <Collapse
+          size="small"
+          ghost
+          {...(isFirstAttempt
+            ? { activeKey: firstAttemptPanels, onChange: handleFirstAttemptPanelsChange }
+            : {})}
+        >
           <Panel
             header={
               <div className="console-flex-between-center">
@@ -336,6 +433,7 @@ export const LogDetailRoute = () => {
                 <Button
                   size="small"
                   icon={<GatewayIcon name="CopyOutlined" />}
+                  aria-label={`Copy attempt ${attempt.attemptNumber} cURL`}
                   onClick={(e) => {
                     e.stopPropagation();
                     copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig));
@@ -354,6 +452,7 @@ export const LogDetailRoute = () => {
                   <Button
                     size="small"
                     icon={<GatewayIcon name="CopyOutlined" />}
+                    aria-label={`Copy attempt ${attempt.attemptNumber} cURL command`}
                     onClick={() => copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig))}
                     className="console-position-absolute-inset-1"
                   />
@@ -369,6 +468,7 @@ export const LogDetailRoute = () => {
                   <Button
                     size="small"
                     icon={<GatewayIcon name="CopyOutlined" />}
+                    aria-label={`Copy attempt ${attempt.attemptNumber} request JSON`}
                     onClick={() => copyToClipboard(JSON.stringify(attempt.requestPayload, null, 2))}
                   >
                     Copy JSON
@@ -389,6 +489,7 @@ export const LogDetailRoute = () => {
                   <Button
                     size="small"
                     icon={<GatewayIcon name="CopyOutlined" />}
+                    aria-label={`Copy attempt ${attempt.attemptNumber} response`}
                     onClick={(e) => {
                       e.stopPropagation();
                       copyToClipboard(formatResponseBody(attempt.responseBody));
@@ -408,6 +509,7 @@ export const LogDetailRoute = () => {
                   <Button
                     size="small"
                     icon={<GatewayIcon name="CopyOutlined" />}
+                    aria-label={`Copy attempt ${attempt.attemptNumber} response body`}
                     onClick={() => copyToClipboard(formatResponseBody(attempt.responseBody))}
                     className="console-position-absolute-inset-1"
                   />
@@ -435,6 +537,52 @@ export const LogDetailRoute = () => {
     );
   };
 
+  const isRedacted = Boolean(
+    (data as { redaction?: { applied?: boolean } } | undefined)?.redaction?.applied ||
+      (data && /\[REDACTED(?::|\])/i.test(JSON.stringify(data))) ||
+      (integration?.outgoingAuthType && integration.outgoingAuthType !== 'NONE')
+  );
+  const canReplay = Boolean(
+    data && ['FAILED', 'ABANDONED'].includes(data.status) && !isScriptJob && !isPortalSession
+  );
+  const originalPayload = (data as { originalPayload?: unknown } | undefined)?.originalPayload;
+
+  // Build complete attempt list including Attempt #1 when backend retryAttempts only starts at #2.
+  const allAttempts: DeliveryAttempt[] = (() => {
+    if (!data) return [];
+    const recorded = Array.isArray(data.retryAttempts) ? data.retryAttempts : [];
+    const totalAttempts = Math.max(
+      Number(data.attemptCount) || 0,
+      recorded.length,
+      ...recorded.map((a) => a.attemptNumber || 0)
+    );
+    if (totalAttempts <= 1 && recorded.length === 0) return [];
+    const byNum = new Map<number, DeliveryAttempt>(recorded.map((a) => [a.attemptNumber, a]));
+    const list: DeliveryAttempt[] = [];
+    for (let num = 1; num <= Math.max(totalAttempts, recorded.length); num += 1) {
+      const existing = byNum.get(num);
+      if (existing) {
+        list.push(existing);
+      } else {
+        const isLast = num === Math.max(totalAttempts, recorded.length);
+        list.push({
+          attemptNumber: num,
+          status: isLast ? (data.status as DeliveryAttempt['status']) : 'RETRYING',
+          responseStatus: isLast ? data.responseStatus ?? null : null,
+          responseTimeMs: isLast ? data.responseTimeMs ?? null : null,
+          responseBody: isLast ? data.responseBody : undefined,
+          errorMessage: isLast ? data.errorMessage : undefined,
+          requestPayload: data.requestPayload || {},
+          requestHeaders: data.requestHeaders || {},
+          targetUrl: data.targetUrl || integration?.targetUrl || '',
+          httpMethod: data.httpMethod || integration?.httpMethod || 'POST',
+          attemptedAt: num === 1 ? data.createdAt : '',
+        });
+      }
+    }
+    return list;
+  })();
+
   return (
     <PageTemplate
       header={
@@ -445,7 +593,29 @@ export const LogDetailRoute = () => {
             { label: integration?.name || data?.integrationName || data?.eventType || 'Delivery log' },
           ]}
           compact
-          actions={<Link to="/logs">Back to logs</Link>}
+          actions={
+            <Space size="small" wrap>
+              {canReplay && !isRedacted && data?.direction === 'OUTBOUND' && originalPayload && typeof originalPayload === 'object' ? (
+                <Button size="small" onClick={() => setReplayPayloadOpen(true)}>
+                  Edit payload
+                </Button>
+              ) : null}
+              {canReplay && (
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<GatewayIcon name="ReloadOutlined" />}
+                  disabled={isRedacted}
+                  loading={replaying}
+                  title={isRedacted ? 'Cannot replay: this delivery contains protected values' : 'Replay this delivery'}
+                  onClick={() => setReplayConfirmOpen(true)}
+                >
+                  Replay
+                </Button>
+              )}
+              <Link to="/logs">Back to logs</Link>
+            </Space>
+          }
         />
       }
     >
@@ -481,6 +651,14 @@ export const LogDetailRoute = () => {
         />
       ) : (
         <Space direction="vertical" className="console-width-full" size={spacingToNumber(spacing[3])}>
+          {canReplay && isRedacted && (
+            <Banner
+              status="warning"
+              title="Cannot replay protected delivery"
+              description="This delivery contains protected or redacted values and cannot be replayed from its stored trace."
+            />
+          )}
+
           {/* Overview Card */}
           <Card title="Overview" size="small">
             <Descriptions column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }} size="small">
@@ -492,7 +670,7 @@ export const LogDetailRoute = () => {
                   : data.direction || 'OUTBOUND'}
               </Descriptions.Item>
               <Descriptions.Item label="Status">
-                <StatusBadge status={data.status} />
+                <StatusBadge status={displayStatus} />
               </Descriptions.Item>
               <Descriptions.Item label="Attempt Count">
                 <Text type="secondary">
@@ -517,6 +695,8 @@ export const LogDetailRoute = () => {
               </Descriptions.Item>
             </Descriptions>
           </Card>
+
+          <DeliveryTrace logId={String(data.id)} log={data} stageRuns={stageDetails?.runs} />
 
           {/* Integration Configuration Details */}
           {integration && (
@@ -584,12 +764,17 @@ export const LogDetailRoute = () => {
               <Timeline>
                 {scriptSkipReason && (
                   <Timeline.Item
-                    color="orange"
-                    dot={<GatewayIcon name="ExclamationCircleOutlined" className="console-type-section" />}
+                    color={data.status === 'SKIPPED' ? 'orange' : 'blue'}
+                    dot={
+                      <GatewayIcon
+                        name={data.status === 'SKIPPED' ? 'ExclamationCircleOutlined' : 'CheckCircleOutlined'}
+                        className="console-type-section"
+                      />
+                    }
                   >
                     <Space direction="vertical" className="console-width-full" size="small">
                       <Text strong className="console-type-control">
-                        Skipped
+                        {data.status === 'SKIPPED' ? 'Skipped' : 'Step note'}
                       </Text>
                       <Text type="secondary">{scriptSkipReason}</Text>
                     </Space>
@@ -670,6 +855,7 @@ export const LogDetailRoute = () => {
                               <Button
                                 size="small"
                                 icon={<GatewayIcon name="CopyOutlined" />}
+                                aria-label="Copy fetched data"
                                 onClick={() => copyToClipboard(JSON.stringify(dataFetched, null, 2))}
                                 className="console-position-absolute-inset-1"
                               />
@@ -700,6 +886,7 @@ export const LogDetailRoute = () => {
                             <Button
                               size="small"
                               icon={<GatewayIcon name="CopyOutlined" />}
+                              aria-label="Copy transformed payload"
                               onClick={() => copyToClipboard(JSON.stringify(transformedPayload, null, 2))}
                               className="console-position-absolute-inset-1"
                             />
@@ -853,7 +1040,7 @@ export const LogDetailRoute = () => {
           )}
 
           {/* Request & Response Details */}
-          <Collapse>
+          <Collapse activeKey={openPanels} onChange={handlePanelsChange}>
             {hasHl7Details && (
               <Panel
                 header={
@@ -875,7 +1062,7 @@ export const LogDetailRoute = () => {
                   originalPayload={(data as any).originalPayload}
                   requestPayload={data.requestPayload}
                   responseBody={data.responseBody}
-                  canReplay={['FAILED', 'ABANDONED'].includes(data.status)}
+                  canReplay={canReplay && !isRedacted}
                   onReplayPayload={handleReplayWithPayload}
                 />
               </Panel>
@@ -890,7 +1077,11 @@ export const LogDetailRoute = () => {
                   <Button
                     size="small"
                     icon={<GatewayIcon name="CopyOutlined" />}
-                    onClick={() => copyToClipboard(JSON.stringify(data.requestPayload, null, 2))}
+                    aria-label="Copy request payload JSON"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      copyToClipboard(JSON.stringify(data.requestPayload, null, 2));
+                    }}
                   >
                     Copy JSON
                   </Button>
@@ -905,6 +1096,7 @@ export const LogDetailRoute = () => {
                     <Button
                       size="small"
                       icon={<GatewayIcon name="CopyOutlined" />}
+                      aria-label="Copy request payload"
                       onClick={() => copyToClipboard(JSON.stringify(data.requestPayload, null, 2))}
                       className="console-position-absolute-inset-1"
                     />
@@ -1045,7 +1237,11 @@ export const LogDetailRoute = () => {
                     <Button
                       size="small"
                       icon={<GatewayIcon name="CopyOutlined" />}
-                      onClick={() => copyToClipboard(formatResponseBody(data.responseBody))}
+                      aria-label="Copy response body"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copyToClipboard(formatResponseBody(data.responseBody));
+                      }}
                     >
                       Copy Response
                     </Button>
@@ -1078,6 +1274,7 @@ export const LogDetailRoute = () => {
                       <Button
                         size="small"
                         icon={<GatewayIcon name="CopyOutlined" />}
+                        aria-label="Copy response body text"
                         onClick={() => copyToClipboard(formatResponseBody(data.responseBody))}
                         className="console-position-absolute-inset-1"
                       />
@@ -1094,15 +1291,17 @@ export const LogDetailRoute = () => {
             </Panel>
 
             {/* Detailed Retry Timeline */}
-            {data.retryAttempts && data.retryAttempts.length > 0 && (
+            {allAttempts.length > 0 && (
               <Panel
                 header={
                   <div className="console-flex-center-gap-2">
                     <Title level={5} className="console-margin-none">
                       Delivery Attempts Timeline
                     </Title>
-                    <Text type="secondary">{data.retryAttempts.length} attempts</Text>
-                    <StatusBadge status={data.status} label={`Final: ${data.status}`} />
+                    <Text type="secondary">
+                      {allAttempts.length} {allAttempts.length === 1 ? 'attempt' : 'attempts'}
+                    </Text>
+                    <StatusBadge status={displayStatus} />
                   </div>
                 }
                 key="retry-timeline"
@@ -1112,16 +1311,16 @@ export const LogDetailRoute = () => {
                     <Text strong>Delivery Summary:</Text>
                     <Space split={<Divider type="vertical" />}>
                       <Text>
-                        Total Attempts: <Text>{data.attemptCount}</Text>
+                        Total Attempts: <Text>{Math.max(Number(data.attemptCount) || 0, allAttempts.length)}</Text>
                       </Text>
                       <Text>
                         Duration:{' '}
-                        {data.retryAttempts.length > 1
-                          ? `${Math.round((new Date(data.retryAttempts[data.retryAttempts.length - 1].attemptedAt).getTime() - new Date(data.retryAttempts[0].attemptedAt).getTime()) / 1000)}s`
+                        {allAttempts.length > 1 && allAttempts[0].attemptedAt && allAttempts[allAttempts.length - 1].attemptedAt
+                          ? `${Math.round((new Date(allAttempts[allAttempts.length - 1].attemptedAt).getTime() - new Date(allAttempts[0].attemptedAt).getTime()) / 1000)}s`
                           : 'N/A'}
                       </Text>
                       <Text>
-                        Final Status: <StatusBadge status={data.status} />
+                        Final Status: <StatusBadge status={displayStatus} />
                       </Text>
                     </Space>
                   </Space>
@@ -1130,16 +1329,22 @@ export const LogDetailRoute = () => {
                 <Timeline
                   mode="left"
                   className="console-margin-top-3"
-                  items={data.retryAttempts.map((attempt, index) => ({
+                  items={allAttempts.map((attempt, index) => ({
                     key: attempt.attemptNumber,
-                    children: <AttemptTimelineItem attempt={attempt} integrationConfig={integration} />,
+                    children: (
+                      <AttemptTimelineItem
+                        attempt={attempt}
+                        integrationConfig={integration}
+                        isFirstAttempt={index === 0}
+                      />
+                    ),
                   }))}
                 />
               </Panel>
             )}
 
             {/* Legacy Retry Information Panel for logs without detailed attempts */}
-            {!data.retryAttempts && data.attemptCount > 1 && (
+            {allAttempts.length === 0 && data.attemptCount > 1 && (
               <Panel
                 header={
                   <div className="console-flex-center-gap-2">
@@ -1157,7 +1362,7 @@ export const LogDetailRoute = () => {
                     <Text>{data.attemptCount}</Text>
                   </Descriptions.Item>
                   <Descriptions.Item label="Final Status">
-                    <StatusBadge status={data.status} />
+                    <StatusBadge status={displayStatus} />
                   </Descriptions.Item>
                   <Descriptions.Item label="Integration Max Retries">
                     {integration?.retryCount || 'N/A'}
@@ -1177,6 +1382,26 @@ export const LogDetailRoute = () => {
             )}
           </Collapse>
         </Space>
+      )}
+      <Modal
+        open={replayConfirmOpen}
+        title="Replay this delivery?"
+        okText="Replay"
+        cancelText="Cancel"
+        confirmLoading={replaying}
+        onOk={() => void handleReplay()}
+        onCancel={() => setReplayConfirmOpen(false)}
+      >
+        <Text>This will queue a live replay using the current integration configuration.</Text>
+      </Modal>
+      {data && (
+        <ReplayPayloadModal
+          open={replayPayloadOpen}
+          initialPayload={originalPayload}
+          submitting={replaying}
+          onCancel={() => setReplayPayloadOpen(false)}
+          onSubmit={handleReplayWithPayload}
+        />
       )}
     </PageTemplate>
   );

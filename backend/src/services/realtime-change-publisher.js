@@ -1,0 +1,145 @@
+'use strict';
+
+const mongodb = require('../mongodb');
+const { enabled, hub, setStreamReady } = require('./realtime');
+const { log } = require('../logger');
+
+const CHECKPOINT_ID = 'console-events';
+const WATCHED_COLLECTIONS = new Set([
+  'execution_logs',
+  'delivery_follow_ups',
+  'pending_events',
+  'pending_deliveries',
+  'scheduled_integrations',
+  'scheduled_jobs',
+  'stage_jobs',
+]);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function viewForCollection(name) {
+  if (name === 'scheduled_jobs' || name === 'stage_jobs' || name === 'scheduled_integrations') return 'scheduled-jobs';
+  if (name === 'pending_events' || name === 'pending_deliveries' || name === 'execution_logs') return 'logs';
+  return 'all';
+}
+
+function orgIdFromChange(change) {
+  const value = change.fullDocument?.orgId;
+  const orgId = Number(value);
+  return Number.isInteger(orgId) && orgId > 0 ? orgId : null;
+}
+
+function createRealtimeChangePublisher({ getDb = mongodb.getDbSafe, wait = sleep, logger = log } = {}) {
+  let stopped = true;
+  let task = null;
+  let stream = null;
+  let lastResumeToken = null;
+  let cancelDelay = null;
+  let delayTimer = null;
+
+  function pause(ms) {
+    if (stopped) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (delayTimer) clearTimeout(delayTimer);
+        delayTimer = null;
+        if (cancelDelay === finish) cancelDelay = null;
+        resolve();
+      };
+      cancelDelay = finish;
+      if (wait === sleep) delayTimer = setTimeout(finish, ms);
+      else Promise.resolve(wait(ms)).then(finish, finish);
+    });
+  }
+
+  async function consume() {
+    const db = await getDb();
+    const checkpoint = await db.collection('realtime_checkpoints').findOne({ _id: CHECKPOINT_ID });
+    if (!lastResumeToken && checkpoint?.resumeToken) lastResumeToken = checkpoint.resumeToken;
+    const options = { fullDocument: 'updateLookup' };
+    if (lastResumeToken) options.resumeAfter = lastResumeToken;
+    stream = db.watch([
+      { $match: { 'ns.coll': { $in: [...WATCHED_COLLECTIONS] } } },
+    ], options);
+    const firstChange = await stream.tryNext();
+    setStreamReady(true);
+    logger('info', 'Realtime Mongo change stream connected');
+    if (firstChange) await publishChange(db, firstChange);
+    for await (const change of stream) {
+      if (stopped) break;
+      await publishChange(db, change);
+    }
+    if (stream) await stream.close();
+    stream = null;
+    if (!stopped) await pause(1_000);
+  }
+
+  async function publishChange(db, change) {
+    lastResumeToken = change._id;
+    const orgId = orgIdFromChange(change);
+    if (orgId) {
+      const collection = change.ns?.coll;
+      const views = ['execution_logs', 'pending_events', 'pending_deliveries'].includes(collection)
+        ? ['logs', 'dashboard']
+        : [viewForCollection(collection)];
+      views.forEach((view) => hub.publish({ orgId, view }));
+    }
+    await db.collection('realtime_checkpoints').updateOne(
+      { _id: CHECKPOINT_ID },
+      { $set: { resumeToken: lastResumeToken, updatedAt: new Date() } },
+      { upsert: true }
+    );
+  }
+
+  async function run() {
+    let backoffMs = 1_000;
+    while (!stopped) {
+      try {
+        await consume();
+        backoffMs = 1_000;
+      } catch (error) {
+        setStreamReady(false);
+        logger('warn', 'Realtime Mongo change stream unavailable; console polling fallback is active', {
+          error: error.message,
+          code: error.code || null,
+        });
+        if ([260, 286].includes(Number(error.code)) || error.codeName === 'ChangeStreamHistoryLost') {
+          try {
+            const db = await getDb();
+            await db.collection('realtime_checkpoints').updateOne(
+              { _id: CHECKPOINT_ID },
+              { $unset: { resumeToken: '' }, $set: { updatedAt: new Date() } }
+            );
+            lastResumeToken = null;
+          } catch (_checkpointError) { /* clients refresh their current snapshots after reconnect */ }
+        }
+        await pause(backoffMs);
+        backoffMs = Math.min(30_000, backoffMs * 2);
+      }
+    }
+  }
+
+  return {
+    start() {
+      if (!enabled || !stopped) return;
+      stopped = false;
+      task = run();
+      return task;
+    },
+    async stop() {
+      stopped = true;
+      cancelDelay?.();
+      setStreamReady(false);
+      if (stream) await stream.close().catch(() => {});
+      stream = null;
+      await task;
+      task = null;
+    },
+    get running() { return !stopped; },
+  };
+}
+
+const realtimeChangePublisher = createRealtimeChangePublisher();
+module.exports = { WATCHED_COLLECTIONS, orgIdFromChange, viewForCollection, createRealtimeChangePublisher, realtimeChangePublisher };

@@ -16,13 +16,13 @@ test('builds authenticated API requests with MCP client header', async () => {
     },
   });
 
-  const result = await client.getIntegrationStatus({ orgId: 892, integrationId: 'abc' });
+  const result = await client.getIntegrationStatus({ orgId: 10001, integrationId: 'abc' });
 
   // Result is wrapped with env metadata
   assert.equal(result._env, 'staging');
   assert.equal(result._baseUrl, 'https://gateway.example.com/api/v1');
   assert.equal(result.ok, true);
-  assert.equal(calls[0].url.toString(), 'https://gateway.example.com/api/v1/ops/integration-status/abc?orgId=892');
+  assert.equal(calls[0].url.toString(), 'https://gateway.example.com/api/v1/ops/integration-status/abc?orgId=10001');
   assert.equal(calls[0].options.headers['X-API-Key'], 'api-key');
   assert.equal(calls[0].options.headers.Authorization, 'Bearer jwt-token');
   assert.equal(calls[0].options.headers['X-MCP-Client'], 'codex');
@@ -48,6 +48,21 @@ test('uses the service root for the gateway health check', async () => {
   assert.equal(result._env, 'validation');
   assert.equal(calls[0].url, 'https://gateway.example.com/integration-gateway-server/health');
   assert.match(calls[0].options.headers['X-Request-Id'], /^[0-9a-f-]{36}$/);
+});
+
+test('reads delivery health separately from dependency health', async () => {
+  const calls = [];
+  const client = new IntegrationControlPlaneClient({
+    baseUrl: 'https://gateway.example.com/integration-gateway-server/api/v1',
+    apiKey: 'test-key',
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify({ scope: 'delivery', informational: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const result = await client.getDeliveryHealth({ orgId: 10001 });
+  assert.equal(result.scope, 'delivery');
+  assert.equal(calls[0], 'https://gateway.example.com/integration-gateway-server/health/delivery?orgId=10001');
 });
 
 test('wraps results with env label', async () => {
@@ -290,26 +305,26 @@ test('create/update/delete outbound integration hit the correct method and URL, 
   });
 
   await client.createOutboundIntegration({
-    orgId: 892,
+    orgId: 10001,
     name: 'Test Rule',
     eventType: 'FOO',
     targetUrl: 'https://x.example.com',
   });
-  await client.updateOutboundIntegration({ orgId: 892, integrationId: 'int1', name: 'Renamed' });
-  await client.deleteOutboundIntegration({ orgId: 892, integrationId: 'int1' });
+  await client.updateOutboundIntegration({ orgId: 10001, integrationId: 'int1', name: 'Renamed' });
+  await client.deleteOutboundIntegration({ orgId: 10001, integrationId: 'int1' });
 
   assert.equal(calls[0].method, 'POST');
-  assert.equal(calls[0].url, 'https://gateway.example.com/api/v1/outbound-integrations?orgId=892');
+  assert.equal(calls[0].url, 'https://gateway.example.com/api/v1/outbound-integrations?orgId=10001');
   assert.equal(calls[0].body.name, 'Test Rule');
   assert.equal(calls[0].body.orgId, undefined, 'orgId must not also be duplicated into the body');
 
   assert.equal(calls[1].method, 'PUT');
-  assert.equal(calls[1].url, 'https://gateway.example.com/api/v1/outbound-integrations/int1?orgId=892');
+  assert.equal(calls[1].url, 'https://gateway.example.com/api/v1/outbound-integrations/int1?orgId=10001');
   assert.equal(calls[1].body.name, 'Renamed');
   assert.equal(calls[1].body.integrationId, undefined, 'integrationId must not leak into the request body');
 
   assert.equal(calls[2].method, 'DELETE');
-  assert.equal(calls[2].url, 'https://gateway.example.com/api/v1/outbound-integrations/int1?orgId=892');
+  assert.equal(calls[2].url, 'https://gateway.example.com/api/v1/outbound-integrations/int1?orgId=10001');
 });
 
 test('scheduled job methods hit the correct URLs, including nested job id encoding', async () => {
@@ -322,17 +337,17 @@ test('scheduled job methods hit the correct URLs, including nested job id encodi
     },
   });
 
-  await client.createScheduledJob({ orgId: 892, name: 'Job', schedule: { type: 'CRON', expression: '0 2 * * *' } });
-  await client.executeScheduledJob({ orgId: 892, jobId: 'job with spaces', reason: 'manual run' });
-  await client.deleteScheduledJob({ orgId: 892, jobId: 'job1' });
+  await client.createScheduledJob({ orgId: 10001, name: 'Job', schedule: { type: 'CRON', expression: '0 2 * * *' } });
+  await client.executeScheduledJob({ orgId: 10001, jobId: 'job with spaces', reason: 'manual run' });
+  await client.deleteScheduledJob({ orgId: 10001, jobId: 'job1' });
 
-  assert.equal(calls[0].url, 'https://gateway.example.com/api/v1/scheduled-jobs?orgId=892');
+  assert.equal(calls[0].url, 'https://gateway.example.com/api/v1/scheduled-jobs?orgId=10001');
   assert.equal(
     calls[1].url,
-    'https://gateway.example.com/api/v1/scheduled-jobs/job%20with%20spaces/execute?orgId=892'
+    'https://gateway.example.com/api/v1/scheduled-jobs/job%20with%20spaces/execute?orgId=10001'
   );
   assert.equal(calls[2].method, 'DELETE');
-  assert.equal(calls[2].url, 'https://gateway.example.com/api/v1/scheduled-jobs/job1?orgId=892');
+  assert.equal(calls[2].url, 'https://gateway.example.com/api/v1/scheduled-jobs/job1?orgId=10001');
 });
 
 test('scheduled job log methods keep both job ID and org ID in the query-safe request', async () => {
@@ -345,14 +360,14 @@ test('scheduled job log methods keep both job ID and org ID in the query-safe re
     },
   });
 
-  await client.listScheduledJobLogs({ orgId: 892, jobId: 'job with spaces', limit: 10, offset: 20, status: 'FAILED' });
-  await client.getScheduledJobLog({ orgId: 892, jobId: 'job1', logId: 'log/1' });
+  await client.listScheduledJobLogs({ orgId: 10001, jobId: 'job with spaces', limit: 10, offset: 20, status: 'FAILED' });
+  await client.getScheduledJobLog({ orgId: 10001, jobId: 'job1', logId: 'log/1' });
 
   assert.equal(
     calls[0].url,
-    'https://gateway.example.com/api/v1/scheduled-jobs/job%20with%20spaces/logs?orgId=892&limit=10&offset=20&status=FAILED'
+    'https://gateway.example.com/api/v1/scheduled-jobs/job%20with%20spaces/logs?orgId=10001&limit=10&offset=20&status=FAILED'
   );
-  assert.equal(calls[1].url, 'https://gateway.example.com/api/v1/scheduled-jobs/job1/logs/log%2F1?orgId=892');
+  assert.equal(calls[1].url, 'https://gateway.example.com/api/v1/scheduled-jobs/job1/logs/log%2F1?orgId=10001');
 });
 
 test('inbound integration test call posts to the right sub-resource', async () => {
@@ -365,16 +380,16 @@ test('inbound integration test call posts to the right sub-resource', async () =
     },
   });
 
-  await client.testInboundIntegration({ orgId: 892, integrationId: 'in1', payload: { hello: 'world' } });
+  await client.testInboundIntegration({ orgId: 10001, integrationId: 'in1', payload: { hello: 'world' } });
 
   assert.equal(calls[0].method, 'POST');
-  assert.equal(calls[0].url, 'https://gateway.example.com/api/v1/inbound-integrations/in1/test?orgId=892');
+  assert.equal(calls[0].url, 'https://gateway.example.com/api/v1/inbound-integrations/in1/test?orgId=10001');
 });
 
 const clientReturning = (status, body) =>
   new IntegrationControlPlaneClient({
     baseUrl: 'https://gateway.example.com/api/v1',
-    apiKey: 'mdcs_pat_x',
+    apiKey: 'icp_pat_x',
     env: 'production',
     maxRetries: 0,
     fetchImpl: async () => new Response(JSON.stringify(body), { status }),

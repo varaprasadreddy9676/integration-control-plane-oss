@@ -6,6 +6,12 @@ const { executeSchedulingScript } = require('../services/scheduler');
 const { auditScheduledIntegration } = require('../middleware/audit');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'scheduled:view', POST: 'scheduled:create', PUT: 'scheduled:edit', PATCH: 'scheduled:edit', DELETE: 'scheduled:delete',
+}, { permissionForPath(method, path, fallback) {
+  if (method === 'POST' && (path.indexOf('run') !== -1 || path.indexOf('execute') !== -1)) return 'scheduled:execute';
+  return fallback;
+} });
 
 const SCHEDULED_EXPORT_HEADERS = [
   'Schedule ID',
@@ -136,15 +142,17 @@ router.get(
 
 /**
  * GET /api/v1/scheduled-integrations
- * List scheduled integrations with optional filters
+ * Lists active rows at any age and terminal rows from the last 2 days by default.
+ * terminalWindowDays expands or contracts the terminal history window.
  */
 router.get(
   '/',
   asyncHandler(async (req, res) => {
     const filters = {
-      status: req.query.status, // PENDING | SENT | FAILED | CANCELLED | OVERDUE
+      status: req.query.status, // PENDING | OVERDUE | PROCESSING | SENT | FAILED | CANCELLED
       integrationConfigId: req.query.integrationConfigId,
       eventType: req.query.eventType,
+      terminalWindowDays: req.query.terminalWindowDays,
       limit: parseInt(req.query.limit, 10) || 500,
     };
 
@@ -162,7 +170,7 @@ router.get(
 
 /**
  * GET /api/v1/scheduled-integrations/stats
- * Get status counts for stats cards (not affected by status filter)
+ * Get status counts for stats cards using the same active/terminal history window.
  */
 router.get(
   '/stats',
@@ -170,6 +178,7 @@ router.get(
     const filters = {
       integrationConfigId: req.query.integrationConfigId,
       eventType: req.query.eventType,
+      terminalWindowDays: req.query.terminalWindowDays,
     };
 
     const stats = await data.getScheduledIntegrationsStats(req.orgId, filters);
@@ -378,7 +387,7 @@ router.delete(
     for (const id of ids) {
       try {
         const success = await data.deleteScheduledIntegration(req.orgId, id);
-        if (success) {
+        if (success === true) {
           deletedCount++;
         } else {
           failedIds.push(id);
@@ -548,7 +557,14 @@ router.delete(
 
     const success = await data.deleteScheduledIntegration(req.orgId, id);
 
-    if (!success) {
+    if (success?.code === 'ALREADY_PROCESSING') {
+      return res.status(409).json({
+        error: 'Scheduled integration is already processing and cannot be cancelled',
+        code: 'ALREADY_PROCESSING',
+      });
+    }
+
+    if (success !== true) {
       return res.status(404).json({
         error: 'Scheduled integration not found',
         code: 'NOT_FOUND',

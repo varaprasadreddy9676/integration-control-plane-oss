@@ -7,6 +7,13 @@ const path = require('path');
 const mongodb = require('../mongodb');
 const { uuidv4 } = require('../utils/runtime');
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'lookups:view', POST: 'lookups:create', PUT: 'lookups:edit', PATCH: 'lookups:edit', DELETE: 'lookups:delete',
+}, { permissionForPath(method, path, fallback) {
+  if (method === 'POST' && path.indexOf('import') !== -1) return 'lookups:import';
+  if (method === 'GET' && path.indexOf('export') !== -1) return 'lookups:export';
+  return fallback;
+} });
 const {
   listLookups,
   streamLookupsForExport,

@@ -22,7 +22,7 @@ const store = require('./store');
 const { executeStage } = require('./executor');
 const { normalizeStage } = require('./config');
 const { targetOf } = require('./targets');
-const { scopeFromLog, ReplayError } = require('./replay');
+const { scopeFromLog, ReplayError, assertReplayable } = require('./replay');
 
 const REPLAYABLE = ['FAILED', 'ABANDONED'];
 
@@ -83,6 +83,7 @@ async function checkAndReplay(orgId, logId, { reason, acceptUnverified = false, 
   const db = await mongodb.getDbSafe();
   const logDoc = id ? await db.collection('execution_logs').findOne({ _id: id, orgId }) : null;
   if (!logDoc) throw new ReplayError(404, 'Delivery not found');
+  assertReplayable(logDoc);
   if (!REPLAYABLE.includes(logDoc.status)) {
     throw new ReplayError(409, 'Only a failed or abandoned delivery can be sent again', { code: 'NOT_REPLAYABLE' });
   }

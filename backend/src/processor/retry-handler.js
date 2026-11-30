@@ -1,11 +1,29 @@
+const { retryCountOrDefault } = require('../utils/retry-config');
 const config = require('../config');
 const data = require('../data');
 const { log } = require('../logger');
 const { withTimeout } = require('../utils/timeout');
 const dlqData = require('../data/dlq');
+const { NotFoundError } = require('../utils/errors');
 const { generateCorrelationId } = require('../utils/event-utils');
 const { deliverSingleAction, deliverToIntegration } = require('./delivery-engine');
 const { checkCircuitState } = require('../data/delivery');
+const { assertReplayPayloadSafe } = require('../utils/replay-payload-safety');
+
+async function abandonAndQueueDlq(logEntry, integration, reason) {
+  await data.markLogAsAbandoned(logEntry.id, reason);
+  await dlqData.createDLQEntry({
+    traceId: logEntry.correlationId || generateCorrelationId(),
+    messageId: logEntry.eventId || logEntry.id,
+    executionLogId: logEntry.id,
+    integrationConfigId: integration?.id || logEntry.integrationConfigId,
+    orgId: integration?.orgId || logEntry.orgId,
+    direction: 'OUTBOUND',
+    payload: logEntry.originalPayload || logEntry.requestPayload || {},
+    error: { message: reason, code: 'RETRY_ABANDONED', statusCode: logEntry.responseStatus || null },
+    metadata: { logId: logEntry.id, eventType: logEntry.eventType, integrationName: integration?.name || null },
+  });
+}
 
 async function processRetries(pollCount = 0, dbTimeout = 30000) {
   const retryBatchSize = config.worker?.retryBatchSize || 3;
@@ -46,17 +64,25 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
         );
 
         if (!integration || !integration.isActive) {
-          await withTimeout(data.markLogAsAbandoned(logEntry.id), dbTimeout, 'markLogAsAbandoned').catch((err) => {
+          await withTimeout(abandonAndQueueDlq(logEntry, integration, 'Integration is inactive or missing'), dbTimeout, 'markLogAsAbandoned').catch((err) => {
             log('warn', `Failed to mark log as abandoned: ${err.message}`, { logId: logEntry.id });
           });
           continue;
         }
 
-        const maxRetries = integration.retryCount || 3;
+        try {
+          assertReplayPayloadSafe(logEntry.originalPayload || logEntry.requestPayload);
+        } catch (_error) {
+          await data.markLogAsAbandoned(logEntry.id, 'Stored payload is redacted or truncated and cannot be replayed');
+          continue;
+        }
+
+        const maxRetries = retryCountOrDefault(integration);
         // logEntry.attemptCount is the LAST attempt number
-        // If it's >= maxRetries, we've already tried the max number of times
-        if (logEntry.attemptCount >= maxRetries) {
-          await withTimeout(data.markLogAsAbandoned(logEntry.id), dbTimeout, 'markLogAsAbandoned').catch((err) => {
+        // retryCount is the total attempt limit in delivery-engine: attempt N
+        // is still eligible when N equals the configured limit; abandon after it.
+        if (logEntry.attemptCount > maxRetries) {
+          await withTimeout(abandonAndQueueDlq(logEntry, integration, `Max attempts (${maxRetries}) exceeded`), dbTimeout, 'markLogAsAbandoned').catch((err) => {
             log('warn', `Failed to mark log as abandoned: ${err.message}`, { logId: logEntry.id });
           });
           const prefix = pollCount > 0 ? `[POLL #${pollCount}] ` : '';
@@ -208,7 +234,7 @@ async function replayEvent(logId, orgId, options = {}) {
     // Get original log entry
     const originalLog = await data.getLogById(orgId, logId);
     if (!originalLog) {
-      throw new Error(`Log entry not found: ${logId}`);
+      throw new NotFoundError(`Log entry not found: ${logId}`, 'log');
     }
 
     // Get integration configuration
@@ -225,7 +251,7 @@ async function replayEvent(logId, orgId, options = {}) {
     const resolvedOrgId = originalLog.orgId || orgId;
     const resolvedOrgUnitRid = originalLog.orgUnitRid || integration.orgUnitRid || resolvedOrgId;
     const replayEvent = {
-      id: `replay_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      id: options.replayEventId || `replay_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       event_type: originalLog.eventType,
       payload: originalLog.originalPayload || originalLog.requestPayload,
       attempt_count: originalLog.attemptCount || 0,
@@ -245,6 +271,8 @@ async function replayEvent(logId, orgId, options = {}) {
     if (options.eventType) {
       replayEvent.event_type = options.eventType;
     }
+
+    assertReplayPayloadSafe(replayEvent.payload);
 
     if (options.targetUrl) {
       // Temporarily override integration target URL

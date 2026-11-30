@@ -28,7 +28,12 @@ const mockDb = { collection: () => ({ findOne: async () => null, find: () => ({ 
 jest.mock('../../src/data', () => ({
   getIntegration: jest.fn(),
   updateIntegration: jest.fn(),
+  addIntegration: jest.fn(),
+  findIntegrationByIdempotencyKey: jest.fn(),
+  getTenant: jest.fn(),
+  listIntegrationsSummary: jest.fn(),
 }));
+jest.mock('../../src/data/integration-health', () => ({ integrationHealth: jest.fn() }));
 jest.mock('../../src/mongodb', () => ({
   connect: jest.fn().mockResolvedValue(undefined),
   getDb: jest.fn().mockReturnValue(mockDb),
@@ -78,6 +83,8 @@ jest.mock('../../src/middleware/audit', () => ({
     credentialsRevealed: jest.fn().mockResolvedValue(undefined)
   }
 }));
+
+jest.mock('../../src/services/auth-canary', () => ({ probeIntegration: jest.fn() }));
 
 jest.mock('../../src/services/transformer', () => ({
   validateScript: jest.fn().mockReturnValue(true),
@@ -205,5 +212,197 @@ describe('outbound integration credentials over the API', () => {
     const res = await request(buildApp('ORG_ADMIN')).get('/api/v1/outbound-integrations/int-1/credentials');
     expect(res.status).toBe(403);
     expect(JSON.stringify(res.body)).not.toContain('real-password');
+  });
+});
+
+describe('POST /outbound-integrations — one contract, defaults, idempotency', () => {
+  const minimal = {
+    name: 'Lab Orders',
+    eventType: 'LAB_ORDER',
+    targetUrl: 'https://partner.example.com/hook',
+  };
+
+  beforeEach(() => {
+    data.addIntegration.mockReset().mockImplementation(async (_orgId, body) => ({ id: 'int-new', ...body }));
+    data.findIntegrationByIdempotencyKey.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('creates with defaults for the fields a developer did not send', async () => {
+    const res = await request(buildApp()).post('/api/v1/outbound-integrations').send(minimal);
+
+    expect(res.status).toBe(201);
+    expect(data.addIntegration.mock.calls[0][1]).toMatchObject({
+      name: 'Lab Orders',
+      targetUrl: 'https://partner.example.com/hook',
+      httpMethod: 'POST',
+      outgoingAuthType: 'NONE',
+      timeoutMs: 30000,
+      retryCount: 3,
+      scope: 'INCLUDE_CHILDREN',
+      isActive: true,
+    });
+  });
+
+  it('maps a v2 deliveries payload onto the fields storage reads', async () => {
+    const res = await request(buildApp())
+      .post('/api/v1/outbound-integrations')
+      .send({
+        name: 'Orders',
+        eventType: 'ORDER_CREATED',
+        deliveries: [{ target: { url: 'https://fulfilment.example.test/orders', method: 'PUT', authType: 'BEARER' } }],
+      });
+
+    expect(res.status).toBe(201);
+    expect(data.addIntegration.mock.calls[0][1]).toMatchObject({
+      targetUrl: 'https://fulfilment.example.test/orders',
+      httpMethod: 'PUT',
+      outgoingAuthType: 'BEARER',
+    });
+  });
+
+  it('names the field that is wrong instead of a generic message', async () => {
+    const res = await request(buildApp()).post('/api/v1/outbound-integrations').send({ name: 'Only a name' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(res.body.fields).toMatchObject({
+      eventType: 'Event type is required',
+      targetUrl: 'Target URL is required',
+    });
+    expect(data.addIntegration).not.toHaveBeenCalled();
+  });
+
+  it('returns the first integration when the same Idempotency-Key is retried', async () => {
+    data.findIntegrationByIdempotencyKey.mockResolvedValue({ id: 'int-first', name: 'Lab Orders', orgId: 1 });
+
+    const res = await request(buildApp())
+      .post('/api/v1/outbound-integrations')
+      .set('Idempotency-Key', 'create-1')
+      .send(minimal);
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe('int-first');
+    expect(data.addIntegration).not.toHaveBeenCalled();
+  });
+
+  it('stores the key so the retry can find it', async () => {
+    await request(buildApp()).post('/api/v1/outbound-integrations').set('Idempotency-Key', 'create-2').send(minimal);
+
+    expect(data.addIntegration.mock.calls[0][1].idempotencyKey).toBe('create-2');
+    expect(data.addIntegration.mock.calls[0][1].idempotencyFingerprint).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('refuses a used Idempotency-Key for a different request', async () => {
+    data.findIntegrationByIdempotencyKey.mockResolvedValue({
+      id: 'int-first',
+      name: 'Lab Orders',
+      orgId: 1,
+      idempotencyFingerprint: 'fingerprint-of-another-request',
+    });
+
+    const res = await request(buildApp())
+      .post('/api/v1/outbound-integrations')
+      .set('Idempotency-Key', 'create-3')
+      .send(minimal);
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(data.addIntegration).not.toHaveBeenCalled();
+  });
+
+  it('answers with the winner when two retries race past the first check', async () => {
+    data.findIntegrationByIdempotencyKey
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ id: 'int-winner', name: 'Lab Orders', orgId: 1 });
+    data.addIntegration.mockRejectedValueOnce(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+
+    const res = await request(buildApp())
+      .post('/api/v1/outbound-integrations')
+      .set('Idempotency-Key', 'create-4')
+      .send(minimal);
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe('int-winner');
+    expect(res.body.idempotencyFingerprint).toBeUndefined();
+  });
+});
+
+describe('POST /outbound-integrations/:id/canary — the auth canary', () => {
+  const canary = require('../../src/services/auth-canary');
+
+  beforeEach(() => {
+    data.getIntegration.mockReset().mockResolvedValue(mockStored);
+    canary.probeIntegration.mockReset().mockResolvedValue({
+      outcome: 'credential-refused',
+      statusCode: 401,
+      durationMs: 40,
+      message: 'The partner refused the credential (401/403). Rotate it or check the auth type.',
+      record: { calls: [{ method: 'HEAD', statusCode: 401 }], logs: [] },
+    });
+  });
+
+  it('probes the integration and returns the outcome with its record', async () => {
+    const res = await request(buildApp()).post('/api/v1/outbound-integrations/int-1/canary');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ outcome: 'credential-refused', statusCode: 401 });
+    expect(canary.probeIntegration).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: 1, integration: mockStored })
+    );
+    expect(res.body.record.calls[0]).toMatchObject({ method: 'HEAD', statusCode: 401 });
+  });
+
+  it('answers 404 for an integration the org does not have', async () => {
+    data.getIntegration.mockReset().mockResolvedValue(undefined);
+
+    const res = await request(buildApp()).post('/api/v1/outbound-integrations/nope/canary');
+
+    expect(res.status).toBe(404);
+    expect(canary.probeIntegration).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /outbound-integrations/health', () => {
+  const health = require('../../src/data/integration-health');
+
+  beforeEach(() => {
+    data.listIntegrationsSummary.mockReset().mockResolvedValue([
+      { id: 'int-1', name: 'Lab Orders' },
+      { id: 'int-2', name: 'Visits' },
+    ]);
+    health.integrationHealth.mockReset().mockResolvedValue([
+      { integrationId: 'int-1', status: 'failing', attempts24h: 4, failures24h: 3, reason: '3 of 4 failed.' },
+      { integrationId: 'int-2', status: 'ok', attempts24h: 2, failures24h: 0, reason: null },
+    ]);
+  });
+
+  it('answers health for the caller\'s integrations', async () => {
+    const res = await request(buildApp()).get('/api/v1/outbound-integrations/health');
+
+    expect(res.status).toBe(200);
+    expect(health.integrationHealth).toHaveBeenCalledWith(1);
+    expect(res.body.integrations).toHaveLength(2);
+    expect(res.body.integrations[0]).toMatchObject({ integrationId: 'int-1', status: 'failing' });
+  });
+
+  it('drops a row for an integration the caller does not have', async () => {
+    health.integrationHealth.mockResolvedValue([
+      { integrationId: 'int-1', status: 'ok' },
+      { integrationId: 'someone-else', status: 'failing' },
+    ]);
+
+    const res = await request(buildApp()).get('/api/v1/outbound-integrations/health');
+
+    expect(res.body.integrations.map((row) => row.integrationId)).toEqual(['int-1']);
+  });
+
+  it('answers an empty list when there are no integrations', async () => {
+    data.listIntegrationsSummary.mockResolvedValue([]);
+    health.integrationHealth.mockResolvedValue([]);
+
+    const res = await request(buildApp()).get('/api/v1/outbound-integrations/health');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ integrations: [] });
   });
 });

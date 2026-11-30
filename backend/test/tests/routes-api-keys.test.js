@@ -56,8 +56,8 @@ jest.mock('../../src/config', () => ({
 }));
 
 jest.mock('../../src/middleware/auth', () => (req, _res, next) => {
-  req.user = { id: 'user-1', email: 'admin@example.com', role: 'ORG_ADMIN', orgId: 892 };
-  req.orgId = 892;
+  req.user = { id: 'user-1', email: 'admin@example.com', role: 'ORG_ADMIN', orgId: 10001 };
+  req.orgId = 10001;
   next();
 });
 
@@ -97,10 +97,10 @@ describe('POST /api/v1/api-keys', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.name).toBe('CI pipeline');
-    expect(res.body.key).toMatch(/^mdcs_pat_[a-f0-9]{48}$/);
-    expect(res.body.prefix).toBe(res.body.key.slice(0, 'mdcs_pat_'.length + 8));
+    expect(res.body.key).toMatch(/^icp_pat_[a-f0-9]{48}$/);
+    expect(res.body.prefix).toBe(res.body.key.slice(0, 'icp_pat_'.length + 8));
     expect(res.body.role).toBe('ORG_ADMIN');
-    expect(res.body.orgId).toBe(892);
+    expect(res.body.orgId).toBe(10001);
     expect(mockAuditApiKey.created).toHaveBeenCalledTimes(1);
   });
 
@@ -122,9 +122,9 @@ describe('POST /api/v1/api-keys', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.role).toBe('API_KEY');
-    expect(res.body.orgId).toBe(892);
+    expect(res.body.orgId).toBe(10001);
     expect(storedKeys[0].role).toBe('API_KEY');
-    expect(storedKeys[0].orgId).toBe(892);
+    expect(storedKeys[0].orgId).toBe(10001);
   });
 
   it('rejects an unknown scope', async () => {
@@ -166,7 +166,7 @@ describe('GET /api/v1/api-keys', () => {
     expect(res.body.data[0].name).toBe('CI pipeline');
     expect(res.body.data[0]).not.toHaveProperty('key');
     expect(res.body.data[0]).not.toHaveProperty('keyHash');
-    expect(res.body.data[0].prefix).toMatch(/^mdcs_pat_/);
+    expect(res.body.data[0].prefix).toMatch(/^icp_pat_/);
   });
 });
 

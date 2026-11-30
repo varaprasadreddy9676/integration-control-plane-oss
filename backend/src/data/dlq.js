@@ -2,6 +2,15 @@ const { getDbSafe, toObjectId } = require('../mongodb');
 const { log } = require('../logger');
 const { uuidv4 } = require('../utils/runtime');
 const { redactBase64 } = require('../utils/payload-sanitizer');
+const { parsePositiveInt } = require('../utils/org-context');
+const { boundStoredDocument } = require('../utils/bounded-body');
+const { redactForStorage } = require('../stages/redaction');
+
+function requireOrgId(orgId) {
+  const normalized = parsePositiveInt(orgId);
+  if (!normalized) throw new Error('orgId is required for DLQ access');
+  return normalized;
+}
 
 /**
  * Dead Letter Queue (DLQ) Data Access Layer
@@ -14,6 +23,7 @@ const { redactBase64 } = require('../utils/payload-sanitizer');
  * @returns {Promise<string>} The DLQ entry ID
  */
 async function createDLQEntry(failureData) {
+  failureData.orgId = requireOrgId(failureData.orgId);
   const db = await getDbSafe();
 
   const now = new Date();
@@ -68,7 +78,8 @@ async function createDLQEntry(failureData) {
     updatedAt: now,
   };
 
-  await db.collection('failed_deliveries').insertOne(entry);
+  const { doc: redactedEntry } = await redactForStorage(failureData.orgId, failureData.integrationConfigId, entry, ['payload']);
+  await db.collection('failed_deliveries').insertOne(boundStoredDocument(redactedEntry));
 
   log('info', 'DLQ entry created', {
     dlqId,
@@ -151,6 +162,7 @@ function calculateNextRetry(retryCount, strategy = 'exponential') {
  * @returns {Promise<Object|null>}
  */
 async function getDLQEntry(dlqId, orgId) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   return await db.collection('failed_deliveries').findOne({
@@ -167,6 +179,7 @@ async function getDLQEntry(dlqId, orgId) {
  * @returns {Promise<Object>} { entries, total, hasMore }
  */
 async function listDLQEntries(orgId, filters = {}, pagination = {}) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   const query = { orgId };
@@ -228,6 +241,7 @@ async function listDLQEntries(orgId, filters = {}, pagination = {}) {
  * @param {Object} updates - Fields to update
  */
 async function updateDLQEntry(dlqId, orgId, updates) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   const updateDoc = {
@@ -244,6 +258,7 @@ async function updateDLQEntry(dlqId, orgId, updates) {
  * @param {number} orgId - Organization ID
  */
 async function deleteDLQEntry(dlqId, orgId) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   const result = await db.collection('failed_deliveries').deleteOne({ dlqId, orgId });
@@ -262,6 +277,7 @@ async function deleteDLQEntry(dlqId, orgId) {
  * @param {string} result - 'success' | 'failed'
  */
 async function recordRetryAttempt(dlqId, orgId, result) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   const entry = await getDLQEntry(dlqId, orgId);
@@ -363,6 +379,7 @@ async function recordRetryAttempt(dlqId, orgId, result) {
  * @returns {Promise<Object>} The DLQ entry
  */
 async function manualRetryDLQ(dlqId, orgId, userId) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   const entry = await getDLQEntry(dlqId, orgId);
@@ -398,6 +415,7 @@ async function manualRetryDLQ(dlqId, orgId, userId) {
  * @param {string} notes - Abandonment notes
  */
 async function abandonDLQEntry(dlqId, orgId, userId, notes) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   await db.collection('failed_deliveries').updateOne(
@@ -467,6 +485,7 @@ async function getDLQEntriesForRetry(limit = 100) {
  * @returns {Promise<Object>} Statistics object
  */
 async function getDLQStats(orgId, filters = {}) {
+  orgId = requireOrgId(orgId);
   const db = await getDbSafe();
 
   const matchStage = { orgId };

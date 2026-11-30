@@ -99,14 +99,14 @@ describe('inactive users', () => {
   });
 
   it("refuses a personal API key whose owner was deactivated", async () => {
-    addKey('mdcs_pat_owner_gone', { createdBy: INACTIVE_ID, role: 'ORG_ADMIN', orgId: 1, revokedAt: null });
-    const err = await run({ 'x-api-key': 'mdcs_pat_owner_gone' });
+    addKey('icp_pat_owner_gone', { createdBy: INACTIVE_ID, role: 'ORG_ADMIN', orgId: 1, revokedAt: null });
+    const err = await run({ 'x-api-key': 'icp_pat_owner_gone' });
     expect(err.statusCode).toBe(401);
   });
 
   it('keeps integration-only keys working when the admin who issued them leaves', async () => {
-    addKey('mdcs_pat_partner', { createdBy: INACTIVE_ID, role: 'API_KEY', orgId: 1, revokedAt: null });
-    const err = await run({ 'x-api-key': 'mdcs_pat_partner' });
+    addKey('icp_pat_partner', { createdBy: INACTIVE_ID, role: 'API_KEY', orgId: 1, revokedAt: null });
+    const err = await run({ 'x-api-key': 'icp_pat_partner' });
     expect(err).toBeUndefined();
   });
 });

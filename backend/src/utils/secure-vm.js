@@ -129,22 +129,10 @@ class SecureVM {
     // Create safe global utilities
     const safeGlobals = {
       // Safe built-ins
-      Array,
-      Boolean,
-      Date,
-      Error,
-      JSON,
-      Math,
-      Number,
-      Object,
-      RegExp,
-      String,
+      // Array, Object, JSON, Math, Date... are NOT passed in: the new context has its own
+      // intrinsics, so script-side prototype changes never touch the host realm.
 
       // Safe functions
-      parseInt,
-      parseFloat,
-      isNaN,
-      isFinite,
       encodeURI,
       encodeURIComponent,
       decodeURI,
@@ -170,13 +158,8 @@ class SecureVM {
       ...customSandbox,
     };
 
-    // Freeze all built-in prototypes to prevent pollution
-    Object.freeze(Object.prototype);
-    Object.freeze(Array.prototype);
-    Object.freeze(String.prototype);
-    Object.freeze(Number.prototype);
-    Object.freeze(Boolean.prototype);
-    Object.freeze(Date.prototype);
+    // Host prototypes are never frozen: freezing them is process-wide and makes the MongoDB
+    // driver throw on any stored document with a "constructor" key, wedging whole queues.
 
     // Create context with NO access to dangerous globals
     const context = vm.createContext(safeGlobals, {

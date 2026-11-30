@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
+import { useRealtimeIsConnected } from '../../../hooks/useRealtimeInvalidation';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useUnsavedChangesWarning } from '../../../hooks/useUnsavedChangesWarning';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -129,7 +130,20 @@ const API_EXAMPLE = `// Example for GET request
   }
 }`;
 
+/** Suggested groupings for a scheduled job; anything a tenant already stored stays valid. */
+const JOB_CATEGORY_OPTIONS = [
+  { value: 'REPORT', label: 'Report' },
+  { value: 'EXPORT', label: 'Export' },
+  { value: 'BILLING', label: 'Billing' },
+  { value: 'SYNC', label: 'Sync' },
+  { value: 'CLEANUP', label: 'Cleanup' },
+  { value: 'MAINTENANCE', label: 'Maintenance' },
+  { value: 'SCRIPT_JOB', label: 'Script job' },
+  { value: 'OTHER', label: 'Other' },
+];
+
 export const ScheduledJobDetailRoute = () => {
+  const realtimeConnected = useRealtimeIsConnected();
   // The name the list passed along, shown until the record loads (title morph target).
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
   const navigate = useNavigate();
@@ -205,7 +219,7 @@ export const ScheduledJobDetailRoute = () => {
     enabled: !isCreate && !!id,
     staleTime: 30_000,
     refetchInterval: (query) =>
-      ['pending', 'installing'].includes((query.state.data as any)?.depsStatus) ? 3000 : false,
+      !realtimeConnected && ['pending', 'installing'].includes((query.state.data as any)?.depsStatus) ? 3000 : false,
   });
 
   // Execution history. Previously this tab rendered `job.lastExecution`, a field
@@ -223,7 +237,7 @@ export const ScheduledJobDetailRoute = () => {
     // A run triggered from this page takes a few seconds; poll briefly so the
     // result appears without the user reloading.
     refetchInterval: (query) =>
-      ((query.state.data as any[]) || []).some((log) => log?.status === 'RUNNING') ? 3000 : false,
+      !realtimeConnected && ((query.state.data as any[]) || []).some((log) => log?.status === 'RUNNING') ? 3000 : false,
   });
 
   // Create/Update mutation
@@ -970,7 +984,7 @@ export const ScheduledJobDetailRoute = () => {
               label="Connection String"
               name="mongoConnectionString"
               rules={[{ required: true, message: 'MongoDB connection string is required' }]}
-              extra="MongoDB connection string (e.g., mongodb://user:password@host:port)"
+              extra="MongoDB connection string (e.g., mongodb://mongodb:27017/integration_gateway"
             >
               <Input size="middle" placeholder="mongodb://localhost:27017" />
             </Form.Item>
@@ -1207,7 +1221,7 @@ export const ScheduledJobDetailRoute = () => {
                 disabled: false, // First tab always enabled
                 children: (
                   <Card className="console-margin-top-2" size="small">
-                    <Space direction="vertical" size="middle" className="console-width-full">
+                    <Space direction="vertical" size="middle" className="console-width-full scheduled-job-form">
                       <Form.Item
                         label="Job Name"
                         name="name"
@@ -1216,8 +1230,20 @@ export const ScheduledJobDetailRoute = () => {
                         <Input size="middle" placeholder="Daily Bills Export" />
                       </Form.Item>
 
-                      <Form.Item label="Job Type" name="type" extra="Categorize this job for better organization">
-                        <Input size="middle" placeholder="DAILY_EXPORT" />
+                      {/* A category, not a raw enum: the Runtime control next to it
+                          is the real model, so this is the grouping label only. */}
+                      <Form.Item
+                        label="Category"
+                        name="type"
+                        extra="Optional. Groups this job in lists; the Runtime below decides what runs."
+                      >
+                        <Select
+                          size="middle"
+                          allowClear
+                          showSearch
+                          placeholder="Choose a category"
+                          options={JOB_CATEGORY_OPTIONS}
+                        />
                       </Form.Item>
 
                       <Form.Item

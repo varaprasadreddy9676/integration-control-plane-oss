@@ -8,6 +8,18 @@ const axios = require('axios');
 
 // Mock axios for HTTP tests
 jest.mock('axios');
+jest.mock('../../src/services/destination-http-client', () => {
+  const axios = require('axios');
+  return {
+    requestAxiosForOrg: (options) => {
+      const method = String(options.method || 'GET').toLowerCase();
+      const config = { timeout: options.timeout, headers: options.headers, params: options.params, responseType: options.responseType };
+      return ['post', 'put', 'patch'].includes(method)
+        ? axios[method](options.url, options.data, config)
+        : axios[method](options.url, config);
+    },
+  };
+});
 
 describe('Advanced Transformer Tests', () => {
   afterEach(() => {

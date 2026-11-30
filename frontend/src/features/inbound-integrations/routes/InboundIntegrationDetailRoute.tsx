@@ -55,6 +55,8 @@ import { copyTextToClipboard } from '../../../utils/clipboard';
 import { Button } from '../../../components/common/LegacyButton';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Banner } from '@astryxdesign/core/Banner';
+import { getAuthUser } from '../../../utils/auth-storage';
+import { canReadUiConfig } from '../../../utils/permissions';
 
 const { Text, Paragraph } = Typography;
 
@@ -454,9 +456,11 @@ return {
   };
 
   // Fetch UI config
+  const allowUiConfig = canReadUiConfig(getAuthUser());
   const { data: uiConfig } = useQuery({
     queryKey: ['ui-config'],
     queryFn: getUIConfig,
+    enabled: allowUiConfig,
     staleTime: 5 * 60 * 1000,
   });
 

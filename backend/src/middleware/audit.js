@@ -845,6 +845,23 @@ const auditScheduledJob = {
  * Audit helpers for scheduled integration operations
  */
 const auditScheduledIntegration = {
+  cancelBeforeCreate: async ({ orgId, integrationConfigId, tombstoneId, eventType, subjectType, expiresAt }) => {
+    await logAudit({
+      action: ACTION_TYPES.SCHEDULED_INTEGRATION_CANCELLED,
+      resourceType: RESOURCE_TYPES.SCHEDULED_INTEGRATION,
+      resourceId: tombstoneId,
+      orgId,
+      metadata: {
+        reason: 'cancel-before-create',
+        integrationConfigId,
+        eventType,
+        subjectType,
+        expiresAt,
+      },
+      success: true,
+    });
+  },
+
   cancelled: async (req, scheduledIntegrationId) => {
     await logAudit({
       action: ACTION_TYPES.SCHEDULED_INTEGRATION_CANCELLED,

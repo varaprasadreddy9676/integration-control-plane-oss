@@ -63,16 +63,16 @@ export function registerTools(server, client, { issueReporter = createIssueRepor
 
   server.tool(
     'gateway_health',
-    `Read the gateway and worker health state for the configured environment.
+    `Read gateway dependency health and an informational customer delivery-health summary for the authenticated organization.
 Permission: system:health
-Use this as the first connection and environment check. It does not require an orgId and never mutates data.
+Use this as the first connection and environment check. The /health status is based on dependencies and workers; partner delivery failures are reported separately and do not make the service unavailable. Optionally pass orgId when the key can access multiple organizations. This tool never mutates data.
 auth.ok is false when the gateway rejects the configured API key — fix that before calling other tools.
 
-Example response shape: { _env, _baseUrl, auth: { ok }, status, workers, mysql, timestamp }`,
-    {},
-    safe('gateway_health', async () => {
-      const [health, auth] = await Promise.all([client.getGatewayHealth(), client.checkCredentials()]);
-      return jsonContent({ auth, ...health });
+Example response shape: { _env, _baseUrl, auth: { ok }, status, checks, workers, delivery: { status, metrics, alerts } }`,
+    { orgId: orgId.optional() },
+    safe('gateway_health', async ({ orgId: requestedOrgId }) => {
+      const [health, delivery, auth] = await Promise.all([client.getGatewayHealth({ orgId: requestedOrgId }), client.getDeliveryHealth({ orgId: requestedOrgId }), client.checkCredentials()]);
+      return jsonContent({ auth, ...health, delivery });
     })
   );
 
@@ -82,7 +82,7 @@ Example response shape: { _env, _baseUrl, auth: { ok }, status, workers, mysql, 
 Permission: ops:read
 Use this first to discover integration IDs before calling get_integration_status or run_integration_test.
 
-Example prompt: "List all active integrations for org 892"
+Example prompt: "List all active integrations for org 10001"
 Example response shape: { _env, data: [{ id, name, type, direction, isActive }] }`,
     {
       orgId,
@@ -102,7 +102,7 @@ Example response shape: { _env, data: [{ id, name, type, direction, isActive }] 
 Permission: ops:read
 Use when an org is reporting delivery problems or you need a health overview.
 
-Example prompt: "Why is org 892 failing deliveries in the last 6 hours?"
+Example prompt: "Why is org 10001 failing deliveries in the last 6 hours?"
 Example response shape: { _env, orgId, window, failures, dlq, sourceCheckpoints, eventAudit }`,
     {
       orgId,
@@ -123,7 +123,7 @@ Example response shape: { _env, orgId, window, failures, dlq, sourceCheckpoints,
 Permission: ops:read
 Requires integrationId — use list_integrations to discover IDs.
 
-Example prompt: "What is the circuit breaker state for integration abc123 in org 892?"
+Example prompt: "What is the circuit breaker state for integration abc123 in org 10001?"
 Example response shape: { _env, integration, circuit, recentFailures, dlq }`,
     {
       orgId,
@@ -139,7 +139,7 @@ Example response shape: { _env, integration, circuit, recentFailures, dlq }`,
     `Search delivery logs by org, status, event type, integration, date window, or keyword.
 Permission: ops:read
 
-Example prompt: "Show me the last 10 FAILED deliveries for org 892 today"
+Example prompt: "Show me the last 10 FAILED deliveries for org 10001 today"
 Example response shape: { _env, data: [...logs], pagination }`,
     {
       orgId,
@@ -179,7 +179,7 @@ Permission: ops:circuit_reset
 Requires: reason (min 5 chars) — recorded in audit log.
 ⚠️  PRODUCTION MUTATION — always confirm environment and provide a clear reason before calling.
 
-Example prompt: "Reset the circuit breaker for integration abc123 org 892 — reason: 'upstream resolved at 14:05'"
+Example prompt: "Reset the circuit breaker for integration abc123 org 10001 — reason: 'upstream resolved at 14:05'"
 Example response shape: { _env, modifiedCount, before, after }`,
     { orgId, integrationId: z.string().min(1), reason },
     safe('reset_circuit_breaker', async (args) => jsonContent(await client.resetCircuitBreaker(args)))
@@ -192,7 +192,7 @@ Permission: ops:replay
 Requires: reason (min 5 chars) — recorded in audit log.
 ⚠️  PRODUCTION MUTATION — always confirm the log ID and environment before calling.
 
-Example prompt: "Replay delivery 6849a1f2 for org 892 — reason: 'circuit reset, safe to retry'"
+Example prompt: "Replay delivery 6849a1f2 for org 10001 — reason: 'circuit reset, safe to retry'"
 Example response shape: { _env, replayedId, newStatus }`,
     { orgId, logId: z.string().min(1), reason },
     safe('replay_delivery', async (args) => jsonContent(await client.replayDeliveryLog(args)))
@@ -206,7 +206,7 @@ Requires: reason (min 5 chars) — recorded in audit log.
 type=INTEGRATION_HEALTH checks circuit state and recent failures.
 type=TRANSFORM runs the transformer script against a sample payload.
 
-Example prompt: "Test health of integration abc123 org 892 after the circuit reset"
+Example prompt: "Test health of integration abc123 org 10001 after the circuit reset"
 Example response shape: { _env, id, type, status, steps }`,
     {
       orgId,
@@ -226,7 +226,7 @@ Example response shape: { _env, id, type, status, steps }`,
 Permission: ops:read
 Secret values are never returned — only field presence and status.
 
-Example prompt: "Which credentials are still pending for org 892 in production?"
+Example prompt: "Which credentials are still pending for org 10001 in production?"
 Example response shape: { _env, data: [{ id, provider, name, environment, status, fields }] }`,
     {
       orgId,
@@ -244,7 +244,7 @@ Permission: ops:credentials (SUPER_ADMIN)
 Requires: reason (min 5 chars) — recorded in audit log.
 ⚠️  Never log or display the values field after calling — treat it as write-only.
 
-Example prompt: "Set the API key for credential placeholder xyz789 org 892"
+Example prompt: "Set the API key for credential placeholder xyz789 org 10001"
 Example response shape: { _env, placeholderId, status, maskedFields }`,
     {
       orgId,
@@ -262,7 +262,7 @@ Permission: ops:read
 Does NOT make live API calls — only checks field presence and status.
 Requires: reason (min 5 chars) — recorded in audit log.
 
-Example prompt: "Check if credentials are complete for placeholder xyz789 org 892"
+Example prompt: "Check if credentials are complete for placeholder xyz789 org 10001"
 Example response shape: { _env, placeholderId, status, missingFields }`,
     { orgId, placeholderId: z.string().min(1), reason },
     safe('test_credential', async (args) => jsonContent(await client.testCredentialPlaceholder(args)))
@@ -276,7 +276,7 @@ Example response shape: { _env, placeholderId, status, missingFields }`,
 Permission: ops:read
 Filters by MCP tool calls by default. Use toolName or source to narrow results.
 
-Example prompt: "Show me all circuit-breaker resets for org 892 in the last 3 days"
+Example prompt: "Show me all circuit-breaker resets for org 10001 in the last 3 days"
 Example response shape: { _env, orgId, days, total, logs: [{ action, toolName, reason, user, createdAt }] }`,
     {
       orgId,
@@ -313,7 +313,7 @@ Example response shape: { _env, orgId, days, total, logs: [{ action, toolName, r
 Permission (intended): integration:view
 Lighter payload than get_outbound_integration — auth configs, scripts, and signing secrets are omitted.
 
-Example prompt: "List all outbound integrations for org 892"
+Example prompt: "List all outbound integrations for org 10001"
 Example response shape: { _env, data: [{ id, name, eventType, targetUrl, isActive, direction }] }`,
     { orgId },
     safe('list_outbound_integrations', async (args) => jsonContent(await client.listOutboundIntegrations(args)))
@@ -842,7 +842,7 @@ for that once the placeholder exists.
 Permission: credentials:manage
 Requires: reason (min 5 chars) — recorded in audit log.
 
-Example prompt: "Create a credential placeholder for org 892, provider 'Stripe', production environment, with fields apiKey (secret) and webhookSecret (secret)"
+Example prompt: "Create a credential placeholder for org 10001, provider 'Stripe', production environment, with fields apiKey (secret) and webhookSecret (secret)"
 Example response shape: { _env, id, provider, name, environment, status: 'PENDING', fields: [{key, label, secret, required, status}] }`,
     {
       orgId,

@@ -246,8 +246,8 @@ describe('processFollowUp', () => {
     expect(context).toMatchObject({ orgId: 33, eventType: 'ORDER_PLACED' });
   });
 
-  it('keeps checking after DELIVERED (a read may follow), on the schedule from the send time', async () => {
-    mockApplyScriptTransform.mockResolvedValue({ status: 'DELIVERED', deliveredAt: 1_790_000_000 });
+  it('keeps checking after DELIVERED only when the script says it is still waiting (done: false), on the schedule from the send time', async () => {
+    mockApplyScriptTransform.mockResolvedValue({ status: 'DELIVERED', done: false, deliveredAt: 1_790_000_000 });
     await followUp.processFollowUp(makeJob(), now);
 
     expect(lastSaved()).toMatchObject({ deliveryStatus: 'DELIVERED', status: 'PENDING', checkIndex: 1, lockedUntil: null });
@@ -259,7 +259,7 @@ describe('processFollowUp', () => {
     );
   });
 
-  it.each(['READ', 'FAILED'])('stops at %s', async (status) => {
+  it.each(['DELIVERED', 'READ', 'FAILED'])('stops at %s', async (status) => {
     mockApplyScriptTransform.mockResolvedValue({ status, errorCode: '131026', errorMessage: 'No' });
     await followUp.processFollowUp(makeJob(), now);
     expect(lastSaved()).toMatchObject({ deliveryStatus: status, status: 'DONE' });

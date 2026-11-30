@@ -3,10 +3,9 @@ services:
   # MongoDB - Primary database
   mongodb:
     image: mongo:9.0
-    container_name: integration-gateway-mongodb-dev
     restart: unless-stopped
     ports:
-      - "127.0.0.1:27017:27017"
+      - "127.0.0.1:${MONGO_PORT:-27018}:27017"
     environment:
       MONGO_INITDB_DATABASE: integration_gateway
       # MongoDB 8.x/9.x refuse to start on Linux kernels 6.19.0-7.0.13
@@ -23,13 +22,14 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
-    container_name: integration-gateway-backend-dev
     restart: unless-stopped
     ports:
-      - "3545:3545"
+      - "${API_PORT:-3545}:3545"
       - "9229:9229"  # Node.js debugger port
     environment:
       NODE_ENV: development
+      REALTIME_SSE: ${REALTIME_SSE:-true}
+      REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}
       DEBUG: "app:*"
       PORT: 3545
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/integration_gateway}
@@ -55,10 +55,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
-    container_name: integration-gateway-frontend-dev
     restart: unless-stopped
     ports:
-      - "5175:5175"  # Vite dev server port
+      - "${VITE_PORT:-5175}:5175"  # Vite dev server port
     environment:
       NODE_ENV: development
       VITE_API_BASE_URL: http://localhost:3545/api/v1

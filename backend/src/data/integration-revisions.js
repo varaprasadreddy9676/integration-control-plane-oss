@@ -40,6 +40,8 @@ const NON_CONFIG_FIELDS = new Set([
   'depsInstalledAt',
   'depsNodeVersion',
   'depsValidation',
+  'holdPaused',
+  'holdRelease',
 ]);
 // Cached OAuth tokens stored inside the auth config by the token cache.
 const TOKEN_CACHE_FIELDS = ['_cachedToken', '_tokenExpiresAt', '_tokenRefreshToken'];

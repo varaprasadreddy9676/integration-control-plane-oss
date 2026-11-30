@@ -14,7 +14,7 @@ describe('PageHeader Astryx typography', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('heading', { level: 3, name: 'Outbound integrations' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Outbound integrations' })).toBeInTheDocument();
     expect(screen.getByText('Manage event delivery.')).toBeInTheDocument();
   });
 
@@ -27,7 +27,7 @@ describe('PageHeader Astryx typography', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('heading', { level: 5, name: 'Provider configuration' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Provider configuration' })).toBeInTheDocument();
   });
 
   it('omits a current-page breadcrumb that repeats the page title', () => {

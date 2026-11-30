@@ -5,8 +5,7 @@ const { primeIndexCache, registerIndexHealer, installHintSafetyNet } = require('
 const { installEncryptionAtRest } = require('./utils/secrets-at-rest');
 const { installModifyResultCompat } = require('./utils/mongo-modify-result-compat');
 
-// findOneAnd* keep returning { value } on driver 6+ (installed first, so the
-// layers below see the shape they were written for).
+// Preserve the application’s { value } assumptions with MongoDB driver 7.
 installModifyResultCompat(Collection);
 
 // Every hinted query in the app survives a dropped collection or index.
@@ -190,6 +189,14 @@ async function ensureIndexes() {
   try {
     // Integration configs indexes
     await safeCreateIndexes(db.collection('integration_configs'), [
+      // A create retried with the same Idempotency-Key can only insert once, even
+      // when two retries race (the route then returns the first one).
+      {
+        key: { orgId: 1, idempotencyKey: 1 },
+        name: 'org_idempotency_key_unique_idx',
+        unique: true,
+        partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+      },
       { key: { orgId: 1, type: 1 }, name: 'org_event_idx' },
       { key: { orgId: 1, isActive: 1 }, name: 'org_active_idx' },
       { key: { orgId: 1, direction: 1 }, name: 'org_direction_idx' },
@@ -362,7 +369,7 @@ async function ensureIndexes() {
     ]);
 
     // Migration: Drop event_audit TTL index — records are kept forever; base64
-    // data is redacted before storage (utils/payload-sanitizer).
+    // data is scrubbed separately by the scrub-base64-logs.js script.
     await dropIndexIfPresent(db.collection('event_audit'), 'ttl_idx');
 
     await safeCreateIndexes(db.collection('admin_audit'), [
@@ -518,7 +525,7 @@ async function ensureIndexes() {
     const executionLogIndexes = await indexesOf(executionLogsCollection);
 
     // Migration: Drop TTL index — execution_logs are kept forever; base64 data is
-    // redacted before storage (utils/payload-sanitizer).
+    // scrubbed separately by the scrub-base64-execution-logs.js script.
     await dropIndexIfPresent(executionLogsCollection, 'ttl_idx');
 
     // Remove ambiguous legacy names before recreating the corrected org-scoped variants.
@@ -539,6 +546,7 @@ async function ensureIndexes() {
 
     // Unified execution logs indexes - direction-agnostic logging for all integrations
     await safeCreateIndexes(executionLogsCollection, [
+      { key: { updatedAt: 1, _id: 1 }, name: 'updated_at_shipper_idx' },
       // Primary queries - tenant scoped (using createdAt for consistency with UI)
       { key: { orgId: 1, createdAt: -1 }, name: 'org_created_idx' },
       { key: { orgId: 1, status: 1, createdAt: -1 }, name: 'org_status_created_idx' },
@@ -700,6 +708,12 @@ async function ensureIndexes() {
     // TTL per field needs no partial filter (a $in filter is rejected by Mongo
     // < 6.0 and took this whole batch down with it).
     await safeCreateIndexes(db.collection('pending_events'), [
+      {
+        key: { orgId: 1, idempotencyKey: 1 },
+        name: 'org_push_idempotency_unique_idx',
+        unique: true,
+        partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+      },
       { key: { orgId: 1, status: 1, availableAt: 1, createdAt: 1 }, name: 'org_status_available_idx' },
       { key: { status: 1, createdAt: 1 }, name: 'status_created_idx' },
       { key: { completedAt: 1 }, expireAfterSeconds: 7 * 24 * 60 * 60, name: 'completed_ttl_idx' },
@@ -717,6 +731,21 @@ async function ensureIndexes() {
       { key: { orgId: 1, originalEventId: 1, eventType: 1 }, name: 'org_original_event_event_type_idx' },
       { key: { status: 1, processingStartedAt: 1 }, name: 'status_processing_started_idx' },
       { key: { orgId: 1, eventType: 1, status: 1 }, name: 'org_event_type_status_idx' },
+      {
+        key: { orgId: 1, integrationConfigId: 1, originalEventId: 1, 'recurringConfig.occurrenceNumber': 1 },
+        name: 'recurring_occurrence_unique_idx', unique: true,
+        partialFilterExpression: { 'recurringConfig.occurrenceNumber': { $exists: true } },
+      },
+    ]);
+
+    await safeCreateIndexes(db.collection('scheduled_cancel_tombstones'), [
+      { key: { orgId: 1, integrationConfigId: 1, expiresAt: 1 }, name: 'org_integration_expires_idx' },
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: 'expires_ttl_idx' },
+    ]);
+
+    await safeCreateIndexes(db.collection('inbound_request_dedup'), [
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: 'expires_ttl_idx' },
+      { key: { orgId: 1, integrationId: 1, createdAt: -1 }, name: 'org_integration_created_idx' },
     ]);
 
     // delivery_follow_ups — checks on what became of accepted sends. The worker

@@ -602,6 +602,39 @@ html[data-theme="dark"] .dashboard-section-title {
   }
 }
 
+.dashboard-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dashboard-legend-item:hover:not(:disabled) {
+  background: var(--color-background-muted);
+  color: var(--color-text-primary);
+}
+
+.dashboard-legend-item[data-off] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.dashboard-legend-item:disabled {
+  cursor: default;
+}
+
+.dashboard-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
 .dashboard-details-tabs {
   display: flex;
   align-items: center;
@@ -669,7 +702,39 @@ html[data-theme="dark"] .dashboard-section-title {
 
   .dashboard-actions {
     width: 100%;
-    justify-content: flex-start;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+  }
+
+  /* The countdown may shrink; a button never cuts its own label ("View …"). */
+  .dashboard-actions > :not(.dashboard-auto-refresh-pill) {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .dashboard-auto-refresh-pill {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /* Four filters in a 390px column: give each an equal share instead of letting
+     the last one run past the card edge. */
+  .dashboard-filters .ant-segmented {
+    width: 100%;
+  }
+
+  .dashboard-filters .ant-segmented-group {
+    width: 100%;
+  }
+
+  .dashboard-filters .ant-segmented-item {
+    flex: 1;
+    text-align: center;
+  }
+
+  .dashboard-filters .ant-segmented-item-label {
+    padding-inline: var(--space-1);
   }
 }
 

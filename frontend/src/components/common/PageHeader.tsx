@@ -67,7 +67,7 @@ export const PageHeader = ({
           <Stack gap={1}>
             <div className="page-header-title-row">
               <Heading
-                level={dense ? 5 : compact ? 4 : 3}
+                level={1}
                 className={`page-header-title${morphTitle ? ' vt-entity-title' : ''}`}
               >
                 {title}

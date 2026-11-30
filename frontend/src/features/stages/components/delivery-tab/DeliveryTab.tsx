@@ -26,6 +26,7 @@ interface DeliveryTabProps {
   onOpenTab?: (tab: string) => void;
   /** What the diagram edits in place for the steps that are not stages (the page's own sections). */
   stepEditors?: StepEditors;
+  samplePayload?: string;
 }
 
 type View = 'workflow' | 'list';
@@ -52,6 +53,7 @@ export const DeliveryTab = ({
   readOnly = false,
   onOpenTab,
   stepEditors,
+  samplePayload,
 }: DeliveryTabProps) => {
   const [picked, setPicked] = useState(0);
   const [view, setView] = useState<View>(savedView);
@@ -146,7 +148,13 @@ export const DeliveryTab = ({
             <DeliveryStagesView key={target.key} stages={stages} />
           ) : (
             <Form.Item key={target.key} name={[...target.namePath, 'stages']} noStyle>
-              <DeliveryStagesSection form={form} integrationId={integrationId} target={target} context={context} />
+              <DeliveryStagesSection
+                form={form}
+                integrationId={integrationId}
+                target={target}
+                context={context}
+                samplePayload={(() => { try { return samplePayload ? JSON.parse(samplePayload) : undefined; } catch { return undefined; } })()}
+              />
             </Form.Item>
           )}
         </>

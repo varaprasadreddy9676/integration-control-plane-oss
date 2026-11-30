@@ -33,7 +33,7 @@ vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'SUPER_A
 
 const providers = [
   { id: 'p1', name: 'Nova Health', description: 'Scheduling provider', isActive: true },
-  { id: 'p2', name: 'Pathkind', description: 'Diagnostics', isActive: false },
+  { id: 'p2', name: 'Example Diagnostics', description: 'Diagnostics', isActive: false },
 ];
 
 const apiKeys = [
@@ -105,13 +105,13 @@ describe('settings workspaces', () => {
   it('filters providers by name or description and keeps the full collection available', async () => {
     await renderRoute('providers');
     expect(await screen.findByText('Nova Health')).toBeInTheDocument();
-    expect(screen.getByText('Pathkind')).toBeInTheDocument();
+    expect(screen.getByText('Example Diagnostics')).toBeInTheDocument();
     expect(document.querySelector('.ant-typography')).toBeNull();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Search providers' }), { target: { value: 'diagnostics' } });
 
     expect(screen.queryByText('Nova Health')).not.toBeInTheDocument();
-    expect(screen.getByText('Pathkind')).toBeInTheDocument();
+    expect(screen.getByText('Example Diagnostics')).toBeInTheDocument();
     expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument();
   });
 

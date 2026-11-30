@@ -56,8 +56,8 @@ jest.mock('../../src/middleware/rate-limit', () => (_req, _res, next) => next())
 jest.mock('../../src/middleware/request-id', () => (req, _res, next) => { req.id = 'req-test-id'; next(); });
 
 jest.mock('../../src/middleware/auth', () => (req, _res, next) => {
-  req.user = { id: 'admin-user', role: 'SUPER_ADMIN', orgId: 1 };
-  req.orgId = 1;
+  req.user = global.__usersRouteActor || { id: 'admin-user', role: 'SUPER_ADMIN', orgId: 1 };
+  req.orgId = req.user.orgId;
   next();
 });
 
@@ -95,14 +95,14 @@ jest.mock('../../src/rbac/permissions', () => ({
     ADMIN: { name: 'Admin' },
     ORG_ADMIN: { name: 'Org Admin' }
   })),
-  getUserPermissions: jest.fn(() => ['users:view', 'users:create'])
+  getUserPermissions: jest.fn((user) => user.permissions || ['users:view', 'users:create'])
 }));
 
 const mockData = {
   listUsers: jest.fn(async () => ({ users: [mockUserDoc], total: 1 })),
   getUserById: jest.fn(async () => mockUserDoc),
   getUserByEmail: jest.fn(async () => null),
-  createUser: jest.fn(async () => ({ insertedId: { toString: () => 'user-456' } })),
+  createUser: jest.fn(async () => ({ _id: { toString: () => 'user-456' } })),
   updateUser: jest.fn(async () => ({}))
 };
 jest.mock('../../src/data', () => mockData);
@@ -124,12 +124,13 @@ describe('Users Routes', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    global.__usersRouteActor = { id: 'admin-user', role: 'SUPER_ADMIN', orgId: 1, permissions: [] };
     app = buildApp();
     // Reset mocks to defaults
     mockData.listUsers.mockResolvedValue({ users: [mockUserDoc], total: 1 });
     mockData.getUserById.mockResolvedValue(mockUserDoc);
     mockData.getUserByEmail.mockResolvedValue(null);
-    mockData.createUser.mockResolvedValue({ insertedId: { toString: () => 'user-456' } });
+    mockData.createUser.mockResolvedValue({ _id: { toString: () => 'user-456' } });
     mockData.updateUser.mockResolvedValue({});
   });
 
@@ -153,6 +154,23 @@ describe('Users Routes', () => {
   });
 
   describe('POST /api/v1/users', () => {
+    it.each(['ADMIN', 'SUPER_ADMIN'])('prevents an org admin from creating a %s', async (role) => {
+      global.__usersRouteActor = { id: 'org-admin', role: 'ORG_ADMIN', orgId: 1, permissions: ['users:assign_permissions'] };
+      const res = await request(app).post('/api/v1/users').send({
+        email: 'root@example.com', password: 'SecurePass123', role, permissions: [],
+      });
+      expect(res.status).toBe(400);
+      expect(mockData.createUser).not.toHaveBeenCalled();
+    });
+
+    it('prevents an org admin from granting permissions they do not hold', async () => {
+      global.__usersRouteActor = { id: 'org-admin', role: 'ORG_ADMIN', orgId: 1, permissions: ['users:assign_permissions', 'users:view'] };
+      const res = await request(app).post('/api/v1/users').send({
+        email: 'newuser@example.com', password: 'SecurePass123', role: 'ORG_USER', permissions: ['integration:delete'],
+      });
+      expect(res.status).toBe(400);
+      expect(mockData.createUser).not.toHaveBeenCalled();
+    });
     it('returns 201 when creating valid user', async () => {
       const res = await request(app)
         .post('/api/v1/users')
@@ -209,6 +227,24 @@ describe('Users Routes', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toContain('already exists');
+    });
+  });
+
+  describe('PUT /api/v1/users/:id/role', () => {
+    it('prevents a non-super-admin from assigning a global role', async () => {
+      global.__usersRouteActor = { id: 'admin-user', role: 'ADMIN', orgId: 1, permissions: ['users:assign_roles'] };
+      const res = await request(app).put('/api/v1/users/user-123/role').send({ role: 'SUPER_ADMIN' });
+      expect(res.status).toBe(400);
+      expect(mockData.updateUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('PUT /api/v1/users/:id/permissions', () => {
+    it('prevents self permission escalation', async () => {
+      global.__usersRouteActor = { id: 'user-123', role: 'ORG_ADMIN', orgId: 1, permissions: ['users:assign_permissions', 'users:view'] };
+      const res = await request(app).put('/api/v1/users/user-123/permissions').send({ permissions: ['users:delete'] });
+      expect(res.status).toBe(400);
+      expect(mockData.updateUser).not.toHaveBeenCalled();
     });
   });
 

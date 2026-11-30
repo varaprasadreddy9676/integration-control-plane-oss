@@ -1,10 +1,8 @@
 'use strict';
 
 /**
- * Puppeteer 25 is ESM-only; on production's Node 14 `require('puppeteer')`
- * throws ERR_REQUIRE_ESM rather than MODULE_NOT_FOUND. The guard only knew the
- * latter, so capture threw a raw loader error instead of the clear
- * PUPPETEER_NOT_INSTALLED the routes already handle.
+ * If the Puppeteer dependency cannot be loaded synchronously, capture should
+ * report the clear PUPPETEER_NOT_INSTALLED error handled by the routes.
  */
 
 jest.mock('../../src/logger', () => ({ log: jest.fn(), logError: jest.fn() }));

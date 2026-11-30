@@ -19,6 +19,11 @@ const router = express.Router();
 
 // All routes require JWT authentication
 router.use(auth);
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'users:view', POST: 'users:create', PUT: 'users:edit', PATCH: 'users:edit', DELETE: 'users:delete',
+}, {
+  selfScopedPaths: [{ method: 'PUT', path: /^\/[^/]+\/password$/, permission: 'users:reset_password' }],
+});
 
 /**
  * GET /api/v1/users
@@ -187,6 +192,21 @@ router.post(
       throw new ValidationError('Invalid role');
     }
 
+    if ((role === 'SUPER_ADMIN' || role === 'ADMIN') && req.user.role !== 'SUPER_ADMIN') {
+      throw new ValidationError('You cannot create this role');
+    }
+
+    if (permissions !== undefined) {
+      if (req.user.role !== 'SUPER_ADMIN' && !getUserPermissions(req.user).includes('users:assign_permissions')) {
+        throw new ValidationError('You cannot assign user permissions');
+      }
+      const callerPermissions = new Set(getUserPermissions(req.user));
+      const requestedPermissions = Array.isArray(permissions) ? permissions : [];
+      if (!Array.isArray(permissions) || requestedPermissions.some((permission) => !callerPermissions.has(permission))) {
+        throw new ValidationError('Assigned permissions must be a subset of your own permissions');
+      }
+    }
+
     // Org admins can only create users in their org
     let targetOrgId = orgId;
     if (req.user.role === 'ORG_ADMIN') {
@@ -221,9 +241,10 @@ router.post(
     };
 
     const result = await data.createUser(newUser);
+    const createdId = result._id.toString();
 
     log('info', 'User created', {
-      userId: result.insertedId.toString(),
+      userId: createdId,
       email: newUser.email,
       role: newUser.role,
       createdBy: req.user.id,
@@ -231,15 +252,15 @@ router.post(
 
     // Audit log
     await auditUser.created(req, {
-      id: result.insertedId.toString(),
-      _id: result.insertedId,
+      id: createdId,
+      _id: result._id,
       email: newUser.email,
       role: newUser.role,
       orgId: newUser.orgId,
     });
 
     res.status(201).json({
-      id: result.insertedId.toString(),
+      id: createdId,
       email: newUser.email,
       name: newUser.name,
       role: newUser.role,
@@ -321,14 +342,14 @@ router.put(
       throw new NotFoundError('User not found');
     }
 
-    // Org admins can only manage users in their org and cannot assign SUPER_ADMIN or ADMIN
+    // Org admins can only manage users in their org; only SUPER_ADMIN may assign global roles.
     if (req.user.role === 'ORG_ADMIN') {
       if (user.orgId !== req.user.orgId) {
         throw new NotFoundError('User not found');
       }
-      if (role === 'SUPER_ADMIN' || role === 'ADMIN') {
-        throw new ValidationError('You cannot assign this role');
-      }
+    }
+    if ((role === 'SUPER_ADMIN' || role === 'ADMIN') && req.user.role !== 'SUPER_ADMIN') {
+      throw new ValidationError('You cannot assign this role');
     }
 
     // Users cannot change their own role
@@ -392,6 +413,17 @@ router.put(
     // Org admins can only manage users in their org
     if (req.user.role === 'ORG_ADMIN' && user.orgId !== req.user.orgId) {
       throw new NotFoundError('User not found');
+    }
+
+    if (req.params.id === req.user.id && permissions.some((permission) => !getUserPermissions(user).includes(permission))) {
+      throw new ValidationError('You cannot grant yourself additional permissions');
+    }
+
+    if (req.user.role !== 'SUPER_ADMIN') {
+      const callerPermissions = new Set(getUserPermissions(req.user));
+      if (permissions.some((permission) => !callerPermissions.has(permission))) {
+        throw new ValidationError('Assigned permissions must be a subset of your own permissions');
+      }
     }
 
     await data.updateUser(req.params.id, {

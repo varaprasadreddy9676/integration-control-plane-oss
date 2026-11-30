@@ -124,7 +124,7 @@ function runCommandCaptured(command, args, options) {
     let output = '';
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-    }, options.timeoutMs || NPM_INSTALL_TIMEOUT_MS);
+    }, options.timeoutMs ?? NPM_INSTALL_TIMEOUT_MS);
 
     child.stdout.on('data', (chunk) => {
       output += chunk.toString();
@@ -222,15 +222,46 @@ function pushLogLine(scriptLogs, level, raw) {
   }
 }
 
+const LIVE_OUTPUT_INTERVAL_MS = 2000;
+
+/**
+ * Tells onProgress about new output while a job is still running, at most once
+ * per interval, so a person watching the run sees it as it happens (the run's
+ * log record otherwise gets the output only when the process exits). A failing
+ * callback must never affect the job: it is swallowed here.
+ */
+function createLiveOutputReporter(scriptLogs, onProgress, intervalMs = LIVE_OUTPUT_INTERVAL_MS) {
+  if (typeof onProgress !== 'function') return { stop() {} };
+  let reported = 0;
+  let timer = null;
+  const flush = () => {
+    if (scriptLogs.length === reported) return;
+    reported = scriptLogs.length;
+    try {
+      Promise.resolve(onProgress(scriptLogs.slice())).catch(() => {});
+    } catch (err) {
+      // never let the progress callback touch the job
+    }
+  };
+  timer = setInterval(flush, intervalMs);
+  if (timer.unref) timer.unref();
+  return {
+    stop() {
+      clearInterval(timer);
+    },
+  };
+}
+
 /**
  * Runs a Node Script Job's script.js as an isolated child process.
  * Returns { status: 'SUCCESS'|'FAILED'|'TIMEOUT', scriptLogs, error, exitCode }
+ * options.onProgress(scriptLogs) is called with the output so far while it runs.
  */
-async function runNodeScriptJob(jobConfig) {
+async function runNodeScriptJob(jobConfig, options = {}) {
   return enqueueExecution(async () => {
     const dir = writeJobFiles(jobConfig);
     const env = await resolveEnvironmentVariables(jobConfig, jobConfig.orgId);
-    const timeoutMs = jobConfig.timeoutMs || DEFAULT_TIMEOUT_MS;
+    const timeoutMs = jobConfig.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const memoryLimitMb = jobConfig.memoryLimitMb || DEFAULT_MEMORY_LIMIT_MB;
     const scriptLogs = [];
 
@@ -252,11 +283,13 @@ async function runNodeScriptJob(jobConfig) {
 
       child.stdout?.on('data', (chunk) => pushLogLine(scriptLogs, 'info', chunk));
       child.stderr?.on('data', (chunk) => pushLogLine(scriptLogs, 'error', chunk));
+      const liveOutput = createLiveOutputReporter(scriptLogs, options.onProgress);
 
       const finish = (result) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        liveOutput.stop();
         resolve({ ...result, scriptLogs });
       };
 
@@ -342,5 +375,6 @@ module.exports = {
   installDependencies,
   validateDependencies,
   runNodeScriptJob,
+  createLiveOutputReporter,
   normalizeDependencies,
 };

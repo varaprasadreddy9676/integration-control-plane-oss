@@ -29,6 +29,7 @@ async function run(ctx) {
     requestPayload: request.body,
     eventPayload: ctx.scope.event,
     urlOptions: config.security,
+    orgId: ctx.meta && ctx.meta.orgId,
   });
   const logs = result.results.map((check) => ({
     level: check.outcome === 'PASS' ? 'info' : 'warn',

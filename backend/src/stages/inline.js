@@ -85,6 +85,9 @@ async function runInlineHook({ hook, stages, integration, scope, budgetDeadline,
     if (result.outcome === 'ok') {
       outputs[stage.id] = result.data;
       stageScope[stage.id] = { status: result.status, output: result.data };
+      if (hook === 'before_send' && result.status === 'THROTTLED' && result.data.branch === 'skip_rest') {
+        return { decision: 'skip', message: `${stage.name}: throttled until ${result.data.windowEndsAt}`, stage, records, outputs };
+      }
       continue;
     }
     if (stage.effect !== 'gate') continue; // observers never change the delivery

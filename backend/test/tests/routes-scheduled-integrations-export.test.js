@@ -16,6 +16,7 @@ const buildApp = () => {
   const app = express();
   app.use((req, _res, next) => {
     req.orgId = 33;
+    req.user = { id: 'test-org-admin', role: 'ORG_ADMIN', orgId: 33 };
     next();
   });
   app.use('/api/v1/scheduled-integrations', scheduledIntegrationsRouter);

@@ -2,7 +2,6 @@ services:
   # MongoDB - Primary database
   mongodb:
     image: mongo:9.0
-    container_name: integration-gateway-mongodb
     restart: unless-stopped
     # Not published: the backend reaches MongoDB on the internal network, and
     # this MongoDB runs without authentication. To inspect it, use
@@ -24,18 +23,48 @@ services:
       timeout: 5s
       retries: 5
 
+  # ClickHouse — optional analytics store for delivery logs (LOGS_STORE=clickhouse).
+  # Off unless you ask for it: `docker compose --profile clickhouse up -d`.
+  # MongoDB stays authoritative; this only answers the trace and health reads.
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.10-alpine
+    profiles: ['clickhouse']
+    restart: unless-stopped
+    ports:
+      - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+    environment:
+      CLICKHOUSE_DB: integration_gateway
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-integration_gateway}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Run ./scripts/init-env.sh to generate local secrets}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - clickhouse_logs:/var/log/clickhouse-server
+    networks:
+      - integration-gateway-network
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   # Backend API
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: integration-control-plane-backend:local
-    container_name: integration-control-plane-backend
+    image: integration-control-plane-backend:${COMPOSE_PROJECT_NAME:-local}
     restart: unless-stopped
     ports:
-      - "3545:3545"
+      - "${API_PORT:-3545}:3545"
     environment:
       NODE_ENV: production
+      REALTIME_SSE: ${REALTIME_SSE:-true}
+      REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}
       PORT: 3545
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/integration_gateway}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-integration_gateway}
@@ -67,7 +96,7 @@ services:
       stage-runner:
         condition: service_started
     healthcheck:
-      test: ["CMD", "node", "-e", "const req=require('http').get('http://127.0.0.1:3545/', (r) => process.exit(r.statusCode < 500 ? 0 : 1)); req.on('error', () => process.exit(1));"]
+      test: ["CMD", "node", "-e", "const req=require('http').get('http://127.0.0.1:3545/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)); req.on('error', () => process.exit(1));"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -80,8 +109,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: integration-control-plane-backend:local
-    container_name: integration-control-plane-stage-runner
+    image: integration-control-plane-backend:${COMPOSE_PROJECT_NAME:-local}
     restart: unless-stopped
     user: root
     network_mode: none
@@ -89,6 +117,10 @@ services:
     tmpfs:
       - /tmp
     command: ["node", "src/stages/runtime/sidecar.js"]
+    # The image's HTTP check cannot work with no network; the backend's own
+    # health output reports whether it can reach this runner.
+    healthcheck:
+      disable: true
     environment:
       STAGE_RUNNER_SOCKET: /run/stage-runner/runner.sock
       STAGE_RUNNER_UIDS: 61000-61031
@@ -107,11 +139,10 @@ services:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
         VITE_APP_NAME: ${VITE_APP_NAME:-Integration Gateway}
         VITE_APP_VERSION: ${VITE_APP_VERSION:-2.0.0}
-    image: integration-control-plane-frontend:local
-    container_name: integration-control-plane-frontend
+    image: integration-control-plane-frontend:${COMPOSE_PROJECT_NAME:-local}
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "${HTTP_PORT:-80}:80"
     networks:
       - integration-gateway-network
     depends_on:
@@ -124,6 +155,8 @@ services:
       start_period: 10s
 
 volumes:
+  clickhouse_data:
+  clickhouse_logs:
   mongodb_data:
     driver: local
   mongodb_config:

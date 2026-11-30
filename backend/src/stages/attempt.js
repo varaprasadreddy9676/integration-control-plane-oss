@@ -40,6 +40,7 @@ const config = require('../config');
 const { log } = require('../logger');
 const { uuidv4 } = require('../utils/runtime');
 const { normalizeStage } = require('./config');
+const { applyRedactionToStages } = require('./redaction');
 const { resolveMap, BindingError } = require('./binding');
 const { definitions } = require('./store');
 const { runInlineHook } = require('./inline');
@@ -71,9 +72,14 @@ function switchedOn(integration) {
  * now, normalized: the acting ones, or with `shadow` the migrated ones being
  * compared with the old path (they never act). [] when switched off.
  */
-function deliveryStages(integration, target, shadow = false) {
+function deliveryStages(integration, target, shadow = false, redaction = null) {
   if (!target || !switchedOn(integration)) return [];
-  return target.stages.filter((stage) => stage && stage.enabled !== false && Boolean(stage.shadow) === shadow).map(normalizeStage);
+  const stages = target.stages
+    .filter((stage) => stage && stage.enabled !== false && Boolean(stage.shadow) === shadow)
+    .map(normalizeStage);
+  // The redaction policy applies to every stage of the delivery (see
+  // stages/redaction.js): a stage cannot narrow what the integration hides.
+  return redaction ? applyRedactionToStages(stages, redaction) : stages;
 }
 
 /** A copy of `body` with each { 'path.to.field': value } set (objects are copied, never changed). */
@@ -91,10 +97,10 @@ function withFields(body, fields) {
   return entries.reduce((current, [path, value]) => set(current, path.split('.'), value), body);
 }
 
-function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId, attempt = 1, isTest = false, deliveryId = null, deps }) {
+function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId, attempt = 1, isTest = false, deliveryId = null, traceId = null, deps, redaction = null }) {
   const target = targetOf(integration || {}, actionIndex);
-  const stages = deliveryStages(integration || {}, target);
-  const shadows = deliveryStages(integration || {}, target, true);
+  const stages = deliveryStages(integration || {}, target, false, redaction);
+  const shadows = deliveryStages(integration || {}, target, true, redaction);
   if (stages.length === 0 && shadows.length === 0) return NOOP;
 
   const runDeps = deps || require('./executor').executeDeps();
@@ -111,6 +117,7 @@ function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId,
   const meta = {
     orgId,
     deliveryId,
+    traceId,
     integrationId: String(integration.id || integration._id || ''),
     integrationRevision: integration.updatedAt ? new Date(integration.updatedAt).toISOString() : null,
     deliveryAttempt: attempt,
@@ -215,7 +222,7 @@ function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId,
     }
   }
 
-  function intentsFor(payload, outcome) {
+  async function intentsFor(payload, outcome) {
     const status = String(outcome || payload.status || '').toUpperCase();
     let hook = null;
     if (status === 'SUCCESS') hook = 'after_delivery';
@@ -240,17 +247,27 @@ function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId,
     };
     // One terminal failure gives all its on_failure intents one failureSeq (see outbox.js).
     const groupId = uuidv4();
-    return due.map((stage) => ({
+    const planned = hook === 'after_delivery' && !shadowing && due.length > 0
+      ? [{ stage: due[0], chainStageIds: due.map((item) => item.id) }]
+      : due.map((stage) => ({ stage, chainStageIds: null }));
+    const versionMode = integration.versionMode === 'latest' ? 'latest' : integration.versionMode === 'pinned' ? 'pinned' : null;
+    const revision = versionMode === 'pinned'
+      ? await require('../data/integration-revisions').captureRevision({ integrationId: meta.integrationId, source: 'STAGE_SCHEDULE' })
+      : null;
+    return planned.map(({ stage, chainStageIds }) => ({
       intentId: uuidv4(),
       groupId,
       hook,
       ...(stage.shadow ? { shadow: true } : {}),
       stageId: stage.id,
+      ...(chainStageIds ? { chainStageIds } : {}),
       definitionHash: hashes[stage.id],
       integrationId: meta.integrationId,
-      integrationRevision: meta.integrationRevision,
+      integrationRevision: versionMode === 'pinned' ? (revision ? revision.revision : null) : meta.integrationRevision,
+      ...(versionMode ? { integrationVersionMode: versionMode } : {}),
       at: now,
       input,
+      traceId: meta.traceId || null,
     }));
   }
 
@@ -260,7 +277,7 @@ function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId,
    * it will retry: not terminal, so no on_failure).
    */
   async function decorate(payload, { outcome } = {}) {
-    const intents = intentsFor(payload, outcome);
+    const intents = await intentsFor(payload, outcome);
     const pending = records;
     records = [];
     if (intents.length === 0 && pending.length === 0) return payload;

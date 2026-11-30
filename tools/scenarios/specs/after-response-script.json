@@ -1,0 +1,49 @@
+{
+  "id": "after-response-script",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "after_response",
+          "effect": "gate",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "return { status: \"seen\" };"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "after-response-script"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "stageHook": "after_response",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "after-response-script"
+    },
+    "stageOutcomes": [
+      {
+        "id": "scn-stage",
+        "outcome": "ok",
+        "hook": "after_response"
+      }
+    ]
+  }
+}

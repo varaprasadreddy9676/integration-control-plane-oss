@@ -9,8 +9,33 @@ const { createExportJobStore, exportSettings, parseBooleanQuery, writeFileChunk,
 const { isPortalScopedSession, assertViewAllowed, assertIntegrationInScope } = require('../middleware/portal-scope');
 const mongodb = require('../mongodb');
 const { similarFailures } = require('../data/log-insights');
+const { buildDeliveryTrace } = require('../stages/trace');
+const { redactSecrets } = require('../utils/secret-redaction');
+
+function authHeaderNames(integration) {
+  const names = [];
+  for (const name of Object.keys(integration?.auth?.headers || {})) names.push(name);
+  for (const action of integration?.actions || []) for (const name of Object.keys(action?.customHeaders || {})) names.push(name);
+  const visit = (value) => {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (/^(?:headerName|signatureHeader|signatureHeaderName|apiKeyHeader|apiKeyHeaderName|tokenHeader|tokenHeaderName|customHeader|customHeaderName)$/i.test(key) && typeof child === 'string') names.push(child);
+      else visit(child);
+    }
+  };
+  visit(integration?.outgoingAuthConfig || integration?.authConfig);
+  return names;
+}
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'logs:view', POST: 'logs:delete', PUT: 'logs:delete', PATCH: 'logs:delete', DELETE: 'logs:delete',
+}, { permissionForPath(method, path, fallback) {
+  if (method === 'GET' && path.indexOf('export') !== -1) return 'logs:export';
+  if (method === 'POST' && path.indexOf('retry') !== -1) return 'dlq:retry';
+  if (method === 'POST' && (path.indexOf('replay') !== -1 || path.indexOf('follow-up') !== -1)) return 'ops:replay';
+  return fallback;
+}, allowPortal: true });
 
 /**
  * Portal scope: ensure a log's integration is within scope. Use the full integration
@@ -28,15 +53,27 @@ function assertLogInScope(req, integrationConfigId, integration = null) {
  * filters so the DB query returns only the permitted logs — instead of fetching
  * all and filtering in-memory (which would break pagination).
  */
-function applyPortalLogFilters(req, filters) {
+async function applyPortalLogFilters(req, filters) {
   if (!isPortalScopedSession(req)) return filters;
-  const { allowedIntegrationIds } = req.portalScope;
-  if (!allowedIntegrationIds || allowedIntegrationIds.length === 0) return filters;
+  const { allowedIntegrationIds, allowedTags, allowAll } = req.portalScope;
+  if (allowAll === true) return filters;
+  let allowed = Array.isArray(allowedIntegrationIds) ? allowedIntegrationIds.map(String) : [];
+  const tags = Array.isArray(allowedTags) ? allowedTags : [];
+  if (tags.length) {
+    const db = await mongodb.getDbSafe();
+    const integrations = await db.collection('integration_configs').find(
+      { orgId: req.orgId, tags: { $in: tags } },
+      { projection: { _id: 1 } }
+    ).toArray();
+    allowed = [...new Set(allowed.concat(integrations.map((integration) => String(integration._id))))];
+  }
+  req.portalScope.resolvedIntegrationIds = allowed;
+  if (allowed.length === 0) return { ...filters, integrationConfigId: '__portal_scope_blocked__' };
 
   // If the caller already requested a specific integrationId, verify it is allowed.
   if (filters.integrationConfigId) {
     const requested = String(filters.integrationConfigId);
-    if (!allowedIntegrationIds.includes(requested)) {
+    if (!allowed.includes(requested)) {
       // Return a never-matching filter by requesting an impossible ID
       return { ...filters, integrationConfigId: '__portal_scope_blocked__' };
     }
@@ -45,7 +82,7 @@ function applyPortalLogFilters(req, filters) {
 
   // No specific integrationId requested — restrict to allowed ones.
   // Pass as comma-separated list which data.listLogs already supports via `integrationIds`.
-  return { ...filters, portalAllowedIntegrationIds: allowedIntegrationIds };
+  return { ...filters, portalAllowedIntegrationIds: allowed };
 }
 const { asyncThreshold: LOG_EXPORT_ASYNC_THRESHOLD, ttlMs: LOG_EXPORT_JOB_TTL_MS } = exportSettings('LOG');
 const exportJobs = createExportJobStore({
@@ -80,7 +117,8 @@ const isSupportedExportFormat = (value) => value === 'csv' || value === 'json';
 
 function filterLogsForPortalScope(req, logs) {
   if (!isPortalScopedSession(req)) return logs;
-  const { allowedIntegrationIds } = req.portalScope;
+  if (req.portalScope.allowAll === true) return logs;
+  const allowedIntegrationIds = req.portalScope.resolvedIntegrationIds || req.portalScope.allowedIntegrationIds;
   if (!Array.isArray(allowedIntegrationIds) || allowedIntegrationIds.length === 0) {
     return [];
   }
@@ -119,7 +157,8 @@ const resolveResponseBodyForExport = (logEntry) =>
 const escapeCsvCell = (cell) => {
   if (cell == null) return '';
   const str = typeof cell === 'object' ? JSON.stringify(cell) : String(cell);
-  const sanitized = str.replace(/\r\n/g, ' ').replace(/[\r\n]/g, ' ');
+  const normalized = str.replace(/\r\n/g, ' ').replace(/[\r\n]/g, ' ');
+  const sanitized = /^[\t ]*[=+\-@]/.test(normalized) ? `'${normalized}` : normalized;
   if (sanitized.includes(',') || sanitized.includes('"')) {
     return `"${sanitized.replace(/"/g, '""')}"`;
   }
@@ -173,27 +212,30 @@ const writeExport = async ({ job, openStream, progress }) => {
         }
       }
 
+      const safeLogEntry = redactSecrets(logEntry, { authHeaders: authHeaderNames(integration) });
+
       const row = [
-        logEntry.id,
-        logEntry.createdAt,
-        logEntry.integrationName,
-        logEntry.eventType,
-        getFlowLabel(logEntry),
-        logEntry.status,
-        logEntry.responseStatus ?? 'N/A',
-        logEntry.responseTimeMs ?? 'N/A',
-        logEntry.attemptCount ?? 0,
+        safeLogEntry.id,
+        safeLogEntry.createdAt,
+        safeLogEntry.integrationName,
+        safeLogEntry.eventType,
+        getFlowLabel(safeLogEntry),
+        safeLogEntry.status,
+        safeLogEntry.responseStatus ?? 'N/A',
+        safeLogEntry.responseTimeMs ?? 'N/A',
+        safeLogEntry.attemptCount ?? 0,
         maskUrlSecrets(integration?.targetUrl) ?? 'N/A',
         integration?.httpMethod ?? 'N/A',
-        generateExportCurlCommand(integration, logEntry.requestPayload),
-        logEntry.requestPayload,
-        resolveResponseBodyForExport(logEntry),
-        logEntry.errorMessage ?? '',
+        generateExportCurlCommand(integration, safeLogEntry.requestPayload),
+        safeLogEntry.requestPayload,
+        resolveResponseBodyForExport(safeLogEntry),
+        safeLogEntry.errorMessage ?? '',
       ];
       await writeFileChunk(stream, `${row.map(escapeCsvCell).join(',')}\r\n`);
     } else {
-      const { tenantId, ...rest } = logEntry;
-      const exportLog = { ...rest, flow: getFlowLabel(rest), responseBody: resolveResponseBodyForExport(logEntry) };
+      const safeLogEntry = redactSecrets(logEntry);
+      const { tenantId, ...rest } = safeLogEntry;
+      const exportLog = { ...rest, flow: getFlowLabel(rest), responseBody: resolveResponseBodyForExport(safeLogEntry) };
       await writeFileChunk(stream, `${count === 0 ? '' : ','}${JSON.stringify(maskLogSecrets(exportLog))}`);
     }
     count += 1;
@@ -326,7 +368,8 @@ router.post(
       });
     }
 
-    const result = await data.cleanupStuckRetryingLogs(threshold);
+    if (!req.orgId) return res.status(400).json({ error: 'orgId is required', code: 'VALIDATION_ERROR' });
+    const result = await data.cleanupStuckRetryingLogs(req.orgId, threshold);
 
     log('info', 'Cleaned up stuck RETRYING logs', {
       orgId: req.orgId,
@@ -372,8 +415,11 @@ router.get(
       groupBy: req.query.groupBy,
     };
 
-    const filters = applyPortalLogFilters(req, baseFilters);
-    const stats = await data.getLogStatsSummary(req.orgId, filters);
+    const filters = await applyPortalLogFilters(req, baseFilters);
+    const logsStore = require('../log-store').getLogsStore();
+    const stats = logsStore.kind === 'clickhouse'
+      ? await logsStore.summary(req.orgId, filters)
+      : await data.getLogStatsSummary(req.orgId, filters);
     res.json(stats);
   })
 );
@@ -386,7 +432,7 @@ router.get(
     const empty = { ...summarizeFollowUpStats({}), topErrors: [] };
     if (!req.orgId) return res.json(empty);
 
-    const filters = applyPortalLogFilters(req, { integrationConfigId: req.query.integrationId });
+    const filters = await applyPortalLogFilters(req, { integrationConfigId: req.query.integrationId });
     const stats = await followUps.getStats(req.orgId, {
       startDate: req.query.startDate ? new Date(req.query.startDate) : undefined,
       endDate: req.query.endDate ? new Date(req.query.endDate) : undefined,
@@ -404,6 +450,11 @@ router.post(
       const logEntry = await data.getLogById(req.orgId, req.params.id);
       if (!logEntry) {
         return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
+      }
+
+      if (logEntry.redaction && logEntry.redaction.applied) {
+        const { REDACTED_REPLAY_MESSAGE } = require('../stages/replay');
+        return res.status(409).json({ error: REDACTED_REPLAY_MESSAGE, code: 'REPLAY_REDACTED' });
       }
 
       const replayableStatuses = ['FAILED', 'ABANDONED'];
@@ -485,7 +536,7 @@ router.get(
       limit: req.query.limit,
     };
 
-    const filters = applyPortalLogFilters(req, baseFilters);
+    const filters = await applyPortalLogFilters(req, baseFilters);
 
     const groupMode = (req.query.groupBy || '').toLowerCase();
     const response =
@@ -503,7 +554,7 @@ router.get(
     let aborted = false;
 
     try {
-      const filters = applyPortalLogFilters(req, buildExportFiltersFromReq(req));
+      const filters = await applyPortalLogFilters(req, buildExportFiltersFromReq(req));
       const forceAsyncExport = parseBooleanQuery(req.query.async);
       const exportProbe = forceAsyncExport
         ? { exceedsThreshold: true, exactCount: null }
@@ -579,24 +630,25 @@ router.get(
           }
 
           // Build CSV row
-          const responseBodyForExport = resolveResponseBodyForExport(logEntry);
-          const flowLabel = getFlowLabel(logEntry);
+          const safeLogEntry = redactSecrets(logEntry, { authHeaders: authHeaderNames(integration) });
+          const responseBodyForExport = resolveResponseBodyForExport(safeLogEntry);
+          const flowLabel = getFlowLabel(safeLogEntry);
           const row = [
-            logEntry.id,
-            logEntry.createdAt,
-            logEntry.integrationName,
-            logEntry.eventType,
+            safeLogEntry.id,
+            safeLogEntry.createdAt,
+            safeLogEntry.integrationName,
+            safeLogEntry.eventType,
             flowLabel,
-            logEntry.status,
-            logEntry.responseStatus ?? 'N/A',
-            logEntry.responseTimeMs ?? 'N/A',
-            logEntry.attemptCount ?? 0,
+            safeLogEntry.status,
+            safeLogEntry.responseStatus ?? 'N/A',
+            safeLogEntry.responseTimeMs ?? 'N/A',
+            safeLogEntry.attemptCount ?? 0,
             maskUrlSecrets(integration?.targetUrl) ?? 'N/A',
             integration?.httpMethod ?? 'N/A',
-            generateExportCurlCommand(integration, logEntry.requestPayload),
-            logEntry.requestPayload, // escapeCsvCell serializes objects
+            generateExportCurlCommand(integration, safeLogEntry.requestPayload),
+            safeLogEntry.requestPayload, // escapeCsvCell serializes objects
             responseBodyForExport, // Full response.body exported by default
-            logEntry.errorMessage ?? '',
+            safeLogEntry.errorMessage ?? '',
           ];
 
           // Write row to stream with backpressure handling
@@ -677,6 +729,7 @@ router.post(
         });
       }
 
+      await applyPortalLogFilters(req, {});
       const fetchedLogs = (await Promise.all(ids.map((id) => data.getLogById(req.orgId, id)))).filter(Boolean);
       const logs = filterLogsForPortalScope(req, fetchedLogs);
 
@@ -738,16 +791,6 @@ router.post(
           'Error Message',
         ];
 
-        const escapeCsvCell = (cell) => {
-          if (cell == null) return '';
-          const str = typeof cell === 'object' ? JSON.stringify(cell) : String(cell);
-          const sanitized = str.replace(/\r\n/g, ' ').replace(/[\r\n]/g, ' ');
-          if (sanitized.includes(',') || sanitized.includes('"')) {
-            return `"${sanitized.replace(/"/g, '""')}"`;
-          }
-          return sanitized;
-        };
-
         const csvRows = logs.map((logEntry) => {
           const integration = integrationCache.get(logEntry.integrationConfigId);
           const flowLabel = getFlowLabel(logEntry);
@@ -808,7 +851,7 @@ router.get(
   assertViewAllowed('logs'),
   asyncHandler(async (req, res) => {
     try {
-      const filters = applyPortalLogFilters(req, buildExportFiltersFromReq(req));
+      const filters = await applyPortalLogFilters(req, buildExportFiltersFromReq(req));
       const forceAsyncExport = parseBooleanQuery(req.query.async);
       const exportProbe = forceAsyncExport
         ? { exceedsThreshold: true, exactCount: null }
@@ -926,6 +969,48 @@ router.get(
   })
 );
 
+/**
+ * The delivery trace: every step of every attempt, with the HTTP calls each one
+ * made, its script logs and its result. The log screen renders this instead of
+ * inferring what happened from the request and response.
+ */
+router.get(
+  '/:id/trace',
+  assertViewAllowed('logs'),
+  asyncHandler(async (req, res) => {
+    const logEntry = await data.getLogById(req.orgId, req.params.id);
+    if (!logEntry) {
+      return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
+    }
+
+    let integration = null;
+    if (logEntry.integrationConfigId) {
+      try {
+        integration = await data.getIntegrationById(logEntry.integrationConfigId);
+      } catch (_err) {
+        // A deleted integration must not hide its own delivery history.
+        integration = null;
+      }
+    }
+    assertLogInScope(req, logEntry.integrationConfigId, integration);
+
+    // The trace is built from the same masked log the detail read returns, so a
+    // credential can never reach a curl, a body or a log line. With
+    // LOGS_STORE=clickhouse the row comes from the analytics table instead; the
+    // projection is the same code, so the answer cannot drift.
+    const store = require('../log-store').getLogsStore();
+    const safeLogEntry = redactSecrets(logEntry, { authHeaders: authHeaderNames(integration) });
+    const trace =
+      store.kind === 'clickhouse'
+        ? await store.trace(req.params.id, req.orgId)
+        : buildDeliveryTrace(safeLogEntry);
+    if (!trace) {
+      return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
+    }
+    return res.json({ success: true, data: redactSecrets(trace, { authHeaders: authHeaderNames(integration) }) });
+  })
+);
+
 router.get(
   '/:id',
   assertViewAllowed('logs'),
@@ -952,7 +1037,7 @@ router.get(
     assertLogInScope(req, logEntry.integrationConfigId, __KEEP_integrationConfig__);
 
     return res.json({
-      ...maskLogSecrets(logEntry),
+      ...redactSecrets(logEntry, { authHeaders: authHeaderNames(__KEEP_integrationConfig__) }),
       __KEEP_integrationConfig__,
     });
   })
@@ -975,4 +1060,6 @@ router.post(
   })
 );
 
+router.applyPortalLogFilters = applyPortalLogFilters;
+router.escapeCsvCell = escapeCsvCell;
 module.exports = router;

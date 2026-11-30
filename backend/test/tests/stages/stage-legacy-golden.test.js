@@ -14,6 +14,10 @@
 
 const http = require('http');
 
+jest.mock('../../../src/mongodb', () => ({
+  getDbSafe: jest.fn(async () => ({ collection: () => ({ findOne: async () => ({ internalNetworkAllowlist: ['127.0.0.1'] }) }) })),
+}));
+
 const mockQueue = { saveCheck: jest.fn(), markLog: jest.fn(), enqueue: jest.fn() };
 jest.mock('../../../src/data/delivery-follow-ups', () => mockQueue);
 const mockGetIntegration = jest.fn();
@@ -42,7 +46,6 @@ let pool;
 let dlrAnswer = null;
 
 beforeAll(async () => {
-  config.security = { ...(config.security || {}), blockPrivateNetworks: false };
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/dlr') {
@@ -215,7 +218,7 @@ describe('delivery follow-up', () => {
 describe('pre-delivery checks', () => {
   const checksFor = (path, extra = {}) => [{ name: 'Doc', urlPath: 'document.link', timeoutMs: 1000, ...extra }].map((check) => ({ ...check, path }));
   async function compare(checks, payload) {
-    const old = await checkBeforeDelivery(checks, { requestPayload: payload, eventPayload: {}, urlOptions: config.security });
+    const old = await checkBeforeDelivery(checks, { requestPayload: payload, eventPayload: {}, urlOptions: config.security, orgId: 7 });
     const stage = normalizeStage(planMigration({ direction: 'OUTBOUND', preDeliveryChecks: checks }).stages[0]);
     const result = await runInlineHook({
       hook: 'before_send',

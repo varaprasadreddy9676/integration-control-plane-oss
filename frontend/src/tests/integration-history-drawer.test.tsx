@@ -13,6 +13,7 @@ const mockApi = {
   getIntegrationRevisions: vi.fn(),
   getIntegrationRevisionDiff: vi.fn(),
   restoreIntegrationRevision: vi.fn(),
+  compareIntegrationRevision: vi.fn(),
 };
 vi.mock('../services/api', () => mockApi);
 
@@ -132,5 +133,48 @@ describe('IntegrationHistoryDrawer', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(mockApi.getIntegrationRevisions).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('Integration history — shadow versions', () => {
+  beforeEach(() => {
+    mockApi.getIntegrationRevisions.mockResolvedValue({ integration: { id: 'abc123', name: 'Appointments', direction: 'OUTBOUND' }, revisions });
+    mockApi.getIntegrationRevisionDiff.mockResolvedValue({ changes: [], summary: [] });
+    mockApi.compareIntegrationRevision.mockResolvedValue({
+      comparableHooks: ['before_send', 'after_response'],
+      current: { outcome: 'ok', status: 'OK', durationMs: 10, steps: [] },
+      candidate: { outcome: 'ok', status: 'OK', durationMs: 10, steps: [] },
+      differences: [],
+      same: true,
+    });
+  });
+
+  it('runs both versions and says they answer the same', async () => {
+    await renderDrawer();
+    await waitFor(() => expect(screen.getAllByText('Revision 2').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByText('Revision 2')[0]);
+
+    const runBoth = await screen.findByRole('button', { name: /Run both/i });
+    fireEvent.click(runBoth);
+
+    await waitFor(() => expect(mockApi.compareIntegrationRevision).toHaveBeenCalledWith('abc123', 2));
+    expect(await screen.findByText(/Both versions answer the same event identically/i)).toBeInTheDocument();
+  });
+
+  it('lists what a revision would change', async () => {
+    mockApi.compareIntegrationRevision.mockResolvedValue({
+      comparableHooks: ['before_send', 'after_response'],
+      current: { outcome: 'ok', status: 'OK', durationMs: 10, steps: [] },
+      candidate: { outcome: 'ok', status: 'ACCEPTED', durationMs: 10, steps: [] },
+      differences: [{ kind: 'status', stepId: 'build', name: 'Build', current: 'OK', candidate: 'ACCEPTED' }],
+      same: false,
+    });
+
+    await renderDrawer();
+    await waitFor(() => expect(screen.getAllByText('Revision 2').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByText('Revision 2')[0]);
+    fireEvent.click(await screen.findByRole('button', { name: /Run both/i }));
+
+    expect(await screen.findByText(/Build: OK now, ACCEPTED in revision 2/i)).toBeInTheDocument();
   });
 });

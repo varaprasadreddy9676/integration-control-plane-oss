@@ -93,7 +93,7 @@ async function cleanFollowUpBodies({ orgId, commit = false, batch = 200, limit =
     for (const check of recent) await store.runs.insertRun(runFromCheck(logDoc, check));
     await col.updateOne(
       { _id: logDoc._id, 'followUp.bodiesCleanedAt': { $exists: false } },
-      { $set: { 'followUp.history': history.map(stripCheck), 'followUp.bodiesCleanedAt': now } }
+      { $set: { 'followUp.history': history.map(stripCheck), 'followUp.bodiesCleanedAt': now, updatedAt: now } }
     );
   }
   return totals;

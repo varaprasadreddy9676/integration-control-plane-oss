@@ -1,0 +1,23 @@
+{
+  "id": "idempotency-different-body-409",
+  "family": "05-multi-delivery",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "idempotency",
+      "payload": {
+        "probe": "idempotency-different-body-409"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "CONFLICT_409",
+    "summary": "Exercise the real local gateway API and retain evidence."
+  }
+}

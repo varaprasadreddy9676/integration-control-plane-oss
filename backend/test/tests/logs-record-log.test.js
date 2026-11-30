@@ -83,6 +83,24 @@ describe('recordLog', () => {
     expect(mockExecutionLogsCollection.insertOne).not.toHaveBeenCalled();
   });
 
+  it.each([5, 20])('bounds %s MB request and response payloads before insert', async (sizeMb) => {
+    const payload = 'payload!'.repeat((sizeMb * 1024 * 1024) / 8);
+    await recordLog(812, {
+      direction: 'OUTBOUND',
+      triggerType: 'EVENT',
+      status: 'FAILED',
+      originalPayload: { payload },
+      requestPayload: { payload },
+      responseBody: payload,
+    });
+
+    const written = mockExecutionLogsCollection.insertOne.mock.calls[0][0];
+    expect(Buffer.byteLength(JSON.stringify(written))).toBeLessThan(12 * 1024 * 1024);
+    expect(written.originalPayload.truncated).toBe(true);
+    expect(written.requestPayload.truncated).toBe(true);
+    expect(written.responseBody.truncated).toBe(true);
+  });
+
   it('scopes correlation-id updates by integration config id so sibling integrations do not collide', async () => {
     mockExecutionLogsCollection.find
       .mockReturnValueOnce({

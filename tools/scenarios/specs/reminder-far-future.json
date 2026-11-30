@@ -1,0 +1,7 @@
+{
+  "id": "reminder-far-future",
+  "family": "07-scheduled-reminders",
+  "config": { "kind": "outbound", "target": { "behavior": "echo" }, "integration": {} },
+  "steps": [{ "action": "scheduled-reminder", "payload": { "appointmentId": "far-future-appointment-1" } }],
+  "expect": { "deliveryStatus": "PENDING", "summary": "Far-future appointments remain pending at their computed due time." }
+}

@@ -28,6 +28,10 @@ jest.mock('../../src/services/transformer', () => ({
   applyResponseTransform: jest.fn(),
   truncateForTrace: jest.fn((data) => data),
 }));
+jest.mock('../../src/services/destination-http-client', () => ({
+  requestAxiosForOrg: jest.fn().mockResolvedValue({ status: 200, data: { ok: true }, headers: {} }),
+  requestFetchForOrg: jest.fn(),
+}));
 jest.mock('../../src/utils/execution-logger', () => ({
   createExecutionLogger: jest.fn()
 }));
@@ -48,7 +52,8 @@ function buildApp() {
   app.use(express.json());
   app.use((req, _res, next) => {
     req.orgId = 84;
-    req.user = { username: 'test-user' };
+    // Integration creation is authorized for the ORG_ADMIN system role.
+    req.user = { username: 'test-user', role: 'ORG_ADMIN' };
     next();
   });
   app.use('/', integrationsRouter);
@@ -84,7 +89,7 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
       .post('/?orgId=84')
       .send({
         direction: 'INBOUND',
-        name: 'Contoso Hospital Email Notifications',
+        name: 'Unity Hospital Email Notifications',
         type: 'unity-hospital-email-notifications',
         inboundAuthType: 'NONE',
         inboundAuthConfig: {},
@@ -98,9 +103,9 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
               smtp: {
                 host: 'smtp.bzsecure.in',
                 port: 587,
-                username: 'maintenance@contoso-hospital.example',
+                username: 'maintenance@unityhospital.in',
                 password: 'Republic@2026',
-                fromEmail: 'maintenance@contoso-hospital.example'
+                fromEmail: 'maintenance@unityhospital.in'
               }
             }
           }
@@ -130,7 +135,7 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
               smtp: {
                 host: 'smtp.bzsecure.in',
                 port: 587,
-                username: 'maintenance@contoso-hospital.example',
+                username: 'maintenance@unityhospital.in',
                 password: 'Republic@2026'
               }
             }
@@ -202,9 +207,9 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
       .post('/?orgId=84')
       .send({
         direction: 'INBOUND',
-        name: 'Northwind Result Inbound',
-        type: 'northwind-result-inbound',
-        targetUrl: 'https://gateway.example.com/api/lab',
+        name: 'Example Diagnostics Result Inbound',
+        type: 'example-diagnostics-result-inbound',
+        targetUrl: 'https://gateway.example.test/api/lab',
         httpMethod: 'POST',
         lookups: [
           {
@@ -235,12 +240,12 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
   it('passes inbound lookups into request transformation at runtime', async () => {
     mockIntegrationCollection.findOne.mockResolvedValue({
       _id: { toString: () => '507f1f77bcf86cd799439012' },
-      name: 'Northwind Result Runtime',
-      type: 'northwind-result-runtime',
+      name: 'Example Diagnostics Result Runtime',
+      type: 'example-diagnostics-result-runtime',
       direction: 'INBOUND',
       orgId: 84,
       isActive: true,
-      targetUrl: 'https://gateway.example.com/api/lab',
+      targetUrl: 'https://gateway.example.test/api/lab',
       httpMethod: 'POST',
       requestTransformation: {
         mode: 'SCRIPT',
@@ -269,7 +274,7 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
     });
 
     const response = await request(app)
-      .post('/northwind-result-runtime?orgId=84')
+      .post('/example-diagnostics-result-runtime?orgId=84')
       .send({
         ResultData: [{ TestCode: 'HB', TestResult: '13.2' }],
       });
@@ -286,7 +291,7 @@ describe('Inbound COMMUNICATION AI Draft compatibility', () => {
       }),
       expect.any(Object),
       expect.objectContaining({
-        eventType: 'northwind-result-runtime',
+        eventType: 'example-diagnostics-result-runtime',
         orgId: 84,
       }),
       expect.any(Array)

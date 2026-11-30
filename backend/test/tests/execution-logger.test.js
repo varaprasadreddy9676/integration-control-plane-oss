@@ -3,6 +3,7 @@
 jest.mock('../../src/data/execution-logs', () => ({
   createExecutionLog: jest.fn(),
   updateExecutionLog: jest.fn(),
+  updateRunningExecutionLogMetadata: jest.fn(),
   addExecutionStep: jest.fn(),
 }));
 
@@ -50,6 +51,8 @@ describe('ExecutionLogger', () => {
       executionLogId: '507f1f77bcf86cd799439011',
       traceId: 'trc-test-1',
       orgId: 812,
+      // Carried so the data layer can apply this integration's redaction policy.
+      integrationConfigId: '507f1f77bcf86cd799439012',
     };
 
     expect(executionLogsData.addExecutionStep).toHaveBeenCalledWith(
@@ -132,7 +135,7 @@ describe('ExecutionLogger', () => {
     );
   });
 
-  // Regression: a "Tailspin Daily Sync Report" Script Job FAILED execution rendered an
+  // Regression: a "Nova Daily Sync Report" Script Job FAILED execution rendered an
   // empty details panel in the UI (no console output, no error text) even though the
   // script runner captured real scriptLogs and a real error message. Root cause: fail()
   // built its updateExecutionLog() payload from scratch and — unlike success(), which
@@ -140,7 +143,7 @@ describe('ExecutionLogger', () => {
   // top-level `errorMessage` field (only the nested `error.message`), even though
   // several frontend views (LogDetailRoute's hasScheduledJobFlow gate, LogsRoute's
   // errorMessage displays) read `data.errorMessage` directly. Confirmed live: two real
-  // FAILED Tailspin executions had `metadata: {}` and `errorMessage: null` in the stored
+  // FAILED Nova executions had `metadata: {}` and `errorMessage: null` in the stored
   // document despite the caller passing `{ metadata: { scriptLogs: [...] } }` to fail().
   describe('fail() persists metadata and errorMessage (previously silently dropped)', () => {
     it('forwards options.metadata into the execution log update, like success() does', async () => {
@@ -237,6 +240,43 @@ describe('ExecutionLogger', () => {
       expect(dlqData.createDLQEntry).toHaveBeenCalledWith(
         expect.objectContaining({ metadata: { replayHint: 'retry-safe' } })
       );
+    });
+  });
+
+  describe('showLiveOutput', () => {
+    const make = () =>
+      createExecutionLogger({
+        direction: 'SCHEDULED',
+        triggerType: 'SCHEDULE',
+        integrationConfigId: '507f1f77bcf86cd799439012',
+        integrationName: 'Daily report',
+        orgId: 33,
+      });
+
+    it('puts the output so far on the running log', async () => {
+      const logger = make();
+      await logger.start();
+      executionLogsData.updateRunningExecutionLogMetadata.mockResolvedValue(true);
+
+      await logger.showLiveOutput([{ level: 'info', message: 'working', ts: 't' }]);
+
+      expect(executionLogsData.updateRunningExecutionLogMetadata).toHaveBeenCalledWith(
+        expect.objectContaining({ executionLogId: '507f1f77bcf86cd799439011' }),
+        expect.objectContaining({ live: true, scriptLogs: [{ level: 'info', message: 'working', ts: 't' }] })
+      );
+    });
+
+    it('never throws when the database write fails', async () => {
+      const logger = make();
+      await logger.start();
+      executionLogsData.updateRunningExecutionLogMetadata.mockRejectedValue(new Error('db down'));
+
+      await expect(logger.showLiveOutput([])).resolves.toBeUndefined();
+    });
+
+    it('does nothing before the log has started', async () => {
+      await make().showLiveOutput([]);
+      expect(executionLogsData.updateRunningExecutionLogMetadata).not.toHaveBeenCalled();
     });
   });
 });

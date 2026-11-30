@@ -1,10 +1,9 @@
 'use strict';
 
-const axios = require('axios');
 const crypto = require('crypto');
 const config = require('../../../config');
-const { validateTargetUrl } = require('../../../utils/url-check');
 const { generateSignatureHeaders } = require('../../integration-signing');
+const { requestAxiosForOrg } = require('../../destination-http-client');
 
 module.exports = {
   type: 'webhook',
@@ -29,9 +28,6 @@ module.exports = {
   ],
 
   async send(alert, settings) {
-    const urlCheck = validateTargetUrl(settings.url, config.security);
-    if (!urlCheck.valid) throw new Error(`Endpoint URL not allowed: ${urlCheck.reason}`);
-
     const body = JSON.stringify({ version: 1, ...alert });
     const headers = { 'Content-Type': 'application/json' };
     if (settings.bearerToken) headers.Authorization = `Bearer ${settings.bearerToken}`;
@@ -41,6 +37,6 @@ module.exports = {
         generateSignatureHeaders(settings.signingSecret, `alert_${crypto.randomBytes(12).toString('hex')}`, Math.floor(Date.now() / 1000), body)
       );
     }
-    await axios({ method: 'POST', url: settings.url, headers, data: body, timeout: 10000, maxRedirects: 0 });
+    await requestAxiosForOrg({ method: 'POST', url: settings.url, headers, data: body, timeout: 10000, maxRedirects: 0 }, alert.orgId);
   },
 };

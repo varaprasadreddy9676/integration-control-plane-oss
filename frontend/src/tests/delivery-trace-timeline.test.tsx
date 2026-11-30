@@ -70,6 +70,18 @@ describe('delivery trace timeline', () => {
     expect(await screen.findByText('+4990 ms after previous')).toBeInTheDocument();
   });
 
+  it('shows a successful step as completed when the trace status says skipped', async () => {
+    getExecutionLogTimeline.mockResolvedValue({
+      summary: { traceId: 'trace-abc', stepCount: 1, totalDuration: 10, errorStep: null },
+      timeline: [{ name: 'after-delivery-script', status: 'SKIPPED', metadata: { outcome: 'ok' }, durationMs: 10 }],
+    });
+
+    renderTimeline();
+
+    expect(await screen.findByText('Completed')).toBeInTheDocument();
+    expect(screen.queryByText('Skipped')).not.toBeInTheDocument();
+  });
+
   it('copies the trace ID from its labeled action', async () => {
     getExecutionLogTimeline.mockResolvedValue({
       summary: { traceId: 'trace-abc', stepCount: 1, totalDuration: 10 },

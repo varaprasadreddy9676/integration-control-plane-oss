@@ -51,6 +51,26 @@ describe('execution-logs data layer', () => {
     });
   });
 
+  it.each([5, 20])('bounds a %s MB payload before the execution log insert', async (sizeMb) => {
+    const payload = 'x'.repeat(sizeMb * 1024 * 1024);
+    await executionLogsData.createExecutionLog({
+      orgId: 812,
+      direction: 'OUTBOUND',
+      triggerType: 'EVENT',
+      status: 'PENDING',
+      originalPayload: { payload },
+      requestPayload: { payload },
+      request: { body: { payload } },
+      steps: [{ requestBody: payload }],
+    });
+
+    const written = mockExecutionLogsCollection.insertOne.mock.calls[0][0];
+    expect(Buffer.byteLength(JSON.stringify(written))).toBeLessThan(12 * 1024 * 1024);
+    expect(written.originalPayload.truncated).toBe(true);
+    expect(written.requestPayload.truncated).toBe(true);
+    expect(written.request.body.truncated).toBe(true);
+  });
+
   it('updates and appends steps by execution log id when provided', async () => {
     const ref = {
       executionLogId: 'db-log-1',
@@ -148,5 +168,42 @@ describe('execution-logs data layer', () => {
       expect(await executionLogsData.getExecutionTrace('trc-1', 33)).toBeNull();
       expect(mockExecutionLogsCollection.find).toHaveBeenCalledTimes(1);
     });
+
+    it('returns stored truncation marker fields on the trace request and response', async () => {
+      const marker = { truncated: true, originalBytes: 5000000, sha256: 'b'.repeat(64), head: 'start', tail: 'end' };
+      mockExecutionLogsCollection.find.mockImplementation((query) => queryResult(query.orgId === 33 ? [{
+        ...ownerDoc,
+        request: { body: marker },
+        response: { body: marker },
+        originalPayload: marker,
+        requestPayload: marker,
+      }] : []));
+
+      const trace = await executionLogsData.getExecutionTrace('trc-1', 33);
+
+      expect(trace.request.body).toEqual(marker);
+      expect(trace.response.body).toEqual(marker);
+      expect(trace.records[0].originalPayload).toEqual(marker);
+      expect(trace.records[0].requestPayload).toEqual(marker);
+    });
+  });
+
+  it('writes live output only while the log is still pending', async () => {
+    mockExecutionLogsCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
+
+    const updated = await executionLogsData.updateRunningExecutionLogMetadata('507f1f77bcf86cd799439011', {
+      scriptLogs: [{ level: 'info', message: 'hi', ts: 't' }],
+      live: true,
+    });
+
+    expect(updated).toBe(true);
+    const [selector, update] = mockExecutionLogsCollection.updateOne.mock.calls[0];
+    expect(selector.status).toBe('PENDING'); // a write still in flight when the run ends cannot overwrite the result
+    expect(update.$set.metadata.live).toBe(true);
+  });
+
+  it('reports that nothing was updated once the log has finished', async () => {
+    mockExecutionLogsCollection.updateOne.mockResolvedValue({ matchedCount: 0 });
+    await expect(executionLogsData.updateRunningExecutionLogMetadata('507f1f77bcf86cd799439011', { live: true })).resolves.toBe(false);
   });
 });

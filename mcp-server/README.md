@@ -26,7 +26,7 @@ what hasn't.
 Ask in plain English — the tool names below are what happens under the hood, you don't
 need to know them up front.
 
-- **"Why is org 892 failing deliveries?"** → diagnoses the org, checks circuit breaker
+- **"Why is org 10001 failing deliveries?"** → diagnoses the org, checks circuit breaker
   state, pulls recent failed delivery logs and their full request/response traces.
 - **"Reset the circuit breaker for integration X and replay the failed deliveries"** →
   resets it, tests it's healthy, replays the backlog, confirms they went through.
@@ -214,8 +214,8 @@ fail with `401`.
 ```bash
 claude mcp add integration-gateway \
   -e ICP_ENV=production \
-  -e ICP_API_BASE_URL=https://gateway.example.com/integration-gateway-server/api/v1 \
-  -e ICP_API_KEY=mdcs_pat_... \
+  -e ICP_API_BASE_URL=https://gateway.example.test/integration-gateway-server/api/v1 \
+  -e ICP_API_KEY=icp_pat_... \
   -- node /absolute/path/to/icp-mcp-server/src/index.js
 ```
 
@@ -232,8 +232,8 @@ with forward slashes or doubled backslashes)
       "args": ["/absolute/path/to/icp-mcp-server/src/index.js"],
       "env": {
         "ICP_ENV": "production",
-        "ICP_API_BASE_URL": "https://gateway.example.com/integration-gateway-server/api/v1",
-        "ICP_API_KEY": "mdcs_pat_..."
+        "ICP_API_BASE_URL": "https://gateway.example.test/integration-gateway-server/api/v1",
+        "ICP_API_KEY": "icp_pat_..."
       }
     }
   }
@@ -246,7 +246,7 @@ with forward slashes or doubled backslashes)
 [mcp_servers.integration-gateway]
 command = "node"
 args = ["/absolute/path/to/icp-mcp-server/src/index.js"]
-env = { ICP_ENV = "production", ICP_API_BASE_URL = "https://gateway.example.com/integration-gateway-server/api/v1", ICP_API_KEY = "mdcs_pat_..." }
+env = { ICP_ENV = "production", ICP_API_BASE_URL = "https://gateway.example.test/integration-gateway-server/api/v1", ICP_API_KEY = "icp_pat_..." }
 ```
 
 The base URL must end in `/integration-gateway-server/api/v1`. The console's own address
@@ -262,14 +262,14 @@ From the unzipped folder, with the same values:
 
 ```bash
 ICP_ENV=production \
-ICP_API_BASE_URL=https://gateway.example.com/integration-gateway-server/api/v1 \
-ICP_API_KEY=mdcs_pat_... \
+ICP_API_BASE_URL=https://gateway.example.test/integration-gateway-server/api/v1 \
+ICP_API_KEY=icp_pat_... \
 npm run doctor
 ```
 
 It prints `"ok": true` when the gateway is reachable **and** accepted the key, and exits
 non-zero otherwise, with the reason in `auth.message`. In a chat, ask the agent to run
-`gateway_health`: its `auth.ok` field says the same thing.
+`gateway_health`: its `auth.ok` field says the same thing. Its `status` and `checks` describe gateway dependencies and workers; its `delivery` field is a separate, informational summary for the authorized organization. Customer target failures do not change `/health` or the gateway dependency status. Pass `orgId` only when the key is authorized for that organization.
 
 Instead of environment variables you can keep the settings in a JSON file (see
 `config.example.json`) and pass `--config /path/file.json` or set `ICP_CONFIG_FILE`. Keep
@@ -534,7 +534,7 @@ Every tool result includes:
 ```json
 {
   "_env": "production",
-  "_baseUrl": "https://gateway.example.com/integration-gateway-server/api/v1",
+  "_baseUrl": "https://gateway.example.test/integration-gateway-server/api/v1",
   ...actualData
 }
 ```

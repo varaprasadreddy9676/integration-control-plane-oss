@@ -1,0 +1,30 @@
+{
+  "id": "timeout",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "delay",
+      "ms": 8000
+    },
+    "integration": {
+      "timeoutMs": 1000
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "timeout"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "targetBehavior": "delay",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "timeout"
+    }
+  }
+}

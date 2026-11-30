@@ -14,6 +14,7 @@
 
 const config = require('../config');
 const mongodb = require('../mongodb');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 const { log } = require('../logger');
 const store = require('./store');
 const jobs = require('./store/jobs');
@@ -26,6 +27,21 @@ const { nextJobState, isExpired, finalState } = require('./schedule');
 const POLL_MS = 2000;
 const REPAIR_MS = 30000;
 const INTEGRATION_CACHE_MS = 5000;
+const ORG_TIMEZONE_CACHE_MS = 30000;
+const orgTimezoneCache = new Map();
+
+async function loadOrgTimezone(orgId) {
+  const hit = orgTimezoneCache.get(orgId);
+  if (hit && hit.until > Date.now()) return hit.timezone;
+  let timezone = null;
+  try {
+    timezone = await require('../data/organizations').getOrganizationTimezone(orgId);
+  } catch (_error) {
+    // A missing organization setting retains the documented UTC fallback.
+  }
+  orgTimezoneCache.set(orgId, { timezone, until: Date.now() + ORG_TIMEZONE_CACHE_MS });
+  return timezone;
+}
 
 function defaultLoadIntegration() {
   const cache = new Map();
@@ -44,6 +60,9 @@ function scopeFor(job, stage, integration) {
   const schedule = stage.schedule || {};
   return {
     event: input.event || {},
+    eventType: input.eventType || null,
+    eventId: input.eventId || null,
+    sendGeneration: input.sendGeneration || null,
     delivery: {
       request: input.request || null,
       response: input.response || null,
@@ -52,15 +71,28 @@ function scopeFor(job, stage, integration) {
       errorMessage: input.errorMessage || null,
       failureSeq: job.trigger === 'failure' ? job.failureSeq : null,
       acceptedAt: job.acceptedAt,
+      traceId: job.traceId || null,
     },
-    stages: input.stages || {},
+    stages: { ...(input.stages || {}), ...(job.chainOutputs || {}) },
     vars: integration.variables || {},
     run: {
       seq: job.seq,
       executionAttempt: job.executionAttempt,
       lastStatus: job.lastStatus || null,
+      waitUntilAt: job.waitUntilAt || null,
       ...(schedule.checkAfterSeconds ? { of: schedule.checkAfterSeconds.length } : {}),
     },
+  };
+}
+
+async function resolveIntegrationVersion(job, current, getRevision = (orgId, integrationId, revision) => require('../data/integration-revisions').getRevision(orgId, integrationId, revision)) {
+  if (!current || job.integrationVersionMode !== 'pinned') return { integration: current, missingRevision: false };
+  if (!Number.isInteger(Number(job.integrationRevision))) return { integration: current, missingRevision: true };
+  const revision = await getRevision(job.orgId, job.integrationId, Number(job.integrationRevision));
+  if (!revision) return { integration: current, missingRevision: true };
+  return {
+    integration: { ...current, ...revision.snapshot, _id: current._id, id: current.id, orgId: current.orgId, isActive: current.isActive, versionMode: 'pinned' },
+    missingRevision: false,
   };
 }
 
@@ -72,8 +104,27 @@ async function processJob(job, { deps, loadIntegration, onDeadLetter = () => {} 
     await jobs.commit(job, finalState('FAILED', now, { lastError: 'The stage definition is missing' }));
     return 'FAILED';
   }
-  const integration = await loadIntegration(job.orgId, job.integrationId);
-  const found = findStage(integration, job.stageId);
+  const currentIntegration = await loadIntegration(job.orgId, job.integrationId);
+  const resolved = await resolveIntegrationVersion(job, currentIntegration);
+  let integration = resolved.integration;
+  if (resolved.missingRevision) {
+    const { committed } = await jobs.commit(job, finalState('FAILED', now, { lastError: `Pinned integration revision ${job.integrationRevision} is missing` }));
+    return committed ? 'FAILED' : null;
+  }
+  const liveIntegration = currentIntegration;
+  if (liveIntegration && liveIntegration.holdPaused) {
+    const { committed } = await jobs.commit(job, { state: 'PENDING', holdPaused: true, heldAt: now, nextRunAt: job.nextRunAt, lease: null });
+    return committed ? 'PENDING' : null;
+  }
+  const activeStageId = Array.isArray(job.chainStageIds) ? job.chainStageIds[job.chainIndex || 0] : job.stageId;
+  if (job.integrationVersionMode === 'latest' && Array.isArray(job.chainStages) && Array.isArray(integration && integration.actions)) {
+    const refreshed = require('./action-steps').mapActionsToStages(integration, Number(integration.multiActionDelayMs) || 0);
+    job.chainStages = refreshed;
+    job.chainStageIds = refreshed.map((candidate) => candidate.id);
+  }
+  const found = Array.isArray(job.chainStages)
+    ? { stage: job.chainStages[job.chainIndex || 0] }
+    : findStage(integration, activeStageId);
   const current = found && found.stage;
   if (!current) {
     const { committed } = await jobs.commit(job, finalState('CANCELLED', now, { lastError: 'The stage or integration was deleted' }));
@@ -85,7 +136,13 @@ async function processJob(job, { deps, loadIntegration, onDeadLetter = () => {} 
   }
 
   // The pinned definition runs; the current name is what people see.
-  const stage = normalizeStage({ ...definition, id: current.id, name: current.name });
+  const stage = job.integrationVersionMode === 'latest'
+    ? normalizeStage(current)
+    : normalizeStage({ ...definition, id: current.id, name: current.name });
+  if (stage.runner && stage.runner.type === 'wait') {
+    const timezone = await loadOrgTimezone(job.orgId);
+    if (timezone) integration = { ...integration, orgTimezone: timezone };
+  }
   if (isExpired(stage, job, now)) {
     const { committed } = await jobs.commit(job, finalState('EXPIRED', now));
     return committed ? 'EXPIRED' : null;
@@ -101,17 +158,55 @@ async function processJob(job, { deps, loadIntegration, onDeadLetter = () => {} 
       deliveryId: job.deliveryId,
       integrationId: job.integrationId,
       integrationRevision: job.integrationRevision,
-      definitionHash: job.claimedDefinitionHash,
+      definitionHash: job.integrationVersionMode === 'latest' ? store.definitions.definitionHash(job.orgId, stage) : job.claimedDefinitionHash,
       seq: job.trigger === 'failure' ? job.failureSeq : job.seq,
       executionAttempt: job.executionAttempt,
       jobId: String(job._id),
       acceptedAt: job.acceptedAt,
+      traceId: job.traceId || null,
       shadow: job.shadow === true,
     },
     deps,
   });
 
-  const { set, record } = nextJobState({ job, stage, result, now: new Date() });
+  const committedAt = new Date();
+  const { set: nextSet, record } = nextJobState({ job, stage, result, now: committedAt });
+  const set = nextSet;
+  if (job.integrationVersionMode === 'latest' && Array.isArray(job.chainStages)) {
+    set.chainStages = job.chainStages;
+    set.chainStageIds = job.chainStageIds;
+  }
+  const ignoredChainFailure = result.outcome !== 'ok' && result.outcome !== 'skipped' && stage.onError?.action === 'ignore' && !result.decision?.failed;
+  if (record && Array.isArray(job.chainStageIds) && (result.outcome === 'ok' || result.outcome === 'skipped' || ignoredChainFailure)) {
+    const chainOutputs = { ...(job.chainOutputs || {}) };
+    if (result.outcome === 'ok') chainOutputs[stage.id] = { status: result.status || null, output: result.data || {} };
+    const branch = result.data && result.data.branch;
+    let nextIndex = (job.chainIndex || 0) + 1;
+    if (typeof branch === 'string' && branch.startsWith('goto:')) nextIndex = job.chainStageIds.indexOf(branch.slice(5));
+    if (branch === 'skip_rest') nextIndex = job.chainStageIds.length;
+    if (result.nextRunAt && new Date(result.nextRunAt) > committedAt) {
+      Object.assign(set, { state: 'PENDING', nextRunAt: new Date(result.nextRunAt), waitUntilAt: new Date(result.nextRunAt), chainOutputs, lease: null });
+    } else if (nextIndex >= 0 && nextIndex < job.chainStageIds.length) {
+        const nextFound = Array.isArray(job.chainStages)
+          ? { stage: job.chainStages[nextIndex] }
+          : findStage(integration, job.chainStageIds[nextIndex]);
+      if (nextFound) {
+        const nextStage = normalizeStage(nextFound.stage);
+        const delay = nextStage.runner && nextStage.runner.type === 'send' ? nextStage.runner.config?.delay : null;
+        const delayMs = Number.isFinite(delay?.afterMilliseconds) ? delay.afterMilliseconds : Number.isInteger(delay?.afterSeconds) ? delay.afterSeconds * 1000 : 0;
+        const nextRunAt = delayMs ? new Date(committedAt.getTime() + delayMs) : committedAt;
+        Object.assign(set, {
+          state: 'PENDING', nextRunAt, chainIndex: nextIndex,
+          definitionHash: store.definitions.definitionHash(job.orgId, nextStage),
+          seq: nextIndex + 1, executionAttempt: 1, chainOutputs, waitUntilAt: null, lease: null,
+        });
+      } else Object.assign(set, finalState('FAILED', committedAt, { failedReason: `Chain stage ${job.chainStageIds[nextIndex]} is missing` }));
+    } else if (nextIndex < 0) {
+      Object.assign(set, finalState('FAILED', committedAt, { failedReason: `Unknown chain branch ${branch}` }));
+    } else {
+      Object.assign(set, { state: 'COMPLETED', chainOutputs, input: null, lease: null, finishedAt: committedAt });
+    }
+  }
   if (record) set.projection = result.record;
   const { committed } = await jobs.commit(job, set);
   if (!committed) {
@@ -123,8 +218,33 @@ async function processJob(job, { deps, loadIntegration, onDeadLetter = () => {} 
     await store.projectRun(result.record);
     await jobs.clearProjection(job._id, result.record.runId);
   }
+  if (set.state === 'COMPLETED' && Array.isArray(job.chainStageIds) && job.chainStages) {
+    await finishActionChain(job, set.chainOutputs || job.chainOutputs || {});
+    await jobs.markChainFinalized(job._id);
+  }
   if (set.state === 'DEAD') onDeadLetter({ job, stage, integration, record: result.record });
   return set.state;
+}
+
+async function finishActionChain(job, outputs) {
+  const sendStages = (job.chainStages || []).filter((stage) => stage.id.endsWith('_send'));
+  const results = sendStages.map((stage) => ({
+    action: stage.name,
+    status: outputs[stage.id] && outputs[stage.id].output ? outputs[stage.id].output.deliveryStatus : 'SKIPPED',
+  }));
+  const statuses = results.map((result) => result.status);
+  const successCount = statuses.filter((value) => value === 'SUCCESS').length;
+  const skippedCount = statuses.filter((value) => value === 'SKIPPED').length;
+  const retrying = statuses.some((value) => ['RETRYING', 'PENDING'].includes(value));
+  const failureCount = statuses.filter((value) => !['SUCCESS', 'SKIPPED', 'RETRYING', 'PENDING'].includes(value)).length;
+  const status = retrying ? 'RETRYING' : successCount > 0 && failureCount > 0 ? 'PARTIAL_SUCCESS' : failureCount > 0 ? 'FAILED' : successCount > 0 ? 'SUCCESS' : 'SKIPPED';
+  const logs = require('../data/execution-logs');
+  await logs.updateExecutionLog({ executionLogId: job.deliveryId, traceId: job.traceId, orgId: job.orgId, integrationConfigId: job.integrationId }, {
+    status,
+    finishedAt: new Date(),
+    response: { statusCode: status === 'SUCCESS' ? 200 : status === 'SKIPPED' ? 204 : 500, body: { results } },
+    metadata: { actionsAsSteps: true, successCount, failureCount, skippedCount, results },
+  }, { integrationConfigId: job.integrationId });
 }
 
 const COMPARE_GIVE_UP_MS = 3 * 24 * 3600 * 1000;
@@ -176,6 +296,10 @@ async function repair({ loadIntegration = defaultLoadIntegration() } = {}) {
   for (const pending of await outbox.findPendingLogs()) {
     await outbox.drainLog(pending.orgId, pending._id);
   }
+  for (const chain of await jobs.unfinalizedChains()) {
+    await finishActionChain(chain, chain.chainOutputs || {});
+    await jobs.markChainFinalized(chain._id);
+  }
   await compareShadowFollowUps();
   // Follow-up checks of switched integrations still waiting to be handed over.
   await require('./migration').sweepHandovers();
@@ -184,6 +308,8 @@ async function repair({ loadIntegration = defaultLoadIntegration() } = {}) {
     const integration = await loadIntegration(group.orgId, group.integrationId);
     const found = findStage(integration, group.stageId);
     if (found && stageRunsNow(integration, found.stage)) {
+      await jobs.resumeJobs(group.orgId, group.integrationId, group.stageId);
+    } else if (!found && integration && (await jobs.hasPausedChain(group.orgId, group.integrationId, group.stageId)) && stageRunsNow(integration, { enabled: true })) {
       await jobs.resumeJobs(group.orgId, group.integrationId, group.stageId);
     }
   }
@@ -196,6 +322,25 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
   let repairTimer = null;
   let ticking = false;
   let stopped = false;
+  let streamActive = false;
+
+  function scheduleTick(delayMs) {
+    if (stopped) return;
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      tick();
+    }, delayMs);
+    if (pollTimer.unref) pollTimer.unref();
+  }
+
+  const wakeup = createMongoChangeWakeup({
+    collection: jobs.COLLECTION,
+    checkpointId: 'stage-job-worker',
+    pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.state': 'PENDING' } }],
+    onChange: async () => scheduleTick(0),
+    onState: (active) => { streamActive = active; scheduleTick(0); },
+  });
 
   async function tick() {
     if (ticking) return;
@@ -220,6 +365,7 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
       log('warn', 'Stage job worker tick failed', { error: error.message });
     } finally {
       ticking = false;
+      if (!stopped && !pollTimer) scheduleTick(streamActive ? 30_000 : POLL_MS);
     }
   }
 
@@ -227,15 +373,17 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
     start() {
       if (pollTimer) return;
       stopped = false;
-      pollTimer = setInterval(tick, POLL_MS);
+      wakeup.start();
+      scheduleTick(0);
       repairTimer = setInterval(
         () => repair({ loadIntegration }).catch((error) => log('warn', 'Stage repair failed', { error: error.message })),
         REPAIR_MS
       );
     },
-    stop() {
+    async stop() {
       stopped = true;
-      clearInterval(pollTimer);
+      await wakeup.stop();
+      clearTimeout(pollTimer);
       clearInterval(repairTimer);
       pollTimer = null;
       repairTimer = null;
@@ -247,4 +395,4 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
   };
 }
 
-module.exports = { createJobWorker, processJob, repair, scopeFor, compareShadowFollowUps };
+module.exports = { createJobWorker, processJob, repair, scopeFor, resolveIntegrationVersion, compareShadowFollowUps };

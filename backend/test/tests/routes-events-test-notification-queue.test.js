@@ -3,6 +3,7 @@
 const express = require('express');
 const request = require('supertest');
 const fs = require('fs');
+const mockStore = { getPermittedOrgUnitRids: jest.fn(() => [33]) };
 
 jest.mock('../../src/db', () => ({
   isConfigured: jest.fn(),
@@ -11,6 +12,7 @@ jest.mock('../../src/db', () => ({
 
 jest.mock('../../src/logger', () => ({
   log: jest.fn(),
+  logError: jest.fn(),
 }));
 
 jest.mock('../../src/data', () => ({}));
@@ -22,6 +24,8 @@ jest.mock('../../src/mongodb', () => ({
 jest.mock('../../src/data/event-sources', () => ({
   enqueuePushEvent: jest.fn(),
 }));
+
+jest.mock('../../src/data/store', () => mockStore);
 
 const db = require('../../src/db');
 
@@ -47,6 +51,7 @@ describe('POST /api/v1/events/test-notification-queue', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStore.getPermittedOrgUnitRids.mockReturnValue([33]);
     app = buildApp();
     db.isConfigured.mockReturnValue(true);
     db.query.mockResolvedValue([{}]);
@@ -81,6 +86,26 @@ describe('POST /api/v1/events/test-notification-queue', () => {
     expect(getInsertCalls()[0][0]).toContain('INSERT INTO notification_queue');
     expect(readFileSpy).toHaveBeenCalledTimes(1);
     expect(String(readFileSpy.mock.calls[0][0]).replace(/\\/g, '/')).toContain('/setup/event-types.json');
+  });
+
+  it('rejects an org unit outside the caller organization', async () => {
+    mockStore.getPermittedOrgUnitRids.mockReturnValue([33]);
+    const res = await request(app).post('/api/v1/events/test-notification-queue').send({ orgId: 33, orgUnitRid: 99 });
+    expect(res.status).toBe(403);
+    expect(getInsertCalls()).toHaveLength(0);
+  });
+
+  it('disables test notification queue in production', async () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const res = await request(app).post('/api/v1/events/test-notification-queue').send({ orgId: 33, orgUnitRid: 33 });
+      expect(res.status).toBe(404);
+      expect(getInsertCalls()).toHaveLength(0);
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
   });
 
   it('uses event-types.json as the single source and respects limit', async () => {

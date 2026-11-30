@@ -815,6 +815,12 @@ html[data-theme="dark"] body {
   font-size: var(--console-type-caption) !important;
 }
 
+/* A job form is two or three fields: a narrower column reads as a form rather
+   than as a mostly empty page-wide fieldset. */
+.scheduled-job-form {
+  max-width: 720px;
+}
+
 .scheduled-test-result-json-frame {
   max-height: 25rem !important;
   overflow: auto !important;
@@ -4034,8 +4040,10 @@ html[data-theme="dark"] .dashboard-metric-tile {
 
 .app-sidebar__collapse-button:hover,
 .app-sidebar__collapse-button:focus-visible {
-  color: var(--color-sidebar-active-text) !important;
-  background: var(--color-sidebar-active-bg) !important;
+  /* On the rail, so hover is the rail's tint and ink — not the selected item's
+     white-on-accent pair, which turned this icon white on white. */
+  color: var(--color-sidebar-hover-text) !important;
+  background: var(--color-sidebar-hover) !important;
 }
 
 .app-sidebar > div:nth-child(2) {
@@ -4094,7 +4102,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 :is(.app-sidebar, .product-mobile-nav) .astryx-side-nav-item:hover:not([data-selected="selected"]) {
-  color: var(--color-sidebar-active-text) !important;
+  color: var(--color-sidebar-hover-text) !important;
   background: var(--color-sidebar-hover) !important;
 }
 
@@ -4128,7 +4136,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 
 .app-sidebar .app-sidebar__group-toggle:hover,
 .app-sidebar .app-sidebar__group-toggle:focus-visible {
-  color: var(--color-sidebar-active-text) !important;
+  color: var(--color-sidebar-hover-text) !important;
   background: var(--color-sidebar-hover) !important;
   opacity: 1;
 }
@@ -4143,6 +4151,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
   max-width: 100%;
   min-width: 0;
 }
+
 
 .integration-page-header-secondary-actions {
   display: flex;
@@ -4928,6 +4937,14 @@ html[data-theme="dark"] .dashboard-metric-tile {
 
 .config-section {
   min-width: 0;
+}
+
+/* Sections stack (Permissions, Lookup editor, Settings): the second title must
+   not sit directly under the first section's last line. */
+.config-section + .config-section {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border-subtle);
 }
 
 .ant-card {

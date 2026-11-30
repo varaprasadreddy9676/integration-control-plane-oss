@@ -1,5 +1,66 @@
 'use strict';
 
+function datetime(date, time, timezone) {
+  if (!date) return null;
+  const clock = time || '00:00:00';
+  const zone = timezone || '+05:30'; // documented legacy default; callers may pass an org/integration IANA zone
+  if (/^(?:[+-]\d{2}:\d{2}|Z)$/i.test(zone)) {
+    const offset = zone.toUpperCase() === 'Z' ? '+00:00' : zone;
+    const instant = new Date(`${date}T${clock}${offset}`);
+    return Number.isNaN(instant.getTime()) ? null : Math.floor(instant.getTime() / 1000);
+  }
+
+  const dateMatch = String(date).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const timeMatch = String(clock).match(/^(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/);
+  if (!dateMatch || !timeMatch) return null;
+  const parts = [...dateMatch.slice(1), timeMatch[1], timeMatch[2], timeMatch[3] || '00'];
+  const [year, month, day, hour, minute, second] = parts.map(Number);
+  const millisecond = Number((timeMatch[4] || '').padEnd(3, '0'));
+  const wallTime = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
+  const normalized = new Date(wallTime);
+  if (normalized.getUTCFullYear() !== year || normalized.getUTCMonth() + 1 !== month || normalized.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  const fieldsAt = (instant) => {
+    const result = {};
+    for (const item of formatter.formatToParts(new Date(instant))) {
+      if (item.type !== 'literal') result[item.type] = Number(item.value);
+    }
+    return result;
+  };
+  const localEpochAt = (instant) => {
+    const p = fieldsAt(instant);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  };
+  const offsets = new Set();
+  for (let hours = -36; hours <= 36; hours += 3) {
+    const instant = wallTime + hours * 60 * 60 * 1000;
+    offsets.add(localEpochAt(instant) - Math.floor(instant / 1000) * 1000);
+  }
+  const matches = [];
+  const forwardMatches = [];
+  for (const offset of offsets) {
+    const instant = wallTime - offset;
+    const actual = fieldsAt(instant);
+    const actualWall = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
+    if (actualWall === wallTime - millisecond) matches.push(instant);
+    else if (actualWall > wallTime - millisecond) forwardMatches.push({ instant, actualWall });
+  }
+  // On an ambiguous fall-back wall time choose the earlier instant. For a
+  // spring-forward gap, compatible disambiguation moves forward by the gap.
+  let result;
+  if (matches.length) result = Math.min(...matches);
+  else if (forwardMatches.length) {
+    forwardMatches.sort((a, b) => a.actualWall - b.actualWall || a.instant - b.instant);
+    result = forwardMatches[0].instant;
+  } else return null;
+  return Math.floor(result / 1000);
+}
+
 /**
  * The utility functions every transformation script sees (epoch, datetime,
  * uppercase, lowercase, trim, formatPhone, get). Pure, with no dependencies, so
@@ -62,12 +123,7 @@ function getGlobalUtilities() {
     // Date/Time utilities
     epoch: epochFn,
 
-    datetime: (date, time, timezone) => {
-      if (!date) return null;
-      const tz = timezone || '+05:30';
-      const dateTimeStr = time ? `${date}T${time}${tz}` : `${date}T00:00:00${tz}`;
-      return epochFn(dateTimeStr); // Call epochFn directly instead of this.epoch
-    },
+    datetime,
 
     // String utilities
     uppercase: (str) => (str ? String(str).toUpperCase() : str),

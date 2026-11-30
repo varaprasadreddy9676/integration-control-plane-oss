@@ -5,6 +5,7 @@ const data = require('../data');
 const templates = require('../data/templates');
 const asyncHandler = require('../utils/async-handler');
 const { auditData } = require('../middleware/audit');
+const { logAudit, ACTION_TYPES, RESOURCE_TYPES } = require('../services/audit-logger');
 const {
   maskIntegrationSecrets,
   maskUrlSecrets,
@@ -22,13 +23,28 @@ const restoreOutgoingAuthConfig = (incoming, stored) =>
 const outgoingAuthConfigHasMask = (config) => containsSecretMask({ outgoingAuthConfig: config });
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
+});
 
 // Export outbound integrations to JSON format
 router.get(
   '/outbound-integrations.json',
   asyncHandler(async (req, res) => {
     try {
-      const { includeInactive = false, includeSensitive = false, integrationIds, format = 'standard' } = req.query;
+      const { includeInactive = false, integrationIds, format = 'standard' } = req.query;
+      if (req.query.includeSensitive === 'true') {
+        await logAudit({
+          action: ACTION_TYPES.DATA_EXPORTED,
+          resourceType: RESOURCE_TYPES.INTEGRATION,
+          user: req.user,
+          orgId: req.orgId,
+          metadata: { format: 'json', includeSensitive: true, denied: true },
+          success: false,
+          errorMessage: 'Sensitive integration export is disabled',
+        });
+        return res.status(400).json({ error: 'Sensitive exports are disabled', code: 'SENSITIVE_EXPORT_DISABLED' });
+      }
 
       const integrations = integrationIds
         ? await Promise.all(integrationIds.split(',').map((id) => data.getIntegrationById(id.trim())))
@@ -42,7 +58,7 @@ router.get(
           (integration) =>
             integration && integration.orgId === req.orgId && (includeInactive === 'true' || integration.isActive)
         )
-        .map((integration) => sanitizeIntegrationForExport(integration, includeSensitive === 'true', format));
+        .map((integration) => sanitizeIntegrationForExport(integration, false, format));
 
       const exportData = {
         metadata: {
@@ -126,8 +142,8 @@ router.get(
         integration.outgoingAuthType || integration.authType || '',
         Array.isArray(integration.type) ? integration.type.join(';') : integration.type || '',
         integration.isActive ? 'true' : 'false',
-        integration.timeoutMs || '',
-        integration.retryCount || '',
+        integration.timeoutMs ?? '',
+        integration.retryCount ?? '',
         integration.transformationMode || '',
         integration.createdAt || '',
         integration.updatedAt || '',

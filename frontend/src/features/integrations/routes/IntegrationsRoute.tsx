@@ -24,6 +24,7 @@ import { MetaTag } from '../../../components/common/MetaTag';
 import { ModernTable } from '../../../components/common/ModernTable';
 import { StatePanel } from '../../../components/common/StatePanel';
 import {
+  getIntegrationHealth,
   getIntegrations,
   deleteIntegration,
   testIntegration,
@@ -122,6 +123,25 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
 
   const hasActiveFilters = !!(eventFilter || statusFilter || scopeFilter || providerFilter || searchQuery);
   const outboundData = useMemo(() => data.filter(isOutbound), [data]);
+
+  const resetFilters = () => {
+    setEventFilter(undefined);
+    setStatusFilter(undefined);
+    setScopeFilter(undefined);
+    setProviderFilter(undefined);
+    setSearchQuery('');
+  };
+
+  // Watchfulness: integrations that are failing, silent or refused by the
+  // partner. A count in the header, with the reasons behind it.
+  const healthQuery = useQuery({
+    queryKey: ['integration-health'],
+    queryFn: getIntegrationHealth,
+    staleTime: 60_000,
+  });
+  const needsAttention = (healthQuery.data || []).filter(
+    (row) => row.status !== 'ok' && row.status !== 'never'
+  );
 
   const onDelete = async (record: IntegrationConfig) => {
     Modal.confirm({
@@ -443,6 +463,24 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
               {outboundData.filter((w: any) => w.isInherited).length} inherited
             </MetaTag>
           </Tooltip>
+          {needsAttention.length > 0 && (
+            <Tooltip
+              title={needsAttention
+                .slice(0, 4)
+                .map((row) => {
+                  const name = outboundData.find((w: any) => String(w.id) === row.integrationId)?.name || row.integrationId;
+                  return `${name}: ${row.reason || row.status}`;
+                })
+                .join(' · ')}
+            >
+              <StatusBadge
+                label={`${needsAttention.length} need attention`}
+                variant="warning"
+                size="small"
+                showIcon={false}
+              />
+            </Tooltip>
+          )}
         </Space>
 
         <Divider type="vertical" className="console-divider-6-reset" />
@@ -503,13 +541,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
         />
 
         <ListActions
-          onReset={() => {
-            setEventFilter(undefined);
-            setStatusFilter(undefined);
-            setScopeFilter(undefined);
-            setProviderFilter(undefined);
-            setSearchQuery('');
-          }}
+          onReset={resetFilters}
           onRefresh={() => refetch()}
           refreshLabel="Refresh outbound integrations"
         >

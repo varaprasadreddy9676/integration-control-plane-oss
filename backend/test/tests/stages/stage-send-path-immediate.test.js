@@ -6,6 +6,17 @@
  */
 
 jest.mock('../../../src/utils/runtime', () => ({ ...jest.requireActual('../../../src/utils/runtime'), fetch: jest.fn() }));
+jest.mock('../../../src/services/destination-http-client', () => {
+  const { fetch } = jest.requireMock('../../../src/utils/runtime');
+  return {
+    requestFetchForOrg: (url, options) => fetch(url, options),
+    requestForOrg: async (options) => {
+      const response = await fetch(options.url, options);
+      const body = typeof response.text === 'function' ? await response.text() : Buffer.from(await response.arrayBuffer()).toString('utf8');
+      return { status: response.status, headers: { 'content-type': response.headers.get('content-type') }, body, bodyTruncated: false };
+    },
+  };
+});
 jest.mock('../../../src/config', () => ({ security: {}, worker: {}, stages: {} }));
 
 const mockRecordLog = jest.fn();

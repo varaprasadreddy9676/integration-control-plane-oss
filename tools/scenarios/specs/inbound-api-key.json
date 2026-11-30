@@ -1,0 +1,27 @@
+{
+  "id": "inbound-api-key",
+  "family": "06-inbound-integrations",
+  "config": {
+    "kind": "inbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "inboundAuthType": "API_KEY"
+    }
+  },
+  "steps": [
+    {
+      "action": "inbound-call",
+      "payload": {
+        "probe": "inbound-api-key"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "inboundAuthType": "API_KEY",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "publicStatus": 200
+  }
+}

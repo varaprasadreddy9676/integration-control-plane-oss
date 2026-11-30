@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getUIConfig, updateAdminUiConfig } from '../services/api';
+import { getAuthToken, getAuthUser, type AuthUser } from '../utils/auth-storage';
+import { canReadUiConfig } from '../utils/permissions';
 import {
   DEFAULT_BRANDING,
   brandingDocumentTitle,
@@ -27,13 +29,31 @@ const BrandingContext = createContext<BrandingContextValue>({
 export const BrandingProvider = ({ children }: { children: ReactNode }) => {
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
+  const [authState, setAuthState] = useState<{ token: string | null; user: AuthUser | null }>(() => ({
+    token: getAuthToken(),
+    user: getAuthUser(),
+  }));
+
+  useEffect(() => {
+    const syncAuth = () => {
+      setAuthState({ token: getAuthToken(), user: getAuthUser() });
+    };
+    window.addEventListener('storage', syncAuth);
+    window.addEventListener('auth-storage', syncAuth);
+    return () => {
+      window.removeEventListener('storage', syncAuth);
+      window.removeEventListener('auth-storage', syncAuth);
+    };
+  }, []);
+
+  const canFetchUiConfig = Boolean(authState.token) && canReadUiConfig(authState.user);
 
   const { data } = useQuery({
-    queryKey: ['ui-branding'],
+    queryKey: ['ui-branding', authState.user?.role ?? null],
     queryFn: getUIConfig,
+    enabled: canFetchUiConfig,
     staleTime: 5 * 60_000,
     retry: false,
-    // Before sign-in this call is unauthorised; the environment defaults apply.
     refetchOnWindowFocus: false,
   });
 

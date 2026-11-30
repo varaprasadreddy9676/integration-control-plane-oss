@@ -30,6 +30,8 @@ class ExecutionLogger {
       executionLogId: this.executionLogId,
       traceId: this.traceId,
       orgId: this.orgId,
+      // Lets the data layer apply this integration's redaction policy to updates.
+      integrationConfigId: this.integrationConfigId,
     };
   }
 
@@ -100,6 +102,23 @@ class ExecutionLogger {
         stepName: name,
         error: error.message,
       });
+    }
+  }
+
+  /**
+   * Put the output of a still-running job on its log so it can be watched live.
+   * Replaced by the final output when the run ends; a failure here is harmless.
+   */
+  async showLiveOutput(scriptLogs) {
+    if (!this.traceId) return;
+    try {
+      await executionLogsData.updateRunningExecutionLogMetadata(this.getLogReference(), {
+        scriptLogs,
+        live: true,
+        outputUpdatedAt: new Date(),
+      });
+    } catch (error) {
+      log('debug', 'Could not update live output', { traceId: this.traceId, error: error.message });
     }
   }
 

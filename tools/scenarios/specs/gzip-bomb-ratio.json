@@ -1,0 +1,28 @@
+{
+  "id": "gzip-bomb-ratio",
+  "family": "03-target-behaviours",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "gzip-bomb",
+      "bytes": 8388608
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "gzip-bomb-ratio"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetBehavior": "gzip-bomb",
+    "summary": "Gateway reads raw response bytes capped at maxResponseBytes without gunzip decompression, preventing decompression bombs.",
+    "targetPayload": {
+      "probe": "gzip-bomb-ratio"
+    }
+  }
+}

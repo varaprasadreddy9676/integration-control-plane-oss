@@ -79,13 +79,9 @@ export const UserManagementRoute = () => {
       title: 'Status',
       dataIndex: 'isActive',
       key: 'isActive',
+      // The tone class only colours the dot, so hiding the icon left this badge grey.
       render: (value: boolean) => (
-        <StatusBadge
-          label={value ? 'Active' : 'Disabled'}
-          variant={value ? 'success' : 'neutral'}
-          showIcon={false}
-          size="small"
-        />
+        <StatusBadge label={value ? 'Active' : 'Disabled'} variant={value ? 'success' : 'neutral'} size="small" />
       ),
     },
     {
@@ -94,6 +90,7 @@ export const UserManagementRoute = () => {
       render: (_: any, record: any) => (
         <Space size="small">
           <Button
+            type="text"
             size="small"
             onClick={() => {
               setAdminEditUser(record);
@@ -109,6 +106,7 @@ export const UserManagementRoute = () => {
             Edit
           </Button>
           <Button
+            type="text"
             size="small"
             onClick={() => {
               setAdminResetPasswordUser(record);
@@ -118,6 +116,7 @@ export const UserManagementRoute = () => {
             Reset Password
           </Button>
           <Button
+            type="text"
             size="small"
             danger={record.isActive}
             onClick={async () => {

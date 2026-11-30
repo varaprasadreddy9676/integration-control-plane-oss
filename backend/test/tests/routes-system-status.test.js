@@ -300,7 +300,7 @@ describe('System Status Route', () => {
     data.isMysqlAvailable.mockReturnValue(true);
     data.listTenantSummaries.mockResolvedValue([
       { orgId: 812, name: 'NCX', code: 'NCX-812' },
-      { orgId: 648, name: 'Fabrikam', code: 'FABRIKAM-648' },
+      { orgId: 648, name: 'Clinic', code: 'CLINIC-648' },
     ]);
 
     scheduledJobWorker.getScheduledJobWorker.mockReturnValue({
@@ -493,7 +493,7 @@ describe('System Status Route', () => {
       }),
       expect.objectContaining({
         orgId: 648,
-        name: 'Fabrikam',
+        name: 'Clinic',
         status: 'warning',
       }),
     ]);

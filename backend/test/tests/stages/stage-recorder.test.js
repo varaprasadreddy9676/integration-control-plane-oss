@@ -172,9 +172,9 @@ describe('createRecorder', () => {
     const record = recorder.finish({ outcome: 'ok', result: { long: 'y'.repeat(100) }, logs: [{ message: 'a' }, { message: 'b' }] });
     expect(record.calls).toHaveLength(2);
     expect(record.callsOmitted).toBe(1);
-    expect(record.calls[0].responseBody).toHaveLength(50);
+    expect(record.calls[0].responseBody).toMatchObject({ truncated: true, originalBytes: expect.any(Number), sha256: expect.any(String) });
     expect(record.calls[0].responseBodyCut).toBe('network'); // the network cap came first
-    expect(record.result).toMatchObject({ truncated: true });
+    expect(record.result).toMatchObject({ truncated: true, originalBytes: expect.any(Number), sha256: expect.any(String) });
     expect(record.logsOmitted).toBe(1);
   });
 

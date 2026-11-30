@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const { log } = require('../logger');
 const config = require('../config');
 const { UnauthorizedError, ForbiddenError } = require('../utils/errors');
-const { getOrgIdFromQuery } = require('../utils/org-context');
+const { getOrgIdFromQuery, parsePositiveInt } = require('../utils/org-context');
 const mongodb = require('../mongodb');
 
 const extractOrgIdFromQuery = (req) => {
@@ -87,6 +87,16 @@ async function auth(req, res, next) {
     });
   }
 
+  if (req.query && Array.isArray(req.query.orgId)) {
+    return res.status(400).json({
+      error: 'orgId must be specified once',
+      code: 'VALIDATION_ERROR',
+    });
+  }
+  if (req.query && req.query.orgId !== undefined && req.query.orgId !== '' && !parsePositiveInt(req.query.orgId)) {
+    return res.status(400).json({ error: 'orgId must be a positive integer', code: 'VALIDATION_ERROR' });
+  }
+
   const authHeader = req.header('authorization');
   if (authHeader?.toLowerCase().startsWith('bearer ')) {
     const token = authHeader.slice(7).trim();
@@ -108,6 +118,7 @@ async function auth(req, res, next) {
         email: payload.email,
         role: payload.role,
         orgId: payload.orgId || null,
+        tokenExpiresAt: payload.exp ? payload.exp * 1000 : null,
         impersonatedBy: payload.impersonatedBy || null,
         impersonated: !!payload.impersonated,
         isPortalSession: !!payload.isPortalSession,
@@ -117,6 +128,7 @@ async function auth(req, res, next) {
       if (payload.isPortalSession && payload.type === 'portal_access') {
         req.portalScope = {
           profileId: payload.profileId || null,
+          allowAll: payload.allowAll === true,
           allowedIntegrationIds: Array.isArray(payload.allowedIntegrationIds) ? payload.allowedIntegrationIds : [],
           allowedTags: Array.isArray(payload.allowedTags) ? payload.allowedTags : [],
           allowedViews: Array.isArray(payload.allowedViews) ? payload.allowedViews : ['dashboard', 'logs'],

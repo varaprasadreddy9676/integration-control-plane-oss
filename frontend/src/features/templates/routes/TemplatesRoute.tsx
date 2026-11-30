@@ -284,7 +284,6 @@ export const TemplatesRoute = () => {
             Edit
           </Button>
           <Button
-            type="primary"
             size="small"
             aria-label={`Use ${template.name}`}
             onClick={() => handleCreateFromTemplate(template)}

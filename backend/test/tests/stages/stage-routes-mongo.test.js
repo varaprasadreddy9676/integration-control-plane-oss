@@ -29,12 +29,13 @@ jest.setTimeout(60000);
 const ORG = 61;
 let db;
 
-function appAs(role, orgId = ORG) {
+function appAs(role, orgId = ORG, portalScope = null) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.orgId = orgId;
-    req.user = { id: `u-${role}`, role, orgId };
+    req.user = { id: `u-${role}`, role, orgId, ...(portalScope ? { isPortalSession: true } : {}) };
+    if (portalScope) req.portalScope = portalScope;
     next();
   });
   app.use('/stages', require('../../../src/routes/stages'));
@@ -59,7 +60,7 @@ describeMongo('stage API (MongoDB)', () => {
   it('lists runners with their forms (not the internal one) and templates for an integration', async () => {
     const app = appAs('INTEGRATION_EDITOR');
     const { body } = await request(app).get('/stages/runners').expect(200);
-    expect(body.runners.map((r) => r.type)).toEqual(['script', 'http', 'url-check']);
+    expect(body.runners.map((r) => r.type)).toEqual(['script', 'http', 'url-check', 'send', 'wait', 'condition', 'throttle', 'dedupe', 'wait_for_event']);
     expect(body.runners[1].configSchema.fields.map((f) => f.widget)).toEqual(expect.arrayContaining(['text', 'select', 'key-value', 'rows', 'tags']));
 
     const qikchat = await integrations.addIntegration(ORG, { name: 'Q', type: 'X', targetUrl: 'https://api.qikchat.in/v1/messages', httpMethod: 'POST', stages: [] });
@@ -83,13 +84,28 @@ describeMongo('stage API (MongoDB)', () => {
       schedule: { checkAfterSeconds: [30] },
       runner: { type: 'http', config: { url: 'https://api.provider.test/x', extract: [{ name: 's', from: 'response.body.state' }], status: { from: 's' } } },
     };
-    const { body } = await request(appAs('VIEWER'))
+    await request(appAs('VIEWER')).post('/stages/test').send({ stage }).expect(403);
+    const { body } = await request(appAs('INTEGRATION_EDITOR'))
       .post('/stages/test')
       .send({ stage, stubResponses: [{ status: 200, body: { state: 'READ' } }] })
       .expect(200);
     expect(body).toMatchObject({ live: false, record: { outcome: 'ok', status: 'READ', calls: [expect.objectContaining({ url: 'https://api.provider.test/x', statusCode: 200 })] } });
     expect(await db.collection('stage_runs').countDocuments({})).toBe(0);
     expect(await db.collection('stage_jobs').countDocuments({})).toBe(0);
+  });
+
+  it('requires stage edit permission for validation and scoped log permission for stage run reads', async () => {
+    await request(appAs('VIEWER')).post('/stages/validate').send({ stages: [] }).expect(403);
+    await request(appAs('NO_PERMISSION')).get('/stages/runs/not-found').expect(403);
+  });
+
+  it('keeps stage tests inside the portal integration scope and denies read-only test access', async () => {
+    const integration = await integrations.addIntegration(ORG, { name: 'Scoped', type: 'X', targetUrl: 'https://p.test/x', httpMethod: 'POST', stages: [] });
+    const { insertedId } = await db.collection('execution_logs').insertOne({ orgId: ORG, integrationConfigId: mongodb.toObjectId(integration.id), originalPayload: { token: 'legacy-secret' } });
+    const portal = appAs('INTEGRATION_EDITOR', ORG, { allowedIntegrationIds: ['another-integration'], allowedTags: [], allowAll: false, allowedViews: ['logs'] });
+    await request(appAs('VIEWER')).post('/stages/test').send({ stage: script('read', 'after_delivery', 'return null;') }).expect(403);
+    await request(portal).post('/stages/test').send({ integrationId: integration.id, deliveryId: String(insertedId), stage: script('read', 'after_delivery', 'return null;') }).expect(404);
+    await request(portal).get(`/stages/deliveries/${String(insertedId)}`).expect(404);
   });
 
   it('a live test needs its own permission', async () => {

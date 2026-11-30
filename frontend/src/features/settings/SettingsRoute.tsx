@@ -118,8 +118,9 @@ export const SettingsRoute = () => {
 
   // ---- queries ----
   const { data: uiConfig, isLoading: uiConfigLoading } = useQuery({
-    queryKey: ['uiConfig'],
+    queryKey: ['uiConfig', user?.role ?? null],
     queryFn: getUIConfig,
+    enabled: isAdmin,
     staleTime: 5 * 60 * 1000,
   });
   const {
@@ -127,8 +128,9 @@ export const SettingsRoute = () => {
     isLoading: uiOverrideLoading,
     refetch: refetchOverride,
   } = useQuery({
-    queryKey: ['uiConfigOverride'],
+    queryKey: ['uiConfigOverride', user?.role ?? null],
     queryFn: getUIConfigOverride,
+    enabled: isAdmin,
     staleTime: 5 * 60 * 1000,
   });
   const {
@@ -470,7 +472,7 @@ export const SettingsRoute = () => {
                       addonAfter="seconds"
                       className="console-flex-fill console-margin-top-1"
                     />
-                    <Button
+                    <Button aria-label="Save dashboard auto-refresh"
                       type="primary"
                       loading={savingDashboard}
                       onClick={async () => {
@@ -512,7 +514,7 @@ export const SettingsRoute = () => {
                       addonAfter="ms"
                       className="console-flex-fill console-margin-top-1"
                     />
-                    <Button
+                    <Button aria-label="Save multi-action delay"
                       type="primary"
                       loading={savingDelay}
                       onClick={async () => {

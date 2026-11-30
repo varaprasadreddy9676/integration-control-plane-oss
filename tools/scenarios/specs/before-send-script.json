@@ -1,0 +1,49 @@
+{
+  "id": "before-send-script",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "before_send",
+          "effect": "gate",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "return { status: 'OK' };"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "before-send-script"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "stageHook": "before_send",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "before-send-script"
+    },
+    "stageOutcomes": [
+      {
+        "id": "scn-stage",
+        "outcome": "ok",
+        "hook": "before_send"
+      }
+    ]
+  }
+}

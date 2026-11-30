@@ -13,15 +13,18 @@ const express = require('express');
 const asyncHandler = require('../utils/async-handler');
 const mongodb = require('../mongodb');
 const { requirePermission } = require('../middleware/permission');
+const { isPortalScopedSession, assertIntegrationInScope, assertViewAllowed } = require('../middleware/portal-scope');
 const { logAudit } = require('../services/audit-logger');
 const { ValidationError, NotFoundError } = require('../utils/errors');
 const runners = require('../stages/runners');
 const store = require('../stages/store');
 const jobs = require('../stages/store/jobs');
 const templates = require('../stages/templates');
+const flowTemplates = require('../stages/flow-templates');
 const { validateStages, validateIntegrationStages, normalizeStage } = require('../stages/config');
 const { findStage, mapTargets } = require('../stages/targets');
 const { executeStage, executeDeps } = require('../stages/executor');
+const { runDryRun } = require('../stages/dry-run');
 const { replayRun, ReplayError } = require('../stages/replay');
 const { checkAndReplay } = require('../stages/verified-replay');
 const { flowStats } = require('../stages/flow-stats');
@@ -68,6 +71,18 @@ router.get(
   })
 );
 
+router.get('/flow-templates', (_req, res) => {
+  res.json({ templates: flowTemplates.listFlowTemplates() });
+});
+
+router.post('/flow-templates/:templateId/build', (req, res) => {
+  try {
+    res.json(flowTemplates.buildFlowTemplate(req.params.templateId, req.body || {}));
+  } catch (error) {
+    throw new ValidationError(error.message);
+  }
+});
+
 /**
  * The follow-up step for an integration that runs on steps and has none, from what the classic tab holds.
  * Body: { integrationId?, integration?: { targetUrl }, script?, checkAfterSeconds? }.
@@ -96,6 +111,7 @@ router.post('/templates/:templateId/stage', (req, res) => {
  */
 router.post(
   '/validate',
+  requirePermission('stages:edit'),
   asyncHandler(async (req, res) => {
     const body = req.body || {};
     const existing = body.integrationId ? await loadIntegration(req.orgId, body.integrationId) : null;
@@ -119,14 +135,22 @@ router.post(
  */
 router.post(
   '/test',
+  requirePermission('stages:edit'),
   asyncHandler(async (req, res) => {
     const body = req.body || {};
-    const integration = body.integrationId ? await loadIntegration(req.orgId, body.integrationId) : null;
+    let integration = body.integrationId ? await loadIntegration(req.orgId, body.integrationId) : null;
     if (body.integrationId && !integration) throw new NotFoundError('Integration not found');
-    const checked = validateStages([body.stage], { runners });
-    if (!checked.ok) throw new ValidationError('The stage is not valid', checked.errors);
-    const stage = checked.stages[0];
-
+    if (isPortalScopedSession(req) && integration) assertIntegrationInScope(req, integration);
+    let deliveryLog = null;
+    if (body.deliveryId) {
+      const db = await mongodb.getDbSafe();
+      const logId = mongodb.toObjectId(body.deliveryId);
+      deliveryLog = logId ? await db.collection('execution_logs').findOne({ _id: logId, orgId: req.orgId }) : null;
+      if (!deliveryLog) throw new NotFoundError('Delivery not found');
+      const logIntegration = integration || await loadIntegration(req.orgId, String(deliveryLog.integrationConfigId));
+      if (isPortalScopedSession(req)) assertIntegrationInScope(req, logIntegration || { _id: deliveryLog.integrationConfigId, id: String(deliveryLog.integrationConfigId) });
+      integration = logIntegration || integration;
+    }
     const live = body.live === true;
     if (live) {
       const { userHasPermission } = require('../rbac/permissions');
@@ -135,17 +159,48 @@ router.post(
       }
     }
     const stubs = Array.isArray(body.stubResponses) ? body.stubResponses.slice(0, MAX_STUB_RESPONSES) : [];
+    const deps = { ...executeDeps(), ...(live ? {} : { request: stubTransport(stubs), admit: undefined }) };
+
+    // A delivery dry run: the named steps, or every inline step of the delivery,
+    // with the same records and none of the delivery's side effects.
+    if (body.delivery === true || Array.isArray(body.stageIds)) {
+      if (!integration) throw new ValidationError('integrationId is required for a delivery dry run');
+      const run = await runDryRun({
+        integration,
+        orgId: req.orgId,
+        stageIds: Array.isArray(body.stageIds) ? body.stageIds : null,
+        scope: body.sample || {},
+        actionIndex: body.actionIndex === undefined ? null : body.actionIndex,
+        hook: body.hook || null,
+        deps,
+      });
+      if (live) {
+        await audit(req, {
+          action: 'stage_tested_live',
+          resourceType: 'stage',
+          resourceId: `${body.integrationId}:dry-run`,
+          metadata: { steps: run.records.length, outcome: run.outcome },
+        });
+      }
+      return res.json({ live, dryRun: true, ...run });
+    }
+
+    const checked = validateStages([body.stage], { runners });
+    if (!checked.ok) throw new ValidationError('The stage is not valid', checked.errors);
+    let stage = checked.stages[0];
 
     let scope = body.sample || {};
     if (body.deliveryId) {
-      const db = await mongodb.getDbSafe();
-      const logId = mongodb.toObjectId(body.deliveryId);
-      const logDoc = logId ? await db.collection('execution_logs').findOne({ _id: logId, orgId: req.orgId }) : null;
-      if (!logDoc) throw new NotFoundError('Delivery not found');
+      const { redactSecrets } = require('../utils/secret-redaction');
+      const safeLog = redactSecrets(deliveryLog);
       const { scopeFromLog } = require('../stages/replay');
-      scope = scopeFromLog(logDoc, integration, { stage: { hook: stage.hook }, seq: 1, runId: null });
+      scope = scopeFromLog(safeLog, integration, { stage: { hook: stage.hook }, seq: 1, runId: null });
     }
-    const deps = { ...executeDeps(), ...(live ? {} : { request: stubTransport(stubs), admit: undefined }) };
+    const { effectiveRedaction, applyRedactionToStages } = require('../stages/redaction');
+    const { createMasker } = require('../stages/mask');
+    const policy = await effectiveRedaction(req.orgId, integration || {});
+    stage = applyRedactionToStages([stage], policy)[0];
+    scope = createMasker({ sensitivePaths: policy.paths, sensitiveKeys: policy.keys }).maskJson(require('../utils/secret-redaction').redactSecrets(scope));
     const result = await executeStage({
       stage,
       integration: integration || {},
@@ -169,20 +224,36 @@ router.post(
 /** What the stages did for one delivery: latest states and every run (masked). */
 router.get(
   '/deliveries/:deliveryId',
+  requirePermission('logs:view'),
+  assertViewAllowed('logs'),
   asyncHandler(async (req, res) => {
+    if (isPortalScopedSession(req)) {
+      const logId = mongodb.toObjectId(req.params.deliveryId);
+      const logDoc = logId ? await (await mongodb.getDbSafe()).collection('execution_logs').findOne({ _id: logId, orgId: req.orgId }) : null;
+      if (!logDoc) return res.json({ states: [], runs: [] });
+      const integration = await loadIntegration(req.orgId, String(logDoc.integrationConfigId));
+      assertIntegrationInScope(req, integration || { _id: logDoc.integrationConfigId, id: String(logDoc.integrationConfigId) });
+    }
     const [states, runs] = await Promise.all([
       store.state.getStates(req.orgId, req.params.deliveryId),
       store.runs.listRuns(req.orgId, req.params.deliveryId),
     ]);
+    if (isPortalScopedSession(req)) {
+      const integrationId = runs.find((run) => run.integrationId)?.integrationId;
+      if (integrationId) assertIntegrationInScope(req, await loadIntegration(req.orgId, String(integrationId)));
+    }
     res.json({ states, runs });
   })
 );
 
 router.get(
   '/runs/:runId',
+  requirePermission('logs:view'),
+  assertViewAllowed('logs'),
   asyncHandler(async (req, res) => {
     const run = await store.runs.getRun(req.orgId, req.params.runId);
     if (!run) throw new NotFoundError('Stage run not found');
+    if (isPortalScopedSession(req) && run.integrationId) assertIntegrationInScope(req, await loadIntegration(req.orgId, String(run.integrationId)));
     res.json({ run });
   })
 );

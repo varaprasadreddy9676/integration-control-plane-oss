@@ -46,6 +46,7 @@ const buildApp = () => {
   app.use(express.json());
   app.use((req, _res, next) => {
     req.orgId = 145;
+    req.user = { id: 'test-org-admin', role: 'ORG_ADMIN', orgId: 145 };
     next();
   });
   const router = require('../../src/routes/alert-center');

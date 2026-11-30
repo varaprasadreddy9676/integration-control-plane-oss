@@ -44,7 +44,27 @@ const renderBrandingProbe = () => {
 describe('BrandingProvider', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    localStorage.setItem('integration_gateway_token', 'test-admin-token');
+    localStorage.setItem(
+      'integration_gateway_user',
+      JSON.stringify({ id: 'u1', email: 'admin@test.local', role: 'SUPER_ADMIN', orgId: null })
+    );
     document.title = '';
+  });
+
+  it('skips getUIConfig for non-admin roles and unauthenticated sessions', () => {
+    localStorage.clear();
+    renderBrandingProbe();
+    expect(getUIConfig).not.toHaveBeenCalled();
+
+    localStorage.setItem('integration_gateway_token', 'test-org-admin-token');
+    localStorage.setItem(
+      'integration_gateway_user',
+      JSON.stringify({ id: 'u2', email: 'org@test.local', role: 'ORG_ADMIN', orgId: 1 })
+    );
+    renderBrandingProbe();
+    expect(getUIConfig).not.toHaveBeenCalled();
   });
 
   it('renders server branding and updates document.title', async () => {

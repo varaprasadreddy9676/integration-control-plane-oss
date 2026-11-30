@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { generateCurlCommand, isCredentialField } from '../utils/curl';
+import { buildCurl, generateCurlCommand, isCredentialField } from '../utils/curl';
 import type { IntegrationConfig } from '../mocks/types';
 
 const integration = {
@@ -194,5 +194,39 @@ describe('reveal with headers the log returned masked', () => {
   it('keeps them redacted without a reveal', () => {
     const revealed = { outgoingAuthType: 'BEARER', outgoingAuthConfig: { token: 'real-bearer' } } as unknown as IntegrationConfig;
     expect(generateCurlCommand(revealed, {}, logged)).not.toContain('real-bearer');
+  });
+});
+
+describe('buildCurl (recorded call in the delivery trace)', () => {
+  it('masks a credential header even when the caller passes it unmasked', () => {
+    const curl = buildCurl({
+      method: 'POST',
+      url: 'https://partner.example/send',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer private-token', cookie: 'session=private' },
+      body: { id: 7 },
+    });
+
+    expect(curl).toContain('curl -X POST "https://partner.example/send"');
+    expect(curl).toContain('content-type: application/json');
+    expect(curl).not.toContain('private-token');
+    expect(curl).not.toContain('private');
+    expect(curl.match(/\[REDACTED\]/g)?.length).toBe(2);
+  });
+
+  it('keeps a value the recorder already masked and serialises the body', () => {
+    const curl = buildCurl({
+      method: 'POST',
+      url: 'https://partner.example/send',
+      headers: { 'x-api-key': '••••' },
+      body: { customer: { phone: '[REDACTED]' } },
+    });
+
+    expect(curl).toContain('x-api-key: ••••');
+    expect(curl).toContain('--data');
+    expect(curl).toContain('[REDACTED]');
+  });
+
+  it('renders nothing without a URL', () => {
+    expect(buildCurl({ method: 'POST' })).toBe('');
   });
 });

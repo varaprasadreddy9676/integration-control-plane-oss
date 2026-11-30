@@ -39,7 +39,6 @@ const baseProps = {
   selectedEventType: 'order.created',
   scriptValue: '',
   transformationEditor: null,
-  deliveryLayout: 'classic' as const,
   integrationId: 'i1',
 };
 
@@ -62,10 +61,11 @@ const renderTab = (over: Record<string, unknown>, formValues: Record<string, unk
   return render(<Wrapper />);
 };
 
-const labels = (over: Record<string, unknown>) => {
+const labels = (over: Record<string, unknown>, values: Record<string, unknown> = {}) => {
   let items: any[] = [];
   const Probe = () => {
     const [form] = Form.useForm();
+    form.setFieldsValue(values);
     items = build(form, over);
     return null;
   };
@@ -74,8 +74,11 @@ const labels = (over: Record<string, unknown>) => {
 };
 
 describe('Delivery follow-up tab', () => {
-  it('is its own tab, beside the transformation tabs', () => {
-    const keys = labels({ isMultiAction: false, isEditMode: true, isReadOnly: false });
+  it('is its own tab beside the transformation tabs while the old setting is in effect', () => {
+    const keys = labels(
+      { isMultiAction: false, isEditMode: true, isReadOnly: false },
+      { deliveryFollowUp: { enabled: true } }
+    );
     expect(keys).toContain('deliveryFollowUp');
     expect(keys.indexOf('deliveryFollowUp')).toBeGreaterThan(keys.indexOf('responseTransform'));
   });
@@ -99,9 +102,11 @@ describe('Delivery follow-up tab', () => {
     expect(screen.getByLabelText('script')).toHaveAttribute('readonly');
   });
 
-  it('says it is off when it is off', () => {
-    renderTab({ isMultiAction: false, isEditMode: false, isReadOnly: true }, { deliveryFollowUp: { enabled: false, script: '' } });
-    expect(screen.getByText('Off')).toBeInTheDocument();
-    expect(screen.getByText(/not followed up/i)).toBeInTheDocument();
+  it('is not a tab while it is off: the step list owns that job', () => {
+    const keys = labels(
+      { isMultiAction: false, isEditMode: true, isReadOnly: false },
+      { deliveryFollowUp: { enabled: false, script: '' } }
+    );
+    expect(keys).not.toContain('deliveryFollowUp');
   });
 });

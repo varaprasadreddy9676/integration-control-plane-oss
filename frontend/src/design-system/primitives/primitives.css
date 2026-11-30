@@ -190,9 +190,13 @@ button.ds-metric:hover {
   font-size: var(--console-type-caption);
   line-height: 1.4;
   color: var(--color-text-secondary);
+  /* A metric's helper line is a fact ("3 failed, 10 skipped"), not a label:
+     wrap it rather than cutting it mid-sentence with an ellipsis. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ds-toolbar {

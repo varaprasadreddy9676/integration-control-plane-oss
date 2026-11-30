@@ -1,0 +1,28 @@
+{
+  "id": "search-regex-dos",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "tenant-probe",
+      "payload": {
+        "probe": "search-regex-dos"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "httpStatus": [
+      200,
+      400,
+      422
+    ]
+  }
+}

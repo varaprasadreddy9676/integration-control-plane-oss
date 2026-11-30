@@ -61,7 +61,6 @@ export interface IntegrationSectionsContentProps {
   scriptValue: string;
   /** The transformation editor, shown in the Transformation tab while editing. */
   transformationEditor: React.ReactNode;
-  deliveryLayout: DeliveryLayout;
   isReadOnly?: boolean;
   isLoading?: boolean;
   integrationId?: string;
@@ -111,7 +110,6 @@ export const buildIntegrationSectionItems = ({
   selectedEventType,
   scriptValue,
   transformationEditor,
-  deliveryLayout,
   isReadOnly = false,
   isLoading = false,
   integrationId,
@@ -275,38 +273,6 @@ export const buildIntegrationSectionItems = ({
     </ConfigSection>
   );
 
-  // Helper to check if a tab is complete
-  const isTabComplete = (tabKey: string): boolean => {
-    // getFieldsValue(true): Basic Info's fields may not be mounted yet if
-    // another tab was opened first (or in read-only mode, never at all),
-    // and the plain no-argument form silently drops unmounted fields.
-    const values = form.getFieldsValue(true);
-
-    switch (tabKey) {
-      case 'configuration':
-        // For multi-action integrations, targetUrl is optional (can be defined at action level)
-        // For single-action integrations, targetUrl is required
-        if (isMultiAction) {
-          return !!(values.name && values.eventType);
-        }
-        return !!(values.name && values.eventType && values.targetUrl);
-      case 'authentication':
-        return true; // Auth is optional
-      case 'timingFollowUp':
-        return true;
-      case 'reliability':
-        return true; // Always has a delivery mode
-      case 'transformation':
-        return true; // Transformation is optional
-      case 'multiAction':
-        return true; // Multi-action management
-      default:
-        return false;
-    }
-  };
-
-  // Check if configuration tab is complete (required for all other tabs)
-  const configComplete = isTabComplete('configuration');
   const runsOnSteps = form.getFieldValue('stageMigration')?.state === 'SWITCHED';
   const classicSteps = classicFromSteps(form.getFieldValue('stages'));
 
@@ -342,7 +308,7 @@ export const buildIntegrationSectionItems = ({
     items.push({
       key: 'multiAction',
       label: 'Multi-Action',
-      disabled: !configComplete, // Requires Basic Info to be complete
+      disabled: false, // Requires Basic Info to be complete
       children: wrapContent(
         isReadOnly ? (
           renderMultiActionSummary()
@@ -373,7 +339,7 @@ export const buildIntegrationSectionItems = ({
     {
       key: 'authentication',
       label: 'Authentication',
-      disabled: !configComplete, // Requires Basic Info to be complete
+      disabled: false, // Requires Basic Info to be complete
       children: wrapContent(
         isReadOnly ? (
           renderAuthSummary()
@@ -394,7 +360,7 @@ export const buildIntegrationSectionItems = ({
     {
       key: 'timingFollowUp',
       label: 'Timing & Follow-up',
-      disabled: !configComplete, // Requires Basic Info to be complete
+      disabled: false, // Requires Basic Info to be complete
       children: wrapContent(
         isReadOnly ? (
           renderDeliveryModeSummary()
@@ -434,7 +400,7 @@ export const buildIntegrationSectionItems = ({
     {
       key: 'reliability',
       label: 'Reliability',
-      disabled: !configComplete,
+      disabled: false,
       children: wrapContent(
         isReadOnly ? (
           <DeliveryReliabilitySummary uiConfig={uiConfig} spacing={spacing} form={form} />
@@ -451,8 +417,8 @@ export const buildIntegrationSectionItems = ({
   const stageCount = stageCountOf(form.getFieldsValue(true));
   items.push({
     key: 'delivery',
-    label: stageCount > 0 ? `Delivery (${stageCount} ${stageCount === 1 ? 'step' : 'steps'})` : 'Delivery',
-    disabled: !configComplete,
+    label: stageCount > 0 ? `Steps (${stageCount})` : 'Steps',
+    disabled: false,
     children: null, // filled in once every tab's content exists (below): the diagram edits their sections in place
   });
 
@@ -460,7 +426,7 @@ export const buildIntegrationSectionItems = ({
     items.push({
       key: 'transformation',
       label: 'Transformation',
-      disabled: !configComplete, // Requires Basic Info to be complete
+      disabled: false, // Requires Basic Info to be complete
       children: wrapContent(
         isReadOnly ? (
           renderTransformationSummary()
@@ -484,7 +450,7 @@ export const buildIntegrationSectionItems = ({
     items.push({
       key: 'responseTransform',
       label: 'Response Transform',
-      disabled: !configComplete,
+      disabled: false,
       children: wrapContent(
         <Space direction="vertical" size="middle" className="console-width-full">
           <InlineHint>
@@ -537,7 +503,7 @@ export const buildIntegrationSectionItems = ({
     items.push({
       key: 'deliveryFollowUp',
       label: 'Delivery follow-up',
-      disabled: !configComplete,
+      disabled: false,
       children: wrapContent(
         isReadOnly ? (
           <DeliveryFollowUpView form={form} />
@@ -560,7 +526,7 @@ export const buildIntegrationSectionItems = ({
     items.push({
       key: 'review',
       label: 'Review & Submit',
-      disabled: !configComplete, // Requires Basic Info to be complete
+      disabled: false, // Requires Basic Info to be complete
       children: wrapContent(
         <Space direction="vertical" size="middle" className="console-width-full">
           {renderBasicInfoSummary()}
@@ -605,19 +571,35 @@ export const buildIntegrationSectionItems = ({
   };
   const current = form.getFieldsValue(true);
   const visible = visibleDeliveryTabs({
-    layout: deliveryLayout,
+    layout: 'steps' as DeliveryLayout,
     isMultiAction,
     stageCount,
     migrationState: current.stageMigration?.state,
     responseCheckOn: responseTransformEnabled,
     followUpOn: current.deliveryFollowUp?.enabled === true,
   });
-  const shown = items.filter(
-    (item) =>
-      (item.key !== 'delivery' || visible.steps) &&
-      (item.key !== 'responseTransform' || visible.responseTransform) &&
-      (item.key !== 'deliveryFollowUp' || visible.followUp)
-  );
+  // The steps come right after what triggers them: the document reads
+  // name → when → steps, and everything else is a detail of one of those.
+  const SECTION_ORDER = [
+    'configuration',
+    'delivery',
+    'authentication',
+    'timingFollowUp',
+    'reliability',
+    'multiAction',
+    'transformation',
+    'responseTransform',
+    'deliveryFollowUp',
+    'review',
+  ];
+  const shown = items
+    .filter(
+      (item) =>
+        (item.key !== 'delivery' || visible.steps) &&
+        (item.key !== 'responseTransform' || visible.responseTransform) &&
+        (item.key !== 'deliveryFollowUp' || visible.followUp)
+    )
+    .sort((a, b) => SECTION_ORDER.indexOf(a.key) - SECTION_ORDER.indexOf(b.key));
   return shown.map((item) =>
     item.key === 'delivery'
       ? {
@@ -635,6 +617,7 @@ export const buildIntegrationSectionItems = ({
               <DeliveryTab
                 form={form}
                 integrationId={integrationId}
+                samplePayload={samplePayload}
                 readOnly={isReadOnly}
                 targets={deliveriesOf(form.getFieldsValue(true))}
                 onOpenTab={onOpenTab}

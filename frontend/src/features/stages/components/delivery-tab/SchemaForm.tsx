@@ -1,4 +1,5 @@
-import { Checkbox, Input, InputNumber, Select, Space } from "@/components/common/LegacyAntdControls";
+import { useRef } from 'react';
+import { Checkbox, Input, InputNumber, Popover, Select, Space } from "@/components/common/LegacyAntdControls";
 import { Typography } from '@/components/common/LegacyTypography';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import type { SchemaField } from '../../../../services/stages-api';
@@ -39,16 +40,137 @@ interface WidgetProps {
   onChange: (value: any) => void;
   label: string;
   disabled?: boolean;
+  dataChoices?: DataChoice[];
+  templateEnabled?: boolean;
+  controlId?: string;
 }
 
+export interface DataChoice {
+  expression: string;
+  type: string;
+  sample?: unknown;
+}
+
+export const eventDataChoices = (payload: unknown): DataChoice[] => {
+  const choices: DataChoice[] = [];
+  const maxChoices = 200;
+  const visit = (value: unknown, path: string, depth: number) => {
+    if (depth > 5 || choices.length >= maxChoices || !value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      const childPath = `${path}.${key}`;
+      const type = Array.isArray(child) ? 'array' : child === null ? 'null' : typeof child;
+      const sensitive = /(?:password|passwd|pwd|token|secret|api[-_]?key|authorization|cookie|credential|private[-_]?key)/i.test(key);
+      const sample = sensitive ? '[hidden]' : child && typeof child === 'object' ? (Array.isArray(child) ? '[array]' : '[object]') : child;
+      choices.push({ expression: childPath, type, sample });
+      if (!sensitive && child && typeof child === 'object' && choices.length < maxChoices) visit(child, childPath, depth + 1);
+      if (choices.length >= maxChoices) break;
+    }
+  };
+  visit(payload, 'event', 0);
+  return choices;
+};
+
+const sampleText = (value: unknown) => {
+  if (value === undefined) return 'No sample value yet';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > 56 ? `${text.slice(0, 53)}…` : text;
+};
+
+const DataPicker = ({ choices, onSelect, disabled, label }: { choices: DataChoice[]; onSelect: (expression: string) => void; disabled?: boolean; label: string }) => (
+  <Popover
+    trigger="click"
+    title="Insert a value"
+    content={
+      <Space direction="vertical" size={4} className="console-max-width-content">
+        {choices.length ? choices.map((choice) => (
+          <Button
+            key={choice.expression}
+            type="text"
+            className="console-width-full console-text-align-left"
+            onClick={() => onSelect(choice.expression)}
+          >
+            <Space direction="vertical" size={0}>
+              <Text code>{`{{ ${choice.expression} }}`}</Text>
+              <Text type="secondary">{choice.type} · {sampleText(choice.sample)}</Text>
+            </Space>
+          </Button>
+        )) : <Text type="secondary">No event fields or earlier outputs are available.</Text>}
+      </Space>
+    }
+  >
+    <Button type="text" size="small" aria-label={`${label}: Insert data expression`} disabled={disabled}>
+      {'{ }'}
+    </Button>
+  </Popover>
+);
+
+const expressionsIn = (text: string) => [...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map((match) => match[1].trim());
+
+const unknownExpressions = (text: string, choices: DataChoice[]) => {
+  const known = new Set(choices.map((choice) => choice.expression));
+  return expressionsIn(text).filter((expression) => {
+    const target = expression.split('??')[0].trim();
+    const root = target.split(/[.\s]/)[0];
+    if (root === 'delivery' || root === 'run') return false;
+    if (root === 'event' && known.size === 0) return false;
+    return !known.has(target);
+  });
+};
+
+const TemplateText = ({ value, onChange, label, disabled, multiline, choices = [], placeholder, templateEnabled = false, controlId }: {
+  value: string;
+  onChange: (value: string | undefined) => void;
+  label: string;
+  disabled?: boolean;
+  multiline?: boolean;
+  choices?: DataChoice[];
+  placeholder?: string;
+  templateEnabled?: boolean;
+  controlId?: string;
+}) => {
+  const insert = (expression: string) => onChange(`${value}{{ ${expression} }}`);
+  const unknown = templateEnabled ? unknownExpressions(value, choices) : [];
+  return (
+    <Space direction="vertical" size={4} className="console-width-full">
+      <Space align="start" className="console-width-full">
+        {multiline ? (
+          <Input.TextArea
+            id={controlId}
+            aria-label={label}
+            value={value}
+            placeholder={placeholder}
+            disabled={disabled}
+            autoSize={{ minRows: 4, maxRows: 16 }}
+            className="ui-extracted-a32b7ba7ed"
+            onChange={(e) => onChange(e.target.value || undefined)}
+          />
+        ) : (
+          <Input
+            id={controlId}
+            aria-label={label}
+            value={value}
+          placeholder={placeholder}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value || undefined)}
+          />
+        )}
+        {templateEnabled && <DataPicker choices={choices} onSelect={insert} disabled={disabled} label={label} />}
+      </Space>
+      {unknown.length > 0 && (
+        <Text type="danger" role="status">Unknown expressions: {unknown.map((expression) => `{{ ${expression} }}`).join(', ')}</Text>
+      )}
+    </Space>
+  );
+};
+
 /** Rows of name -> value; an object to the runner. */
-export const KeyValueEditor = ({ value, onChange, label, disabled }: Omit<WidgetProps, 'field'>) => {
+export const KeyValueEditor = ({ value, onChange, label, disabled, dataChoices = [], templateEnabled = false }: Omit<WidgetProps, 'field'>) => {
   const entries: Array<[string, string]> = Object.entries(value || {});
   const write = (next: Array<[string, string]>) => onChange(next.length ? Object.fromEntries(next) : undefined);
   return (
     <Space direction="vertical" size={6} className="console-width-full">
       {entries.map(([key, val], index) => (
-        <Space key={index} className="console-width-full" align="start">
+        <Space key={key || `empty-${index}`} className="console-width-full" align="start">
           <Input
             aria-label={`${label} name ${index + 1}`}
             value={key}
@@ -57,13 +179,13 @@ export const KeyValueEditor = ({ value, onChange, label, disabled }: Omit<Widget
             className="ui-extracted-3bb9bbf2f0"
             onChange={(e) => write(entries.map((entry, i) => (i === index ? [e.target.value, entry[1]] : entry)))}
           />
-          <Input
-            aria-label={`${label} value ${index + 1}`}
+          <TemplateText
+            label={`${label} value ${index + 1}`}
             value={val}
-            placeholder="Value, may use {{ }}"
             disabled={disabled}
-            className="ui-extracted-9852709426"
-            onChange={(e) => write(entries.map((entry, i) => (i === index ? [entry[0], e.target.value] : entry)))}
+            choices={dataChoices}
+            templateEnabled={templateEnabled}
+            onChange={(next) => write(entries.map((entry, i) => (i === index ? [entry[0], next || ''] : entry)))}
           />
           <Button
             type="text"
@@ -88,14 +210,20 @@ export const KeyValueEditor = ({ value, onChange, label, disabled }: Omit<Widget
   );
 };
 
-const RowsEditor = ({ field, value, onChange, label, disabled }: WidgetProps) => {
+const RowsEditor = ({ field, value, onChange, label, disabled, dataChoices = [], templateEnabled = false }: WidgetProps) => {
   const rows: Array<Record<string, any>> = Array.isArray(value) ? value : [];
+  const rowIds = useRef(new WeakMap<object, number>());
+  const nextRowId = useRef(0);
+  const rowKey = (row: Record<string, any>) => {
+    if (!rowIds.current.has(row)) rowIds.current.set(row, ++nextRowId.current);
+    return `row-${rowIds.current.get(row)}`;
+  };
   const columns = field.columns || [];
   const write = (next: Array<Record<string, any>>) => onChange(next.length ? next : undefined);
   return (
     <Space direction="vertical" size={6} className="console-width-full">
       {rows.map((row, index) => (
-        <Space key={index} wrap align="center">
+        <Space key={rowKey(row)} wrap align="center">
           {columns.map((column) => (
             <Widget
               key={column.name}
@@ -103,8 +231,15 @@ const RowsEditor = ({ field, value, onChange, label, disabled }: WidgetProps) =>
               label={`${label} ${index + 1} ${column.label}`}
               value={row[column.name]}
               disabled={disabled}
+              dataChoices={dataChoices}
+              templateEnabled={templateEnabled || Boolean(column.template)}
               onChange={(next) =>
-                write(rows.map((current, i) => (i === index ? setPath(current, column.name, next) : current)))
+                write(rows.map((current, i) => {
+                  if (i !== index) return current;
+                  const updated = setPath(current, column.name, next);
+                  rowIds.current.set(updated, rowIds.current.get(current) || ++nextRowId.current);
+                  return updated;
+                }))
               }
             />
           ))}
@@ -136,7 +271,7 @@ const RowsEditor = ({ field, value, onChange, label, disabled }: WidgetProps) =>
 };
 
 /** JSON when it parses, text otherwise (a body may be a template string). */
-const CodeText = ({ value, onChange, label, disabled, field }: WidgetProps) => {
+const CodeText = ({ value, onChange, label, disabled, field, dataChoices = [], templateEnabled = false, controlId }: WidgetProps) => {
   if (field.language === 'javascript') {
     return (
       <MonacoEditorInput
@@ -149,32 +284,89 @@ const CodeText = ({ value, onChange, label, disabled, field }: WidgetProps) => {
   }
   const text =
     value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-  return (
-    <Input.TextArea
-      aria-label={label}
-      value={text}
-      disabled={disabled}
-      readOnly={field.readOnly}
-      autoSize={{ minRows: 4, maxRows: 16 }}
-      className="ui-extracted-a32b7ba7ed"
-      onChange={(e) => {
-        const next = e.target.value;
-        if (next.trim() === '') return onChange(undefined);
-        try {
-          return onChange(JSON.parse(next));
-        } catch {
-          return onChange(next);
-        }
-      }}
-    />
-  );
+  return <TemplateText
+    controlId={controlId}
+    label={label}
+    value={text}
+    disabled={disabled || field.readOnly}
+    multiline
+    choices={dataChoices}
+    templateEnabled={templateEnabled}
+    onChange={(next) => {
+      if (!next?.trim()) return onChange(undefined);
+      try { onChange(JSON.parse(next)); } catch { onChange(next); }
+    }}
+  />;
 };
 
-export const Widget = ({ field, value, onChange, label, disabled }: WidgetProps) => {
+export const Widget = ({ field, value, onChange, label, disabled, dataChoices = [], templateEnabled = false, controlId }: WidgetProps) => {
+  if (field.name === 'window') {
+    const config = typeof value === 'string' ? (() => { try { return JSON.parse(value); } catch { return {}; } })() : value || {};
+    const zones = typeof (Intl as any).supportedValuesOf === 'function'
+      ? (Intl as any).supportedValuesOf('timeZone') as string[]
+      : ['UTC', 'Asia/Kolkata', 'America/New_York', 'Europe/London'];
+    const timeZoneOptions = [...new Set(['patient', 'org', 'UTC', 'Asia/Kolkata', 'Asia/Calcutta', ...zones])]
+      .map((zone) => ({ value: zone, label: zone }));
+    return (
+      <Space direction="vertical" className="console-width-full">
+        <Space wrap>
+          <Input
+            aria-label="Window starts"
+            value={config.start}
+            placeholder="09:00"
+            disabled={disabled}
+            onChange={(event) => onChange({ ...config, start: event.target.value })}
+          />
+          <Input
+            aria-label="Window ends"
+            value={config.end}
+            placeholder="17:00"
+            disabled={disabled}
+            onChange={(event) => onChange({ ...config, end: event.target.value })}
+          />
+        </Space>
+        <Select
+          aria-label="Window timezone"
+          showSearch
+          optionFilterProp="label"
+          value={config.timezone ?? 'org'}
+          disabled={disabled}
+          options={timeZoneOptions}
+          onChange={(timezone) => onChange({ ...config, timezone })}
+        />
+        <Select
+          aria-label="Outside window"
+          value={config.onOutside ?? 'delay'}
+          disabled={disabled}
+          options={[{ value: 'delay', label: 'Wait until the window opens' }, { value: 'skip', label: 'Skip outside the window' }]}
+          onChange={(onOutside) => onChange({ ...config, onOutside })}
+        />
+      </Space>
+    );
+  }
+  if (field.name === 'timezone') {
+    const zones = typeof (Intl as any).supportedValuesOf === 'function'
+      ? (Intl as any).supportedValuesOf('timeZone') as string[]
+      : ['UTC', 'Asia/Kolkata', 'America/New_York', 'Europe/London'];
+    const options = [...new Set(['patient', 'org', 'UTC', 'Asia/Kolkata', 'Asia/Calcutta', ...zones])].map((zone) => ({ value: zone, label: zone }));
+    return (
+      <Select
+        id={controlId}
+        aria-label={label}
+        showSearch
+        optionFilterProp="label"
+        value={value ?? 'org'}
+        disabled={disabled}
+        options={options}
+        onChange={onChange}
+      />
+    );
+  }
   switch (field.widget) {
     case 'select':
       return (
         <Select
+          id={controlId}
           aria-label={label}
           value={value ?? field.default}
           disabled={disabled}
@@ -186,6 +378,7 @@ export const Widget = ({ field, value, onChange, label, disabled }: WidgetProps)
     case 'checkbox':
       return (
         <Checkbox
+          id={controlId}
           aria-label={label}
           checked={Boolean(value)}
           disabled={disabled}
@@ -195,14 +388,15 @@ export const Widget = ({ field, value, onChange, label, disabled }: WidgetProps)
         </Checkbox>
       );
     case 'code':
-      return <CodeText field={field} value={value} onChange={onChange} label={label} disabled={disabled} />;
+      return <CodeText field={field} value={value} onChange={onChange} label={label} disabled={disabled} dataChoices={dataChoices} templateEnabled={templateEnabled} controlId={controlId} />;
     case 'key-value':
-      return <KeyValueEditor value={value} onChange={onChange} label={label} disabled={disabled} />;
+      return <KeyValueEditor value={value} onChange={onChange} label={label} disabled={disabled} dataChoices={dataChoices} templateEnabled={templateEnabled} />;
     case 'rows':
-      return <RowsEditor field={field} value={value} onChange={onChange} label={label} disabled={disabled} />;
+      return <RowsEditor field={field} value={value} onChange={onChange} label={label} disabled={disabled} dataChoices={dataChoices} templateEnabled={templateEnabled} />;
     case 'tags':
       return (
         <Select
+          id={controlId}
           aria-label={label}
           mode="tags"
           value={Array.isArray(value) ? value.map(String) : []}
@@ -220,19 +414,23 @@ export const Widget = ({ field, value, onChange, label, disabled }: WidgetProps)
     default: // text
       return field.valueType === 'number' ? (
         <InputNumber
+          id={controlId}
           aria-label={label}
           value={value}
+          placeholder={field.placeholder}
           disabled={disabled}
           onChange={(next) => onChange(next ?? undefined)}
         />
       ) : (
-        <Input
-          aria-label={label}
+        <TemplateText
+          controlId={controlId}
+          label={label}
           value={value ?? ''}
+          disabled={disabled || field.readOnly}
           placeholder={field.placeholder}
-          disabled={disabled}
-          readOnly={field.readOnly}
-          onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}
+          choices={dataChoices}
+          templateEnabled={templateEnabled || Boolean(field.template)}
+          onChange={onChange}
         />
       );
   }
@@ -244,15 +442,17 @@ interface SchemaFormProps {
   onChange: (value: Record<string, any>) => void;
   errors?: Record<string, string>;
   disabled?: boolean;
+  dataChoices?: DataChoice[];
+  templateFields?: string[];
 }
 
-export const SchemaForm = ({ fields, value, onChange, errors = {}, disabled }: SchemaFormProps) => (
+export const SchemaForm = ({ fields, value, onChange, errors = {}, disabled, dataChoices = [], templateFields = [] }: SchemaFormProps) => (
   <Space direction="vertical" size={14} className="console-width-full">
     {fields.map((field) => {
       const id = `stage-field-${field.name}`;
       const error = errors[field.name];
       return (
-        <div key={field.name}>
+        <Space key={field.name} direction="vertical" className="console-width-full">
           {field.widget !== 'checkbox' && (
             <label htmlFor={id} className="ui-extracted-30b80cec02">
               <Text strong>
@@ -261,15 +461,18 @@ export const SchemaForm = ({ fields, value, onChange, errors = {}, disabled }: S
               </Text>
             </label>
           )}
-          <div id={id}>
+          <Space className="console-width-full">
             <Widget
+              controlId={id}
               field={field}
               label={field.label}
               value={getPath(value, field.name)}
               disabled={disabled}
+              dataChoices={dataChoices}
+              templateEnabled={field.template || templateFields.includes(field.name)}
               onChange={(next) => onChange(setPath(value, field.name, next))}
             />
-          </div>
+          </Space>
           {field.hint && !error && (
             <Text type="secondary" className="console-type-caption">
               {field.hint}
@@ -280,7 +483,7 @@ export const SchemaForm = ({ fields, value, onChange, errors = {}, disabled }: S
               {error}
             </Text>
           )}
-        </div>
+        </Space>
       );
     })}
   </Space>

@@ -15,14 +15,34 @@ import type {
 import { listCredentialOptions, validateStages } from '../../../../services/stages-api';
 import { CheckScheduleEditor } from '../../../integrations/components/detail/DeliveryFollowUpSection';
 import { hookTitle } from '../../stageLabels';
-import { KeyValueEditor, SchemaForm, Widget } from './SchemaForm';
+import { eventDataChoices, KeyValueEditor, SchemaForm, Widget } from './SchemaForm';
 import { StageTestPanel } from './StageTestPanel';
 import { StepSignIn } from './StepSignIn';
-import { errorsForStage, isInline, issueText, outputsOf } from './stageDraft';
+import { errorsForStage, isInline, issueText, outputsOf, RUNNERS_WITHOUT_STAGE_SCHEDULE } from './stageDraft';
 import { Button } from '../../../../components/common/LegacyButton';
 import { InlineNotice as Notice } from '../../../../components/common';
+import { nextWaitOccurrences } from './waitPreview';
 
 const { Text } = Typography;
+
+const WaitOccurrencePreview = ({ config }: { config: Record<string, any> }) => {
+  const occurrences = nextWaitOccurrences(config);
+  const timezone = config.timezone || config.window?.timezone;
+  return (
+    <Space direction="vertical" size={4} className="console-width-full" aria-label="Next five wait occurrences">
+      <Text strong>Next 5 occurrences</Text>
+      {occurrences.length ? occurrences.map((date) => (
+        <Text key={date.toISOString()} type="secondary">
+          {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone }).format(date)}
+        </Text>
+      )) : (
+        <Text type="secondary">
+          Set a local time or send window and choose a named timezone to preview upcoming occurrences.
+        </Text>
+      )}
+    </Space>
+  );
+};
 
 const OUTPUT_COLUMNS: SchemaField[] = [
   { name: 'name', label: 'Name', widget: 'text' },
@@ -35,6 +55,44 @@ const OUTPUT_COLUMNS: SchemaField[] = [
   },
   { name: 'sensitive', label: 'Sensitive', widget: 'checkbox' },
 ];
+
+const WAIT_MODES = [
+  { value: 'fixed', label: 'Fixed delay' },
+  { value: 'dynamic', label: 'Use a time from data' },
+  { value: 'relative', label: 'Offset from a timestamp' },
+  { value: 'local-time', label: 'Run at local time' },
+  { value: 'window', label: 'Send window' },
+];
+
+const waitMode = (config: Record<string, any>) => {
+  if (config.dynamicFromData !== undefined) return 'dynamic';
+  if (config.relativeToTimestamp !== undefined) return 'relative';
+  if (config.untilTime !== undefined) return 'local-time';
+  if (config.window !== undefined) return 'window';
+  return 'fixed';
+};
+
+const configForWaitMode = (mode: string, config: Record<string, any>) => {
+  const shared = config.onInvalid === undefined ? {} : { onInvalid: config.onInvalid };
+  switch (mode) {
+    case 'dynamic': return { ...shared, dynamicFromData: config.dynamicFromData ?? { path: '' } };
+    case 'relative': return { ...shared, relativeToTimestamp: config.relativeToTimestamp ?? { path: '', offsetSeconds: 0 } };
+    case 'local-time': return { ...shared, untilTime: config.untilTime ?? '09:00', timezone: config.timezone ?? 'org' };
+    case 'window': return { ...shared, window: config.window ?? { start: '09:00', end: '17:00', timezone: 'org', onOutside: 'delay' } };
+    default: return { ...shared, afterSeconds: config.afterSeconds ?? 60 };
+  }
+};
+
+const waitFieldsForMode = (fields: SchemaField[], mode: string) => {
+  const names: Record<string, string[]> = {
+    fixed: ['afterSeconds', 'onInvalid'],
+    dynamic: ['dynamicFromData', 'onInvalid'],
+    relative: ['relativeToTimestamp', 'onInvalid'],
+    'local-time': ['untilTime', 'timezone', 'onInvalid'],
+    window: ['window', 'onInvalid'],
+  };
+  return fields.filter((field) => names[mode]?.includes(field.name));
+};
 
 const ERROR_ACTIONS = {
   gate: [
@@ -61,7 +119,7 @@ const Field = ({
   error?: string;
   children: React.ReactNode;
 }) => (
-  <div>
+  <Space direction="vertical" size={4} className="console-width-full">
     <Text strong className="ui-extracted-30b80cec02">
       {label}
     </Text>
@@ -76,7 +134,7 @@ const Field = ({
         {error}
       </Text>
     )}
-  </div>
+  </Space>
 );
 
 interface StageEditorDrawerProps {
@@ -89,6 +147,7 @@ interface StageEditorDrawerProps {
   runners: StageRunner[];
   integrationId?: string;
   integration: Record<string, unknown>;
+  samplePayload?: unknown;
   /** The delivery the stage belongs to: its kind, and which one for the server (null: the integration itself). */
   protocol?: string;
   actionIndex?: number | null;
@@ -125,6 +184,7 @@ export const StageEditor = ({
   runners,
   integrationId,
   integration,
+  samplePayload,
   protocol = 'http',
   actionIndex = null,
   initialTab = 'settings',
@@ -155,6 +215,27 @@ export const StageEditor = ({
       ?.message;
   // Outputs of stages that run before this one, for {{ }} inputs.
   const earlier = stages.slice(0, index).filter((candidate) => candidate.id !== draft?.id);
+  const dataChoices = [
+    ...eventDataChoices(samplePayload ?? integration.samplePayload),
+    ...earlier.flatMap((candidate) =>
+      outputsOf(candidate, runnerOf(candidate)).map((output) => ({
+        expression: `stages.${candidate.id}.output.${output.name}`,
+        type: output.type,
+      }))
+    ),
+  ];
+  const templateFields = runner?.presentation?.templateFields ?? (
+    runner?.type === 'send'
+      ? ['target.url', 'target.headers', 'target.body']
+      : runner?.type === 'http'
+        ? ['url', 'headers']
+        : runner?.type === 'dedupe' || runner?.type === 'throttle'
+          ? ['key']
+          : []
+  );
+  const hasWaitModes = runner?.type === 'wait' && runner.configSchema.fields.some((field) => field.name === 'afterSeconds');
+  const hasLegacyFollowUpSettings = draft?.hook === 'after_delivery'
+    && !RUNNERS_WITHOUT_STAGE_SCHEDULE.includes(draft.runner.type);
 
   if (!draft) return null;
   const update = (patch: Partial<StageConfig>) => setDraft({ ...draft, ...patch });
@@ -246,18 +327,33 @@ export const StageEditor = ({
       )}
 
       {runner ? (
-        <SchemaForm
-          fields={runner.configSchema.fields}
-          value={draft.runner.config}
-          errors={runnerFields}
-          onChange={(config) => update({ runner: { ...draft.runner, config } })}
-        />
+        <Space direction="vertical" className="console-width-full">
+          {hasWaitModes && (
+            <Field label="Wait mode">
+              <Select
+                aria-label="Wait mode"
+                value={waitMode(draft.runner.config)}
+                options={WAIT_MODES}
+                onChange={(mode) => update({ runner: { ...draft.runner, config: configForWaitMode(mode, draft.runner.config) } })}
+              />
+            </Field>
+          )}
+          <SchemaForm
+            fields={hasWaitModes ? waitFieldsForMode(runner.configSchema.fields, waitMode(draft.runner.config)) : runner.configSchema.fields}
+            value={draft.runner.config}
+            errors={runnerFields}
+            dataChoices={dataChoices}
+            templateFields={templateFields}
+            onChange={(config) => update({ runner: { ...draft.runner, config } })}
+          />
+        </Space>
       ) : (
         <Notice
           type="warning"
           message={`The ${draft.runner.type} runner is not offered for new steps; its settings are kept as they are.`}
         />
       )}
+      {hasWaitModes && <WaitOccurrencePreview config={draft.runner.config} />}
 
       {runner?.presentation?.outputs?.declaredOnStage && (
         <Field
@@ -274,7 +370,7 @@ export const StageEditor = ({
         </Field>
       )}
 
-      {draft.hook === 'after_delivery' && (
+      {hasLegacyFollowUpSettings && (
         <Field label="When it runs" error={errorAt('schedule')}>
           <Radio.Group
             value={draft.schedule?.everySeconds ? 'repeat' : 'times'}
@@ -290,7 +386,7 @@ export const StageEditor = ({
             <Radio value="times">At set times after the send</Radio>
             <Radio value="repeat">Repeat until done</Radio>
           </Radio.Group>
-          <div className="console-margin-top-2">
+          <Space direction="vertical" className="console-margin-top-2">
             {draft.schedule?.everySeconds ? (
               <Space wrap>
                 <Text>Every</Text>
@@ -315,11 +411,11 @@ export const StageEditor = ({
                 onChange={(checkAfterSeconds) => update({ schedule: { checkAfterSeconds } })}
               />
             )}
-          </div>
+          </Space>
         </Field>
       )}
 
-      {draft.hook === 'after_delivery' && (
+      {hasLegacyFollowUpSettings && (
         <Field
           label="Ask this before sending again"
           error={errorAt('verification')}
@@ -340,7 +436,7 @@ export const StageEditor = ({
       )}
 
       {runner?.type === 'http' && (
-        <div>
+        <Space direction="vertical" className="console-width-full">
           <Text strong className="console-display-block">
             Sign-in
           </Text>
@@ -351,7 +447,7 @@ export const StageEditor = ({
             How this step proves who you are to the service it calls.
           </Text>
           {signIn}
-        </div>
+        </Space>
       )}
 
       <Collapse
@@ -503,7 +599,7 @@ export const StageEditor = ({
                   'Use {{ event.field }}, {{ delivery.response.body.id }} or an earlier step\'s output; add ?? "default" for a fallback.'
                 }
               >
-                <KeyValueEditor label="Input" value={draft.inputs} onChange={(inputs) => update({ inputs })} />
+                <KeyValueEditor label="Input" value={draft.inputs} onChange={(inputs) => update({ inputs })} dataChoices={dataChoices} templateEnabled />
                 {earlier.some((candidate) => outputsOf(candidate, runnerOf(candidate)).length) && (
                   <Text
                     type="secondary"
@@ -545,7 +641,7 @@ export const StageEditor = ({
       {children({
         draft,
         settings,
-        test: <StageTestPanel stage={draft} integrationId={integrationId} protocol={protocol} />,
+        test: <StageTestPanel stage={draft} integrationId={integrationId} protocol={protocol} eventSample={samplePayload ?? integration.samplePayload} />,
         tab,
         setTab,
         apply,
@@ -585,24 +681,26 @@ export const StageEditorDrawer = ({ open, onClose, ...editorProps }: StageEditor
           <Tab id="stage-settings-panel-tab" value="settings" label="Settings" panelId="stage-settings-panel" />
           <Tab id="stage-test-panel-tab" value="test" label="Test" panelId="stage-test-panel" />
         </TabList>
-        <div
+        <Space
           id="stage-settings-panel"
           role="tabpanel"
           aria-labelledby="stage-settings-panel-tab"
           hidden={tab !== 'settings'}
-          tabIndex={0}
+          style={{ display: tab === 'settings' ? undefined : 'none' }}
+          tabIndex={tab === 'settings' ? 0 : -1}
         >
           {settings}
-        </div>
-        <div
+        </Space>
+        <Space
           id="stage-test-panel"
           role="tabpanel"
           aria-labelledby="stage-test-panel-tab"
           hidden={tab !== 'test'}
-          tabIndex={0}
+          style={{ display: tab === 'test' ? undefined : 'none' }}
+          tabIndex={tab === 'test' ? 0 : -1}
         >
           {test}
-        </div>
+        </Space>
         <Text type="secondary" className="console-type-caption">
           Applying keeps the change in this form; it takes effect when the integration is saved.
         </Text>

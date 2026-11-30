@@ -32,3 +32,41 @@ describe('DashboardDetailsTabs', () => {
     expect(onChange).toHaveBeenCalledWith('errors');
   });
 });
+
+describe('DashboardDetailsTabs legend', () => {
+  const renderTabs = (props: Record<string, unknown> = {}) =>
+    render(
+      <ThemeProvider>
+        <DashboardDetailsTabs
+          activeKey="overview"
+          onChange={() => {}}
+          items={[{ key: 'overview', label: 'Overview' }]}
+          {...props}
+        />
+      </ThemeProvider>
+    );
+
+  it('is one legend for the page, and it toggles a series', () => {
+    const onLegendClick = vi.fn();
+    renderTabs({ onLegendClick });
+
+    const failed = screen.getByRole('button', { name: 'Failed' });
+    expect(failed).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(failed);
+    expect(onLegendClick).toHaveBeenCalledWith('Failed');
+  });
+
+  it('shows a series that is switched off as pressed=false', () => {
+    renderTabs({ onLegendClick: () => {}, hiddenLegends: new Set(['Failed']) });
+
+    expect(screen.getByRole('button', { name: 'Failed' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Successful' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('stays inert when the page does not own the series state', () => {
+    renderTabs();
+
+    expect(screen.getByRole('button', { name: 'Failed' })).toBeDisabled();
+  });
+});

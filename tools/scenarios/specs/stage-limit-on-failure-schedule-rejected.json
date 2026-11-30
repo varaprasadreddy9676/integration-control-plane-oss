@@ -1,0 +1,30 @@
+{
+  "id": "stage-limit-on-failure-schedule-rejected",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "on_failure",
+          "effect": "observe",
+          "runner": { "type": "script", "config": { "code": "return { status: 'NOTED' };" } },
+          "schedule": { "checkAfterSeconds": [5] }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "stage-validation-probe",
+      "payload": { "probe": "stage-limit-on-failure-schedule-rejected" }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "errorIncludes": "Only stages after delivery run on a schedule",
+    "summary": "Configuring a schedule on an on_failure stage is rejected clearly by stage validation."
+  }
+}

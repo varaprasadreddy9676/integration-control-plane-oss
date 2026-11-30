@@ -1,0 +1,11 @@
+'use strict';
+
+// Public routes are individually listed here so new public endpoints require review.
+module.exports = [
+  { mount: '/api/v1/public/integrations', method: 'GET', path: '/:type' },
+  { mount: '/api/v1/public/integrations', method: 'POST', path: '/:type' },
+  { mount: '/api/v1/public/integrations', method: 'PUT', path: '/:type' },
+  { mount: '/api/v1/auth', method: 'POST', path: '/login' },
+  { mount: '/api/v1/auth', method: 'POST', path: '/portal/launch' },
+  { mount: '/api/v1/auth', method: 'POST', path: '/portal/refresh' },
+];

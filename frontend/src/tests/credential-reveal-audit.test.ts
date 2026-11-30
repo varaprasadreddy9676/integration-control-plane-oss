@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { ACTIVITY_EVENTS } from '../services/activity-tracker';
 
 /**
@@ -31,10 +31,10 @@ const makeToggle = (tracker: { track: (p: unknown) => void; flush: () => void })
 };
 
 describe('credential reveal is audited', () => {
-  let tracker: { track: ReturnType<typeof vi.fn>; flush: ReturnType<typeof vi.fn> };
+  let tracker: { track: Mock<(payload: unknown) => void>; flush: Mock<() => void> };
 
   beforeEach(() => {
-    tracker = { track: vi.fn(), flush: vi.fn() };
+    tracker = { track: vi.fn<(payload: unknown) => void>(), flush: vi.fn<() => void>() };
   });
 
   it('records an event when credentials are revealed', () => {

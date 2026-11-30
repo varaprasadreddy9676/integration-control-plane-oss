@@ -11,6 +11,17 @@ jest.mock('../../../src/utils/runtime', () => ({
   ...jest.requireActual('../../../src/utils/runtime'),
   fetch: jest.fn(),
 }));
+jest.mock('../../../src/services/destination-http-client', () => {
+  const { fetch } = jest.requireMock('../../../src/utils/runtime');
+  return {
+    requestFetchForOrg: (url, options) => fetch(url, options),
+    requestForOrg: async (options) => {
+      const response = await fetch(options.url, options);
+      const body = typeof response.text === 'function' ? await response.text() : Buffer.from(await response.arrayBuffer()).toString('utf8');
+      return { status: response.status, headers: { 'content-type': response.headers.get('content-type') }, body, bodyTruncated: false };
+    },
+  };
+});
 jest.mock('../../../src/config', () => ({ security: {}, worker: {}, stages: {} }));
 
 const mockRecordLog = jest.fn();
@@ -104,6 +115,16 @@ describe('a scheduled action goes through the engine', () => {
     fetch.mockResolvedValueOnce(reply(200));
     expect((await run(http)).status).toBe('SUCCESS');
     expect(fetch).toHaveBeenCalledWith('https://partner.test/hook', expect.objectContaining({ headers: expect.objectContaining({ 'X-Scheduled-Integration-ID': 'sched-1' }) }));
+  });
+
+  it('reuses the same action idempotency key when a scheduled row is replayed after recovery', async () => {
+    fetch.mockResolvedValue(reply(200));
+    await run(http, 1);
+    await run(http, 2);
+    const first = fetch.mock.calls[0][1].headers['Idempotency-Key'];
+    const replay = fetch.mock.calls[1][1].headers['Idempotency-Key'];
+    expect(first).toBeTruthy();
+    expect(replay).toBe(first);
   });
 });
 

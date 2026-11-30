@@ -142,6 +142,15 @@ jest.mock('../../src/utils/runtime', () => ({
   AbortController: class { constructor() { this.signal = {}; } abort() {} }
 }));
 
+jest.mock('../../src/services/destination-http-client', () => {
+  const { fetch } = jest.requireMock('../../src/utils/runtime');
+  return {
+    requestFetchForOrg: (url, options) => fetch(url, options),
+    requestAxiosForOrg: (options) => fetch(options.url, options),
+    getOrgDestinationPolicy: jest.fn().mockResolvedValue({ allowHosts: [] }),
+  };
+});
+
 jest.mock('../../src/services/scheduler', () => ({
   executeSchedulingScript: jest.fn().mockResolvedValue(null),
   validateRecurringConfig: jest.fn().mockReturnValue(true)
@@ -225,6 +234,26 @@ describe('Outbound Integrations Routes', () => {
   });
 
   describe('POST /api/v1/outbound-integrations', () => {
+    it('rejects internal stack targets at create and update time', async () => {
+      const urlCheck = jest.requireMock('../../src/utils/url-check');
+      urlCheck.validateTargetUrl.mockImplementation((url, options) =>
+        jest.requireActual('../../src/utils/url-check').validateTargetUrl(url, options)
+      );
+      const payload = {
+        name: 'Internal target', type: 'PATIENT_EVENT', eventType: 'PATIENT_EVENT',
+        targetUrl: 'http://mongodb:27017/', httpMethod: 'POST', scope: 'INCLUDE_CHILDREN',
+        outgoingAuthType: 'NONE', timeoutMs: 5000, retryCount: 0,
+      };
+
+      const created = await request(app).post('/api/v1/outbound-integrations').send(payload);
+      expect(created.status).toBe(400);
+      expect(created.body.code).toBe('TARGET_URL_INVALID');
+
+      const updated = await request(app).put('/api/v1/outbound-integrations/integration-id-123').send({ targetUrl: 'http://mongodb:27017/' });
+      expect(updated.status).toBe(400);
+      expect(updated.body.code).toBe('TARGET_URL_INVALID');
+    });
+
     it('returns 201 when creating a valid integration', async () => {
       mockCollection.insertOne.mockResolvedValue({ insertedId: 'new-id' });
       mockCollection.findOne.mockResolvedValueOnce(null).mockResolvedValue({
@@ -327,7 +356,7 @@ describe('Outbound Integrations Routes', () => {
 
       const res = await request(app)
         .post('/api/v1/outbound-integrations/integration-id-123/test')
-        .send({ payload: { type: 'APPOINTMENT_CONFIRMATION', patient: { phone: '9876543211' } } });
+        .send({ payload: { type: 'APPOINTMENT_CONFIRMATION', patient: { phone: '9533322607' } } });
 
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('success');

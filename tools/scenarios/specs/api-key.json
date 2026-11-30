@@ -1,0 +1,37 @@
+{
+  "id": "api-key",
+  "family": "02-auth-to-target",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo",
+      "requireHeader": {
+        "name": "X-API-Key",
+        "value": "scenario-value"
+      }
+    },
+    "integration": {
+      "outgoingAuthType": "API_KEY",
+      "outgoingAuthConfig": {
+        "headerName": "X-API-Key",
+        "apiKey": "scenario-value"
+      }
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "authProbe": "api-key"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "secretMustNotAppear": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "authProbe": "api-key"
+    }
+  }
+}

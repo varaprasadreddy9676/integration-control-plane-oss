@@ -1,5 +1,5 @@
-const { fetch, AbortController } = require('../utils/runtime');
 const { validateTargetUrl } = require('../utils/url-check');
+const { requestForOrg, getOrgDestinationPolicy } = require('./destination-http-client');
 
 /**
  * Pre-delivery checks: fetch URLs that the target will download on its own
@@ -98,7 +98,7 @@ function isRetryableStatus(status) {
   return status >= 500 || RETRYABLE_STATUSES.has(status);
 }
 
-async function runCheck(check, { requestPayload, eventPayload, urlOptions }) {
+async function runCheck(check, { requestPayload, eventPayload, urlOptions, orgId }) {
   const started = Date.now();
   const source = check.source === 'event' ? eventPayload : requestPayload;
   const url = getByPath(source, check.urlPath);
@@ -114,7 +114,9 @@ async function runCheck(check, { requestPayload, eventPayload, urlOptions }) {
     return { ...base, outcome: 'PERMANENT', status: null, durationMs: 0, message: `${check.urlPath} is not a string` };
   }
 
-  const urlCheck = validateTargetUrl(url, urlOptions);
+  // URL shape is checked here; the shared client applies DNS, allowlist,
+  // pinning, and redirect policy immediately before connecting.
+  const urlCheck = validateTargetUrl(url, { ...(urlOptions || {}), allowPrivate: true });
   if (!urlCheck.valid) {
     return {
       ...base,
@@ -125,13 +127,19 @@ async function runCheck(check, { requestPayload, eventPayload, urlOptions }) {
     };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), check.timeoutMs);
   try {
-    const resp = await fetch(url, { method: check.method, signal: controller.signal, redirect: 'follow' });
+    const orgPolicy = await getOrgDestinationPolicy(orgId);
+    const resp = await requestForOrg({
+      method: check.method,
+      url,
+      timeoutMs: check.timeoutMs,
+      maxResponseBytes: Math.max(check.minBytes, 1024 * 1024),
+      resolve: urlOptions && urlOptions.resolve,
+      policy: { ...orgPolicy, ...((urlOptions && urlOptions.policy) || {}) },
+    }, orgId);
     // Read the whole body (GET) so the check covers the full transfer, as the
     // target's own download will, and the server can cache the finished file.
-    const body = check.method === 'GET' ? Buffer.from(await resp.arrayBuffer()) : null;
+    const body = check.method === 'GET' ? Buffer.from(resp.body) : null;
     const durationMs = Date.now() - started;
     const status = resp.status;
 
@@ -145,7 +153,7 @@ async function runCheck(check, { requestPayload, eventPayload, urlOptions }) {
       };
     }
 
-    const contentType = String(resp.headers.get('content-type') || '').toLowerCase();
+    const contentType = String(resp.headers['content-type'] || '').toLowerCase();
     if (
       check.expectedContentTypes.length > 0 &&
       !check.expectedContentTypes.some((expected) => contentType.startsWith(expected))
@@ -171,16 +179,16 @@ async function runCheck(check, { requestPayload, eventPayload, urlOptions }) {
 
     return { ...base, outcome: 'PASS', status, durationMs, message: 'ok' };
   } catch (err) {
-    const timedOut = err.name === 'AbortError' || controller.signal.aborted;
+    const timedOut = err.code === 'TIMEOUT' || err.name === 'AbortError';
+    const blocked = err.code === 'DESTINATION_BLOCKED' || err.code === 'DNS';
     return {
       ...base,
-      outcome: 'RETRYABLE',
+      outcome: blocked ? 'PERMANENT' : 'RETRYABLE',
       status: null,
       durationMs: Date.now() - started,
-      message: timedOut ? `timed out after ${check.timeoutMs}ms` : `request failed: ${err.message}`,
+      message: blocked ? `URL not allowed: ${err.message}` : timedOut ? `timed out after ${check.timeoutMs}ms` : `request failed: ${err.message}`,
     };
   } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -208,12 +216,12 @@ async function runPreDeliveryChecks(checks, context) {
  */
 async function checkBeforeDelivery(
   checks,
-  { requestPayload, eventPayload, urlOptions, executionLogger, stepMetadata }
+  { requestPayload, eventPayload, urlOptions, orgId, executionLogger, stepMetadata }
 ) {
   if (!Array.isArray(checks) || checks.length === 0) return null;
 
   const started = Date.now();
-  const result = await runPreDeliveryChecks(checks, { requestPayload, eventPayload, urlOptions });
+  const result = await runPreDeliveryChecks(checks, { requestPayload, eventPayload, urlOptions, orgId });
   if (executionLogger) {
     await executionLogger
       .addStep('pre_delivery_check', {

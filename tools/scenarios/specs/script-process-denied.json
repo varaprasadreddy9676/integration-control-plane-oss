@@ -1,0 +1,36 @@
+{
+  "id": "script-process-denied",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": { "behavior": "echo" },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario process isolation",
+          "hook": "before_send",
+          "effect": "gate",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "if (typeof process !== 'undefined') throw new Error('process exposed'); return { status: 'PROCESS_DENIED' };"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    { "action": "fire", "payload": { "probe": "script-process-denied" } }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "stageHook": "before_send",
+    "summary": "The stage runtime must not expose the host process object.",
+    "targetPayload": { "probe": "script-process-denied" },
+    "stageOutcomes": [
+      { "id": "scn-stage", "outcome": "ok", "hook": "before_send" }
+    ]
+  }
+}

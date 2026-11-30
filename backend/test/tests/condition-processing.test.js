@@ -28,6 +28,8 @@ jest.mock('../../src/utils/event-utils', () => ({
   generateCorrelationId: jest.fn(() => 'corr-1'),
 }));
 
+jest.mock('../../src/stages/waiters', () => ({ claimEvent: jest.fn().mockResolvedValue([]) }));
+
 jest.mock('../../src/processor/delivery-engine', () => ({
   deliverToIntegration: jest.fn(),
 }));

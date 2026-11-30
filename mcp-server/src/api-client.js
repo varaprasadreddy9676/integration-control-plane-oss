@@ -188,8 +188,12 @@ export class IntegrationControlPlaneClient {
     return this.withEnv(data);
   }
 
-  getGatewayHealth() {
-    return this.call('GET', '/health', { baseUrl: this.serviceBaseUrl });
+  getGatewayHealth(query = {}) {
+    return this.call('GET', '/health', { baseUrl: this.serviceBaseUrl, query });
+  }
+
+  getDeliveryHealth(query = {}) {
+    return this.call('GET', '/health/delivery', { baseUrl: this.serviceBaseUrl, query });
   }
 
   /**

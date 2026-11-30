@@ -97,7 +97,7 @@ function createSidecar({ socketPath, isolation, clientUid, maxMemoryMb = 256, sl
       server.once('error', reject);
       server.listen(socketPath, () => {
         // Only the backend's user may connect; runners (another uid) cannot.
-        // (Node 14 needs an explicit gid; keep the current one.)
+        // Preserve the socket's current group while restricting access to its owner.
         fs.chownSync(socketPath, clientUid, fs.statSync(socketPath).gid);
         fs.chmodSync(socketPath, 0o600);
         log(`Stage-runner sidecar listening on ${socketPath}`);

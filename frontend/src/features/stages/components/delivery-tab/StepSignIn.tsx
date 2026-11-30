@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input, Radio, Select, Space } from '@/components/common/LegacyAntdControls';
+import { Button } from '../../../../components/common/LegacyButton';
 import { Text } from '../../../../components/common/LegacyTypography';
 import type { CredentialOption, StageConfig } from '../../../../services/stages-api';
 import { KeyValueEditor } from './SchemaForm';
@@ -264,9 +265,9 @@ export const StepSignIn = ({ auth, onChange, credentials, url, errors = {} }: St
               <Text>
                 Only sent to <Text code>{origin}</Text>, the address this step calls.
               </Text>
-              <a role="button" onClick={() => setMoreAddresses(true)}>
+              <Button type="link" onClick={() => setMoreAddresses(true)}>
                 Add more
-              </a>
+              </Button>
             </Space>
           ) : (
             addressesField

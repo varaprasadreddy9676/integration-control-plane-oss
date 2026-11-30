@@ -1,0 +1,25 @@
+{
+  "id": "ssrf-private-ip",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {},
+    "probeUrl": "http://169.254.169.254/latest/meta-data/"
+  },
+  "steps": [
+    {
+      "action": "ssrf-probe",
+      "payload": {
+        "probe": "ssrf-private-ip"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "httpStatus": 400
+  }
+}

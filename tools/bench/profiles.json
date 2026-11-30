@@ -1,0 +1,6 @@
+{
+  "xs": { "backend": { "cpus": 0.5, "memory": "512m" }, "mongodb": { "cpus": 0.5, "memory": "1g" }, "clickhouse": { "cpus": 0.5, "memory": "1g" } },
+  "s": { "backend": { "cpus": 1, "memory": "1g" }, "mongodb": { "cpus": 1, "memory": "2g" }, "clickhouse": { "cpus": 1, "memory": "2g" } },
+  "m": { "backend": { "cpus": 2, "memory": "2g" }, "mongodb": { "cpus": 2, "memory": "4g" }, "clickhouse": { "cpus": 2, "memory": "4g" } },
+  "l": { "backend": { "cpus": 4, "memory": "4g" }, "mongodb": { "cpus": 4, "memory": "6g" }, "clickhouse": { "cpus": 4, "memory": "6g" } }
+}

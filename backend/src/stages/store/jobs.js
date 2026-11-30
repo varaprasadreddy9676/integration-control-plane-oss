@@ -51,6 +51,7 @@ async function createJob(job) {
     ...key,
     integrationId: job.integrationId,
     integrationRevision: job.integrationRevision || null,
+    integrationVersionMode: job.integrationVersionMode || null,
     definitionHash: job.definitionHash,
     // A job handed over from the old follow-up starts where it was (see migration/).
     state: job.state || 'PENDING',
@@ -62,6 +63,12 @@ async function createJob(job) {
     nextRunAt: job.firstRunAt,
     acceptedAt: job.acceptedAt,
     input: job.input,
+    traceId: job.traceId || null,
+    chainStageIds: job.chainStageIds || null,
+    chainStages: job.chainStages || null,
+    chainIndex: 0,
+    chainOutputs: {},
+    waitUntilAt: null,
     lease: null,
     claimedDefinitionHash: null,
     createdAt: now,
@@ -86,6 +93,7 @@ async function claimDue({ now = new Date(), excludeOrgs = [] } = {}) {
   const col = await collection();
   const token = crypto.randomBytes(12).toString('hex');
   const due = {
+    holdPaused: { $ne: true },
     $or: [
       { state: 'PENDING', nextRunAt: { $lte: now } },
       { state: 'RUNNING', 'lease.until': { $lt: now } }, // its worker died
@@ -133,6 +141,16 @@ async function clearProjection(jobId, runId) {
   await col.updateOne({ _id: jobId, 'projection.runId': runId }, { $unset: { projection: 1 } });
 }
 
+async function unfinalizedChains({ limit = 100 } = {}) {
+  const col = await collection();
+  return col.find({ state: 'COMPLETED', chainStageIds: { $exists: true }, chainFinalizedAt: { $exists: false } }).limit(limit).toArray();
+}
+
+async function markChainFinalized(jobId, at = new Date()) {
+  const col = await collection();
+  return col.updateOne({ _id: jobId, state: 'COMPLETED', chainFinalizedAt: { $exists: false } }, { $set: { chainFinalizedAt: at, updatedAt: at } });
+}
+
 /** Jobs whose committed run was not projected yet (a crash right after the commit). */
 async function findUnprojected({ limit = 100, olderThan = new Date(Date.now() - 30000) } = {}) {
   const col = await collection();
@@ -155,9 +173,41 @@ async function pauseJobs(orgId, integrationId, stageId) {
   return result.modifiedCount;
 }
 
-/** Resuming runs the next eligible check now; missed slots are not caught up (see schedule.js). */
-async function resumeJobs(orgId, integrationId, stageId, now = new Date()) {
+async function holdJobs(orgId, integrationId, now = new Date()) {
   const col = await collection();
+  const result = await col.updateMany({ ...pendingOf(orgId, integrationId), state: { $in: ['PENDING', 'RUNNING'] } }, { $set: { holdPaused: true, heldAt: now, updatedAt: now } });
+  return result.modifiedCount;
+}
+
+async function resumeHeldJobs(orgId, integrationId, now = new Date(), ratePerSecond = 5) {
+  const col = await collection();
+  const rows = await col.find({ ...pendingOf(orgId, integrationId), state: { $in: ['PENDING', 'RUNNING'] }, holdPaused: true }).sort({ nextRunAt: 1, createdAt: 1, _id: 1 }).toArray();
+  let resumed = 0;
+  for (const [index, row] of rows.entries()) {
+    const staleRunning = row.state === 'RUNNING' && (!row.lease || row.lease.until <= now);
+    const schedule = row.state === 'PENDING' || staleRunning;
+    const nextRunAt = new Date(now.getTime() + Math.ceil(index * 1000 / ratePerSecond));
+    const update = { $set: { ...(schedule ? { state: 'PENDING', nextRunAt, resumedAt: now } : {}), updatedAt: now }, $unset: { heldAt: 1, holdPaused: 1 } };
+    if (staleRunning) update.$unset.lease = 1;
+    const result = await col.updateOne({ _id: row._id, state: row.state, holdPaused: true }, update);
+    resumed += result.modifiedCount;
+  }
+  return resumed;
+}
+
+/** Resuming runs the next eligible check now; missed slots are not caught up (see schedule.js). */
+async function resumeJobs(orgId, integrationId, stageId, now = new Date(), ratePerSecond = 0) {
+  const col = await collection();
+  if (ratePerSecond > 0) {
+    const rows = await col.find({ ...pendingOf(orgId, integrationId, stageId), state: 'PAUSED' }).sort({ nextRunAt: 1, createdAt: 1, _id: 1 }).toArray();
+    let resumed = 0;
+    for (const [index, row] of rows.entries()) {
+      const nextRunAt = new Date(now.getTime() + Math.ceil(index * 1000 / ratePerSecond));
+      const result = await col.updateOne({ _id: row._id, state: 'PAUSED' }, { $set: { state: 'PENDING', nextRunAt, resumedAt: now, updatedAt: now }, $unset: { pausedAt: 1 } });
+      resumed += result.modifiedCount;
+    }
+    return resumed;
+  }
   const result = await col.updateMany(
     { ...pendingOf(orgId, integrationId, stageId), state: 'PAUSED' },
     { $set: { state: 'PENDING', nextRunAt: now, resumedAt: now, updatedAt: now }, $unset: { pausedAt: 1 } }
@@ -170,9 +220,10 @@ async function cancelJobs(orgId, integrationId, stageId) {
   const col = await collection();
   const now = new Date();
   const result = await col.updateMany(
-    { ...pendingOf(orgId, integrationId, stageId), state: { $in: ['PENDING', 'PAUSED', 'HANDOVER'] } },
+    { ...pendingOf(orgId, integrationId, stageId), state: { $in: ['PENDING', 'PAUSED', 'HELD', 'HANDOVER'] } },
     { $set: { state: 'CANCELLED', input: null, finishedAt: now, updatedAt: now, purgeAt: new Date(now.getTime() + KEEP_FINISHED_DAYS * DAY_MS) } }
   );
+  await require('../waiters').cancelForStage(orgId, integrationId, stageId, now);
   return result.modifiedCount;
 }
 
@@ -201,6 +252,11 @@ async function pausedGroups({ limit = 50 } = {}) {
     ])
     .toArray();
   return rows.map((row) => row._id);
+}
+
+async function hasPausedChain(orgId, integrationId, stageId) {
+  const col = await collection();
+  return Boolean(await col.findOne({ ...pendingOf(orgId, integrationId, stageId), state: 'PAUSED', chainStageIds: { $exists: true } }, { projection: { _id: 1 } }));
 }
 
 /** Counts by state for a stage (console). */
@@ -247,12 +303,17 @@ module.exports = {
   claimDue,
   commit,
   clearProjection,
+  unfinalizedChains,
+  markChainFinalized,
   findUnprojected,
   pauseJobs,
+  holdJobs,
+  resumeHeldJobs,
   resumeJobs,
   cancelJobs,
   repinJobs,
   pausedGroups,
+  hasPausedChain,
   countByState,
   hashCounts,
   ensureJobIndexes,

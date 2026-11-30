@@ -1,0 +1,26 @@
+{
+  "id": "inbound-huge-headers",
+  "family": "06-inbound-integrations",
+  "config": {
+    "kind": "inbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "inboundAuthType": "NONE"
+    }
+  },
+  "steps": [
+    {
+      "action": "inbound-call",
+      "payload": {
+        "probe": "inbound-huge-headers"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_431",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "publicStatus": 431
+  }
+}

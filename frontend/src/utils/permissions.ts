@@ -202,3 +202,15 @@ export function getRoleFeatures(role: string | undefined): RoleFeatures {
   if (!role) return {};
   return ROLE_FEATURES[role] || {};
 }
+
+/**
+ * Only global admin roles (or users with explicit system:config permission)
+ * can call GET /config/ui and /config/ui/entity without triggering 403.
+ */
+export function canReadUiConfig(
+  user?: { role?: string; permissions?: string[]; isPortalSession?: boolean } | null
+): boolean {
+  if (!user || user.isPortalSession) return false;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return true;
+  return Array.isArray(user.permissions) && user.permissions.includes('system:config');
+}

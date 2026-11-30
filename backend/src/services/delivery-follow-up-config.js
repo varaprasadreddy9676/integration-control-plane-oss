@@ -10,7 +10,8 @@
 // nothing more to wait for. Scripts written before `done` existed returned READ
 // or FAILED for that, so those two still end the follow-up unless done is given.
 // PENDING (no answer yet), UNKNOWN (gave up) and NOT_TRACKED (skip) are the gateway's own.
-const FINAL_BY_DEFAULT = new Set(['READ', 'FAILED', 'NOT_TRACKED']);
+// A message that arrived (DELIVERED) or was read, or that failed, has nothing more to wait for.
+const FINAL_BY_DEFAULT = new Set(['DELIVERED', 'READ', 'FAILED', 'NOT_TRACKED']);
 
 const DEFAULT_SCHEDULE_SECONDS = [30, 300, 3600, 86400];
 const MIN_CHECK_SECONDS = 10;

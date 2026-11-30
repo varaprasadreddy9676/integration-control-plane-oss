@@ -8,7 +8,7 @@ const { executeDataSource } = require('../services/data-source-executor');
 const transformer = require('../services/transformer');
 const { buildAuthHeaders } = require('./auth-helper');
 const { applyProviderRef } = require('../services/operation-templates');
-const axios = require('axios');
+const { requestAxiosForOrg } = require('../services/destination-http-client');
 const { createExecutionLogger } = require('../utils/execution-logger');
 const { maskUrlSecrets } = require('../utils/integration-secrets');
 const {
@@ -193,7 +193,7 @@ class ScheduledJobWorker {
         // 'INTERVAL' exactly, execution fell through this whole if/else chain
         // with zero logging — the job was left permanently unscheduled with no
         // error anywhere to explain why. This is exactly how the real
-        // "Tailspin Daily Sync Report" job went silent in production: its cron task
+        // "Nova Daily Sync Report" job went silent in production: its cron task
         // was torn down by an unrelated env-var save and never came back, with
         // no log line pointing at the cause until now.
         log('error', 'Unknown schedule.type — job left unscheduled after teardown', {
@@ -785,7 +785,7 @@ class ScheduledJobWorker {
    * effect runs, never after, so a retry can't double it up. Jobs with side effects
    * earlier in the script that aren't safe to repeat should NOT enable this.
    */
-  async runScriptWithRetries(jobConfig) {
+  async runScriptWithRetries(jobConfig, options = {}) {
     const jobId = jobConfig._id.toString();
     const retryConfig = jobConfig.retryOnFailure || {};
     const maxAttempts = Math.max(1, Number(retryConfig.maxAttempts) || 1);
@@ -794,7 +794,9 @@ class ScheduledJobWorker {
     let runResult;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       runResult =
-        jobConfig.runtime === 'NODE_PROCESS' ? await runNodeScriptJob(jobConfig) : await runScriptJob(jobConfig);
+        jobConfig.runtime === 'NODE_PROCESS'
+          ? await runNodeScriptJob(jobConfig, { onProgress: options.onProgress })
+          : await runScriptJob(jobConfig);
 
       if (runResult.status === 'SUCCESS' || runResult.status === 'SKIPPED') {
         return { ...runResult, attempts: attempt };
@@ -882,7 +884,10 @@ class ScheduledJobWorker {
         return { status: 'DRY_RUN', jobId, correlationId, logId: scheduledLogId };
       }
 
-      const runResult = await this.runScriptWithRetries(jobConfig);
+      const runResult = await this.runScriptWithRetries(jobConfig, {
+        // Show the output on the run's log while it is still running.
+        onProgress: (scriptLogs) => executionLogger.showLiveOutput(scriptLogs),
+      });
 
       await executionLogger
         .addStep('script_execution', {
@@ -973,7 +978,8 @@ class ScheduledJobWorker {
           httpMethod: method,
           headers: requestHeaders,
           payload,
-          timeout: jobConfig.timeoutMs || 10000,
+          timeout: jobConfig.timeoutMs ?? 10000,
+          orgId: jobConfig.orgId,
         });
 
         const curlHeaders = Object.entries(redacted)
@@ -1115,16 +1121,16 @@ class ScheduledJobWorker {
    * Deliver integration using axios
    * REUSES existing delivery logic pattern
    */
-  async deliverIntegration({ targetUrl, httpMethod, headers, payload, timeout }) {
+  async deliverIntegration({ targetUrl, httpMethod, headers, payload, timeout, orgId }) {
     try {
-      const response = await axios({
+      const response = await requestAxiosForOrg({
         method: httpMethod,
         url: targetUrl,
         headers,
         data: payload,
         timeout,
         validateStatus: () => true, // Don't throw on non-2xx
-      });
+      }, orgId);
 
       return {
         status: response.status,

@@ -27,18 +27,12 @@ function normalizeString(value) {
 
 function escapeValue(value, separators = DEFAULT_SEPARATORS) {
   const sep = getSeparators(separators);
-  // split/join, not replaceAll: production runs Node 14, which lacks it.
   return normalizeString(value)
-    .split(sep.escape)
-    .join(`${sep.escape}E${sep.escape}`)
-    .split(sep.field)
-    .join(`${sep.escape}F${sep.escape}`)
-    .split(sep.component)
-    .join(`${sep.escape}S${sep.escape}`)
-    .split(sep.repetition)
-    .join(`${sep.escape}R${sep.escape}`)
-    .split(sep.subcomponent)
-    .join(`${sep.escape}T${sep.escape}`)
+    .replaceAll(sep.escape, `${sep.escape}E${sep.escape}`)
+    .replaceAll(sep.field, `${sep.escape}F${sep.escape}`)
+    .replaceAll(sep.component, `${sep.escape}S${sep.escape}`)
+    .replaceAll(sep.repetition, `${sep.escape}R${sep.escape}`)
+    .replaceAll(sep.subcomponent, `${sep.escape}T${sep.escape}`)
     .replace(/\r/g, `${sep.escape}X0D${sep.escape}`)
     .replace(/\n/g, `${sep.escape}X0A${sep.escape}`);
 }

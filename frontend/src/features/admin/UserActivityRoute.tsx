@@ -209,14 +209,19 @@ export function UserActivityRoute() {
       render: (duration: number | null) => (duration ? <Text>{duration}ms</Text> : <Text color="secondary">-</Text>),
     },
     {
-      title: 'Actions',
+      title: '',
       key: 'actions',
-      width: 100,
+      width: 56,
+      align: 'right' as const,
       fixed: 'right' as const,
       render: (record: UserActivity) => (
-        <Button size="small" icon={<GatewayIcon name="EyeOutlined" />} onClick={() => handleViewDetails(record)}>
-          Details
-        </Button>
+        <Button
+          type="text"
+          size="small"
+          aria-label={`Details for ${record.userEmail || record.event || 'this activity'}`}
+          icon={<GatewayIcon name="EyeOutlined" />}
+          onClick={() => handleViewDetails(record)}
+        />
       ),
     },
   ];

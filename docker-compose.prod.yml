@@ -14,13 +14,36 @@
 # MongoDB:
 #   If your MongoDB runs on the host (not in Docker), set MONGODB_URI to use
 #   "host.docker.internal" instead of "localhost". The extra_hosts entry below
-#   makes that hostname resolve correctly on Linux.
+#   makes that hostname resolve correctly on Linux. Production MONGODB_URI must
+#   include an authenticated MongoDB username and password.
+# ClickHouse:
+#   CLICKHOUSE_USER and CLICKHOUSE_PASSWORD are required even when its profile
+#   is disabled, so production config never silently uses anonymous access.
 
 services:
   # ── Backend API ────────────────────────────────────────────────────────────
+  # Optional analytics store for delivery logs (LOGS_STORE=clickhouse):
+  #   docker compose -f docker-compose.prod.yml --profile clickhouse up -d
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.10-alpine
+    profiles: ['clickhouse']
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: integration_gateway
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?Set CLICKHOUSE_USER in .env.prod}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env.prod}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - clickhouse_logs:/var/log/clickhouse-server
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   backend:
     image: integration-control-plane-backend:prod
-    container_name: integration-control-plane-backend
     restart: unless-stopped
     # The app drains workers on SIGTERM and exits within ~10s after that; give it room.
     stop_grace_period: 30s
@@ -39,17 +62,23 @@ services:
 
     environment:
       NODE_ENV: production
+      REALTIME_SSE: ${REALTIME_SSE:-true}
+      REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}
       PORT: ${BACKEND_PORT:-3545}
-      MONGODB_URI: ${MONGODB_URI}
+      MONGODB_URI: ${MONGODB_URI:?Set an authenticated MongoDB URI in .env.prod}
+      MONGODB_AUTH_REQUIRED: "true"
       MONGODB_DATABASE: ${MONGODB_DATABASE:-integration_gateway}
       API_KEY: ${API_KEY}
       API_KEY_ORG_IDS: ${API_KEY_ORG_IDS:-}
-      JWT_SECRET: ${JWT_SECRET}
-      FRONTEND_URL: ${FRONTEND_URL}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 bytes) in .env.prod}
+      FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL in .env.prod}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?Set CLICKHOUSE_USER in .env.prod}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env.prod}
       # Encrypts integration credentials and gateway secrets at rest. Must be the SAME
-      # value the data was encrypted with (see docs/guides/SECRETS-AND-RECOVERY.md) —
+      # value the data was encrypted with (see docs/compliance/policies/secrets-management.md) —
       # compose refuses to start without it, and so does the app.
-      GATEWAY_SECRET_KEY: ${GATEWAY_SECRET_KEY:?Set GATEWAY_SECRET_KEY in .env.prod (64 hex chars) - see docs/guides/SECRETS-AND-RECOVERY.md}
+      GATEWAY_SECRET_KEY: ${GATEWAY_SECRET_KEY:?Set GATEWAY_SECRET_KEY in .env.prod (64 hex chars) - see docs/compliance/policies/secrets-management.md}
       GATEWAY_SECRET_KEY_REQUIRED: "true"
       # Optional tuning — uncomment as needed
       # AI_DEFAULT_TIMEOUT_MS: ${AI_DEFAULT_TIMEOUT_MS:-120000}
@@ -84,7 +113,6 @@ services:
   # Rebuilding the image is required whenever this URL changes.
   frontend:
     image: integration-control-plane-frontend:prod
-    container_name: integration-control-plane-frontend
     restart: unless-stopped
 
     build:
@@ -115,5 +143,7 @@ services:
         max-file: "3"
 
 volumes:
+  clickhouse_data:
+  clickhouse_logs:
   backend_logs:
     driver: local

@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   stageFromTemplate: vi.fn(),
   validateStages: vi.fn(),
   testStage: vi.fn(),
+  testDelivery: vi.fn(),
   listCredentialOptions: vi.fn(),
   getSaveImpact: vi.fn(),
   getStageOutcomes: vi.fn(),
@@ -190,7 +191,7 @@ describe('the workflow canvas', () => {
     expect(within(inspector).getByRole('tab', { name: 'Configure' })).toHaveAttribute('aria-selected', 'true');
     expect(within(inspector).getByLabelText('Step name')).toHaveValue('Consent granted?');
     fireEvent.click(within(inspector).getByRole('tab', { name: 'Test' }));
-    expect(await within(inspector).findByText(/Run the test|Run test|Test/i)).toBeTruthy();
+    expect(await within(inspector).findByRole('button', { name: 'Test this step' })).toBeInTheDocument();
     fireEvent.click(within(inspector).getByRole('button', { name: 'Close the inspector' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: /details/ })).not.toBeInTheDocument());
   });

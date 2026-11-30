@@ -9,6 +9,9 @@ const { auditTemplate } = require('../middleware/audit');
 const { maskIntegrationSecrets, restoreMaskedSecrets, containsSecretMask } = require('../utils/integration-secrets');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'templates:view', POST: 'templates:create', PUT: 'templates:edit', PATCH: 'templates:edit', DELETE: 'templates:delete',
+});
 
 // Built-in one-step setups (Slack, Stripe, HubSpot). Registered before the
 // /:templateId routes so "catalog" is not taken for a template id.
@@ -237,8 +240,8 @@ router.post(
           overrides.placeholders
         ),
         headers: replacePlaceholdersInObject(overrides.headers || template.headers || {}, overrides.placeholders),
-        timeoutMs: overrides.timeoutMs || template.timeoutMs || 15000,
-        retryCount: overrides.retryCount !== undefined ? overrides.retryCount : template.retryCount || 3,
+        timeoutMs: overrides.timeoutMs ?? template.timeoutMs ?? 15000,
+        retryCount: overrides.retryCount !== undefined ? overrides.retryCount : (template.retryCount ?? 3),
         transformationMode: overrides.transformationMode || template.transformationMode,
         transformation: replacePlaceholdersInObject(
           overrides.transformation || template.transformation || {},

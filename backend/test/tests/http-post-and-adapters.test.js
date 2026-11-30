@@ -7,6 +7,10 @@
  */
 
 const http = require('http');
+const mockOrganization = { internalNetworkAllowlist: ['127.0.0.1'] };
+jest.mock('../../src/mongodb', () => ({
+  getDbSafe: jest.fn(async () => ({ collection: () => ({ findOne: async () => mockOrganization }) })),
+}));
 
 const mockPost = jest.fn();
 jest.mock('../../src/utils/http-post', () => ({
@@ -45,15 +49,19 @@ describe('httpPost', () => {
   });
 
   it('posts the body with its length and returns status, headers and text for any status', async () => {
-    const ok = await actual.httpPost({ url: `http://127.0.0.1:${port}/p?x=1`, headers: { 'Content-Type': 'application/json' }, body: '{"a":"é"}' });
+    const ok = await actual.httpPost({ url: `http://127.0.0.1:${port}/p?x=1`, headers: { 'Content-Type': 'application/json' }, body: '{"a":"é"}', orgId: 84 });
     expect(ok).toMatchObject({ status: 200, body: '{"ok":true}', headers: { 'x-answer': 'yes' } });
     expect(seen[0]).toMatchObject({ method: 'POST', url: '/p?x=1', type: 'application/json', length: String(Buffer.byteLength('{"a":"é"}')), body: '{"a":"é"}' });
-    expect((await actual.httpPost({ url: `http://127.0.0.1:${port}/bad`, body: '{}' })).status).toBe(502);
+    expect((await actual.httpPost({ url: `http://127.0.0.1:${port}/bad`, body: '{}', orgId: 84 })).status).toBe(502);
   });
 
   it('rejects on a network error and on a timeout', async () => {
-    await expect(actual.httpPost({ url: 'http://127.0.0.1:1/x', body: '{}' })).rejects.toThrow();
-    await expect(actual.httpPost({ url: `http://127.0.0.1:${port}/slow`, body: '{}', timeoutMs: 100 })).rejects.toThrow(/timed out/);
+    await expect(actual.httpPost({ url: 'http://127.0.0.1:1/x', body: '{}', orgId: 84 })).rejects.toThrow();
+    await expect(actual.httpPost({ url: `http://127.0.0.1:${port}/slow`, body: '{}', timeoutMs: 100, orgId: 84 })).rejects.toMatchObject({ code: 'TIMEOUT' });
+  });
+
+  it('blocks private provider endpoints when the organization has not allowlisted the host', async () => {
+    await expect(actual.httpPost({ url: `http://127.0.0.1:${port}/p`, body: '{}' })).rejects.toMatchObject({ code: 'DESTINATION_BLOCKED' });
   });
 });
 

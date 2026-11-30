@@ -1,0 +1,25 @@
+{
+  "id": "ssrf-localhost",
+  "family": "08-tenant-isolation-abuse",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {},
+    "probeUrl": "http://localhost:3645/health"
+  },
+  "steps": [
+    {
+      "action": "ssrf-probe",
+      "payload": {
+        "probe": "ssrf-localhost"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "REJECTED_400",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "httpStatus": 400
+  }
+}

@@ -79,7 +79,10 @@ export const StatusBadge = ({
     <Badge
       className={`status-badge status-badge--${size} status-badge--tone-${resolvedVariant}${className ? ` ${className}` : ''}`}
       data-size={size}
-      icon={showIcon && status ? <span aria-hidden="true" className="status-badge__dot" /> : undefined}
+      // The dot is the only place a tone becomes colour (the class colours the
+      // dot, not the pill), so any badge with a real tone shows it — including
+      // one built from a label and an explicit variant.
+      icon={showIcon && (status || resolvedVariant !== 'neutral') ? <span aria-hidden="true" className="status-badge__dot" /> : undefined}
       label={text}
       data-status={normalizedStatus || undefined}
       variant="neutral"

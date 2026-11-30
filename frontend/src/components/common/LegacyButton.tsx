@@ -76,6 +76,7 @@ export const LegacyButton = ({
       {...({ disabled: Boolean(disabled) } as Record<string, unknown>)}
       type={htmlType ?? (type === 'button' || type === 'submit' || type === 'reset' ? type : 'button')}
       label={getLabel(children, ariaLabel, title)}
+      aria-label={ariaLabel}
       variant={variant}
       size={mappedSize}
       isDisabled={disabled}

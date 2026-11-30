@@ -13,7 +13,7 @@
  * - One deadline covers the whole call, redirects included, and a caller's
  *   signal can cancel it.
  *
- * Works on Node 14 (no fetch, no global AbortController needed).
+ * Uses the supported Node runtime's global fetch and AbortController APIs.
  */
 
 const http = require('http');
@@ -21,6 +21,7 @@ const https = require('https');
 const dns = require('dns');
 const net = require('net');
 const { checkUrl, isBlockedAddress } = require('./destination-policy');
+const { isIpInCidr } = require('../../utils/ip-address');
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -53,6 +54,9 @@ const isPrivateAllowed = (policy, hostname) =>
 /** Check a hop and find the address to connect to. */
 async function resolveHop(url, policy, resolve) {
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  if (isIpInCidr(hostname, '169.254.169.254/32')) {
+    throw new StageHttpError('DESTINATION_BLOCKED', 'Cloud metadata destination is never allowed');
+  }
   const privateOk = isPrivateAllowed(policy, hostname);
   const checked = checkUrl(url.href, { allowPrivate: privateOk });
   if (!checked.ok) throw new StageHttpError('DESTINATION_BLOCKED', checked.reason);
@@ -65,6 +69,9 @@ async function resolveHop(url, policy, resolve) {
     throw new StageHttpError('DNS', `Could not resolve ${hostname}: ${error.message}`);
   }
   if (!addresses || addresses.length === 0) throw new StageHttpError('DNS', `No address for ${hostname}`);
+  if (addresses.some((address) => isIpInCidr(address, '169.254.169.254/32'))) {
+    throw new StageHttpError('DESTINATION_BLOCKED', 'Cloud metadata destination is never allowed');
+  }
   if (!privateOk && addresses.some((address) => isBlockedAddress(address))) {
     throw new StageHttpError('DESTINATION_BLOCKED', `Destination not allowed: ${hostname} resolves to a private or reserved address`);
   }

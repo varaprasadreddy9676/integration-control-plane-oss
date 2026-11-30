@@ -15,6 +15,12 @@ jest.mock('mysql2/promise', () => ({
 jest.mock('axios', () => ({
   post: jest.fn(),
 }));
+jest.mock('../../src/services/destination-http-client', () => {
+  const axios = require('axios');
+  return {
+    requestAxiosForOrg: (options) => axios.post(options.url, options.data, options),
+  };
+});
 
 jest.mock('../../src/logger', () => ({
   log: jest.fn(),

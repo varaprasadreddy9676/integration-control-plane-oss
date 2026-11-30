@@ -108,8 +108,54 @@ function executeDeps() {
       return getStageRuntime().pool;
     },
     resolveCredential,
+    async sendDelivery(args) {
+      const { deliverSingleAction } = require('../processor/delivery-engine');
+      if (Number.isInteger(args.actionIndex) && Array.isArray(args.integration.actions)) {
+        const action = args.integration.actions[args.actionIndex];
+        if (!action) throw Object.assign(new Error('The mapped action no longer exists'), { code: 'ACTION_MISSING' });
+        return deliverSingleAction(args.integration, action, {
+          id: args.eventId || args.integrationEventId, eventId: args.eventId || args.integrationEventId, event_type: args.eventType, payload: args.body, orgId: args.orgId,
+        }, 0, args.actionIndex, args.traceId, null, {
+          triggerType: args.triggerType || 'EVENT', parentDeliveryId: args.parentDeliveryId,
+          extraHeaders: {
+            ...(args.idempotencyKey ? { 'Idempotency-Key': args.idempotencyKey } : {}),
+            ...(args.triggerType === 'SCHEDULED' && args.eventId ? { 'X-Scheduled-Integration-ID': args.eventId } : {}),
+          },
+        });
+      }
+      const auth = args.auth || { type: 'NONE' };
+      let authConfig = auth.config || {};
+      if (auth.credentialRef) {
+        const values = await resolveCredential(args.orgId, { credentialRef: auth.credentialRef }, args.integration);
+        if (!values) throw Object.assign(new Error('The send credential is missing, revoked or not filled in'), { code: 'CREDENTIAL_UNAVAILABLE' });
+        authConfig = { ...values, ...authConfig };
+        if (auth.type === 'HMAC') {
+          const secret = values[auth.signingSecretField || 'secret'];
+          if (!secret) throw Object.assign(new Error('The HMAC credential has no configured signing secret field'), { code: 'CREDENTIAL_UNAVAILABLE' });
+          authConfig.signingSecrets = [secret];
+        }
+      }
+      const { actions: _actions, stages: _stages, send: _send, ...baseIntegration } = args.integration;
+      const configured = {
+        ...baseIntegration,
+        targetUrl: args.url, httpMethod: args.method,
+        outgoingAuthType: auth.type === 'HMAC' ? 'NONE' : auth.type || 'NONE', outgoingAuthConfig: authConfig,
+        ...(auth.type === 'HMAC' ? { enableSigning: true, signingSecrets: authConfig.signingSecrets } : {}),
+        timeoutMs: args.timeoutMs, retryCount: Number.isInteger(args.retries) ? args.retries : args.integration.retryCount,
+      };
+      const childTraceId = uuidv4();
+      const result = await deliverSingleAction(configured, { targetUrl: args.url, httpMethod: args.method, customHeaders: args.headers || {} },
+        { id: args.eventId || args.integrationEventId, event_type: args.eventType, payload: args.body, orgId: args.orgId }, 0, 0, childTraceId, null,
+        { extraHeaders: { ...(args.headers || {}), 'Idempotency-Key': args.idempotencyKey }, parentDeliveryId: args.parentDeliveryId, parentTraceId: args.traceId });
+      return result;
+    },
     admit,
-    policy: { allowPrivate: !(config.security && config.security.blockPrivateNetworks !== false) },
+    async getPolicy(orgId) {
+      const destinationClient = require('../services/destination-http-client');
+      return typeof destinationClient.getOrgDestinationPolicy === 'function'
+        ? destinationClient.getOrgDestinationPolicy(orgId)
+        : { allowHosts: [] };
+    },
   };
 }
 
@@ -133,6 +179,7 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
   let normalized = { status: undefined, done: false, data: {} };
   let decision = { failed: false, retryStage: false, retryDelivery: false };
   let logs = [];
+  let nextRunAt = null;
 
   const controller = new AbortController();
   const timeoutMs = Math.max(1, deadline - Date.now());
@@ -144,12 +191,13 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
     const inputs = resolveMap(stage.inputs, scope);
     const credential = await loadCredential(stage, meta.orgId, integration, deps.resolveCredential);
     const contract = getContract(stage.contract);
+    const policy = deps.getPolicy ? await deps.getPolicy(meta.orgId) : (deps.policy || {});
     recorder = createRecorder({
       level: stage.recording && stage.recording.level,
       sensitivePaths: (stage.recording && stage.recording.sensitivePaths) || [],
       sensitiveKeys: (stage.recording && stage.recording.sensitiveKeys) || [],
       credential,
-      policy: deps.policy || {},
+      policy,
       request: deps.request,
       limits: { ...(inline ? INLINE_LIMITS : {}), ...((contract && contract.limits) || {}) },
       deadline,
@@ -169,6 +217,11 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
       timeoutMs,
       signal: controller.signal,
       integration,
+      meta,
+      sendDelivery: deps.sendDelivery ? (args) => deps.sendDelivery({
+        ...args, orgId: meta.orgId, traceId: meta.traceId, eventId: scope.event && scope.event.id,
+        integrationEventId: scope.eventId, eventType: scope.eventType || (scope.event && scope.event.event_type), integration,
+      }) : undefined,
       addSecret: (value) => recorder.addSecret(value),
     });
     // The script runtime enforces its own deadline; this bounds every other runner.
@@ -177,7 +230,14 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
         resolve({ outcome: 'timeout', errorCode: 'TIMEOUT', error: `The stage did not finish within ${timeoutMs} ms`, logs: [] })
       );
     });
-    const result = await Promise.race([runPromise, deadlinePromise]);
+    let result = await Promise.race([runPromise, deadlinePromise]);
+    // A busy process can have the child runner report its own deadline error
+    // just after the parent deadline timer fires. Treat all late completions as
+    // timeouts so the outcome does not depend on which timer callback ran first.
+    if (Date.now() >= deadline && result.outcome !== 'timeout') {
+      result = { outcome: 'timeout', errorCode: 'TIMEOUT', error: `The stage did not finish within ${timeoutMs} ms`, logs: [] };
+    }
+    nextRunAt = result.nextRunAt || null;
     logs = result.logs || [];
 
     if (result.outcome === 'ok') {
@@ -237,6 +297,8 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
       runner: stage.runner && stage.runner.type,
     },
     jobId: meta.jobId || null,
+    traceId: meta.traceId || null,
+    parentDeliveryId: meta.deliveryId === undefined ? null : String(meta.deliveryId),
     deliveryAttempt: meta.deliveryAttempt || null,
     seq: meta.seq,
     executionAttempt: meta.executionAttempt || 1,
@@ -261,6 +323,7 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
     data: outcome === 'ok' ? normalized.data : {},
     decision: { ...decision, uncertain: recorder.uncertain(), errorCode: errorCode || null },
     backoff: recorder.backoff(),
+    nextRunAt,
   };
 }
 

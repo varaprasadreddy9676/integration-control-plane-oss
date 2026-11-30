@@ -1,0 +1,29 @@
+{
+  "id": "burst-idle",
+  "family": "11-concurrency-ordering",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "entityId": "entity-1",
+        "sequence": "burst-idle"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "eventCount": 100,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "entityId": "entity-1",
+      "sequence": "burst-idle"
+    }
+  }
+}

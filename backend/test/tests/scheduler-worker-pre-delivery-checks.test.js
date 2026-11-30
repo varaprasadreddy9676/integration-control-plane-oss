@@ -11,6 +11,18 @@ jest.mock('../../src/utils/runtime', () => ({
   uuidv4: jest.fn(() => 'uuid-1'),
 }));
 jest.mock('../../src/config', () => ({ security: {}, worker: {} }));
+jest.mock('../../src/services/destination-http-client', () => {
+  const { fetch } = jest.requireMock('../../src/utils/runtime');
+  return {
+    requestFetchForOrg: (url, options) => fetch(url, options),
+    requestForOrg: async (options) => {
+      const response = await fetch(options.url, options);
+      const body = typeof response.text === 'function' ? await response.text() : Buffer.from(await response.arrayBuffer()).toString('utf8');
+      return { status: response.status, headers: { 'content-type': response.headers.get('content-type') }, body, bodyTruncated: false };
+    },
+    getOrgDestinationPolicy: async () => ({ allowHosts: [] }),
+  };
+});
 
 const mockRecordLog = jest.fn();
 jest.mock('../../src/data', () => ({
@@ -44,6 +56,7 @@ jest.mock('../../src/utils/execution-logger', () => ({
 }));
 
 const { fetch: mockFetch } = require('../../src/utils/runtime');
+const { validateTargetUrl: mockValidateTargetUrl } = require('../../src/utils/url-check');
 const { deliverScheduledIntegration, deliverScheduledAction } = require('../../src/processor/scheduler-worker');
 
 const checkResponse = (status) => ({
@@ -120,7 +133,25 @@ describe('scheduler-worker pre-delivery checks', () => {
     const result = await deliverScheduledIntegration(scheduled(), integration);
 
     expect(result.status).toBe('SUCCESS');
-    expect(mockFetch).toHaveBeenNthCalledWith(2, 'https://example.com/messages', expect.anything());
+    expect(mockFetch).toHaveBeenNthCalledWith(2, 'https://example.com/messages', expect.objectContaining({
+      headers: expect.objectContaining({ 'Idempotency-Key': expect.stringMatching(/^sched-[a-f0-9]{64}$/) }),
+    }));
+  });
+
+  it('allows scheduled delivery validation to defer private-host policy to the org-scoped fetch', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      headers: { get: () => 'application/json' },
+      text: async () => '{}',
+    });
+    const internalScheduled = { ...scheduled(), targetUrl: 'http://stage-runner:8080/health' };
+
+    const result = await deliverScheduledIntegration(internalScheduled, { ...integration, preDeliveryChecks: [] });
+
+    expect(result.status).toBe('SUCCESS');
+    expect(mockValidateTargetUrl).toHaveBeenCalledWith(internalScheduled.targetUrl, expect.objectContaining({ allowPrivate: true }));
+    expect(mockFetch).toHaveBeenCalledWith(internalScheduled.targetUrl, expect.objectContaining({ method: 'POST' }));
   });
 
   it('reports a scheduled action check failure as retryable to the caller', async () => {

@@ -1,7 +1,10 @@
 const cron = require('node-cron');
-const axios = require('axios');
+const { requestAxiosForOrg } = require('../services/destination-http-client');
+const { requestFetchForOrg } = require('../services/destination-http-client');
+const { AbortController } = require('../utils/runtime');
 const { log } = require('../logger');
 const dlqData = require('../data/dlq');
+const { assertReplayPayloadSafe } = require('../utils/replay-payload-safety');
 
 /**
  * Detect credential/auth errors by code or message — these should never be retried.
@@ -26,7 +29,6 @@ const data = require('../data');
 const { buildAuthHeaders } = require('./auth-helper');
 const { resolveCustomHeaders } = require('../utils/custom-headers');
 const transformer = require('../services/transformer');
-const { fetch, AbortController } = require('../utils/runtime');
 const config = require('../config');
 const { deliverSingleAction } = require('./delivery-engine');
 const { maskSensitiveData } = require('../utils/mask');
@@ -203,7 +205,7 @@ async function retryInboundDirectRuntime(dlqEntry, integration) {
   let upstreamResponse;
   let lastError = null;
   let attemptsUsed = 0;
-  const standardMaxAttempts = Math.max(1, Number(integration.retryCount || 1));
+  const standardMaxAttempts = Math.max(1, Number(integration.retryCount ?? 1));
 
   if (!resolvedTargetUrl || typeof resolvedTargetUrl !== 'string') {
     await recordInboundRetryLog(integration, 'FAILED', {
@@ -252,7 +254,7 @@ async function retryInboundDirectRuntime(dlqEntry, integration) {
 
     if (integration.streamResponse === true) {
       const httpStart = Date.now();
-      const streamResponse = await axios({
+      const streamResponse = await requestAxiosForOrg({
         method: requestMethod,
         url: resolvedTargetUrl,
         headers: outboundHeaders,
@@ -261,7 +263,7 @@ async function retryInboundDirectRuntime(dlqEntry, integration) {
         timeout: timeoutMs,
         responseType: 'stream',
         validateStatus: null,
-      });
+      }, integration.orgId);
 
       const responseTime = Date.now() - httpStart;
       if (streamResponse.status >= 400) {
@@ -331,7 +333,7 @@ async function retryInboundDirectRuntime(dlqEntry, integration) {
       const httpStart = Date.now();
       attemptsUsed = attempt;
       try {
-        upstreamResponse = await axios({
+        upstreamResponse = await requestAxiosForOrg({
           method: requestMethod,
           url: resolvedTargetUrl,
           headers: outboundHeaders,
@@ -339,7 +341,7 @@ async function retryInboundDirectRuntime(dlqEntry, integration) {
           data: requestMethod !== 'GET' ? transformedRequest : undefined,
           timeout: timeoutMs,
           validateStatus: null,
-        });
+        }, integration.orgId);
 
         if (upstreamResponse.status === 401 && usesTokenAuth && authRefreshRetryRemaining > 0) {
           authRefreshRetryRemaining -= 1;
@@ -510,6 +512,16 @@ let isProcessing = false;
  * @returns {Promise<boolean>} Success status
  */
 async function retryIntegration(dlqEntry) {
+  try {
+    assertReplayPayloadSafe(dlqEntry.payload);
+  } catch (error) {
+    await (await getDbSafe()).collection('failed_deliveries').updateOne(
+      { dlqId: dlqEntry.dlqId, orgId: dlqEntry.orgId },
+      { $set: { status: 'abandoned', resolutionMethod: 'non_replayable_payload', resolutionNotes: error.message, resolvedAt: new Date(), updatedAt: new Date() } }
+    );
+    log('warn', 'DLQ entry marked non-replayable because stored payload is redacted or truncated', { dlqId: dlqEntry.dlqId });
+    return false;
+  }
   const db = await getDbSafe();
 
   // Get the integration configuration
@@ -589,16 +601,16 @@ async function retryOutboundIntegration(dlqEntry, integration) {
 
     // Make HTTP request with timeout
     const controller = new AbortController();
-    const timeout = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+    const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const timer = setTimeout(() => controller.abort(), timeout);
     const requestStartedAt = Date.now();
 
-    const resp = await fetch(integration.targetUrl, {
+    const resp = await requestFetchForOrg(integration.targetUrl, {
       method: integration.httpMethod || 'POST',
       headers,
       body: JSON.stringify(transformed),
       signal: controller.signal,
-    });
+    }, integration.orgId);
 
     clearTimeout(timer);
     const responseTimeMs = Date.now() - requestStartedAt;
@@ -780,16 +792,16 @@ async function retryScheduledIntegration(dlqEntry, integration) {
 
     // Make HTTP request with timeout
     const controller = new AbortController();
-    const timeout = integration.timeoutMs || config.worker?.timeoutMs || 10000;
+    const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const timer = setTimeout(() => controller.abort(), timeout);
     const requestStartedAt = Date.now();
 
-    const resp = await fetch(integration.targetUrl, {
+    const resp = await requestFetchForOrg(integration.targetUrl, {
       method: integration.httpMethod || 'POST',
       headers,
       body: JSON.stringify(transformed),
       signal: controller.signal,
-    });
+    }, integration.orgId);
 
     clearTimeout(timer);
     const responseTimeMs = Date.now() - requestStartedAt;

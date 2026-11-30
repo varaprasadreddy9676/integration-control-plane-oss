@@ -1,5 +1,5 @@
-/* Integration configuration: a vertical section navigator beside one panel.
-   Replaces a nine-item horizontal tab strip that overflowed at every width. */
+/* Integration configuration: one document with a table of contents.
+   Every section is on the page; the nav scrolls to one. */
 .integration-sections {
   display: grid;
   grid-template-columns: 196px minmax(0, 1fr);
@@ -37,7 +37,7 @@
   color: var(--color-text-primary);
 }
 
-.integration-sections__nav-item[aria-selected='true'] {
+.integration-sections__nav-item[aria-current='true'] {
   background: var(--color-background-surface);
   border-color: var(--color-border);
   color: var(--color-text-primary);
@@ -51,6 +51,23 @@
 
 .integration-sections__body {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.integration-sections__section {
+  min-width: 0;
+  scroll-margin-top: 76px;
+}
+
+.integration-sections__heading {
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--console-type-body);
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 
 @media (max-width: 1080px) {

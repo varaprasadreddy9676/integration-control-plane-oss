@@ -1,0 +1,48 @@
+{
+  "id": "mutate-frozen-input",
+  "family": "04-stage-engine",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "stages": [
+        {
+          "id": "scn-stage",
+          "name": "scenario stage",
+          "hook": "before_send",
+          "effect": "gate",
+          "runner": {
+            "type": "script",
+            "config": {
+              "code": "ctx.delivery.request.body.changed = true; return { status: \"OK\" };"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "mutate-frozen-input"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "FAILED",
+    "stageHook": "before_send",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": null,
+    "targetReceived": false,
+    "stageOutcomes": [
+      {
+        "id": "scn-stage",
+        "outcome": "error",
+        "hook": "before_send"
+      }
+    ]
+  }
+}

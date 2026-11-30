@@ -9,6 +9,7 @@ jest.mock('../../src/data', () => ({}));
 jest.mock('../../src/mongodb', () => ({ getDbSafe: jest.fn() }));
 jest.mock('../../src/data/event-sources', () => ({
   enqueuePushEvent: jest.fn(),
+  findPushEventByIdempotencyKey: jest.fn(),
   getConfigForOrg: jest.fn(),
 }));
 
@@ -31,6 +32,7 @@ describe('POST /api/v1/events/push', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     eventSourceData.enqueuePushEvent.mockResolvedValue(undefined);
+    eventSourceData.findPushEventByIdempotencyKey.mockResolvedValue(undefined);
   });
 
   it('queues the event and warns when the org has no active http_push source', async () => {
@@ -56,5 +58,20 @@ describe('POST /api/v1/events/push', () => {
 
     expect(res.status).toBe(202);
     expect(res.body.warning).toBeUndefined();
+  });
+
+  it('replays the stored event for the same Idempotency-Key and body', async () => {
+    eventSourceData.findPushEventByIdempotencyKey.mockResolvedValue({ eventId: 'push-original', idempotencyFingerprint: require('../../src/services/integration-contract').idempotencyFingerprint({ eventType: 'ORDER_PLACED', payload: { id: 1 } }) });
+    const res = await request(buildApp()).post('/api/v1/events/push').set('Idempotency-Key', 'push-key').send({ eventType: 'ORDER_PLACED', payload: { id: 1 } });
+    expect(res.status).toBe(202);
+    expect(res.body.eventId).toBe('push-original');
+    expect(eventSourceData.enqueuePushEvent).not.toHaveBeenCalled();
+  });
+
+  it('rejects an Idempotency-Key reused with a different body', async () => {
+    eventSourceData.findPushEventByIdempotencyKey.mockResolvedValue({ eventId: 'push-original', idempotencyFingerprint: 'other-fingerprint' });
+    const res = await request(buildApp()).post('/api/v1/events/push').set('Idempotency-Key', 'push-key').send({ eventType: 'ORDER_PLACED', payload: { id: 2 } });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
   });
 });

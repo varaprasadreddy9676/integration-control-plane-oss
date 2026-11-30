@@ -215,3 +215,35 @@ function credentialHeaders(integration: IntegrationConfig | undefined): Record<s
 export function isCredentialField(name: string): boolean {
   return /authorization|cookie|password|secret|token|api[-_]?key|credential|signature/i.test(name);
 }
+
+/** A request as the recorder stored it (already masked) or as a caller read it. */
+export interface RecordedCurlRequest {
+  method?: string | null;
+  url?: string | null;
+  headers?: Record<string, string> | null;
+  body?: unknown;
+}
+
+const ALREADY_MASKED = /^(\*+|\[REDACTED\]|•+|<redacted>)$/i;
+
+/**
+ * A copy-pasteable cURL for one recorded HTTP call (delivery trace, follow-up
+ * checks). The recorder masks credentials before storing them; this masks again
+ * as a safety net, so a header that slipped through never reaches a clipboard.
+ */
+export function buildCurl({ method, url, headers, body }: RecordedCurlRequest): string {
+  if (!url) return '';
+  const parts = [`curl -X ${String(method || 'GET').toUpperCase()} "${url}"`];
+  for (const [name, value] of Object.entries(headers || {})) {
+    const text = String(value ?? '');
+    const safe = isCredentialField(name) && !ALREADY_MASKED.test(text) ? '[REDACTED]' : text;
+    parts.push(`  -H "${name}: ${safe}"`);
+  }
+  if (body !== undefined && body !== null) {
+    const text = typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+    // A body that was never redacted can still carry a secret; the recorder's
+    // contract is to mask it, so nothing is guessed here beyond headers.
+    if (text) parts.push(`  --data '${text.replace(/'/g, "'\\''")}'`);
+  }
+  return parts.join(' \\\n');
+}

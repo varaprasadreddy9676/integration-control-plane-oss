@@ -7,6 +7,17 @@
  */
 
 jest.mock('../../../src/utils/runtime', () => ({ ...jest.requireActual('../../../src/utils/runtime'), fetch: jest.fn() }));
+jest.mock('../../../src/services/destination-http-client', () => {
+  const { fetch } = jest.requireMock('../../../src/utils/runtime');
+  return {
+    requestFetchForOrg: (url, options) => fetch(url, options),
+    requestForOrg: async (options) => {
+      const response = await fetch(options.url, options);
+      const body = typeof response.text === 'function' ? await response.text() : Buffer.from(await response.arrayBuffer()).toString('utf8');
+      return { status: response.status, headers: { 'content-type': response.headers.get('content-type') }, body, bodyTruncated: false };
+    },
+  };
+});
 jest.mock('../../../src/config', () => ({ security: {}, worker: {}, stages: {} }));
 
 const mockRecordLog = jest.fn();
@@ -49,6 +60,8 @@ const { applyTransform } = require('../../../src/services/transformer');
 const { createDLQEntry } = require('../../../src/data/dlq');
 const { startStageRuntime, stopStageRuntime } = require('../../../src/stages/runtime');
 const { deliverSingleAction } = require('../../../src/processor/delivery-engine');
+const { executeDeps } = require('../../../src/stages/executor');
+const { mapActionsToStages } = require('../../../src/stages/action-steps');
 
 jest.setTimeout(30000);
 
@@ -202,5 +215,41 @@ describe('every exit of an action logs who it is', () => {
     fetch.mockRejectedValueOnce(new Error('socket hang up'));
     await deliver(hook);
     expect(lastLog()).toMatchObject({ ...identity, status: 'RETRYING' });
+  });
+});
+
+describe('actions-to-steps request parity', () => {
+  it('preserves request order, methods, bodies, headers, and inter-action delay for HTTP fixtures', async () => {
+    const integration = {
+      id: 'parity-fixture', orgId: 3, targetUrl: 'https://fallback.example.test/hook',
+      actions: [
+        { name: 'Create', targetUrl: 'https://partner.test/create', httpMethod: 'POST', customHeaders: { 'X-Action': 'create' } },
+        { name: 'Update', targetUrl: 'https://partner.test/update', httpMethod: 'PATCH', customHeaders: { 'X-Action': 'update' } },
+        { name: 'Notify', targetUrl: 'https://partner.test/notify', httpMethod: 'POST', customHeaders: { 'X-Action': 'notify' } },
+      ],
+    };
+    const event = { id: 'parity-event', event_type: 'APPT', payload: { patientId: 'patient-7', status: 'ready' }, orgId: 3 };
+
+    for (let i = 0; i < integration.actions.length; i += 1) {
+      await deliverSingleAction(integration, integration.actions[i], event, 0, i, 'parity-trace');
+    }
+    const legacyRequests = fetch.mock.calls.map(([url, options]) => ({ url, method: options.method, headers: options.headers, body: options.body }));
+
+    fetch.mockClear();
+    const delayMs = 1250;
+    const stages = mapActionsToStages(integration, delayMs);
+    for (const stage of stages.filter((candidate) => candidate.runner.type === 'send')) {
+      const actionIndex = stage.runner.config.actionIndex;
+      await executeDeps().sendDelivery({
+        actionIndex, integration, url: integration.actions[actionIndex].targetUrl,
+        method: integration.actions[actionIndex].httpMethod, headers: stage.runner.config.target.headers,
+        body: event.payload, orgId: 3, eventId: event.id, eventType: event.event_type,
+        traceId: 'parity-trace', parentDeliveryId: 'parity-parent', triggerType: 'EVENT',
+      });
+    }
+    const stepRequests = fetch.mock.calls.map(([url, options]) => ({ url, method: options.method, headers: options.headers, body: options.body }));
+
+    expect(stepRequests).toEqual(legacyRequests);
+    expect(stages.filter((candidate) => candidate.runner.type === 'send').map((stage) => stage.runner.config.delay?.afterMilliseconds || 0)).toEqual([0, delayMs, delayMs]);
   });
 });

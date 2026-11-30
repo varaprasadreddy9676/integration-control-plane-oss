@@ -8,11 +8,11 @@ Personal access tokens for scripts, CI pipelines, and MCP clients — created se
 
 1. Go to **Administration → API Keys** (or **Team → API Keys** as an org admin).
 2. Click **Create API Key**, give it a name that identifies where it will live ("CI pipeline", "MCP server", "laptop script").
-3. The raw key — `mdcs_pat_` followed by 48 hex characters — is shown **exactly once**. Copy it immediately.
+3. The raw key — `icp_pat_` followed by 48 hex characters — is shown **exactly once**. Copy it immediately.
 4. Use it in the `X-API-Key` header on any API call.
 
 ```bash
-curl -H "x-api-key: mdcs_pat_..." \
+curl -H "x-api-key: icp_pat_..." \
   "https://<gateway-host>/integration-gateway-server/api/v1/outbound-integrations/event-types?orgId=<orgId>"
 ```
 
@@ -26,7 +26,7 @@ The same creation dialog also shows a ready-to-paste `.mcp.json` snippet with th
 |----------|----------|
 | Storage | Only a SHA-256 hash is stored — the raw key is never retrievable after creation |
 | Identity | The key authenticates as the user who created it (same role and org) |
-| List view | Shows only a display prefix (`mdcs_pat_ab12cd34…`) for identification |
+| List view | Shows only a display prefix (`icp_pat_ab12cd34…`) for identification |
 | Last used | Tracked automatically on every authenticated request |
 | Audit | Creation, revocation, and deletion are all written to the audit log |
 

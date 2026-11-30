@@ -4,8 +4,12 @@ jest.mock('../../src/data/event-sources', () => ({
   claimPendingEvents: jest.fn(),
   markPendingEventDone: jest.fn(),
   markPendingEventFailed: jest.fn(),
+  renewPendingEventClaim: jest.fn(),
   requeuePendingEvent: jest.fn(),
   resetStalePendingEvents: jest.fn(),
+}));
+jest.mock('../../src/data/execution-logs', () => ({
+  hasSuccessfulExecutionForEvent: jest.fn().mockResolvedValue(false),
 }));
 
 jest.mock('../../src/logger', () => ({
@@ -18,6 +22,7 @@ jest.mock('../../src/worker-heartbeat', () => ({
 }));
 
 const eventSourceData = require('../../src/data/event-sources');
+const executionLogs = require('../../src/data/execution-logs');
 const { HttpPushAdapter } = require('../../src/adapters/HttpPushAdapter');
 
 const queuedEvent = (overrides = {}) => ({
@@ -37,6 +42,7 @@ describe('HttpPushAdapter', () => {
     eventSourceData.claimPendingEvents.mockResolvedValue([]);
     eventSourceData.markPendingEventDone.mockResolvedValue(undefined);
     eventSourceData.markPendingEventFailed.mockResolvedValue(undefined);
+    eventSourceData.renewPendingEventClaim.mockResolvedValue(undefined);
     eventSourceData.requeuePendingEvent.mockResolvedValue(undefined);
     eventSourceData.resetStalePendingEvents.mockResolvedValue(0);
   });
@@ -111,5 +117,38 @@ describe('HttpPushAdapter', () => {
 
     await adapter.stop();
     expect(adapter.getRuntimeStatus()).toMatchObject({ running: false });
+  });
+
+  test('periodically recovers and reprocesses an uncompleted stale claim once', async () => {
+    jest.useFakeTimers();
+    const adapter = new HttpPushAdapter({ orgId: 33, staleAfterMs: 120_000, recoveryIntervalMs: 1000 });
+    eventSourceData.claimPendingEvents.mockResolvedValueOnce([queuedEvent()]);
+    const handler = jest.fn(async (_event, ctx) => ctx.ack());
+    await adapter.start(handler);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(eventSourceData.resetStalePendingEvents).toHaveBeenCalledTimes(2);
+    expect(executionLogs.hasSuccessfulExecutionForEvent).toHaveBeenCalledWith(queuedEvent().eventId);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(eventSourceData.markPendingEventDone).toHaveBeenCalledTimes(1);
+    await adapter.stop();
+    jest.useRealTimers();
+  });
+
+  test('acknowledges a stale event without redelivery when its event id already succeeded', async () => {
+    const adapter = new HttpPushAdapter({ orgId: 33 });
+    executionLogs.hasSuccessfulExecutionForEvent.mockResolvedValueOnce(true);
+    const handler = jest.fn();
+    await adapter._processEvent(queuedEvent(), handler);
+    expect(handler).not.toHaveBeenCalled();
+    expect(eventSourceData.markPendingEventDone).toHaveBeenCalledWith('mongo-event-1');
+  });
+
+  test('renews a live processing claim while its handler is still running', async () => {
+    const adapter = new HttpPushAdapter({ orgId: 33, claimHeartbeatMs: 5 });
+    await adapter._processEvent(queuedEvent(), async (_event, ctx) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await ctx.ack();
+    });
+    expect(eventSourceData.renewPendingEventClaim).toHaveBeenCalledWith('mongo-event-1');
   });
 });

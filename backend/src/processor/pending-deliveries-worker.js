@@ -1,5 +1,6 @@
 const config = require('../config');
 const mongodb = require('../mongodb');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 const { log } = require('../logger');
 const { deliverSingleAction } = require('./delivery-engine');
 const {
@@ -10,7 +11,40 @@ const {
   stopWorker,
 } = require('../worker-heartbeat');
 
-let workerInterval = null;
+let workerTimer = null;
+let streamActive = false;
+let workerRunning = false;
+const SAFETY_POLL_MS = 30_000;
+const FALLBACK_POLL_MS = 5_000;
+let fallbackPollMs = FALLBACK_POLL_MS;
+const wakeup = createMongoChangeWakeup({
+  collection: 'pending_deliveries',
+  checkpointId: 'pending-deliveries-worker',
+  pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PENDING' } }],
+  onChange: async () => schedule(0),
+  onState: (active) => { streamActive = active; schedule(0); },
+});
+
+function schedule(delayMs) {
+  if (workerTimer) clearTimeout(workerTimer);
+  workerTimer = setTimeout(async () => {
+    workerTimer = null;
+    if (workerRunning) return schedule(streamActive ? SAFETY_POLL_MS : fallbackPollMs);
+    workerRunning = true;
+    try {
+      markWorkerRunStart('pendingDeliveriesWorker');
+      const processedCount = await processPendingDeliveries();
+      markWorkerRunSuccess('pendingDeliveriesWorker', { meta: { lastProcessedCount: processedCount } });
+    } catch (error) {
+      markWorkerRunError('pendingDeliveriesWorker', error);
+      log('error', 'Pending deliveries worker error', { error: error.message });
+    } finally {
+      workerRunning = false;
+      schedule(streamActive ? SAFETY_POLL_MS : fallbackPollMs);
+    }
+  }, delayMs);
+  if (workerTimer.unref) workerTimer.unref();
+}
 
 /**
  * Process pending INBOUND COMMUNICATION jobs
@@ -161,7 +195,7 @@ async function processPendingDeliveries() {
         } else {
           // Increment retry count and set back to PENDING (or FAILED if max retries reached)
           const newRetryCount = (job.retryCount || 0) + 1;
-          const maxRetries = job.maxRetries || 3;
+          const maxRetries = job.maxRetries ?? 3;
           const newStatus = newRetryCount >= maxRetries ? 'FAILED' : 'PENDING';
 
           await db.collection('pending_deliveries').updateOne(
@@ -194,7 +228,7 @@ async function processPendingDeliveries() {
         // Mark job as PENDING for retry (unless max retries reached)
         try {
           const newRetryCount = (job.retryCount || 0) + 1;
-          const maxRetries = job.maxRetries || 3;
+          const maxRetries = job.maxRetries ?? 3;
           const newStatus = newRetryCount >= maxRetries ? 'FAILED' : 'PENDING';
 
           await db.collection('pending_deliveries').updateOne(
@@ -236,7 +270,8 @@ async function processPendingDeliveries() {
  */
 function startPendingDeliveriesWorker() {
   const enabled = config.worker?.enabled ?? true;
-  const intervalMs = config.worker?.inboundJobsIntervalMs || 5000;
+  const intervalMs = config.worker?.inboundJobsIntervalMs || FALLBACK_POLL_MS;
+  fallbackPollMs = intervalMs;
 
   if (!enabled) {
     log('info', 'Pending deliveries worker disabled via config');
@@ -250,9 +285,9 @@ function startPendingDeliveriesWorker() {
 
   log('info', `Starting pending deliveries worker (interval: ${intervalMs}ms)`);
 
-  if (workerInterval) {
-    clearInterval(workerInterval);
-    workerInterval = null;
+  if (workerTimer) {
+    clearTimeout(workerTimer);
+    workerTimer = null;
   }
 
   setWorkerState('pendingDeliveriesWorker', {
@@ -265,45 +300,15 @@ function startPendingDeliveriesWorker() {
     },
   });
 
-  workerInterval = setInterval(async () => {
-    try {
-      markWorkerRunStart('pendingDeliveriesWorker');
-      const processedCount = await processPendingDeliveries();
-      markWorkerRunSuccess('pendingDeliveriesWorker', {
-        meta: {
-          lastProcessedCount: processedCount,
-        },
-      });
-    } catch (error) {
-      markWorkerRunError('pendingDeliveriesWorker', error);
-      log('error', 'Pending deliveries worker error', {
-        error: error.message,
-      });
-    }
-  }, intervalMs);
-
-  // Process immediately on startup
-  markWorkerRunStart('pendingDeliveriesWorker');
-  processPendingDeliveries()
-    .then((processedCount) => {
-      markWorkerRunSuccess('pendingDeliveriesWorker', {
-        meta: {
-          lastProcessedCount: processedCount,
-        },
-      });
-    })
-    .catch((error) => {
-      markWorkerRunError('pendingDeliveriesWorker', error);
-      log('error', 'Initial pending deliveries processing failed', {
-        error: error.message,
-      });
-    });
+  wakeup.start();
+  schedule(0);
 }
 
-function stopPendingDeliveriesWorker() {
-  if (workerInterval) {
-    clearInterval(workerInterval);
-    workerInterval = null;
+async function stopPendingDeliveriesWorker() {
+  await wakeup.stop();
+  if (workerTimer) {
+    clearTimeout(workerTimer);
+    workerTimer = null;
   }
   stopWorker('pendingDeliveriesWorker');
   log('info', 'Pending deliveries worker stopped');

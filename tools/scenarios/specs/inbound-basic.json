@@ -1,0 +1,27 @@
+{
+  "id": "inbound-basic",
+  "family": "06-inbound-integrations",
+  "config": {
+    "kind": "inbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "inboundAuthType": "BASIC"
+    }
+  },
+  "steps": [
+    {
+      "action": "inbound-call",
+      "payload": {
+        "probe": "inbound-basic"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "inboundAuthType": "BASIC",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "publicStatus": 200
+  }
+}

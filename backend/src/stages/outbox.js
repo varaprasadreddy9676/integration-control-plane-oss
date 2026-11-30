@@ -31,7 +31,7 @@ async function assignFailureSeq(col, id, orgId, groupId) {
   await col.updateOne(
     { _id: id, orgId, stageOutbox: { $elemMatch: { groupId, failureSeq: { $exists: false } } } },
     [
-      { $set: { stageFailureSeq: { $add: [{ $ifNull: ['$stageFailureSeq', 0] }, 1] } } },
+      { $set: { stageFailureSeq: { $add: [{ $ifNull: ['$stageFailureSeq', 0] }, 1] }, updatedAt: new Date() } },
       {
         $set: {
           stageOutbox: {
@@ -65,9 +65,12 @@ async function jobFromIntent(orgId, deliveryId, intent) {
     failureSeq: intent.hook === 'on_failure' ? intent.failureSeq : 0,
     integrationId: intent.integrationId,
     integrationRevision: intent.integrationRevision,
+    integrationVersionMode: intent.integrationVersionMode || null,
     definitionHash: intent.definitionHash,
     acceptedAt: startedAt,
     input: intent.input,
+    traceId: intent.traceId || null,
+    chainStageIds: intent.chainStageIds || null,
     ...(intent.shadow ? { shadow: true } : {}),
   };
   if (!definition) {
@@ -77,7 +80,10 @@ async function jobFromIntent(orgId, deliveryId, intent) {
     return { ...base, firstRunAt: startedAt, lastRunBy: startedAt, missingDefinition: true };
   }
   const stage = normalizeStage({ id: intent.stageId, name: intent.stageId, ...definition });
-  return { ...base, firstRunAt: firstRunAt(stage, startedAt), lastRunBy: lastRunBy(stage, startedAt) };
+  const delay = stage.runner && stage.runner.type === 'send' ? stage.runner.config?.delay : null;
+  const delayMs = Number.isFinite(delay?.afterMilliseconds) ? delay.afterMilliseconds : Number.isInteger(delay?.afterSeconds) ? delay.afterSeconds * 1000 : null;
+  const firstAt = delayMs !== null ? new Date(startedAt.getTime() + delayMs) : firstRunAt(stage, startedAt);
+  return { ...base, firstRunAt: firstAt, lastRunBy: lastRunBy(stage, startedAt) };
 }
 
 /** Drain one delivery log's outbox. Safe to run concurrently and repeatedly. */
@@ -103,25 +109,25 @@ async function drainLog(orgId, logId) {
     if (intent.hook === 'on_failure' && !intent.failureSeq) continue; // assigned on the next pass
     const job = await jobFromIntent(orgId, deliveryId, intent);
     if (job.missingDefinition) {
-      await col.updateOne({ _id: id, orgId }, { $pull: { stageOutbox: { intentId: intent.intentId } } });
+      await col.updateOne({ _id: id, orgId }, { $pull: { stageOutbox: { intentId: intent.intentId } }, $set: { updatedAt: new Date() } });
       continue;
     }
     const result = await jobs.createJob(job);
     if (result.created) created += 1;
-    await col.updateOne({ _id: id, orgId }, { $pull: { stageOutbox: { intentId: intent.intentId } } });
+    await col.updateOne({ _id: id, orgId }, { $pull: { stageOutbox: { intentId: intent.intentId } }, $set: { updatedAt: new Date() } });
   }
 
   let projected = 0;
   for (const record of doc.stageProjection || []) {
     await store.projectRun({ ...record, orgId, deliveryId });
-    await col.updateOne({ _id: id, orgId }, { $pull: { stageProjection: { runId: record.runId } } });
+    await col.updateOne({ _id: id, orgId }, { $pull: { stageProjection: { runId: record.runId } }, $set: { updatedAt: new Date() } });
     projected += 1;
   }
 
   const empty = (field) => ({ $or: [{ [field]: { $exists: false } }, { [field]: { $size: 0 } }] });
   await col.updateOne(
     { _id: id, orgId, $and: [empty('stageOutbox'), empty('stageProjection')] },
-    { $unset: { stageOutbox: 1, stageProjection: 1, stagePendingAt: 1 } }
+    { $unset: { stageOutbox: 1, stageProjection: 1, stagePendingAt: 1 }, $set: { updatedAt: new Date() } }
   );
   return { jobs: created, runs: projected };
 }

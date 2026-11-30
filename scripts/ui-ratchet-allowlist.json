@@ -231,7 +231,7 @@
     },
     "hexColorLiterals": {
       "design-system/theme/accents.ts": 10,
-      "design-system/theme/medics-theme.ts": 27,
+      "design-system/theme/integration-theme.ts": 27,
       "design-system/theme/packs.ts": 199,
       "design-system/tokens/colors.ts": 146,
       "design-system/utils/cssVar.ts": 10,

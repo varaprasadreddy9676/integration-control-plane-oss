@@ -1,6 +1,6 @@
 'use strict';
 
-const axios = require('axios');
+const { requestAxiosForOrg } = require('../../destination-http-client');
 const { isResolved } = require('./format');
 
 module.exports = {
@@ -34,11 +34,11 @@ module.exports = {
         ? [{ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open delivery logs' }, url: alert.link }] }]
         : []),
     ];
-    await axios({
+    await requestAxiosForOrg({
       method: 'POST',
       url: config.webhookUrl,
       data: { text: alert.title, attachments: [{ color: resolved ? '#12b76a' : '#d92d20', blocks }] },
       timeout: 10000,
-    });
+    }, alert.orgId);
   },
 };

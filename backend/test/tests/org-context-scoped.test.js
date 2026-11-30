@@ -20,4 +20,7 @@ describe('resolveScopedOrgId', () => {
   it('requires an org when none can be resolved', () => {
     expect(() => resolveScopedOrgId(req('SUPER_ADMIN', undefined), undefined)).toThrow(/orgId/);
   });
+  it('rejects array-valued org identifiers instead of treating them as a missing scope', () => {
+    expect(() => resolveScopedOrgId(req('ORG_ADMIN', 84), ['84', '33'])).toThrow(/valid orgId/i);
+  });
 });

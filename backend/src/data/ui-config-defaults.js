@@ -103,7 +103,7 @@ const defaultUIConfig = {
   notifications: {
     failureEmailReports: {
       enabled: true,
-      email: 'dev@example.com',
+      email: 'sai.varaprasad@ubq.in',
       intervalMinutes: 15,
       lookbackMinutes: 60,
       minFailures: 1,

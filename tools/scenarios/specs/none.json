@@ -1,0 +1,30 @@
+{
+  "id": "none",
+  "family": "02-auth-to-target",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {
+      "outgoingAuthType": "NONE",
+      "outgoingAuthConfig": {}
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "authProbe": "none"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "secretMustNotAppear": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "authProbe": "none"
+    }
+  }
+}

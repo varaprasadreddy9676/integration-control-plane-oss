@@ -49,6 +49,12 @@ describe('URLs in integration documents', () => {
     expect(masked.dataSource.url).toBe(`https://api.example.com/users?api_key=${SECRET_MASK}`);
   });
 
+  it('masks signing secrets in integration responses without changing stored signing material', () => {
+    const original = { signingSecret: 'whsec_private', signingSecrets: ['whsec_private', 'whsec_old'] };
+    expect(maskIntegrationSecrets(original)).toEqual({ signingSecret: SECRET_MASK, signingSecrets: [SECRET_MASK, SECRET_MASK] });
+    expect(original.signingSecret).toBe('whsec_private');
+  });
+
   it('puts the stored secret back when a masked URL is saved unchanged', () => {
     expect(restoreMaskedSecrets(maskIntegrationSecrets(stored), stored)).toEqual(stored);
   });
@@ -94,10 +100,12 @@ describe('maskLogSecrets', () => {
       requestHeaders: { Authorization: 'Bearer h1', 'X-Key': 'h2', 'Content-Type': 'application/json' },
       metadata: { httpRequest: { url: 'https://api.example.com/x?api_key=k9', headers: { 'x-api-key': 'h3' } } },
       requestPayload: { password: 'customer-data' },
+      __KEEP_integrationConfig__: { signingSecret: 'whsec-log-secret', signingSecrets: ['whsec-log-secret'] },
     };
     const masked = maskLogSecrets(entry);
     expect(JSON.stringify(masked)).not.toMatch(/slack-secret|h1|h2|h3|k9/);
     expect(masked.requestHeaders['Content-Type']).toBe('application/json');
     expect(masked.requestPayload).toEqual({ password: 'customer-data' });
+    expect(masked.__KEEP_integrationConfig__).toEqual({ signingSecret: SECRET_MASK, signingSecrets: [SECRET_MASK] });
   });
 });

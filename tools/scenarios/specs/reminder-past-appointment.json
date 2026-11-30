@@ -1,0 +1,7 @@
+{
+  "id": "reminder-past-appointment",
+  "family": "07-scheduled-reminders",
+  "config": { "kind": "outbound", "target": { "behavior": "echo" }, "integration": {} },
+  "steps": [{ "action": "scheduled-reminder", "payload": { "appointmentId": "past-appointment-1" } }],
+  "expect": { "deliveryStatus": "NOT_SCHEDULED", "summary": "Past appointments must not create or deliver a reminder." }
+}

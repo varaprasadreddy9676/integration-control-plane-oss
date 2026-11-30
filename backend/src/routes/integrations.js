@@ -14,7 +14,19 @@ const {
 } = require('../stages/integration-config');
 
 const router = express.Router();
-const axios = require('axios');
+const { parsePositiveInt } = require('../utils/org-context');
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
+}, {
+  permissionForPath(method, path, fallback) {
+    if (method === 'POST' && path.indexOf('/refresh-token') !== -1) return 'integration:configure_auth';
+    if (method === 'POST' && path.endsWith('/test')) return 'integration:test';
+    if (method === 'POST' && path !== '/') return 'integration:view';
+    return fallback;
+  },
+});
+const { requestAxiosForOrg } = require('../services/destination-http-client');
+const { claimInboundRequest } = require('../services/inbound-deduplication');
 const multer = require('multer');
 const mongodb = require('../mongodb');
 const data = require('../data');
@@ -340,7 +352,12 @@ function validateInboundPayload(payload) {
 }
 
 function buildOrgScopeQuery(orgId) {
-  return { orgId };
+  const normalizedOrgId = parsePositiveInt(orgId);
+  if (!normalizedOrgId) {
+    const { ValidationError } = require('../utils/errors');
+    throw new ValidationError('A valid orgId is required');
+  }
+  return { orgId: normalizedOrgId };
 }
 
 function getByPath(obj, path) {
@@ -902,14 +919,14 @@ router.post('/:id([0-9a-fA-F]{24})/test', async (req, res) => {
     // Call external API
     const startTime = Date.now();
     try {
-      const response = await axios({
+      const response = await requestAxiosForOrg({
         method: integration.httpMethod || 'POST',
         url: integration.targetUrl,
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         data: transformedPayload,
         timeout: integration.timeout || 10000,
         validateStatus: null,
-      });
+      }, integration.orgId || req.orgId);
 
       const responseTime = Date.now() - startTime;
 
@@ -1361,6 +1378,22 @@ const handleInboundRuntime = async (req, res) => {
       log('warn', 'Request policy evaluation failed', { error: error.message, correlationId });
     }
 
+    // Claim each accepted delivery once, even when callers omit an integration
+    // idempotency header. Keys are org and integration scoped and expire after
+    // the ten minute request window.
+    const payloadIdPath = config.inboundDedupe?.payloadIdPath || config.idempotency?.payloadIdPath || config.payloadIdPath;
+    const dedupeClaim = await claimInboundRequest(db, {
+      orgId: resolvedOrgId,
+      integrationId: config._id?.toString?.() || config._id,
+      headers: req.headers,
+      body: req.method === 'GET' ? queryParams : requestBody,
+      payloadIdPath,
+      windowMs: config.inboundDedupe?.windowMs,
+    });
+    if (!dedupeClaim.claimed) {
+      return res.status(200).json({ success: true, deduplicated: true, traceId: correlationId });
+    }
+
     // 2.75 Check if this integration has COMMUNICATION actions (async delivery)
     if (hasCommunicationAction) {
       log('info', 'INBOUND COMMUNICATION integration - creating async job', {
@@ -1458,7 +1491,7 @@ const handleInboundRuntime = async (req, res) => {
           createdAt: new Date(),
           status: 'PENDING',
           retryCount: 0,
-          maxRetries: config.retryCount || 3,
+          maxRetries: config.retryCount ?? 3,
         };
 
         const result = await db.collection('pending_deliveries').insertOne(pendingDelivery);
@@ -1752,7 +1785,7 @@ const handleInboundRuntime = async (req, res) => {
     let upstreamResponse;
     let lastError = null;
     let attemptsUsed = 0;
-    const maxAttempts = Math.max(1, Number(config.retryCount || 1));
+    const maxAttempts = Math.max(1, Number(config.retryCount ?? 1));
 
     // Check if streaming is enabled
     const isStreamingEnabled = config.streamResponse === true;
@@ -1777,7 +1810,7 @@ const handleInboundRuntime = async (req, res) => {
         const httpStart = Date.now();
 
         // Make streaming request
-        const streamResponse = await axios({
+        const streamResponse = await requestAxiosForOrg({
           method: configuredHttpMethod,
           url: resolvedTargetUrl,
           headers: outboundHeaders,
@@ -1786,7 +1819,7 @@ const handleInboundRuntime = async (req, res) => {
           timeout: resolvedTimeoutMs,
           responseType: 'stream', // Enable streaming
           validateStatus: null,
-        });
+        }, integration.orgId || req.orgId);
 
         const httpDuration = Date.now() - httpStart;
 
@@ -2031,7 +2064,7 @@ const handleInboundRuntime = async (req, res) => {
             maxAttempts,
           });
 
-          upstreamResponse = await axios({
+          upstreamResponse = await requestAxiosForOrg({
             method: configuredHttpMethod,
             url: resolvedTargetUrl,
             headers: outboundHeaders,
@@ -2039,7 +2072,7 @@ const handleInboundRuntime = async (req, res) => {
             data: configuredHttpMethod !== 'GET' ? transformedRequest : undefined,
             timeout: resolvedTimeoutMs,
             validateStatus: null, // Don't throw on non-2xx status
-          });
+          }, config.orgId || resolvedOrgId);
 
           const responseTime = Date.now() - startTime;
           const httpDuration = Date.now() - httpStart;

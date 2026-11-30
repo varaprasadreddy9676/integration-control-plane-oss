@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   stageFromTemplate: vi.fn(),
   validateStages: vi.fn(),
   testStage: vi.fn(),
+  testDelivery: vi.fn(),
   listCredentialOptions: vi.fn(),
 }));
 vi.mock('../services/stages-api', () => api);
@@ -28,7 +29,7 @@ import {
   outputsOf,
   scheduleSummary,
 } from '../features/stages/components/delivery-tab/stageDraft';
-import { SchemaForm, getPath, setPath } from '../features/stages/components/delivery-tab/SchemaForm';
+import { eventDataChoices, SchemaForm, getPath, setPath } from '../features/stages/components/delivery-tab/SchemaForm';
 import { StageRunView, buildStageCurl } from '../features/stages/components/StageRunView';
 import { buildStageTabItems, StageSummaryTags } from '../features/stages/components/DeliveryStageTabs';
 import { DeliveryTab } from '../features/stages/components/delivery-tab/DeliveryTab';
@@ -113,6 +114,49 @@ describe('stage draft helpers', () => {
 });
 
 describe('SchemaForm (generated from a runner schema)', () => {
+  it('offers event fields and earlier outputs, inserts exact expressions, and flags unknown paths', () => {
+    const onChange = vi.fn();
+    const choices = [
+      ...eventDataChoices({ appointment: { id: 'APT-4', active: true } }),
+      { expression: 'stages.lookup.output.token', type: 'string', sample: 'abc' },
+    ];
+    render(
+      <ThemeProvider>
+        <SchemaForm
+          fields={[{ name: 'body', label: 'Message body', widget: 'text', template: true } as any]}
+          value={{ body: '{{ event.unknown }}' }}
+          onChange={onChange}
+          dataChoices={choices}
+        />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText(/Unknown expressions:.*event\.unknown/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Message body: Insert data expression' }));
+    fireEvent.click(screen.getByRole('button', { name: /event\.appointment\.id.*string.*APT-4/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ body: '{{ event.unknown }}{{ event.appointment.id }}' });
+  });
+
+  it('masks secret sample values and caps extracted choices', () => {
+    const choices = eventDataChoices({ token: 'do-not-show', nested: { password: 'also-secret' }, many: Array.from({ length: 300 }, (_, index) => index) });
+    expect(choices.find((choice) => choice.expression === 'event.token')?.sample).toBe('[hidden]');
+    expect(choices.find((choice) => choice.expression === 'event.nested.password')?.sample).toBe('[hidden]');
+    expect(choices).toHaveLength(200);
+    expect(JSON.stringify(choices)).not.toContain('do-not-show');
+    expect(JSON.stringify(choices)).not.toContain('also-secret');
+  });
+
+  it('associates the visible field label with the actual input control', () => {
+    const { container } = render(
+      <ThemeProvider>
+        <SchemaForm fields={[{ name: 'url', label: 'Destination URL', widget: 'text' } as any]} value={{ url: '' }} onChange={vi.fn()} />
+      </ThemeProvider>
+    );
+    const label = screen.getByText('Destination URL').closest('label');
+    expect(label?.getAttribute('for')).toBe('stage-field-url');
+    expect(container.querySelector('#stage-field-url')?.tagName).toBe('INPUT');
+  });
+
   it('reads and writes nested paths without changing its input', () => {
     const before = { status: { map: { a: 'A' } } };
     const after = setPath(before, 'status.from', 'state');
@@ -409,6 +453,44 @@ describe('the Delivery tab', () => {
     expect(api.validateStages.mock.lastCall?.[0]).toMatchObject({
       stages: [expect.objectContaining({ name: 'Ask Qikchat' })],
     });
+  });
+
+  it('starts the Wait editor in fixed mode and only renders its matching settings', async () => {
+    api.getStageRunners.mockResolvedValue([
+      ...RUNNERS,
+      {
+        type: 'wait',
+        label: 'Wait',
+        hooks: ['after_delivery'],
+        configSchema: {
+          fields: [
+            { name: 'afterSeconds', label: 'Wait seconds', widget: 'text', valueType: 'number' },
+            { name: 'dynamicFromData', label: 'Time from data', widget: 'code', language: 'json' },
+            { name: 'relativeToTimestamp', label: 'Offset from timestamp', widget: 'code', language: 'json' },
+            { name: 'onInvalid', label: 'Invalid value', widget: 'select', options: ['skip', 'fail'] },
+            { name: 'untilTime', label: 'Run at local time', widget: 'text' },
+            { name: 'timezone', label: 'Timezone', widget: 'text' },
+            { name: 'window', label: 'Send window', widget: 'code', language: 'json' },
+          ],
+        },
+        presentation: { icon: 'transform', summary: [{ field: 'afterSeconds', unit: 'seconds' }], mayDecide: true, outputs: {}, defaultConfig: { afterSeconds: 60, onInvalid: 'fail' } },
+      },
+    ]);
+    render(<Harness initial={{ stages: [] }} />);
+    const add = await screen.findByRole('button', { name: 'Add a step: Later (scheduled)' });
+    await waitFor(() => expect(add).not.toBeDisabled());
+    fireEvent.click(add);
+    fireEvent.click(await screen.findByText('Wait', { exact: true }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Fixed delay')).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('Wait seconds')).toHaveValue('60');
+    expect(within(drawer).queryByLabelText('Time from data')).not.toBeInTheDocument();
+    expect(within(drawer).queryByText('When it runs')).not.toBeInTheDocument();
+    expect(within(drawer).queryByText('Ask this before sending again')).not.toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(values().stages).toHaveLength(1));
+    expect(values().stages[0].runner).toEqual({ type: 'wait', config: { afterSeconds: 60, onInvalid: 'fail' } });
+    expect(values().stages[0]).not.toHaveProperty('schedule');
   });
 
   it('marks a later check as the one to ask before sending again', async () => {

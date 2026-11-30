@@ -15,121 +15,78 @@ interface IntegrationSectionsProps {
   items?: IntegrationSectionItem[];
 }
 
-const getActiveKey = (items: IntegrationSectionItem[], activePanels: string[]) => {
-  const requestedKey = activePanels[0];
-  return items.some((item) => item.key === requestedKey && !item.disabled)
-    ? requestedKey
-    : items.find((item) => !item.disabled)?.key;
-};
-
 const panelId = (key: string) => `integration-section-${key}-panel`;
-const tabId = (key: string) => `integration-section-${key}-tab`;
+const headingId = (key: string) => `integration-section-${key}-heading`;
 
 /**
- * The configuration page's sections. A vertical navigator rather than a
- * horizontal strip: nine tab labels do not fit on one line at any sane width,
- * and the strip hid the later sections behind an overflow arrow.
+ * The integration document: every section on one page, in order, each with a
+ * heading. The nav beside it is a table of contents that scrolls to a section —
+ * not a tab strip, because a tab strip hides most of the document behind a click
+ * and asks the reader to remember what they have not seen yet.
  *
- * The ARIA contract is unchanged — tabs own panels, inactive panels stay
- * mounted so a form keeps its state, and a section that becomes disabled falls
- * back to the first available one.
+ * Sections stay mounted (they are one form), so state survives scrolling, and
+ * `onOpenTab(key)` elsewhere on the page can still bring a section into view.
  */
 export const IntegrationSections = ({ activePanels, onChange, items = [] }: IntegrationSectionsProps) => {
-  const activeKey = getActiveKey(items, activePanels);
-  const [visited, setVisited] = useState(() => new Set(activeKey ? [activeKey] : []));
+  const visible = items.filter((item) => !item.disabled);
+  const requested = activePanels[0];
+  const activeKey = visible.some((item) => item.key === requested) ? requested : visible[0]?.key;
+  const [current, setCurrent] = useState<string | undefined>(activeKey);
   const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
+  // A jump from elsewhere (the canvas's fixed steps) selects and scrolls.
   useEffect(() => {
-    if (activeKey) {
-      setVisited((current) => new Set(current).add(activeKey));
-    }
-  }, [activeKey]);
+    if (!requested || requested === current) return;
+    if (!visible.some((item) => item.key === requested)) return;
+    setCurrent(requested);
+    document.getElementById(panelId(requested))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    // `current` is intentionally omitted: this reacts to an outside request only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requested]);
 
-  const selectTab = (key: string) => {
-    setVisited((current) => new Set(current).add(key));
+  const goTo = (key: string) => {
+    setCurrent(key);
     onChange([key]);
+    document.getElementById(panelId(key))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    navRefs.current[key]?.focus({ preventScroll: true });
   };
 
-  const enabledKeys = items.filter((item) => !item.disabled).map((item) => item.key);
-
-  const moveFocus = (from: string, direction: 1 | -1) => {
-    const index = enabledKeys.indexOf(from);
-    if (index === -1) return;
-    const next = enabledKeys[(index + direction + enabledKeys.length) % enabledKeys.length];
-    selectTab(next);
-    navRefs.current[next]?.focus();
-  };
-
-  if (!activeKey) return null;
+  if (visible.length === 0) return null;
 
   return (
     <div className="integration-sections">
-      <div
-        className="integration-sections__nav"
-        role="tablist"
-        aria-label="Integration configuration sections"
-        aria-orientation="vertical"
-      >
-        {items.map((item) => (
+      <nav className="integration-sections__nav" aria-label="Integration configuration sections">
+        {visible.map((item) => (
           <button
             key={item.key}
             ref={(node) => {
               navRefs.current[item.key] = node;
             }}
             type="button"
-            role="tab"
-            id={tabId(item.key)}
-            aria-selected={activeKey === item.key}
+            id={`integration-section-${item.key}-tab`}
             aria-controls={panelId(item.key)}
-            aria-disabled={item.disabled ? 'true' : undefined}
-            tabIndex={activeKey === item.key ? 0 : -1}
-            disabled={item.disabled}
+            aria-current={current === item.key ? 'true' : undefined}
             className="integration-sections__nav-item"
-            onClick={() => selectTab(item.key)}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-                event.preventDefault();
-                moveFocus(item.key, 1);
-              } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-                event.preventDefault();
-                moveFocus(item.key, -1);
-              } else if (event.key === 'Home') {
-                event.preventDefault();
-                const first = enabledKeys[0];
-                if (first) {
-                  selectTab(first);
-                  navRefs.current[first]?.focus();
-                }
-              } else if (event.key === 'End') {
-                event.preventDefault();
-                const last = enabledKeys[enabledKeys.length - 1];
-                if (last) {
-                  selectTab(last);
-                  navRefs.current[last]?.focus();
-                }
-              }
-            }}
+            onClick={() => goTo(item.key)}
           >
-            <span className="integration-sections__nav-label">{item.label}</span>
+            {item.label}
           </button>
         ))}
-      </div>
+      </nav>
       <div className="integration-sections__body">
-        {items.map(
-          (item) =>
-            visited.has(item.key) && (
-              <div
-                key={item.key}
-                id={panelId(item.key)}
-                role="tabpanel"
-                aria-labelledby={tabId(item.key)}
-                hidden={activeKey !== item.key}
-                tabIndex={0}
-              >
-                {item.children}
-              </div>
-            )
-        )}
+        {visible.map((item) => (
+          <section
+            key={item.key}
+            id={panelId(item.key)}
+            className="integration-sections__section"
+            aria-labelledby={headingId(item.key)}
+          >
+            <h2 id={headingId(item.key)} className="integration-sections__heading">
+              {item.label}
+            </h2>
+            {item.children}
+          </section>
+        ))}
       </div>
     </div>
   );

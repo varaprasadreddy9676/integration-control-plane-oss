@@ -13,6 +13,9 @@ const logger = require('../logger');
 const { getOrgIdFromRequest } = require('../utils/org-context');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'analytics:view', POST: 'analytics:export', PUT: 'analytics:export', PATCH: 'analytics:export', DELETE: 'analytics:export',
+});
 
 /**
  * GET /daily-reports/config

@@ -15,7 +15,13 @@ const {
   normalizeSubjectExtraction,
 } = require('../services/lifecycle-config');
 const { matchSubjects, normalizeEventSubject } = require('../processor/event-normalizer');
+
+function applyRescheduleTombstone(scheduledFor, tombstone) {
+  if (tombstone?.action === 'RESCHEDULE_PENDING' && tombstone.rescheduledFor) return new Date(tombstone.rescheduledFor);
+  return new Date(scheduledFor);
+}
 const { applyCursorHint } = require('../utils/index-hints');
+const { uuidv4 } = require('../utils/runtime');
 
 /**
  * Create a scheduled integration
@@ -36,8 +42,23 @@ async function createScheduledIntegration(data) {
     if (!orgId) throw new Error('orgId is required for scheduled integration');
     const integrationConfigObjectId = mongodb.toObjectId(integrationConfigId) || integrationConfigId;
 
-    const scheduledForDate = new Date(data.scheduledFor);
-    const status = scheduledForDate <= now ? 'OVERDUE' : 'PENDING';
+    let scheduledForDate = new Date(data.scheduledFor);
+    let status = scheduledForDate <= now ? 'OVERDUE' : 'PENDING';
+    let cancellationInfo = null;
+
+    const tombstone = await findCancelTombstone({ orgId, integrationConfigObjectId, subject: data.subject, lifecycleRules: data.lifecycleRules });
+    if (tombstone) {
+      if (tombstone.action === 'RESCHEDULE_PENDING' && tombstone.rescheduledFor) {
+        scheduledForDate = applyRescheduleTombstone(scheduledForDate, tombstone);
+      } else {
+        status = 'CANCELLED';
+        cancellationInfo = {
+          reason: 'cancel-before-create',
+          cancelledAt: tombstone.cancelledAt,
+          eventType: tombstone.eventType,
+        };
+      }
+    }
 
     const scheduledIntegration = {
       integrationConfigId: integrationConfigObjectId,
@@ -54,14 +75,17 @@ async function createScheduledIntegration(data) {
       originalPayload: data.originalPayload || data.payload, // CRITICAL: Store original payload for recurring integrations
       targetUrl: data.targetUrl,
       httpMethod: data.httpMethod,
+      timezone: data.timezone || null,
       // Snapshot lifecycle data so already-scheduled rows remain matchable even if
       // the integration config changes later.
       subject: data.subject || null,
       subjectExtraction: normalizeSubjectExtraction(data.subjectExtraction) || null,
       lifecycleRules: normalizeLifecycleRules(data.lifecycleRules),
       cancelOnEvents: data.cancelOnEvents || [],
+      sendGeneration: Number.isInteger(data.sendGeneration) && data.sendGeneration > 0 ? data.sendGeneration : 1,
+      ...(cancellationInfo ? { cancellationInfo, cancelledAt: cancellationInfo.cancelledAt, cancelReason: cancellationInfo.reason } : {}),
       // Recurring integration metadata
-      recurringConfig: data.recurringConfig || null, // { interval, count, endDate, occurrenceNumber }
+      recurringConfig: normalizeRecurringConfig(data.recurringConfig || data.recurrenceConfig),
       createdAt: now,
       updatedAt: now,
     };
@@ -88,7 +112,9 @@ async function createScheduledIntegration(data) {
       }
 
       if (existing && ['PENDING', 'OVERDUE'].includes(existing.status)) {
-        const nextStatus = scheduledForDate <= now ? 'OVERDUE' : 'PENDING';
+        const nextStatus = cancellationInfo ? 'CANCELLED' : scheduledForDate <= now ? 'OVERDUE' : 'PENDING';
+        const payloadChanged = JSON.stringify(existing.payload) !== JSON.stringify(data.payload);
+        const sendGeneration = (Number.isInteger(existing.sendGeneration) && existing.sendGeneration > 0 ? existing.sendGeneration : 1) + (payloadChanged ? 1 : 0);
         const updated = await collection.findOneAndUpdate(
           { _id: existing._id, status: { $in: ['PENDING', 'OVERDUE'] } },
           {
@@ -97,15 +123,18 @@ async function createScheduledIntegration(data) {
               eventType: data.eventType,
               scheduledFor: scheduledForDate,
               status: nextStatus,
+              sendGeneration,
+              ...(cancellationInfo ? { cancellationInfo, cancelledAt: cancellationInfo.cancelledAt, cancelReason: cancellationInfo.reason } : {}),
               payload: data.payload,
               originalPayload: data.originalPayload || data.payload,
               targetUrl: data.targetUrl,
               httpMethod: data.httpMethod,
+              timezone: data.timezone || null,
               subject: data.subject || null,
               subjectExtraction: normalizeSubjectExtraction(data.subjectExtraction) || null,
               lifecycleRules: normalizeLifecycleRules(data.lifecycleRules),
               cancelOnEvents: data.cancelOnEvents || [],
-              recurringConfig: data.recurringConfig || null,
+              recurringConfig: normalizeRecurringConfig(data.recurringConfig || data.recurrenceConfig),
               updatedAt: now,
             },
             $unset: {
@@ -113,8 +142,7 @@ async function createScheduledIntegration(data) {
               deliveredAt: '',
               deliveryLogId: '',
               errorMessage: '',
-              cancelledAt: '',
-              cancelReason: '',
+              ...(cancellationInfo ? {} : { cancelledAt: '', cancelReason: '' }),
             },
           },
           {
@@ -148,7 +176,15 @@ async function createScheduledIntegration(data) {
       }
     }
 
-    const result = await db.collection('scheduled_integrations').insertOne(scheduledIntegration);
+    let result;
+    try {
+      result = await db.collection('scheduled_integrations').insertOne(scheduledIntegration);
+    } catch (insertError) {
+      if (insertError.code !== 11000 || !dedupeQuery) throw insertError;
+      const existing = await db.collection('scheduled_integrations').findOne(dedupeQuery);
+      if (existing) return mapScheduledIntegrationFromMongo(existing);
+      throw insertError;
+    }
     scheduledIntegration._id = result.insertedId;
 
     log('info', 'Scheduled integration created', {
@@ -172,9 +208,36 @@ async function createScheduledIntegration(data) {
   }
 }
 
+async function findCancelTombstone({ orgId, integrationConfigObjectId, subject, lifecycleRules }) {
+  if (!subject?.data) return null;
+  const cancellingRules = normalizeLifecycleRules(lifecycleRules).filter((rule) => ['CANCEL_PENDING', 'RESCHEDULE_PENDING'].includes(rule.action) && rule.matchKeys.length);
+  if (!cancellingRules.length) return null;
+  const db = await mongodb.getDbSafe();
+  let candidates = db.collection('scheduled_cancel_tombstones').find({
+    orgId,
+    integrationConfigId: integrationConfigObjectId,
+    expiresAt: { $gt: new Date() },
+  }).sort({ cancelledAt: -1, createdAt: -1, _id: -1 });
+  if (typeof candidates.batchSize === 'function') candidates = candidates.batchSize(200);
+  const rows = candidates && typeof candidates[Symbol.asyncIterator] === 'function'
+    ? candidates
+    : await candidates.toArray();
+  for await (const tombstone of rows) {
+    if (subject.subjectType && tombstone.subject?.subjectType && subject.subjectType !== tombstone.subject.subjectType) continue;
+    if (cancellingRules.some((rule) => rule.action === tombstone.action && (!tombstone.eventType || rule.eventTypes.includes(tombstone.eventType)) && matchSubjects(subject, tombstone.subject, rule.matchKeys))) return tombstone;
+  }
+  return null;
+}
+
 function buildScheduledReminderDedupeQuery(scheduledIntegration, sourceData, integrationConfigObjectId, orgId) {
-  if (sourceData?.recurringConfig) {
-    return null;
+  const recurringConfig = normalizeRecurringConfig(sourceData?.recurringConfig || sourceData?.recurrenceConfig);
+  if (recurringConfig) {
+    return {
+      orgId,
+      integrationConfigId: integrationConfigObjectId,
+      originalEventId: sourceData.originalEventId,
+      'recurringConfig.occurrenceNumber': recurringConfig.occurrenceNumber,
+    };
   }
 
   const messageType = sourceData?.payload?.metadata?.messageType;
@@ -216,10 +279,21 @@ function buildScheduledReminderDedupeQuery(scheduledIntegration, sourceData, int
   return null;
 }
 
+function normalizeRecurringConfig(config) {
+  if (!config || typeof config !== 'object') return null;
+  return {
+    ...config,
+    intervalMs: config.intervalMs ?? config.interval,
+    maxOccurrences: config.maxOccurrences ?? config.count ?? null,
+    endDate: config.endDate ?? config.until ?? null,
+    occurrenceNumber: config.occurrenceNumber || 1,
+  };
+}
+
 /**
  * List scheduled integrations with filters
  * @param {number} orgId - Entity parent RID
- * @param {Object} filters - Filter options
+ * @param {Object} filters - Filter options; terminalWindowDays controls how much terminal history is visible (default 2)
  * @returns {Promise<Array>} List of scheduled integrations
  */
 async function listScheduledIntegrations(orgId, filters = {}) {
@@ -243,10 +317,20 @@ async function listScheduledIntegrations(orgId, filters = {}) {
         query.eventType = filters.eventType;
       }
 
-      // Add a time-based filter to only show upcoming or recently overdue events
-      // Avoids loading the entire collection
-      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-      query.scheduledFor = { $gte: twoDaysAgo };
+      const terminalWindowDays = Number.isFinite(Number(filters.terminalWindowDays))
+        ? Math.max(0, Math.min(3650, Number(filters.terminalWindowDays)))
+        : 2;
+      const terminalCutoff = new Date(Date.now() - terminalWindowDays * 24 * 60 * 60 * 1000);
+      const visibility = { $or: [
+        { status: { $in: ['PENDING', 'OVERDUE', 'PROCESSING'] } },
+        { scheduledFor: { $gte: terminalCutoff } },
+      ] };
+      if (query.status) {
+        query.$and = [{ status: query.status }, visibility];
+        delete query.status;
+      } else {
+        query.$and = [visibility];
+      }
 
       const limit = filters.limit || 500;
 
@@ -330,6 +414,7 @@ async function getPendingScheduledIntegrations(limit = 10) {
           $set: {
             status: 'PROCESSING',
             processingStartedAt: new Date(),
+            processingLeaseToken: uuidv4(),
             updatedAt: new Date(),
           },
         },
@@ -365,12 +450,16 @@ async function getPendingScheduledIntegrations(limit = 10) {
         originalPayload: doc.originalPayload,
         targetUrl: doc.targetUrl,
         httpMethod: doc.httpMethod,
+        timezone: doc.timezone || null,
         recurringConfig: doc.recurringConfig,
         cancellationInfo: doc.cancellationInfo,
+        sendGeneration: Number.isInteger(doc.sendGeneration) && doc.sendGeneration > 0 ? doc.sendGeneration : 1,
+        lifecycleRules: doc.lifecycleRules || [],
         subject: doc.subject || null,
         cancelOnEvents: doc.cancelOnEvents || [],
         createdAt: doc.createdAt?.toISOString(),
         attemptCount: doc.attemptCount || 0,
+        processingLeaseToken: doc.processingLeaseToken,
       });
     }
 
@@ -384,6 +473,44 @@ async function getPendingScheduledIntegrations(limit = 10) {
     logError(err, { scope: 'getPendingScheduledIntegrations' });
     return [];
   }
+}
+
+async function getSentRecurringIntegrations(limit = 500) {
+  if (!useMongo()) return [];
+  const db = await mongodb.getDbSafe();
+  const docs = await db.collection('scheduled_integrations').find({
+    status: 'SENT', recurringConfig: { $type: 'object' }, 'recurringConfig.nextEnsuredAt': { $exists: false },
+  }).sort({ updatedAt: 1 }).limit(limit).toArray();
+  return docs
+    .filter((doc) => {
+      const recurring = doc.recurringConfig || {};
+      const occurrence = recurring.occurrenceNumber || 1;
+      if (recurring.maxOccurrences && occurrence >= recurring.maxOccurrences) return false;
+      const nextTimestamp = recurring.firstOccurrence + recurring.intervalMs * occurrence;
+      return !recurring.endDate || nextTimestamp <= recurring.endDate;
+    })
+    .map(mapScheduledIntegrationFromMongo);
+}
+
+async function getRecurringOccurrence({ orgId, integrationConfigId, originalEventId, occurrenceNumber }) {
+  if (!useMongo()) return null;
+  const db = await mongodb.getDbSafe();
+  const integrationConfigObjectId = mongodb.toObjectId(integrationConfigId) || integrationConfigId;
+  const doc = await db.collection('scheduled_integrations').findOne({
+    orgId: normalizeOrgId(orgId), integrationConfigId: integrationConfigObjectId,
+    originalEventId, 'recurringConfig.occurrenceNumber': occurrenceNumber,
+  });
+  return doc ? mapScheduledIntegrationFromMongo(doc) : null;
+}
+
+async function markRecurringOccurrenceEnsured(id, at = new Date()) {
+  if (!useMongo()) return false;
+  const db = await mongodb.getDbSafe();
+  const result = await db.collection('scheduled_integrations').updateOne(
+    { _id: mongodb.toObjectId(id), status: 'SENT', recurringConfig: { $type: 'object' } },
+    { $set: { 'recurringConfig.nextEnsuredAt': at, updatedAt: at } }
+  );
+  return result.modifiedCount === 1;
 }
 
 /**
@@ -442,6 +569,11 @@ async function updateScheduledIntegrationStatus(id, status, details = {}) {
       // Retry case: must be PROCESSING (we own it)
       query.status = 'PROCESSING';
     }
+    if (details.processingLeaseToken) query.processingLeaseToken = details.processingLeaseToken;
+    if (status === 'SENT' || status === 'FAILED' || status === 'PENDING') {
+      updateDoc.processingStartedAt = null;
+    }
+    if (status !== 'PROCESSING') updateDoc.processingLeaseToken = null;
 
     const result = await db.collection('scheduled_integrations').updateOne(query, { $set: updateDoc });
 
@@ -490,6 +622,7 @@ async function resetStuckProcessingIntegrations(timeoutMinutes = 10) {
         },
         $unset: {
           processingStartedAt: '',
+          processingLeaseToken: '',
         },
       }
     );
@@ -506,6 +639,43 @@ async function resetStuckProcessingIntegrations(timeoutMinutes = 10) {
   } catch (err) {
     logError(err, { scope: 'resetStuckProcessingIntegrations' });
     return 0;
+  }
+}
+
+async function refreshScheduledProcessingHeartbeat(id, processingLeaseToken, now = new Date()) {
+  if (!useMongo()) return false;
+  try {
+    const db = await mongodb.getDbSafe();
+    const result = await db.collection('scheduled_integrations').updateOne(
+      { _id: mongodb.toObjectId(id), status: 'PROCESSING', ...(processingLeaseToken ? { processingLeaseToken } : {}) },
+      { $set: { processingStartedAt: now, updatedAt: now } }
+    );
+    return result.modifiedCount === 1;
+  } catch (err) {
+    logError(err, { scope: 'refreshScheduledProcessingHeartbeat', id });
+    return false;
+  }
+}
+
+async function getSuccessfulScheduledExecutions(id, orgId) {
+  if (!useMongo()) return { rowSucceeded: false, actionIndexes: [], logId: null };
+  try {
+    const db = await mongodb.getDbSafe();
+    const scheduledId = String(id);
+    const logs = await db.collection('execution_logs').find({
+      orgId: normalizeOrgId(orgId),
+      status: 'SUCCESS',
+      $or: [{ scheduledIntegrationId: scheduledId }, { messageId: scheduledId }, { eventId: scheduledId }],
+    }, { projection: { _id: 1, messageId: 1, eventId: 1, direction: 1, triggerType: 1, scheduledIntegrationId: 1, actionIndex: 1 } }).toArray();
+    const parent = logs.find((entry) => entry.scheduledIntegrationId === scheduledId && entry.direction === 'SCHEDULED')
+      || logs.find((entry) => entry.messageId === scheduledId && entry.direction === 'SCHEDULED');
+    const actionIndexes = logs
+      .filter((entry) => entry.eventId === scheduledId && entry.triggerType === 'SCHEDULED' && Number.isInteger(entry.actionIndex))
+      .map((entry) => entry.actionIndex);
+    return { rowSucceeded: Boolean(parent), actionIndexes, logId: parent?._id || null };
+  } catch (err) {
+    logError(err, { scope: 'getSuccessfulScheduledExecutions', id });
+    return { rowSucceeded: false, actionIndexes: [], logId: null };
   }
 }
 
@@ -561,14 +731,14 @@ async function findScheduledIntegrationsByMatch(orgId, criteria) {
 
     const query = {
       ...scheduledOrgQuery(normalizedOrgId),
-      status: { $in: ['PENDING', 'OVERDUE'] },
+      status: { $in: ['PENDING', 'OVERDUE', 'PROCESSING'] },
     };
 
     if (integrationConfigObjectId) {
       query.integrationConfigId = integrationConfigObjectId;
     }
 
-    const candidates = await applyCursorHint(
+    let candidates = applyCursorHint(
       db.collection('scheduled_integrations').find(query, {
         projection: {
           _id: 1,
@@ -584,12 +754,15 @@ async function findScheduledIntegrationsByMatch(orgId, criteria) {
         },
       }),
       'org_integration_status_scheduled_idx'
-    )
-      .toArray();
+    );
+    if (typeof candidates.batchSize === 'function') candidates = candidates.batchSize(200);
 
     const matches = [];
 
-    for (const scheduled of candidates) {
+    const rows = candidates && typeof candidates[Symbol.asyncIterator] === 'function'
+      ? candidates
+      : await candidates.toArray();
+    for await (const scheduled of rows) {
       const lifecycleRule = normalizeScheduledLifecycleRule(scheduled, criteria);
       if (!lifecycleRule || !INVALIDATING_ACTIONS.includes(lifecycleRule.action)) {
         continue;
@@ -661,6 +834,55 @@ async function cancelScheduledIntegrationsByMatch(orgId, criteria) {
     const matches = await findScheduledIntegrationsByMatch(normalizedOrgId, criteria);
 
     if (matches.length === 0) {
+      const integrationConfigId = criteria.integrationConfigId
+        ? mongodb.toObjectId(criteria.integrationConfigId) || criteria.integrationConfigId
+        : null;
+      const lifecycleRule = criteria.lifecycleRule || findLifecycleRule(criteria.lifecycleRules, criteria.eventType);
+      if (integrationConfigId && ['CANCEL_PENDING', 'RESCHEDULE_PENDING'].includes(lifecycleRule?.action) && criteria.subject?.data) {
+        const now = new Date();
+        const ttlMs = lifecycleRule.cancelTombstoneTtlMs ?? lifecycleRule.rescheduleTombstoneTtlMs ?? 24 * 60 * 60 * 1000;
+        const reschedulePath = lifecycleRule.rescheduleTimePath || criteria.schedulingConfig?.rescheduleTimePath || criteria.schedulingConfig?.appointmentTimePath;
+        const rescheduledValue = reschedulePath && reschedulePath.split('.').reduce((value, key) => value == null ? undefined : value[key], criteria.eventPayload);
+        let rescheduledFor = lifecycleRule.action === 'RESCHEDULE_PENDING' && rescheduledValue != null ? new Date(rescheduledValue) : null;
+        if (rescheduledFor && criteria.eventPayload) {
+          const currentSubject = await normalizeEventSubject(criteria.eventType, criteria.eventPayload, {
+            subjectType: criteria.subject.subjectType,
+            subjectExtraction: criteria.subjectExtraction,
+          });
+          // A RESCHEDULE_PENDING tombstone carries the new due time only when
+          // the appointment identity stayed the same. If the ID changed, the
+          // previous subject must be cancelled when its late confirmation lands.
+          if (currentSubject?.data && !matchSubjects(criteria.subject, currentSubject, lifecycleRule.matchKeys)) {
+            rescheduledFor = null;
+          }
+        }
+        const inserted = await db.collection('scheduled_cancel_tombstones').insertOne({
+          orgId: normalizedOrgId,
+          integrationConfigId,
+          subject: criteria.subject,
+          matchKeys: lifecycleRule.matchKeys,
+          eventType: criteria.eventType,
+          action: lifecycleRule.action,
+          ...(rescheduledFor && Number.isFinite(rescheduledFor.getTime()) ? { rescheduledFor } : {}),
+          cancelledAt: now,
+          expiresAt: new Date(now.getTime() + ttlMs),
+          createdAt: now,
+        });
+        if (lifecycleRule.action === 'CANCEL_PENDING') await require('../middleware/audit').auditScheduledIntegration.cancelBeforeCreate({
+          orgId: normalizedOrgId,
+          integrationConfigId: String(integrationConfigId),
+          tombstoneId: inserted.insertedId.toString(),
+          eventType: criteria.eventType,
+          subjectType: criteria.subject.subjectType || null,
+          expiresAt: new Date(now.getTime() + ttlMs),
+        }).catch((error) => log('warn', 'Failed to audit scheduled cancellation tombstone', { error: error.message }));
+        log('info', 'Scheduled cancellation tombstone recorded', {
+          orgId: normalizedOrgId,
+          integrationConfigId: String(integrationConfigId),
+          eventType: criteria.eventType,
+          expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
+        });
+      }
       return 0;
     }
 
@@ -680,12 +902,22 @@ async function cancelScheduledIntegrationsByMatch(orgId, criteria) {
       }
     );
 
+    const processingSkippedIds = matches.filter((match) => match.status === 'PROCESSING').map((match) => match.id.toString());
+    if (criteria.lifecycleResult && typeof criteria.lifecycleResult === 'object') {
+      Object.assign(criteria.lifecycleResult, {
+        cancelledCount: result.modifiedCount,
+        processingSkippedCount: processingSkippedIds.length,
+        processingSkippedIds,
+      });
+    }
+
     log('info', 'Scheduled integrations cancelled by subject match', {
       orgId: normalizedOrgId,
       eventType: criteria.eventType,
       subjectType: criteria.subject.subjectType,
       cancelledCount: result.modifiedCount,
       matchedRows: matches.length,
+      processingSkippedCount: processingSkippedIds.length,
       matchedOn: Array.from(new Set(matches.map((match) => match.matchedOn))),
     });
 
@@ -760,13 +992,13 @@ async function deleteScheduledIntegration(orgId, id) {
   try {
     const db = await mongodb.getDbSafe();
 
-    // Soft delete by marking as CANCELLED
-    const query = { _id: mongodb.toObjectId(id) };
+    // A claim and cancellation race is resolved by the same atomic status guard.
+    const query = { _id: mongodb.toObjectId(id), status: { $in: ['PENDING', 'OVERDUE'] } };
     if (normalizedOrgId) {
       Object.assign(query, scheduledOrgQuery(normalizedOrgId));
     }
 
-    const result = await db.collection('scheduled_integrations').updateOne(query, {
+    const result = await db.collection('scheduled_integrations').findOneAndUpdate(query, {
       $set: {
         status: 'CANCELLED',
         cancelledAt: new Date(),
@@ -775,8 +1007,17 @@ async function deleteScheduledIntegration(orgId, id) {
       },
     });
 
-    log('info', 'Scheduled integration cancelled', { id, orgId: normalizedOrgId });
-    return result.matchedCount > 0;
+    const cancelled = result?.value || result;
+    if (cancelled?._id) {
+      log('info', 'Scheduled integration cancelled', { id, orgId: normalizedOrgId });
+      return true;
+    }
+    const existing = await db.collection('scheduled_integrations').findOne({
+      _id: mongodb.toObjectId(id),
+      ...(normalizedOrgId ? scheduledOrgQuery(normalizedOrgId) : {}),
+    }, { projection: { status: 1 } });
+    if (existing?.status === 'PROCESSING') return { code: 'ALREADY_PROCESSING' };
+    return false;
   } catch (err) {
     logError(err, { scope: 'deleteScheduledIntegration', id, orgId: normalizedOrgId });
     return false;
@@ -787,8 +1028,8 @@ async function deleteScheduledIntegration(orgId, id) {
  * Get status counts for scheduled integrations (for stats cards).
  * Uses an in-memory cache with 30s TTL (max 500 entries, LRU eviction).
  * @param {string} orgId
- * @param {Object} filters - integrationConfigId, eventType (no status filter)
- * @returns {Promise<{ total: number, pending: number, overdue: number, sent: number, failed: number, cancelled: number }>}
+ * @param {Object} filters - integrationConfigId, eventType, terminalWindowDays (default 2)
+ * @returns {Promise<{ total: number, pending: number, overdue: number, processing: number, sent: number, failed: number, cancelled: number }>}
  */
 const _statsCache = new Map();
 const STATS_CACHE_TTL_MS = 30_000;
@@ -805,7 +1046,7 @@ function _buildStatsCacheKey(orgId, filters) {
 async function getScheduledIntegrationsStats(orgId, filters = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
   if (!normalizedOrgId) {
-    return { total: 0, pending: 0, overdue: 0, sent: 0, failed: 0, cancelled: 0 };
+    return { total: 0, pending: 0, overdue: 0, processing: 0, sent: 0, failed: 0, cancelled: 0 };
   }
 
   // Exclude status from cache key so stats are always the same regardless of status filter
@@ -818,14 +1059,17 @@ async function getScheduledIntegrationsStats(orgId, filters = {}) {
   }
 
   if (!useMongo()) {
-    return { total: 0, pending: 0, overdue: 0, sent: 0, failed: 0, cancelled: 0 };
+    return { total: 0, pending: 0, overdue: 0, processing: 0, sent: 0, failed: 0, cancelled: 0 };
   }
 
   try {
     const db = await mongodb.getDbSafe();
     const query = {
       ...scheduledOrgQuery(normalizedOrgId),
-      scheduledFor: { $gte: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) },
+      $or: [
+        { status: { $in: ['PENDING', 'OVERDUE', 'PROCESSING'] } },
+        { scheduledFor: { $gte: new Date(Date.now() - (Number.isFinite(Number(filters.terminalWindowDays)) ? Math.max(0, Math.min(3650, Number(filters.terminalWindowDays))) : 2) * 24 * 60 * 60 * 1000) } },
+      ],
     };
 
     if (
@@ -851,6 +1095,7 @@ async function getScheduledIntegrationsStats(orgId, filters = {}) {
           total: { $sum: 1 },
           pending: { $sum: { $cond: [{ $eq: ['$status', 'PENDING'] }, 1, 0] } },
           overdue: { $sum: { $cond: [{ $eq: ['$status', 'OVERDUE'] }, 1, 0] } },
+          processing: { $sum: { $cond: [{ $eq: ['$status', 'PROCESSING'] }, 1, 0] } },
           sent: { $sum: { $cond: [{ $eq: ['$status', 'SENT'] }, 1, 0] } },
           failed: { $sum: { $cond: [{ $eq: ['$status', 'FAILED'] }, 1, 0] } },
           cancelled: { $sum: { $cond: [{ $eq: ['$status', 'CANCELLED'] }, 1, 0] } },
@@ -867,6 +1112,7 @@ async function getScheduledIntegrationsStats(orgId, filters = {}) {
       total: result?.total ?? 0,
       pending: result?.pending ?? 0,
       overdue: result?.overdue ?? 0,
+      processing: result?.processing ?? 0,
       sent: result?.sent ?? 0,
       failed: result?.failed ?? 0,
       cancelled: result?.cancelled ?? 0,
@@ -900,12 +1146,19 @@ module.exports = {
   listScheduledIntegrations,
   streamScheduledIntegrationsForExport,
   getPendingScheduledIntegrations,
+  getSentRecurringIntegrations,
+  getRecurringOccurrence,
+  markRecurringOccurrenceEnsured,
   updateScheduledIntegrationStatus,
   resetStuckProcessingIntegrations,
+  refreshScheduledProcessingHeartbeat,
+  getSuccessfulScheduledExecutions,
   findScheduledIntegrationsByMatch,
   cancelScheduledIntegrationsByMatch,
   updateScheduledIntegration,
   deleteScheduledIntegration,
   buildScheduledReminderDedupeQuery,
   getScheduledIntegrationsStats,
+  normalizeRecurringConfig,
+  applyRescheduleTombstone,
 };

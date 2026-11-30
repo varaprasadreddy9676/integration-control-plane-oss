@@ -790,28 +790,18 @@ export default function SystemLogsRoute() {
               }
             />
           </div>
+          {/* One control, one meaning: a labelled switch, with the countdown
+              appearing while it is on. The duplicate On/Off button is gone. */}
           <div className="system-logs-refresh-control" data-narrow={isNarrow}>
-            {autoRefresh ? (
-              <RefreshCountdown intervalMs={5000} lastRefreshAt={lastRefresh.getTime()} />
-            ) : (
-              <Text type="supporting" color="secondary" className="console-text-secondary">
-                Auto-refresh off
-              </Text>
-            )}
+            <Text type="supporting" color="secondary" className="console-text-secondary">
+              Auto-refresh
+            </Text>
             <Switch
               aria-label="Enable automatic system log refresh"
               checked={autoRefresh}
               onChange={() => setAutoRefresh(!autoRefresh)}
             />
-            <Divider type="vertical" className="console-margin-none" />
-            <Button
-              type={autoRefresh ? 'primary' : 'default'}
-              icon={<GatewayIcon name="ReloadOutlined" />}
-              onClick={() => setAutoRefresh(!autoRefresh)}
-              size="small"
-            >
-              {autoRefresh ? 'On' : 'Off'}
-            </Button>
+            {autoRefresh && <RefreshCountdown intervalMs={5000} lastRefreshAt={lastRefresh.getTime()} />}
           </div>
         </div>
       }

@@ -27,8 +27,8 @@ function validateConfig(config = {}) {
   return {
     host,
     port,
-    connectTimeoutMs: Math.max(100, Number(config.connectTimeoutMs || config.timeoutMs || 5000)),
-    ackTimeoutMs: Math.max(100, Number(config.ackTimeoutMs || config.timeoutMs || 15000)),
+    connectTimeoutMs: Math.max(100, Number(config.connectTimeoutMs ?? config.timeoutMs ?? 5000)),
+    ackTimeoutMs: Math.max(100, Number(config.ackTimeoutMs ?? config.timeoutMs ?? 15000)),
     ackRequired: config.ackRequired !== false,
     keepAlive: Boolean(config.keepAlive || config.persistentConnection),
     idleTimeoutMs: Math.max(1000, Number(config.idleTimeoutMs || 60000)),

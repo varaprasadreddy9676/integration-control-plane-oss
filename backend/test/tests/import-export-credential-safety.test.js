@@ -49,6 +49,11 @@ jest.mock('../../src/logger', () => ({ log: jest.fn(), logError: jest.fn() }));
 jest.mock('../../src/middleware/audit', () => ({
   auditData: { imported: jest.fn().mockResolvedValue(undefined), exported: jest.fn().mockResolvedValue(undefined) },
 }));
+jest.mock('../../src/services/audit-logger', () => ({
+  logAudit: jest.fn().mockResolvedValue(undefined),
+  ACTION_TYPES: { DATA_EXPORTED: 'data_exported' },
+  RESOURCE_TYPES: { INTEGRATION: 'integration' },
+}));
 
 const data = require('../../src/data');
 
@@ -74,10 +79,15 @@ describe('exporting an integration masks every credential field, not just a fixe
     expect(exported.authConfig.headers['X-Api-Key']).not.toContain('real-secret-key');
   });
 
-  it('includeSensitive=true still returns the real value (explicit opt-in)', async () => {
+  it('rejects the legacy includeSensitive export option', async () => {
     data.listIntegrations.mockResolvedValue([stored]);
     const res = await request(buildApp()).get('/api/v1/import-export/outbound-integrations.json?includeSensitive=true');
-    expect(res.body.integrations[0].authConfig.headers['X-Api-Key']).toBe('real-secret-key');
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('SENSITIVE_EXPORT_DISABLED');
+    expect(JSON.stringify(res.body)).not.toContain('real-secret-key');
+    expect(require('../../src/services/audit-logger').logAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'data_exported', success: false, metadata: expect.objectContaining({ denied: true }),
+    }));
   });
 });
 
@@ -171,12 +181,12 @@ describe('an integration with actions (email, SMS, HL7, HTTP) survives export an
     expect(action.stages[0].runner.config).toEqual({ codeOmitted: true, codeLength: 'return null;'.length });
   });
 
-  it('with sensitive data, exports the real password and script', async () => {
+  it('rejects sensitive export for actions and stage scripts', async () => {
     data.listIntegrations.mockResolvedValue([withActions]);
     const res = await request(buildApp()).get('/api/v1/import-export/outbound-integrations.json?includeSensitive=true');
-    const [action] = res.body.integrations[0].actions;
-    expect(action.communicationConfig.smtp.password).toBe('real-smtp-password');
-    expect(action.stages[0].runner.config.code).toBe('return null;');
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('SENSITIVE_EXPORT_DISABLED');
+    expect(JSON.stringify(res.body)).not.toContain('real-smtp-password');
   });
 
   it('imports it without a target URL, restoring the stored secret and script into the update', async () => {

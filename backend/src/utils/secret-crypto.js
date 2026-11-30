@@ -12,6 +12,11 @@ const IV_LENGTH = 16;
 const TAG_LENGTH = 16;
 
 const FALLBACK_SEED = 'integration-gateway-fallback';
+let warnedAboutFallback = false;
+
+function isProduction() {
+  return process.env.NODE_ENV === 'production';
+}
 
 /**
  * Which key source is in play, and why. Exposed so startup can warn about the
@@ -50,9 +55,13 @@ function describeKeySource() {
 
 function getKey() {
   const hex = process.env.GATEWAY_SECRET_KEY;
-  if (hex) {
-    const buf = Buffer.from(hex, 'hex');
-    if (buf.length === 32) return buf;
+  if (hex && /^[a-f0-9]{64}$/i.test(hex)) {
+    return Buffer.from(hex, 'hex');
+  }
+  if (isProduction()) throw new Error('GATEWAY_SECRET_KEY must be configured as exactly 64 hexadecimal characters in production');
+  if (!warnedAboutFallback) {
+    warnedAboutFallback = true;
+    console.warn('[secret-crypto] WARNING: development fallback key is active; configure GATEWAY_SECRET_KEY before production.');
   }
   // Derive from MONGODB_URI. Predictable across restarts, but it silently ties
   // every stored secret to the connection string: change the Mongo password,

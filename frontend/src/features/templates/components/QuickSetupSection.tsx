@@ -185,9 +185,10 @@ export const QuickSetupSection = () => {
                     variant="info"
                     showIcon={false}
                   />
+                  {/* The page's primary action is Create Template in the header;
+                      a starting point offers a quiet way in. */}
                   <Button
                     size="small"
-                    type="primary"
                     onClick={() => open(template)}
                     aria-label={`Set up ${serviceName(template)}`}
                   >

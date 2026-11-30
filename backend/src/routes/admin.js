@@ -4,7 +4,7 @@ const data = require('../data');
 const { log } = require('../logger');
 const auth = require('../middleware/auth');
 const asyncHandler = require('../utils/async-handler');
-const { ValidationError, NotFoundError, ConflictError } = require('../utils/errors');
+const { ValidationError, NotFoundError, ConflictError, ForbiddenError } = require('../utils/errors');
 const config = require('../config');
 const mongodb = require('../mongodb');
 const { getRateLimitStatus, resetRateLimit } = require('../middleware/rate-limiter');
@@ -732,7 +732,7 @@ router.put(
     }
 
     const beforeOrg = await data.getOrganization(orgId);
-    const { name, code, email, phone, address, tags, region, timezone } = req.body || {};
+    const { name, code, email, phone, address, tags, region, timezone, internalNetworkAllowlist } = req.body || {};
     const updates = {};
     if (name !== undefined) {
       const normalizedName = name ? String(name).trim() : '';
@@ -761,6 +761,14 @@ router.put(
     }
     if (region !== undefined) updates.region = region ? String(region).trim() : null;
     if (timezone !== undefined) updates.timezone = timezone ? String(timezone).trim() : null;
+    if (internalNetworkAllowlist !== undefined) {
+      if (req.user?.role !== 'SUPER_ADMIN') throw new ForbiddenError('Only SUPER_ADMIN may change the internal network allowlist');
+      try {
+        updates.internalNetworkAllowlist = require('../services/destination-http-client').normalizeAllowlist(internalNetworkAllowlist);
+      } catch (error) {
+        throw new ValidationError(error.message);
+      }
+    }
 
     const updated = await data.updateOrganization(orgId, updates);
     if (!updated) {

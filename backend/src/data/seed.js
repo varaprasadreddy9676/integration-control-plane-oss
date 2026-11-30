@@ -1,13 +1,13 @@
 const tenants = [
   {
     orgId: 100,
-    tenantName: 'Tailspin Fertility Group',
+    tenantName: 'Nova IVF Group',
     tenantCode: 'ENT-100',
     region: 'US-East',
     timezone: 'America/New_York',
     childEntities: [
-      { rid: 201, name: 'Tailspin Downtown', code: 'CLINIC-201' },
-      { rid: 202, name: 'Tailspin Midtown', code: 'CLINIC-202' },
+      { rid: 201, name: 'Nova Downtown', code: 'CLINIC-201' },
+      { rid: 202, name: 'Nova Midtown', code: 'CLINIC-202' },
     ],
   },
   {
@@ -26,7 +26,7 @@ const integrations = [
     name: 'Bill Created → ERP',
     eventType: 'BILL_CREATED',
     orgUnitRid: 100,
-    entityName: 'Tailspin Fertility Group',
+    entityName: 'Nova IVF Group',
     scope: 'INCLUDE_CHILDREN',
     targetUrl: 'https://hooks.novaerp.io/billing',
     httpMethod: 'POST',
@@ -43,7 +43,7 @@ const integrations = [
     name: 'Patient Registration CRM',
     eventType: 'PATIENT_REGISTERED',
     orgUnitRid: 201,
-    entityName: 'Tailspin Downtown',
+    entityName: 'Nova Downtown',
     scope: 'ENTITY_ONLY',
     targetUrl: 'https://crm.novadigital.health/integrations/new-patient',
     httpMethod: 'POST',
@@ -60,7 +60,7 @@ const integrations = [
     name: 'Inventory Low Alert',
     eventType: 'INVENTORY_THRESHOLD',
     orgUnitRid: 100,
-    entityName: 'Tailspin Fertility Group',
+    entityName: 'Nova IVF Group',
     scope: 'INCLUDE_CHILDREN',
     targetUrl: 'https://ops.novahq.io/hooks/inventory',
     httpMethod: 'POST',
@@ -77,9 +77,9 @@ const integrations = [
     name: 'Appointments to Parent',
     eventType: 'APPOINTMENT_CREATED',
     orgUnitRid: 100,
-    entityName: 'Tailspin Fertility Group',
+    entityName: 'Nova IVF Group',
     scope: 'INCLUDE_CHILDREN',
-    targetUrl: 'https://parent.tailspin.com/hooks/appt',
+    targetUrl: 'https://parent.nova.com/hooks/appt',
     httpMethod: 'POST',
     authType: 'BASIC',
     isActive: true,
@@ -114,25 +114,7 @@ const deliveryLogs = Array.from({ length: 12 }).map((_, index) => {
   };
 });
 
-const apiKeys = [
-  {
-    id: 'ak_1',
-    orgUnitRid: 100,
-    description: 'Integration Service',
-    key: 'mdcs_dev_key_1f4a',
-    isActive: true,
-    createdAt: '2023-12-12T10:00:00Z',
-    lastUsedAt: '2024-02-21T11:22:00Z',
-  },
-  {
-    id: 'ak_2',
-    orgUnitRid: 200,
-    description: 'Ops Dashboard',
-    key: 'mdcs_dev_key_0bb2',
-    isActive: false,
-    createdAt: '2023-11-01T09:15:00Z',
-  },
-];
+const apiKeys = [];
 
 const eventTypes = [
   'APPOINTMENT_CREATED',

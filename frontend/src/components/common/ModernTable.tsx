@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from 'react';
-import type { ReactNode } from 'react';
+import { useState, useCallback, useEffect, cloneElement, isValidElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Skeleton, Table } from '@/components/common/LegacyAntdControls';
 import { StatePanel } from './StatePanel';
 import type { TableProps, ColumnType } from '@/components/common/LegacyAntdControls';
@@ -116,6 +116,22 @@ export function ModernTable<T extends object>({
       : Boolean(tableProps.loading && (tableProps.loading as any).spinning);
 
   const paginationConfig = typeof tableProps.pagination === 'object' ? tableProps.pagination : undefined;
+  const accessiblePagination = paginationConfig
+    ? {
+        ...paginationConfig,
+        itemRender: (page: number, type: string, originalElement: ReactNode) => {
+          const rendered = paginationConfig.itemRender
+            ? paginationConfig.itemRender(page, type as any, originalElement as ReactElement)
+            : originalElement;
+          if (!['prev', 'next'].includes(type) || !isValidElement(rendered)) return rendered;
+          const actionName = type === 'prev' ? 'Previous page' : 'Next page';
+          return cloneElement(rendered as ReactElement<Record<string, unknown>>, {
+            'aria-label': actionName,
+            title: actionName,
+          });
+        },
+      }
+    : tableProps.pagination;
   const skeletonRowCount = typeof paginationConfig?.pageSize === 'number' ? paginationConfig.pageSize : 10;
   const skeletonRows = Array.from({ length: skeletonRowCount }, (_, index) => ({
     __skeleton: true,
@@ -474,7 +490,14 @@ export function ModernTable<T extends object>({
 
           .modern-table-wrapper.mobile-card-mode .ant-table-selection-column,
           .modern-table-wrapper.mobile-card-mode .ant-table-row-expand-icon-cell {
-            padding-left: 12px;
+            padding: 6px 12px;
+          }
+
+          /* Bulk selection is a desktop workflow; on a phone it would be an
+             unexplained checkbox band above every card. This selector matches
+             the td rule above in specificity and comes after it, so it wins. */
+          .modern-table-wrapper.mobile-card-mode .ant-table-tbody > tr > td.ant-table-selection-column {
+            display: none;
           }
 
           .modern-table-wrapper.mobile-card-mode .ant-table-expanded-row > td {
@@ -489,6 +512,7 @@ export function ModernTable<T extends object>({
       <div className={`modern-table-wrapper${isMobile ? ' mobile-card-mode' : ''}`}>
         <Table<T>
           {...tableProps}
+          pagination={accessiblePagination}
           loading={isLoading ? false : tableProps.loading}
           columns={mergedColumns as ColumnType<T>[]}
           dataSource={isLoading ? (skeletonRows as T[]) : tableProps.dataSource}

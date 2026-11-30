@@ -1,0 +1,26 @@
+{
+  "id": "oauth2-expiry-mid-run",
+  "family": "02-auth-to-target",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "oauth2-expiry-mid-run"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "oauth2-expiry-mid-run"
+    }
+  }
+}

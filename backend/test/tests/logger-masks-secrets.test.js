@@ -24,4 +24,13 @@ describe('logger', () => {
       expect(text).toContain('api.example.com/hook');
     });
   });
+
+  it('redacts single-use stream tickets from access request URLs', () => {
+    jest.isolateModules(() => {
+      const { safeRequestUrl } = require('../../src/logger');
+      const rendered = safeRequestUrl({ originalUrl: '/api/v1/realtime/stream?ticket=stream-secret&lastEventId=18' });
+      expect(rendered).toBe('/api/v1/realtime/stream?ticket=%5Bredacted%5D&lastEventId=18');
+      expect(rendered).not.toContain('stream-secret');
+    });
+  });
 });

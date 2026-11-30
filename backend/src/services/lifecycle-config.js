@@ -123,6 +123,13 @@ function normalizeLifecycleRules(lifecycleRules) {
       eventTypes: normalizeStringList(rule?.eventTypes),
       action: typeof rule?.action === 'string' ? rule.action.trim() : '',
       matchKeys: normalizeStringList(rule?.matchKeys),
+      ...(rule?.cancelTombstoneTtlMs !== undefined && rule?.cancelTombstoneTtlMs !== null && Number.isFinite(Number(rule.cancelTombstoneTtlMs))
+        ? { cancelTombstoneTtlMs: Math.max(60 * 1000, Math.min(7 * 24 * 60 * 60 * 1000, Number(rule.cancelTombstoneTtlMs))) }
+        : {}),
+      ...(rule?.rescheduleTombstoneTtlMs !== undefined && rule?.rescheduleTombstoneTtlMs !== null && Number.isFinite(Number(rule.rescheduleTombstoneTtlMs))
+        ? { rescheduleTombstoneTtlMs: Math.max(60 * 1000, Math.min(7 * 24 * 60 * 60 * 1000, Number(rule.rescheduleTombstoneTtlMs))) }
+        : {}),
+      ...(typeof rule?.rescheduleTimePath === 'string' && rule.rescheduleTimePath.trim() ? { rescheduleTimePath: rule.rescheduleTimePath.trim() } : {}),
       ruleMode: normalizeRuleMode(rule?.ruleMode),
       script: normalizeRuleScript(rule?.script),
     }))
@@ -247,6 +254,7 @@ function buildLifecycleProfile(integration, eventType) {
     subjectExtraction: normalizedSubjectExtraction,
     lifecycleRule,
     matchKeys: lifecycleRule.matchKeys,
+    schedulingConfig: integration.schedulingConfig || null,
   };
 }
 

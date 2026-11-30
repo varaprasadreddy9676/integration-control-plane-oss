@@ -1,0 +1,41 @@
+{
+  "id": "dates-six-formats",
+  "family": "01-transformations",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "dates": [
+          "2026-11-28",
+          "28/11/2026",
+          "11/28/2026",
+          "2026-11-28T23:59:59Z",
+          "2026-11-29T05:29:59+05:30",
+          "2026-03-08T01:59:59-08:00"
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "targetReceived": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "dates": [
+        "2026-11-28",
+        "28/11/2026",
+        "11/28/2026",
+        "2026-11-28T23:59:59Z",
+        "2026-11-29T05:29:59+05:30",
+        "2026-03-08T01:59:59-08:00"
+      ]
+    }
+  }
+}

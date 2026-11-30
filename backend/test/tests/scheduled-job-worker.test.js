@@ -32,6 +32,11 @@ jest.mock('../../src/services/transformer', () => ({
 }));
 
 jest.mock('axios', () => (...args) => mockAxios(...args));
+jest.mock('../../src/services/destination-http-client', () => ({
+  requestAxiosForOrg: (options) => mockAxios(options),
+  requestFetchForOrg: (...args) => mockAxios(...args),
+  requestForOrg: (...args) => mockAxios(...args),
+}));
 
 jest.mock('../../src/utils/execution-logger', () => ({
   createExecutionLogger: jest.fn(() => mockExecutionLogger)
@@ -281,7 +286,7 @@ describe('ScheduledJobWorker execution', () => {
 // fell through the whole if/else chain with zero logging, leaving the job silently
 // unscheduled forever with no error anywhere to explain why. Combined with a separate
 // bug in the PUT route (see routes-scheduled-jobs.test.js), this is exactly how the
-// real "Tailspin Daily Sync Report" job went dark in production. These tests cover every
+// real "Nova Daily Sync Report" job went dark in production. These tests cover every
 // branch of scheduleJob() so a future regression here can't hide silently again.
 describe('ScheduledJobWorker.scheduleJob', () => {
   let worker;
@@ -289,7 +294,7 @@ describe('ScheduledJobWorker.scheduleJob', () => {
 
   const cronJob = {
     _id: { toString: () => 'job-cron-1' },
-    name: 'Tailspin Daily Sync Report',
+    name: 'Nova Daily Sync Report',
     schedule: { type: 'CRON', expression: '0 6 * * *', timezone: 'Asia/Kolkata' }
   };
 
@@ -419,7 +424,7 @@ describe('ScheduledJobWorker.scheduleJob', () => {
   });
 });
 
-// Regression: a real FAILED "Tailspin Daily Sync Report" Script Job execution rendered a
+// Regression: a real FAILED "Nova Daily Sync Report" Script Job execution rendered a
 // completely empty details panel in the UI (no console output, no error text). The bug
 // spanned two layers: (1) ExecutionLogger.fail() dropped `metadata` entirely (fixed —
 // see execution-logger.test.js), and (2) this needed a test proving executeScriptJob
@@ -433,7 +438,7 @@ describe('ScheduledJobWorker.executeScriptJob', () => {
   const baseScriptJob = {
     _id: { toString: () => 'script-job-1' },
     orgId: 33,
-    name: 'Tailspin Daily Sync Report',
+    name: 'Nova Daily Sync Report',
     direction: 'SCRIPT_JOB',
     runtime: 'NODE_PROCESS',
     schedule: { type: 'CRON', expression: '0 6 * * *' },
@@ -570,7 +575,7 @@ describe('ScheduledJobWorker.executeScriptJob', () => {
     expect(mockRunNodeScriptJob).not.toHaveBeenCalled();
   });
 
-  // Regression: the real "Tailspin Daily Sync Report" job silently missed its 6am run in
+  // Regression: the real "Nova Daily Sync Report" job silently missed its 6am run in
   // production (script hung, killed by the 60s job timeout) with no automatic retry —
   // the DLQ entry it created can never succeed for SCRIPT_JOB direction (unsupported),
   // so the failure would have sat unresolved until DLQ auto-abandons after 7 days.

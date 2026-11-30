@@ -115,6 +115,13 @@ describe('event-handler skip reason summary', () => {
     });
   });
 
+  it('surfaces payload-hash duplicates as DUPLICATE_SKIPPED in the event audit', async () => {
+    data.isEventAlreadyProcessed.mockResolvedValue(true);
+    await handler({ id: 'source-dup', eventId: 'push-duplicate', event_type: 'ORDER_PLACED', payload: { id: 1 } }, { ack, nack });
+    expect(data.updateEventAudit).toHaveBeenCalledWith('push-duplicate', expect.objectContaining({ status: 'DUPLICATE_SKIPPED', skipCategory: 'DUPLICATE' }));
+    expect(data.markEventComplete).toHaveBeenCalledWith('source-dup', 'DUPLICATE_SKIPPED', expect.stringMatching(/Duplicate detected/));
+  });
+
   it('writes the concrete business-rule reason into event audit when all integrations skip', async () => {
     await handler(
       {

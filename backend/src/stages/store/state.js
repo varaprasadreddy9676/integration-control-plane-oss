@@ -46,28 +46,34 @@ async function advanceState(run, { countRun = false } = {}) {
   const at = new Date(run.at);
   const key = { orgId: run.orgId, deliveryId: String(run.deliveryId), stageId: run.stage.id };
   let advanced = false;
-  try {
-    const result = await col.updateOne(
-      { ...key, $or: olderThan('', run.seq, at) },
-      {
-        $set: {
-          ...summaryOf(run, at),
-          integrationId: run.integrationId === undefined ? null : String(run.integrationId),
-          hook: run.stage.hook,
-          stageName: run.stage.name,
-          definitionHash: run.stage.definitionHash,
-          lastRunId: run.runId,
-          error: run.error || null,
-          ...(run.acceptedAt ? { acceptedAt: new Date(run.acceptedAt) } : {}),
-          updatedAt: new Date(),
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const result = await col.updateOne(
+        { ...key, $or: olderThan('', run.seq, at) },
+        {
+          $set: {
+            ...summaryOf(run, at),
+            integrationId: run.integrationId === undefined ? null : String(run.integrationId),
+            hook: run.stage.hook,
+            stageName: run.stage.name,
+            definitionHash: run.stage.definitionHash,
+            lastRunId: run.runId,
+            error: run.error || null,
+            ...(run.acceptedAt ? { acceptedAt: new Date(run.acceptedAt) } : {}),
+            updatedAt: new Date(),
+          },
+          $setOnInsert: { createdAt: new Date(), runs: 0 },
         },
-        $setOnInsert: { createdAt: new Date(), runs: 0 },
-      },
-      { upsert: true }
-    );
-    advanced = result.modifiedCount === 1 || result.upsertedCount === 1;
-  } catch (error) {
-    if (error.code !== 11000) throw error; // the stored state is newer
+        { upsert: attempt === 0 }
+      );
+      advanced = result.modifiedCount === 1 || result.upsertedCount === 1;
+      break;
+    } catch (error) {
+      // Concurrent first projections can both observe no state and race to
+      // upsert the unique key. Re-evaluate against the winner so a newer run
+      // still replaces an older one; the conditional filter keeps this safe.
+      if (error.code !== 11000 || attempt === 1) throw error;
+    }
   }
   if (countRun) await col.updateOne(key, { $inc: { runs: 1 } });
   return { advanced };
@@ -85,9 +91,9 @@ async function advanceSummary(run) {
     .updateOne(
       { _id: id, orgId: run.orgId, $or: olderThan(`${field}.`, run.seq, at) },
       {
-        $set: Object.fromEntries(
+        $set: { updatedAt: new Date(), ...Object.fromEntries(
           Object.entries({ ...summaryOf(run, at), name: run.stage.name, hook: run.stage.hook || null }).map(([key, value]) => [`${field}.${key}`, value])
-        ),
+        ) },
       }
     );
   return { advanced: result.modifiedCount === 1 };

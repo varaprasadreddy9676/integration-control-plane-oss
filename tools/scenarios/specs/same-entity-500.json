@@ -1,0 +1,30 @@
+{
+  "id": "same-entity-500",
+  "family": "11-concurrency-ordering",
+  "timeoutMs": 120000,
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "entityId": "entity-1",
+        "sequence": "same-entity-500"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "eventCount": 500,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "entityId": "entity-1",
+      "sequence": "same-entity-500"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "bearer",
+  "family": "02-auth-to-target",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo",
+      "requireHeader": {
+        "name": "Authorization",
+        "value": "Bearer scenario-value"
+      }
+    },
+    "integration": {
+      "outgoingAuthType": "BEARER",
+      "outgoingAuthConfig": {
+        "token": "scenario-value"
+      }
+    }
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "authProbe": "bearer"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "secretMustNotAppear": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "authProbe": "bearer"
+    }
+  }
+}

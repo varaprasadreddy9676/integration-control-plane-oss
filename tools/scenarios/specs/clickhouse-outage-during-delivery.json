@@ -1,0 +1,27 @@
+{
+  "id": "clickhouse-outage-during-delivery",
+  "family": "12-chaos-opt-in",
+  "config": {
+    "kind": "outbound",
+    "target": {
+      "behavior": "echo"
+    },
+    "integration": {}
+  },
+  "steps": [
+    {
+      "action": "fire",
+      "payload": {
+        "probe": "clickhouse-outage-during-delivery"
+      }
+    }
+  ],
+  "expect": {
+    "deliveryStatus": "SUCCESS",
+    "chaosRequired": true,
+    "summary": "Exercise the real local gateway API and retain evidence.",
+    "targetPayload": {
+      "probe": "clickhouse-outage-during-delivery"
+    }
+  }
+}

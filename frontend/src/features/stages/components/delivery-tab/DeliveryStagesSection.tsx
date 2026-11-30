@@ -8,6 +8,7 @@ import { stageFromTemplate } from '../../../../services/stages-api';
 import { HOOK_GROUPS } from '../../stageLabels';
 import { KeyValueEditor } from './SchemaForm';
 import { StageEditorDrawer } from './StageEditorDrawer';
+import { StageQuickRun } from './StageQuickRun';
 import {
   canMoveStage,
   draftFromRunner,
@@ -111,6 +112,7 @@ interface DeliveryStagesSectionProps {
   context: () => Record<string, unknown>;
   value?: StageConfig[];
   onChange?: (value: StageConfig[]) => void;
+  samplePayload?: unknown;
 }
 
 /**
@@ -124,6 +126,7 @@ export const DeliveryStagesSection = ({
   context,
   value,
   onChange,
+  samplePayload,
 }: DeliveryStagesSectionProps) => {
   const stages = value || [];
   const [editing, setEditing] = useState<{ stage: StageConfig; index: number; tab: 'settings' | 'test' } | null>(null);
@@ -207,6 +210,7 @@ export const DeliveryStagesSection = ({
               aria-label={`Test ${stage.name}`}
               onClick={() => setEditing({ stage, index, tab: 'test' })}
             />
+            <StageQuickRun integrationId={integrationId} stage={stage} />
             <Button
               type="text"
               icon={<GatewayIcon name="EditOutlined" />}
@@ -314,6 +318,7 @@ export const DeliveryStagesSection = ({
           runners={runners.data}
           integrationId={integrationId}
           integration={context()}
+          samplePayload={samplePayload}
           protocol={target.protocol}
           actionIndex={target.actionIndex}
           onClose={() => setEditing(null)}

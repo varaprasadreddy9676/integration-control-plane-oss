@@ -5,6 +5,13 @@ const { log } = require('../logger');
 const { maskLogResponses } = require('../middleware/mask-log-responses');
 
 const router = express.Router();
+require('./route-authorization').authorizeRouter(router, {
+  GET: 'dlq:view', POST: 'dlq:retry', PUT: 'dlq:retry', PATCH: 'dlq:retry', DELETE: 'dlq:delete',
+}, { permissionForPath(method, path, fallback) {
+  if (method === 'POST' && path.indexOf('bulk') !== -1) return 'dlq:bulk_retry';
+  if (method === 'POST' && path.indexOf('abandon') !== -1) return 'dlq:delete';
+  return fallback;
+} });
 router.use(maskLogResponses);
 
 /**

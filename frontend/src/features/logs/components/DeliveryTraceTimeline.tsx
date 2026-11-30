@@ -139,21 +139,38 @@ export const DeliveryTraceTimeline = ({ traceId, stageRuns = [] }: { traceId: st
             };
           }
           const step = maybeStep!;
+          const normalizedStatus = step.status?.toUpperCase();
+          const successfulOutcome = ['ok', 'success', 'completed'].includes(String(step.metadata?.outcome || '').toLowerCase());
+          const isSkipped = normalizedStatus === 'SKIPPED' && !successfulOutcome;
           const isFailure =
-            step.status?.toUpperCase() === 'FAILED' ||
+            normalizedStatus === 'FAILED' ||
+            normalizedStatus === 'ABANDONED' ||
+            normalizedStatus === 'TIMEOUT' ||
             Boolean(step.error) ||
             (failedStep && step.name === failedStep);
-          const normalizedStatus = step.status?.toUpperCase();
+          const isCompleted =
+            !isFailure &&
+            (normalizedStatus === 'SUCCESS' || normalizedStatus === 'OK' || normalizedStatus === 'DONE' || normalizedStatus === 'COMPLETED' || successfulOutcome);
           const label = isFailure
             ? 'Failed'
-            : normalizedStatus === 'SKIPPED'
+            : isSkipped
               ? 'Skipped'
-              : normalizedStatus === 'SUCCESS'
+              : isCompleted
                 ? 'Completed'
                 : stageStatusLabel(step.status);
-          const color = isFailure ? 'red' : stageStatusColor(step.status, normalizedStatus === 'SUCCESS');
+          const color = isFailure ? 'red' : isCompleted ? 'green' : stageStatusColor(step.status, isCompleted);
 
           return {
+            dot: isFailure ? (
+              <GatewayIcon name="CloseCircleOutlined" />
+            ) : isSkipped ? (
+              <GatewayIcon name="MinusCircleOutlined" />
+            ) : isCompleted ? (
+              <GatewayIcon name="CheckCircleOutlined" />
+            ) : (
+              <GatewayIcon name="ClockCircleOutlined" />
+            ),
+            color: isFailure ? 'red' : isCompleted ? 'green' : isSkipped ? 'gray' : 'blue',
             children: (
               <div>
                 <div style={{ display: 'flex', gap: spacing[2], alignItems: 'baseline', flexWrap: 'wrap' }}>
@@ -172,7 +189,7 @@ export const DeliveryTraceTimeline = ({ traceId, stageRuns = [] }: { traceId: st
                     <StatusBadge
                       status={normalizedStatus}
                       label={label}
-                      variant={statusVariant(normalizedStatus === 'SKIPPED' ? 'default' : color)}
+                      variant={statusVariant(isSkipped ? 'default' : color)}
                       size="small"
                     />
                   )}

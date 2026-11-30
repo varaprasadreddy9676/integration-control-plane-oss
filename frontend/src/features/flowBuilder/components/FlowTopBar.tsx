@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { Space, Dropdown, Input, Switch, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import type { MenuProps } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
@@ -115,9 +116,9 @@ export const FlowTopBar: React.FC<FlowTopBarProps> = ({
           />
         ) : (
           <div onClick={() => setIsEditingName(true)} className="flow-builder-name flow-builder-name--editable">
-            <Text weight="semibold" className="console-type-section">
+            <Heading level={1} weight="semibold" className="console-type-section console-margin-none">
               {flowState.name || 'Untitled Integration'}
-            </Text>
+            </Heading>
             {isDirty && (
               <Text color="secondary" className="console-margin-left-2 console-type-caption">
                 (Unsaved)
@@ -238,7 +239,7 @@ export const FlowTopBar: React.FC<FlowTopBarProps> = ({
 
         {/* Settings dropdown */}
         <Dropdown menu={{ items: settingsMenuItems }} placement="bottomRight">
-          <Button icon={<GatewayIcon name="SettingOutlined" />} />
+          <Button icon={<GatewayIcon name="SettingOutlined" />} aria-label="Flow settings" title="Flow settings" />
         </Dropdown>
       </Space>
     </div>

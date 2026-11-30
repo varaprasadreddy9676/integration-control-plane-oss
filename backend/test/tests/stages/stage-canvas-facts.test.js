@@ -7,10 +7,20 @@
 
 const { buildFlowStats } = require('../../../src/stages/flow-stats');
 const { saveImpact } = require('../../../src/stages/save-impact');
+const runners = require('../../../src/stages/runners');
+const { buildGuide } = require('../../../src/stages/authoring-guide');
 
 const stage = (id, hook, extra = {}) => ({ id, name: id, hook, runner: { type: 'script', config: { code: 'return null;' } }, ...extra });
 
 describe('branch counts', () => {
+  it('exposes new runner forms and presentation through the server contract', () => {
+    const guide = buildGuide();
+    for (const type of ['send', 'wait', 'condition', 'throttle', 'dedupe', 'wait_for_event']) {
+      const runner = guide.runners.find((item) => item.type === type);
+      expect(runner).toMatchObject({ configSchema: { fields: expect.any(Array) }, presentation: { icon: expect.any(String) } });
+      expect(runners.get(type)).toBeTruthy();
+    }
+  });
   const integration = {
     actions: [
       { name: 'Message', kind: 'HTTP', targetUrl: 'https://x.test', stages: [stage('consent', 'before_send'), stage('status', 'after_delivery')] },

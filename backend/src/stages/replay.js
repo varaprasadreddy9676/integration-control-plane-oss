@@ -19,6 +19,7 @@ const { executeStage } = require('./executor');
 const { normalizeStage } = require('./config');
 const { findStage } = require('./targets');
 const { fromLog } = require('./delivery-shape');
+const { hasUnsafeReplayValue } = require('../utils/replay-payload-safety');
 
 class ReplayError extends Error {
   constructor(status, message, { code = 'REPLAY_REFUSED', details } = {}) {
@@ -26,6 +27,36 @@ class ReplayError extends Error {
     this.status = status;
     this.code = code;
     this.details = details;
+  }
+}
+
+const REDACTED_REPLAY_MESSAGE =
+  'This delivery was stored with redacted fields, so it cannot be replayed from its log: the partner would receive the redacted values. Restore the original event from its source or send the source event again.';
+const TRUNCATED_REPLAY_MESSAGE =
+  'This delivery was stored with a truncated request body, so it cannot be replayed from its log. Restore the original event payload from the event store or send the source event again.';
+
+function isTruncated(value) {
+  if (!value || typeof value !== 'object') return false;
+  if (value.truncated === true && Number.isFinite(value.originalBytes) && typeof value.sha256 === 'string') return true;
+  return Array.isArray(value)
+    ? value.some(isTruncated)
+    : Object.keys(value).some((key) => isTruncated(value[key]));
+}
+
+function hasTruncatedRequest(logDoc) {
+  return isTruncated(logDoc && logDoc.originalPayload) || isTruncated(logDoc && logDoc.requestPayload) || isTruncated(logDoc && logDoc.request && logDoc.request.body);
+}
+
+/** A redacted log can be read and traced, but never resent. */
+function assertReplayable(logDoc, { originalPayloadAvailable = false } = {}) {
+  if (logDoc && logDoc.redaction && logDoc.redaction.applied) {
+    throw new ReplayError(409, REDACTED_REPLAY_MESSAGE, { code: 'REPLAY_REDACTED' });
+  }
+  if (hasTruncatedRequest(logDoc) && !originalPayloadAvailable) {
+    throw new ReplayError(409, TRUNCATED_REPLAY_MESSAGE, { code: 'REPLAY_TRUNCATED' });
+  }
+  if (!originalPayloadAvailable && hasUnsafeReplayValue(logDoc && (logDoc.originalPayload || logDoc.requestPayload || logDoc.request?.body))) {
+    throw new ReplayError(409, REDACTED_REPLAY_MESSAGE, { code: 'REPLAY_REDACTED' });
   }
 }
 
@@ -77,8 +108,28 @@ async function replayRun(orgId, runId, { useCurrentRevision = false, user = null
 
   const db = await mongodb.getDbSafe();
   const logId = mongodb.toObjectId(original.deliveryId);
-  const logDoc = logId ? await db.collection('execution_logs').findOne({ _id: logId, orgId }) : null;
+  let logDoc = logId ? await db.collection('execution_logs').findOne({ _id: logId, orgId }) : null;
   if (!logDoc) throw new ReplayError(409, 'The delivery log is gone, so there is nothing to replay against');
+  let originalPayloadAvailable = false;
+  if (hasTruncatedRequest(logDoc)) {
+    let originalPayload = deps.loadOriginalPayload ? await deps.loadOriginalPayload({ orgId, eventId: logDoc.eventId, logDoc }) : null;
+    if (!originalPayload && logDoc.eventId) {
+      const event = await db.collection('event_audit').findOne(
+        { orgId, eventId: logDoc.eventId },
+        { projection: { payload: 1 } }
+      );
+      originalPayload = event && event.payload;
+    }
+    if (!originalPayload || isTruncated(originalPayload)) assertReplayable(logDoc);
+    originalPayloadAvailable = true;
+    logDoc = {
+      ...logDoc,
+      originalPayload,
+      ...(isTruncated(logDoc.requestPayload) ? { requestPayload: originalPayload } : {}),
+      ...(logDoc.request && isTruncated(logDoc.request.body) ? { request: { ...logDoc.request, body: originalPayload } } : {}),
+    };
+  }
+  assertReplayable(logDoc, { originalPayloadAvailable });
 
   const result = await executeStage({
     stage,
@@ -110,4 +161,4 @@ async function replayRun(orgId, runId, { useCurrentRevision = false, user = null
   return result.record;
 }
 
-module.exports = { replayRun, scopeFromLog, ReplayError };
+module.exports = { replayRun, scopeFromLog, ReplayError, assertReplayable, REDACTED_REPLAY_MESSAGE };

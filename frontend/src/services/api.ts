@@ -24,6 +24,16 @@ const _resolveApiBaseUrl = (): string => {
   return resolveApiBase(import.meta.env.VITE_API_BASE_URL as string);
 };
 const API_BASE_URL = _resolveApiBaseUrl();
+const SERVICE_BASE_URL = API_BASE_URL.replace(/\/api\/v\d+\/?$/, '');
+
+export const createRealtimeTicket = async (): Promise<{ ticket: string; expiresInMs: number }> =>
+  request<{ ticket: string; expiresInMs: number }>('/realtime/ticket', { method: 'POST' });
+
+export const getRealtimeStreamUrl = (ticket: string, lastEventId?: string): string => {
+  const params = new URLSearchParams({ ticket });
+  if (lastEventId) params.set('lastEventId', lastEventId);
+  return `${API_BASE_URL}/realtime/stream?${params.toString()}`;
+};
 
 // The console authenticates with the signed-in session only. It never sends a
 // gateway API key: anything compiled into the bundle is public.
@@ -93,6 +103,24 @@ export const setCurrentOrgId = (orgId: number | null) => {
  * Get the current orgId
  */
 export const getCurrentOrgId = (): number | null => currentOrgId;
+
+export interface DeliveryHealthSummary {
+  scope: 'delivery';
+  informational: true;
+  orgId: number;
+  status: string;
+  metrics?: { delivery?: { total24h?: number; successRate24h?: number; failedCount24h?: number } };
+  alerts?: Array<{ severity: string; message: string }>;
+}
+
+export const getDeliveryHealthSummary = async (orgId: number): Promise<DeliveryHealthSummary> => {
+  const url = new URL(`${SERVICE_BASE_URL}/health/delivery`);
+  url.searchParams.set('orgId', String(orgId));
+  const response = await fetchWithTimeout(url.toString(), { headers: buildAuthHeaders() });
+  const payload = await safeParseResponse(response);
+  if (!response.ok) throw new APIError(payload?.error || 'Could not load delivery health', response.status, payload?.code, payload?.details);
+  return payload as DeliveryHealthSummary;
+};
 
 const withExplicitOrgId = (path: string, orgId?: string | number | null): string => {
   if (orgId === undefined || orgId === null || String(orgId).trim() === '') return path;
@@ -620,6 +648,45 @@ export const updateIntegration = async (id: string, payload: IntegrationConfig):
     body: JSON.stringify(serializeIntegrationInput(payload)),
   });
 
+export interface ActionsToStepsPreview {
+  integrationId: string;
+  integrationName: string;
+  optIn: boolean;
+  defaultRemainsActions: true;
+  actionCount: number;
+  stepCount: number;
+  diff: { before: Array<Record<string, unknown>>; after: Array<Record<string, unknown>> };
+}
+
+export const getActionsToStepsPreview = (id: string): Promise<ActionsToStepsPreview> =>
+  request(`/outbound-integrations/${encodeURIComponent(id)}/actions-to-steps/preview`);
+
+export const setActionsToStepsOptIn = (id: string, enabled: boolean): Promise<{ integrationId: string; useStepsForActions: boolean }> =>
+  request(`/outbound-integrations/${encodeURIComponent(id)}/actions-to-steps/opt-in`, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  });
+
+export interface RecoveryJob {
+  _id: string;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'CANCELLED';
+  total: number;
+  done: number;
+  failed: number;
+  skipped: number;
+  createdAt: string;
+}
+
+export const previewBulkRecovery = (payload: { orgId: number; logIds: string[]; status: 'FAILED' | 'MISSING'; reason: string }) =>
+  request<{ data: { candidates: number } }>('/ops/recover', { method: 'POST', body: JSON.stringify({ ...payload, dryRun: true }) });
+
+export const startBulkRecovery = (payload: { orgId: number; logIds: string[]; status: 'FAILED' | 'MISSING'; reason: string; ratePerSecond?: number }) =>
+  request<{ data: RecoveryJob & { jobId: string } }>('/ops/recover', { method: 'POST', body: JSON.stringify({ ...payload, dryRun: false }) });
+
+export const getBulkRecoveryJob = (jobId: string) => request<{ data: RecoveryJob }>(`/ops/recover/${encodeURIComponent(jobId)}`);
+
+export const cancelBulkRecoveryJob = (jobId: string) => request<{ data: RecoveryJob }>(`/ops/recover/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', body: JSON.stringify({}) });
+
 export const deleteIntegration = async (id: string): Promise<void> =>
   request(`/outbound-integrations/${id}`, { method: 'DELETE', removes: id });
 
@@ -831,6 +898,33 @@ export const getIntegrationRevisionDiff = async (
   request(
     `/integration-history/${encodeURIComponent(integrationId)}/revisions/${revision}/diff?against=${encodeURIComponent(String(against))}`
   );
+
+export interface ShadowDifference {
+  kind: 'status' | 'added' | 'removed' | 'runs' | 'outcome';
+  stepId?: string;
+  name?: string;
+  current: string | number | null;
+  candidate: string | number | null;
+}
+
+export interface ShadowCompare {
+  comparableHooks: string[];
+  current: { outcome: string; status: string | null; durationMs: number; steps: Array<Record<string, unknown>> };
+  candidate: { outcome: string; status: string | null; durationMs: number; steps: Array<Record<string, unknown>> };
+  differences: ShadowDifference[];
+  same: boolean;
+}
+
+/** Run a saved revision and the live configuration on the same sample event (stubbed HTTP). */
+export const compareIntegrationRevision = async (
+  integrationId: string,
+  revision: number,
+  sample?: Record<string, unknown>
+): Promise<ShadowCompare> =>
+  request(`/integration-history/${encodeURIComponent(integrationId)}/revisions/${revision}/shadow`, {
+    method: 'POST',
+    body: JSON.stringify({ sample: sample || {} }),
+  });
 
 export const restoreIntegrationRevision = async (
   integrationId: string,
@@ -4679,3 +4773,147 @@ export const getSystemStatus = async (orgId?: number | null): Promise<SystemStat
 
 /** The authenticated request helper, for feature-specific API modules (services/stages-api.ts). */
 export { request as apiRequest };
+
+// ── Delivery trace (GET /logs/:id/trace) ────────────────────────────────────
+// The step × attempt tree of one delivery: every step of every attempt, with the
+// HTTP call it made, its script logs and its result. Built by backend
+// src/stages/trace.js; the log screen renders it instead of inferring.
+
+export interface TraceCall {
+  id: number;
+  at: string | null;
+  method: string | null;
+  url: string | null;
+  finalUrl: string | null;
+  requestHeaders: Record<string, string> | null;
+  requestBody: unknown;
+  requestBodyCut: string | null;
+  statusCode: number | null;
+  responseHeaders: Record<string, string> | null;
+  responseBody: unknown;
+  responseBodyCut: string | null;
+  durationMs: number | null;
+  error: { code?: string; message?: string } | null;
+  redirects: Array<Record<string, unknown>> | null;
+  bodiesOmitted: string | null;
+}
+
+export interface TraceLogLine {
+  level: string;
+  at: string | null;
+  message: string;
+}
+
+export interface TraceStep {
+  runId: string | null;
+  stepId: string;
+  name: string;
+  hook: string | null;
+  runner: string | null;
+  effect: string | null;
+  seq: number | null;
+  attempt: number;
+  executionAttempt: number;
+  isRetry: boolean;
+  status: string;
+  outcome: string | null;
+  startedAt: string | null;
+  durationMs: number | null;
+  reason: string | null;
+  errorCode: string | null;
+  error: string | null;
+  result: { status: string | null; done: boolean; data: Record<string, unknown> | null } | null;
+  kept: Record<string, unknown> | null;
+  logs: TraceLogLine[];
+  logsOmitted: number;
+  calls: TraceCall[];
+  callsOmitted: number;
+}
+
+export interface TraceAttempt {
+  attempt: number;
+  status: string;
+  startedAt: string | null;
+  durationMs: number | null;
+  responseStatus: number | null;
+  errorMessage: string | null;
+  steps: TraceStep[];
+}
+
+export interface DeliveryTrace {
+  delivery: {
+    id: string | null;
+    traceId: string | null;
+    status: string;
+    integrationId: string | null;
+    integrationName: string | null;
+    eventName: string | null;
+    direction: string;
+    triggerType: string | null;
+    startedAt: string | null;
+    durationMs: number | null;
+    attemptCount: number;
+    responseStatus: number | null;
+    errorMessage: string | null;
+    errorCategory: string | null;
+  };
+  scheduling: {
+    scheduledFor: string | null;
+    scheduledAt: string | null;
+    cancelledAt: string | null;
+    movedAt: string | null;
+    reason: string | null;
+    triggerType: string | null;
+  } | null;
+  attempts: TraceAttempt[];
+}
+
+export const getDeliveryTrace = async (logId: string): Promise<DeliveryTrace> => {
+  const response = await request<{ success: boolean; data: DeliveryTrace }>(`/logs/${logId}/trace`);
+  return response.data;
+};
+
+// ── Integration health (GET /outbound-integrations/health) ──────────────────
+// Failing, silent, auth-broken, never or ok, read from the delivery-log window.
+export interface IntegrationHealth {
+  integrationId: string;
+  status: 'ok' | 'failing' | 'silent' | 'auth-broken' | 'never';
+  attempts7d: number;
+  failures7d: number;
+  attempts24h: number;
+  failures24h: number;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  silenceHours: number | null;
+  reason: string | null;
+}
+
+export const getIntegrationHealth = async (): Promise<IntegrationHealth[]> => {
+  const response = await request<{ integrations: IntegrationHealth[] }>('/outbound-integrations/health');
+  return response?.integrations || [];
+};
+
+/** Ask the partner whether this integration's credential is still accepted. */
+export interface CredentialProbe {
+  outcome: 'ok' | 'credential-refused' | 'reachable' | 'partner-error' | 'unreachable';
+  statusCode: number | null;
+  durationMs: number;
+  message: string;
+  errorCode?: string | null;
+  record: {
+    calls: Array<{
+      id: number;
+      method: string;
+      url: string;
+      requestHeaders?: Record<string, string>;
+      statusCode?: number | null;
+      responseBody?: unknown;
+      durationMs?: number | null;
+      error?: { code?: string; message?: string } | null;
+    }>;
+    error?: string;
+  } | null;
+}
+
+export const probeIntegrationCredential = async (id: string): Promise<CredentialProbe> =>
+  request<CredentialProbe>(`/outbound-integrations/${id}/canary`, { method: 'POST' });

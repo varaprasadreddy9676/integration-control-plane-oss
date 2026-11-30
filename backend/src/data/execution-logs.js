@@ -1,7 +1,11 @@
 const { getDbSafe, ObjectId, toObjectId } = require('../mongodb');
+const { redactForStorage } = require('../stages/redaction');
 const { log } = require('../logger');
 const { uuidv4 } = require('../utils/runtime');
 const { redactBase64 } = require('../utils/payload-sanitizer');
+const { parsePositiveInt } = require('../utils/org-context');
+const { boundStoredDocument } = require('../utils/bounded-body');
+const { redactSecrets } = require('../utils/secret-redaction');
 
 /**
  * Execution Logs Data Access Layer
@@ -46,13 +50,16 @@ const buildIdMatch = (id) => {
   };
 };
 
-const mapExecutionLog = (log) => ({
-  ...log,
-  id: log._id.toString(),
-  responseStatus: log.response?.statusCode || log.responseStatus,
-  responseBody: log.response?.body || log.responseBody,
-  requestHeaders: log.request?.headers || log.requestHeaders,
-});
+const mapExecutionLog = (log) => {
+  const safe = redactSecrets(log);
+  return {
+    ...safe,
+    id: log._id.toString(),
+    responseStatus: safe.response?.statusCode || safe.responseStatus,
+    responseBody: safe.response?.body || safe.responseBody,
+    requestHeaders: safe.request?.headers || safe.requestHeaders,
+  };
+};
 
 const buildOrgScopeQuery = (orgId) => ({ orgId });
 
@@ -189,6 +196,16 @@ const buildExecutionLogSelector = (reference) => {
  */
 async function createExecutionLog(logData) {
   const db = await getDbSafe();
+  logData = redactSecrets(logData, {
+    authHeaders: logData._redactionAuthHeaders || [],
+    credentialValues: logData._redactionCredentialValues || [],
+  });
+  delete logData._redactionAuthHeaders;
+  delete logData._redactionCredentialValues;
+  // Field-level redaction before storage (see stages/redaction.js).
+  if (logData && logData.orgId) {
+    ({ doc: logData } = await redactForStorage(logData.orgId, logData.integrationConfigId, logData));
+  }
 
   // Validate required fields
   if (!logData.orgId) {
@@ -276,13 +293,14 @@ async function createExecutionLog(logData) {
 
     // Metadata
     metadata: logData.metadata || {},
+    ...(logData.redaction ? { redaction: logData.redaction } : {}),
 
     // Timestamps
     createdAt: now,
     updatedAt: now,
   };
 
-  const result = await db.collection('execution_logs').insertOne(executionLog);
+  const result = await db.collection('execution_logs').insertOne(boundStoredDocument(executionLog));
 
   return {
     traceId,
@@ -295,14 +313,18 @@ async function createExecutionLog(logData) {
  * @param {string|Object} logRef - Execution log reference
  * @param {Object} updates - Fields to update
  */
-async function updateExecutionLog(logRef, updates) {
+async function updateExecutionLog(logRef, updates, { integrationConfigId = null } = {}) {
   const db = await getDbSafe();
   const selector = buildExecutionLogSelector(logRef);
+  // Field-level redaction before storage (see stages/redaction.js).
+  if (logRef && logRef.orgId && updates) {
+    ({ doc: updates } = await redactForStorage(logRef.orgId, integrationConfigId || logRef.integrationConfigId, updates));
+  }
 
-  const updateDoc = {
+  const updateDoc = boundStoredDocument({
     ...truncateLargeStrings(updates),
     updatedAt: new Date(),
-  };
+  });
 
   if (updates.status) {
     updateDoc.status = normalizeStatus(updates.status);
@@ -317,6 +339,21 @@ async function updateExecutionLog(logRef, updates) {
   }
 
   await db.collection('execution_logs').updateOne(selector, { $set: updateDoc });
+}
+
+/**
+ * Replace the metadata of a log that is still running, e.g. with the output a job
+ * has produced so far. Conditional on the log being PENDING, so a write that is
+ * still in flight when the run ends can never overwrite the final result.
+ * @returns {Promise<boolean>} whether the log was still running and was updated
+ */
+async function updateRunningExecutionLogMetadata(logRef, metadata) {
+  const db = await getDbSafe();
+  const selector = { ...buildExecutionLogSelector(logRef), status: 'PENDING' };
+  const result = await db
+    .collection('execution_logs')
+    .updateOne(selector, { $set: boundStoredDocument({ ...truncateLargeStrings({ metadata }), updatedAt: new Date() }) });
+  return result.matchedCount > 0;
 }
 
 /**
@@ -338,7 +375,7 @@ async function addExecutionStep(logRef, step) {
   };
 
   await db.collection('execution_logs').updateOne(selector, {
-    $push: { steps: stepWithTimestamp },
+    $push: { steps: boundStoredDocument({ step: stepWithTimestamp }).step },
     $set: { updatedAt: new Date() },
   });
 }
@@ -495,11 +532,12 @@ async function listExecutionTraces(orgId, filters = {}, pagination = {}) {
 async function getExecutionTrace(traceId, orgId) {
   const db = await getDbSafe();
 
-  const ownDocs = await db
+  const ownDocsRaw = await db
     .collection('execution_logs')
     .find({ traceId, ...buildOrgScopeQuery(orgId) })
     .sort({ createdAt: 1, _id: 1 })
     .toArray();
+  const ownDocs = ownDocsRaw.map((doc) => redactSecrets(doc));
 
   if (!ownDocs.length) {
     return null;
@@ -510,7 +548,7 @@ async function getExecutionTrace(traceId, orgId) {
   // org. The owner's own record carries none, so its timeline came back empty.
   // Pull in the same trace's inbound records for the owner's integration.
   const configIds = [...new Set(ownDocs.map((doc) => doc.integrationConfigId).filter(Boolean))];
-  const callerDocs = configIds.length
+  const callerDocsRaw = configIds.length
     ? await db
         .collection('execution_logs')
         .find({
@@ -522,6 +560,7 @@ async function getExecutionTrace(traceId, orgId) {
         .sort({ createdAt: 1, _id: 1 })
         .toArray()
     : [];
+  const callerDocs = callerDocsRaw.map((doc) => redactSecrets(doc));
   // Only the run's steps and outcome cross the org boundary — never the caller's
   // request headers, body or response.
   const callerSteps = callerDocs.map((doc) => ({
@@ -750,12 +789,13 @@ async function getExecutionLogById(id, orgId) {
   if (!log) return null;
 
   // Normalize log fields for consistent API response
+  const safe = redactSecrets(log);
   return {
-    ...log,
-    id: log._id.toString(),
-    responseStatus: log.response?.statusCode || log.responseStatus,
-    responseBody: log.response?.body || log.responseBody,
-    requestHeaders: log.request?.headers || log.requestHeaders,
+    ...safe,
+    id: safe._id.toString(),
+    responseStatus: safe.response?.statusCode || safe.responseStatus,
+    responseBody: safe.response?.body || safe.responseBody,
+    requestHeaders: safe.request?.headers || safe.requestHeaders,
   };
 }
 
@@ -778,13 +818,16 @@ async function getFailedLogsForRetry(batchSize = 10) {
     .toArray();
 
   // Normalize log fields for consistent API response
-  return logs.map((log) => ({
-    ...log,
-    id: log._id.toString(),
-    responseStatus: log.response?.statusCode || log.responseStatus,
-    responseBody: log.response?.body || log.responseBody,
-    requestHeaders: log.request?.headers || log.requestHeaders,
-  }));
+  return logs.map((log) => {
+    const safe = redactSecrets(log);
+    return {
+      ...safe,
+      id: safe._id.toString(),
+      responseStatus: safe.response?.statusCode || safe.responseStatus,
+      responseBody: safe.response?.body || safe.responseBody,
+      requestHeaders: safe.request?.headers || safe.requestHeaders,
+    };
+  });
 }
 
 /**
@@ -906,12 +949,13 @@ async function* streamExecutionLogsForExport(orgId, filters = {}) {
 
   for await (const log of cursor) {
     // Normalize log fields for consistent API response
+    const safe = redactSecrets(log);
     yield {
-      ...log,
-      id: log._id.toString(),
-      responseStatus: log.response?.statusCode || log.responseStatus,
-      responseBody: log.response?.body || log.responseBody,
-      requestHeaders: log.request?.headers || log.requestHeaders,
+      ...safe,
+      id: safe._id.toString(),
+      responseStatus: safe.response?.statusCode || safe.responseStatus,
+      responseBody: safe.response?.body || safe.responseBody,
+      requestHeaders: safe.request?.headers || safe.requestHeaders,
     };
   }
 }
@@ -921,22 +965,33 @@ async function* streamExecutionLogsForExport(orgId, filters = {}) {
  * @param {number} daysOld - Delete logs older than this many days
  * @returns {Promise<number>} Number of deleted logs
  */
-async function deleteOldExecutionLogs(daysOld = 30) {
+async function deleteOldExecutionLogs(orgId, daysOld = 30) {
+  orgId = parsePositiveInt(orgId);
+  if (!orgId) throw new Error('orgId is required to delete execution logs');
   const db = await getDbSafe();
 
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - daysOld);
 
   const result = await db.collection('execution_logs').deleteMany({
+    orgId,
     startedAt: { $lt: cutoffDate },
   });
 
   return result.deletedCount;
 }
 
+/** True when an accepted push event already has a completed delivery log. */
+async function hasSuccessfulExecutionForEvent(eventId) {
+  if (!eventId) return false;
+  const db = await getDbSafe();
+  return Boolean(await db.collection('execution_logs').findOne({ eventId, status: 'SUCCESS' }, { projection: { _id: 1 } }));
+}
+
 module.exports = {
   createExecutionLog,
   updateExecutionLog,
+  updateRunningExecutionLogMetadata,
   addExecutionStep,
   getExecutionLog,
   getExecutionTrace,
@@ -949,4 +1004,5 @@ module.exports = {
   markLogAsAbandoned,
   streamExecutionLogsForExport,
   deleteOldExecutionLogs,
+  hasSuccessfulExecutionForEvent,
 };

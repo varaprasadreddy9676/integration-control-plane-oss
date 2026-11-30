@@ -70,8 +70,8 @@ async function createIntegrationFromTemplate(orgId, templateId, overrides = {}) 
       overrides.placeholders
     ),
     headers: replacePlaceholdersInObject(overrides.headers || template.headers || {}, overrides.placeholders),
-    timeoutMs: overrides.timeoutMs || template.timeoutMs || 15000,
-    retryCount: overrides.retryCount !== undefined ? overrides.retryCount : template.retryCount || 3,
+    timeoutMs: overrides.timeoutMs ?? template.timeoutMs ?? 15000,
+    retryCount: overrides.retryCount !== undefined ? overrides.retryCount : (template.retryCount ?? 3),
     transformationMode: overrides.transformationMode || template.transformationMode,
     transformation: replacePlaceholdersInObject(
       overrides.transformation || template.transformation || {},

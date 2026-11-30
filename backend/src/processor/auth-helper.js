@@ -1,15 +1,9 @@
 const { log } = require('../logger');
 const crypto = require('crypto');
-const { fetch, AbortController } = require('../utils/runtime');
+const { requestFetchForOrg } = require('../services/destination-http-client');
 
-async function fetchWithTimeout(url, options, timeoutMs = 10000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+async function fetchWithTimeout(url, options, timeoutMs = 10000, orgId) {
+  return requestFetchForOrg(url, { ...options, timeoutMs }, orgId);
 }
 
 /**
@@ -89,7 +83,8 @@ async function fetchOAuth2Token(authConfig, forceFresh = false) {
         },
         body: body.toString(),
       },
-      10000
+      10000,
+      authConfig.orgId
     );
 
     if (!response.ok) {
@@ -427,7 +422,7 @@ async function fetchCustomToken(authConfig, forceFresh = false) {
 async function buildAuthHeaders(integration, method = 'POST', targetUrl = null) {
   const headers = {};
   const authType = integration.outgoingAuthType || 'NONE';
-  const authConfig = integration.outgoingAuthConfig || {};
+  const authConfig = { ...(integration.outgoingAuthConfig || {}), orgId: integration.orgId };
 
   switch (authType) {
     case 'NONE':
