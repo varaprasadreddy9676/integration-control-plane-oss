@@ -1283,7 +1283,7 @@ process.env.VITE_API_BASE_URL = `http://127.0.0.1:${apiPort}/api/v1`;
 process.env.VITE_API_BASE_URL_val = '';
 const vite = await createServer({ server: { host: '127.0.0.1', port: appPort, strictPort: true } });
 await vite.listen();
-console.log(`Sanitized UI review app: http://127.0.0.1:${appPort}/integration-gateway/dashboard?orgId=33`);
+console.log(`Sanitized UI review app: http://127.0.0.1:${appPort}/dashboard?orgId=33`);
 console.log(`Synthetic fixture API: http://127.0.0.1:${apiPort}/api/v1`);
 
 const close = async () => {

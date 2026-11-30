@@ -12,7 +12,7 @@ const ROOT = path.resolve(__dirname, '../../..');
 const PROJECT = 'icp-qa';
 const NETWORK = 'icp-qa_integration-gateway-network';
 const TARGET = 'icp-qa-realtime-chaos-target';
-const FRONTEND = 'http://localhost:4745/integration-gateway';
+const FRONTEND = 'http://localhost:4745';
 const BACKEND = 'icp-qa-backend-1';
 
 function docker(command, args) {

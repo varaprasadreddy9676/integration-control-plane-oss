@@ -21,11 +21,15 @@ COPY . .
 
 # Build argument for API URL (can be overridden at build time)
 ARG VITE_API_BASE_URL=/api/v1
+# Set this to a slash-delimited mount path (for example /integration-gateway/)
+# only when serving the standalone image below a shared-domain sub-folder.
+ARG VITE_BASE_PATH=/
 ARG VITE_APP_NAME="Integration Gateway"
 ARG VITE_APP_VERSION="2.0.0"
 
 # Ensure Vite sees these values during build (they override .env defaults)
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ENV VITE_BASE_PATH=${VITE_BASE_PATH}
 ENV VITE_APP_NAME=${VITE_APP_NAME}
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 

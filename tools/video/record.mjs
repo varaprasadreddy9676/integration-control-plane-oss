@@ -15,7 +15,7 @@ import { scenes } from './scenes.mjs';
 
 const OUT = path.resolve(process.env.VIDEO_OUT || 'out');
 const config = {
-  base: process.env.CONSOLE_URL || 'http://localhost/integration-gateway',
+  base: process.env.CONSOLE_URL || 'http://localhost',
   apiBase: process.env.API_URL || 'http://localhost:3545/api/v1',
   email: process.env.ADMIN_EMAIL || 'admin@example.com',
   password: process.env.ADMIN_PASSWORD || 'ChangeMe123!',

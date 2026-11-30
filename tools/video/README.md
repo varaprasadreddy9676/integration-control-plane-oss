@@ -47,7 +47,7 @@ because the gateway blocks private network targets by default.
 
 | Variable | Default | Use |
 |----------|---------|-----|
-| `CONSOLE_URL` | `http://localhost/integration-gateway` | Console under test |
+| `CONSOLE_URL` | `http://localhost/` | Console under test |
 | `API_URL` | `http://localhost:3545/api/v1` | API for the terminal scenes |
 | `REPO_URL` | GitHub URL | Shown in the `git clone` step and the outro |
 | `ONLY` | all scenes | Comma-separated scene ids, for iterating on one scene |

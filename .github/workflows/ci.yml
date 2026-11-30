@@ -120,6 +120,59 @@ jobs:
           flags: frontend
           fail_ci_if_error: false
 
+  frontend-base-path:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node 26
+        uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Verify root and Apache sub-path builds
+        working-directory: frontend
+        run: |
+          npm run build
+          grep -Eq 'src="/assets/[^" ]+\.js"' dist/index.html
+          ! grep -q 'src="/integration-gateway/assets/' dist/index.html
+          VITE_BASE_PATH=/integration-gateway/ npm run build
+          grep -Eq 'src="/integration-gateway/assets/[^" ]+\.js"' dist/index.html
+          VITE_BASE_PATH=integration-gateway npm run build
+          grep -Eq 'src="/integration-gateway/assets/[^" ]+\.js"' dist/index.html
+
+  frontend-root-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the default root image
+        run: docker build --tag icp-frontend-root-smoke ./frontend
+
+      - name: Check root, deep links, legacy bookmarks, and assets
+        run: |
+          docker run --detach --rm --name icp-frontend-root-smoke --publish 127.0.0.1:6800:80 icp-frontend-root-smoke
+          trap 'docker stop icp-frontend-root-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:6800/ >/tmp/root.html; then break; fi
+            sleep 1
+          done
+          grep -q '<div id="root"></div>' /tmp/root.html
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:6800/health)" = 200
+          test "$(curl --silent --output /tmp/logs.html --write-out '%{http_code}' http://127.0.0.1:6800/logs)" = 200
+          grep -q '<div id="root"></div>' /tmp/logs.html
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --max-redirs 0 http://127.0.0.1:6800/integration-gateway/logs)" = 301
+          test "$(curl --silent --head --output /dev/null --write-out '%{redirect_url}' --max-redirs 0 http://127.0.0.1:6800/integration-gateway/logs)" = 'http://127.0.0.1:6800/logs'
+          asset="$(sed -n 's/.*src="\([^"]*\.js\)".*/\1/p' /tmp/root.html | head -1)"
+          test -n "$asset"
+          test "$(curl --silent --head --output /dev/null --write-out '%{content_type}' "http://127.0.0.1:6800$asset" | cut -d';' -f1)" = application/javascript
+
   # Plants tagged secrets in a fresh install and fails if any API response
   # gives one back. See tools/leak-audit/README.md.
   leak-audit:

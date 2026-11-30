@@ -8,7 +8,7 @@ From a fresh checkout, run:
 docker compose up -d
 ```
 
-Open `http://localhost:80/integration-gateway/setup` (or the configured `HTTP_PORT`). The first build can take several minutes. The API is also published at `http://localhost:3545/api/v1` (or the configured `API_PORT`); MongoDB is internal to Compose.
+Open `http://localhost:80/setup` (or the configured `HTTP_PORT`). The first build can take several minutes. The API is also published at `http://localhost:3545/api/v1` (or the configured `API_PORT`); MongoDB is internal to Compose.
 
 The first-run initializer creates `API_KEY`, `JWT_SECRET`, `GATEWAY_SECRET_KEY`, MongoDB credentials, and the ClickHouse password in the persisted `local_secrets` volume. It does not create a `.env` file or print those generated values. The same values are reused on restarts. Existing values supplied in `.env` are kept, and `scripts/init-env.sh` remains available for the advanced host-file workflow.
 

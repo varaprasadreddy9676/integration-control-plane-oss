@@ -45,7 +45,7 @@ export const scenes = [
   {
     id: 'sign-in',
     chapter: 'Sign in and create an organization',
-    caption: 'Open http://localhost/integration-gateway and sign in.',
+    caption: 'Open http://localhost/ and sign in.',
     run: async (stage, { config }) => {
       const { page } = stage;
       await page.goto(`${config.base}/`);

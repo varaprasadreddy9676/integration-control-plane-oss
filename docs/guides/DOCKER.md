@@ -43,7 +43,7 @@ curl http://localhost:3545/
 curl http://localhost:3545/health
 ```
 
-Open `http://localhost/integration-gateway/setup`, create the first
+Open `http://localhost/setup`, create the first
 administrator and organization, then select an event source. The wizard may
 request the one-time setup code from `docker compose logs backend`. The console
 defaults to port 80 and the direct API to port 3545; set `HTTP_PORT` or
@@ -51,7 +51,7 @@ defaults to port 80 and the direct API to port 3545; set `HTTP_PORT` or
 
 4. Open the app.
 
-- Frontend: `http://localhost/integration-gateway/` (root `http://localhost` also works)
+- Frontend: `http://localhost/` (the console is served at the site root)
 - API: `http://localhost:3545/api/v1`
 
 Health semantics:

@@ -9,7 +9,7 @@ const { collectSpecSecrets, containsSecret, cleanText, defaultUi, uiClassify, me
 
 const ROOT = path.resolve(__dirname, '../../..');
 const FRONTEND = process.env.SCENARIO_FRONTEND_URL || 'http://localhost:4745';
-const FRONTEND_BASE = `${FRONTEND}/integration-gateway`;
+const FRONTEND_BASE = FRONTEND.replace(/\/$/, '');
 const PAGE_TIMEOUT = 12_000;
 const WATCHDOG = 18 * 60_000;
 const UI_CONCURRENCY = Math.max(1, Math.min(8, Number(process.env.SCENARIO_UI_CONCURRENCY) || 5));

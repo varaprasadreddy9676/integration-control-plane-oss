@@ -1,5 +1,7 @@
 # Apache SPA Troubleshooting Guide
 
+This guide applies only to the legacy Apache sub-folder build. `build-frontend.sh` sets `VITE_BASE_PATH=/integration-gateway/` for that build. For another sub-folder, set `VITE_BASE_PATH=/your-subpath/`. Standalone Docker, VPS, and laptop installs use `/` by default.
+
 This guide documents the two most common Apache deployment failures for frontend SPAs served from `/var/www/html` via symlink:
 
 1. `403 Forbidden` with `AH00037: Symbolic link not allowed or link target not accessible`
