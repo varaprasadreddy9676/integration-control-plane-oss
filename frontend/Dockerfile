@@ -8,7 +8,7 @@ FROM --platform=$BUILDPLATFORM node:26-alpine AS builder
 WORKDIR /app
 
 # Prevent out of memory errors during Vite build
-ENV NODE_OPTIONS="--max-old-space-size=1024"
+ENV NODE_OPTIONS="--max-old-space-size=1536"
 
 # Copy package files
 COPY package*.json ./
@@ -29,7 +29,7 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_APP_NAME=${VITE_APP_NAME}
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 
-# Keep the image bundle within the 1 GiB build heap for the small demo VM.
+# Keep the image bundle within the 1.5 GiB build heap for the small demo VM.
 # TypeScript project checking runs separately in frontend verification.
 RUN npx vite build
 
