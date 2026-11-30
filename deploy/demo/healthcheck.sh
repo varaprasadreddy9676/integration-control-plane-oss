@@ -42,7 +42,7 @@ PY
 import base64, json, sys
 part = sys.argv[1].split('.')[1]
 payload = json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)))
-print(payload.get('orgId', 100))
+print(payload.get('orgId') or 100)
 PY
 )
     curl "${CURL_TLS[@]}" --fail --silent --show-error -X POST -H "Authorization: Bearer $token" \
