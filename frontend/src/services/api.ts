@@ -122,6 +122,18 @@ export const getDeliveryHealthSummary = async (orgId: number): Promise<DeliveryH
   return payload as DeliveryHealthSummary;
 };
 
+/** Public process readiness endpoint. A 503 is a valid health result, so keep its body. */
+export const getGatewayHealth = async (includeDetails = false): Promise<Record<string, any>> => {
+  const healthPath = `${API_BASE_URL}/health${includeDetails ? '/details' : ''}`;
+  const response = await fetchWithTimeout(healthPath, { headers: buildAuthHeaders() }, 60_000);
+  const payload = await safeParseResponse(response);
+  if (!response.ok && response.status !== 503) {
+    throw new APIError(payload?.error || 'Could not load system health', response.status, payload?.code, payload?.details);
+  }
+  if (!payload || typeof payload !== 'object') throw new APIError('System health response was empty', response.status);
+  return payload;
+};
+
 const withExplicitOrgId = (path: string, orgId?: string | number | null): string => {
   if (orgId === undefined || orgId === null || String(orgId).trim() === '') return path;
   const separator = path.includes('?') ? '&' : '?';

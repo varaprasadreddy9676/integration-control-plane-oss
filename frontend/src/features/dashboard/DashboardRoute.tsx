@@ -49,6 +49,7 @@ import {
 } from './components';
 import { FirstRunChecklist } from './components/FirstRunChecklist';
 import { Button } from '../../components/common/LegacyButton';
+import { ServiceStatusStrip } from '../system-status/ServiceStatusStrip';
 
 type DashboardScope = 'ALL' | 'OUTBOUND' | 'INBOUND' | 'SCHEDULED';
 type DashboardDetailsTab =
@@ -1160,6 +1161,7 @@ export const DashboardRoute = () => {
           contentClassName="dashboard-template-content"
           header={renderDashboardHeader(() => void refetchIntegrationOptions(), integrationOptionsLoading)}
         >
+          <ServiceStatusStrip role={getAuthUser()?.role} />
           <StatePanel
             glyph={integrationOptionsError ? 'disrupted' : 'connecting'}
             tone={integrationOptionsError ? 'critical' : 'busy'}
@@ -1181,6 +1183,7 @@ export const DashboardRoute = () => {
           contentClassName="dashboard-template-content"
           header={renderDashboardHeader(handleManualRefresh, refreshing)}
         >
+          <ServiceStatusStrip role={getAuthUser()?.role} />
           <FirstRunChecklist />
           <GettingStartedCard orgId={orgId} onNavigate={navigate} />
         </PageTemplate>
@@ -1195,6 +1198,7 @@ export const DashboardRoute = () => {
         contentClassName="dashboard-template-content"
         header={renderDashboardHeader(handleManualRefresh, refreshing)}
       >
+        <ServiceStatusStrip role={getAuthUser()?.role} />
         <FirstRunChecklist />
         <DashboardToolbar
           days={days}
