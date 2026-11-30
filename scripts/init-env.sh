@@ -25,6 +25,7 @@ cat > .env <<ENV
 JWT_SECRET=$(rand_hex 32)
 API_KEY=igw_$(rand_hex 24)
 GATEWAY_SECRET_KEY=$(rand_hex 32)
+CLICKHOUSE_PASSWORD=$(rand_hex 32)
 
 # Public URL people use to open the console (used in links and CORS).
 FRONTEND_URL=http://localhost
