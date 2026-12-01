@@ -65,6 +65,13 @@ GATEWAY_SECRET_KEY=$(openssl rand -hex 32)
 API_KEY=$(openssl rand -hex 32)
 API_KEY_ORG_IDS=100
 CLICKHOUSE_PASSWORD=unused
+OPS_AGENT_SECRET=$(openssl rand -hex 32)
+OPS_AGENT_ENABLED=true
+DEMO_ROOT=$ROOT
+DEMO_AGENT_ENV_DIR=$TMP
+DEMO_CLICKHOUSE_ENABLED=false
+DEMO_BACKUPS_ENABLED=true
+COMPOSE_PROFILES=ops-true
 EOF
 chmod 600 "$TMP/demo.env"
 ADMIN_EMAIL=smoke-admin@example.invalid
@@ -83,7 +90,7 @@ COMPOSE+=("$TMP/demo.env" -f "$ROOT/deploy/demo/docker-compose.demo.yml")
 if [[ ! -x "$ROOT/frontend/node_modules/.bin/vite" ]]; then
   (cd "$ROOT/frontend" && npm ci)
 fi
-(cd "$ROOT/frontend" && npx vite build)
+(cd "$ROOT/frontend" && VITE_API_BASE_URL=/api/v1 npx vite build)
 mkdir -p "$TMP/frontend/dist"
 cp "$ROOT/frontend/nginx.conf" "$TMP/frontend/nginx.conf"
 cp -R "$ROOT/frontend/dist/." "$TMP/frontend/dist/"
@@ -98,7 +105,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD wget 
 CMD ["nginx", "-g", "daemon off;"]
 DOCKER
 docker build --quiet -t "integration-control-plane-frontend:$PROJECT" "$TMP/frontend"
-"${COMPOSE[@]}" --parallel 1 build --quiet backend stage-runner
+"${COMPOSE[@]}" --parallel 1 build --quiet backend stage-runner ops-agent
 "${COMPOSE[@]}" up -d --quiet-pull >/dev/null
 backend_ready=false
 for _ in $(seq 1 90); do
@@ -129,6 +136,19 @@ PY
   --authenticationDatabase integration_gateway integration_gateway --eval 'db.runCommand({ping:1}).ok' | grep -q 1
 backend_id=$("${COMPOSE[@]}" ps -q backend)
 [[ $(docker inspect --format '{{.State.Health.Status}}' "$backend_id") == healthy ]]
+agent_id=$("${COMPOSE[@]}" ps -q ops-agent)
+[[ -n $agent_id ]] || { echo 'Ops agent did not start.' >&2; exit 1; }
+[[ -z $(docker port "$agent_id" 8787/tcp 2>/dev/null || true) ]] || { echo 'Ops agent must not publish a host port.' >&2; exit 1; }
+agent_networks=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$agent_id")
+backend_networks=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$backend_id")
+[[ $(wc -l <<<"$agent_networks" | tr -d ' ') == 1 ]] || { echo "Ops agent is attached to unexpected networks: $agent_networks" >&2; exit 1; }
+grep -q "${PROJECT}_ops-private" <<<"$agent_networks"
+grep -q "${PROJECT}_ops-private" <<<"$backend_networks"
+ops_members=$(docker network inspect "${PROJECT}_ops-private" --format '{{range .Containers}}{{println .Name}}{{end}}')
+if grep -qvE "^${PROJECT}-(backend|ops-agent)-[0-9]+$" <<<"$ops_members"; then
+  echo "Unexpected ops-agent network members: $ops_members" >&2; exit 1
+fi
+echo 'Ops agent is private to the backend and has no published port.'
 
 printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" >"$TMP/login-input"
 python3 - "$TMP/login-input" >"$TMP/login.json" <<'PY'

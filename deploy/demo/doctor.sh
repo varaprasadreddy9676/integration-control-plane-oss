@@ -36,6 +36,16 @@ for service in mongodb backend stage-runner frontend caddy; do
   state=$("${COMPOSE[@]}" ps --format json "$service" 2>/dev/null | python3 -c 'import json,sys; rows=[json.loads(x) for x in sys.stdin if x.strip()]; print((rows[0].get("Health") or rows[0].get("State") or "missing") if rows else "missing")' 2>/dev/null || echo missing)
   if [[ $state == healthy || ( ( $service == stage-runner || $service == caddy ) && $state == running ) ]]; then ok "$service container is $state."; else todo "$service container is $state; inspect with: cd $ROOT && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml logs --tail=40 $service"; fi
 done
+if [[ ${OPS_AGENT_ENABLED:-true} == true ]]; then
+  state=$("${COMPOSE[@]}" ps --format json ops-agent 2>/dev/null | python3 -c 'import json,sys; rows=[json.loads(x) for x in sys.stdin if x.strip()]; print((rows[0].get("Health") or rows[0].get("State") or "missing") if rows else "missing")' 2>/dev/null || echo missing)
+  if [[ $state == healthy ]]; then ok 'Ops agent is healthy on its private backend network.'
+  else todo "Ops agent is $state; inspect with: cd $ROOT && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml logs --tail=40 ops-agent."; fi
+fi
+if [[ ${DEMO_CLICKHOUSE_ENABLED:-false} == true ]]; then
+  state=$("${COMPOSE[@]}" ps --format json clickhouse 2>/dev/null | python3 -c 'import json,sys; rows=[json.loads(x) for x in sys.stdin if x.strip()]; print((rows[0].get("Health") or rows[0].get("State") or "missing") if rows else "missing")' 2>/dev/null || echo missing)
+  if [[ $state == healthy ]]; then ok 'ClickHouse is healthy.'
+  else todo "ClickHouse is enabled but $state; inspect with: cd $ROOT && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml logs --tail=40 clickhouse. Log reads should fall back to MongoDB."; fi
+fi
 if "${COMPOSE[@]}" exec -T mongodb mongosh --quiet -u "$MONGO_APP_USERNAME" -p "$MONGO_APP_PASSWORD" --authenticationDatabase integration_gateway integration_gateway --eval 'db.runCommand({ping:1}).ok' 2>/dev/null | grep -q 1; then ok 'MongoDB app-user authentication works.'
 else todo 'MongoDB app-user authentication failed; check the init directory and credentials. For a disposable install, use the installer --reset --yes.'; fi
 if "${COMPOSE[@]}" exec -T backend node src/scripts/stage-isolation-check.js --mode=sidecar --memory-mb="${DEMO_STAGE_MEMORY_MB:-128}" --socket=/run/stage-runner/runner.sock >/tmp/icp-stage-doctor.log 2>&1; then ok 'Stage runner isolation probe passes.'

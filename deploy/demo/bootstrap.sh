@@ -93,6 +93,7 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
   JWT_SECRET=$(openssl rand -hex 48)
   GATEWAY_SECRET_KEY=$(openssl rand -hex 32)
   API_KEY=$(openssl rand -hex 32)
+  OPS_AGENT_SECRET=$(openssl rand -hex 32)
   DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@example.invalid}
   ADMIN_PASSWORD=$(openssl rand -base64 30 | tr -d '/+=\n' | head -c 32)
   cat >"$APP_DIR/.env" <<EOF
@@ -109,9 +110,15 @@ MONGODB_URI=mongodb://$MONGO_APP_USERNAME:$MONGO_APP_PASSWORD@mongodb:27017/inte
 JWT_SECRET=$JWT_SECRET
 GATEWAY_SECRET_KEY=$GATEWAY_SECRET_KEY
 API_KEY=$API_KEY
+OPS_AGENT_SECRET=$OPS_AGENT_SECRET
 MONGODB_DATABASE=integration_gateway
 API_KEY_ORG_IDS=100
 CLICKHOUSE_PASSWORD=unused
+DEMO_CLICKHOUSE_ENABLED=${DEMO_CLICKHOUSE_ENABLED:-false}
+DEMO_BACKUPS_ENABLED=${DEMO_BACKUPS_ENABLED:-true}
+OPS_AGENT_ENABLED=${OPS_AGENT_ENABLED:-true}
+COMPOSE_PROJECT_NAME=icp-demo
+COMPOSE_PROFILES=ops-true$([[ ${DEMO_CLICKHOUSE_ENABLED:-false} == true ]] && echo ',clickhouse' || true)
 DEMO_GIT_REF=$GIT_REF
 EOF
   chmod 600 "$APP_DIR/.env"
@@ -133,6 +140,24 @@ elif [[ ! -s "$APP_DIR/mongo-keyfile" || ! -s "$SECRETS_FILE" ]]; then
   echo 'Existing install is missing credentials or Mongo keyfile; refusing to replace secrets.' >&2
   exit 1
 fi
+# Installer flags are persisted so later Compose operations use the same choice.
+DEMO_CLICKHOUSE_ENABLED=${DEMO_CLICKHOUSE_ENABLED:-$(sed -n 's/^DEMO_CLICKHOUSE_ENABLED=//p' "$APP_DIR/.env" | tail -1)}
+DEMO_CLICKHOUSE_ENABLED=${DEMO_CLICKHOUSE_ENABLED:-false}
+DEMO_BACKUPS_ENABLED=${DEMO_BACKUPS_ENABLED:-$(sed -n 's/^DEMO_BACKUPS_ENABLED=//p' "$APP_DIR/.env" | tail -1)}
+DEMO_BACKUPS_ENABLED=${DEMO_BACKUPS_ENABLED:-true}
+OPS_AGENT_ENABLED=${OPS_AGENT_ENABLED:-$(sed -n 's/^OPS_AGENT_ENABLED=//p' "$APP_DIR/.env" | tail -1)}
+OPS_AGENT_ENABLED=${OPS_AGENT_ENABLED:-true}
+for setting in DEMO_CLICKHOUSE_ENABLED DEMO_BACKUPS_ENABLED OPS_AGENT_ENABLED; do
+  value=${!setting}
+  if grep -q "^${setting}=" "$APP_DIR/.env"; then sed -i "s/^${setting}=.*/${setting}=$value/" "$APP_DIR/.env"
+  else printf '%s=%s\n' "$setting" "$value" >>"$APP_DIR/.env"; fi
+done
+if ! grep -q '^OPS_AGENT_SECRET=.' "$APP_DIR/.env"; then printf 'OPS_AGENT_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$APP_DIR/.env"; fi
+if ! grep -q '^COMPOSE_PROJECT_NAME=' "$APP_DIR/.env"; then printf 'COMPOSE_PROJECT_NAME=icp-demo\n' >>"$APP_DIR/.env"; fi
+value=ops-true
+if [[ $DEMO_CLICKHOUSE_ENABLED == true ]]; then value=ops-true,clickhouse; fi
+if grep -q '^COMPOSE_PROFILES=' "$APP_DIR/.env"; then sed -i "s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=$value/" "$APP_DIR/.env"
+else printf 'COMPOSE_PROFILES=%s\n' "$value" >>"$APP_DIR/.env"; fi
 if grep -q '^DEMO_DOMAIN=' "$APP_DIR/.env"; then
   sed -i "s#^DEMO_DOMAIN=.*#DEMO_DOMAIN=$DOMAIN#" "$APP_DIR/.env"
 else
@@ -162,6 +187,30 @@ if [[ $backend_ready != true ]]; then
   exit 1
 fi
 
+if [[ $DEMO_CLICKHOUSE_ENABLED == true ]]; then
+  echo 'Waiting for ClickHouse health...'
+  clickhouse_ready=false
+  for attempt in $(seq 1 60); do
+    health=$(docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml ps --format json clickhouse 2>/dev/null | python3 -c 'import json,sys; rows=[json.loads(x) for x in sys.stdin if x.strip()]; print(rows[0].get("Health", "") if rows else "")' 2>/dev/null || true)
+    if [[ $health == healthy ]]; then clickhouse_ready=true; break; fi
+    printf '  ClickHouse status: %s (%s/60)\n' "${health:-starting}" "$attempt"
+    sleep 5
+  done
+  [[ $clickhouse_ready == true ]] || { docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml logs --no-color --tail=40 clickhouse >&2 || true; echo 'ClickHouse did not become healthy; MongoDB log reads remain available.' >&2; exit 1; }
+  echo 'Preparing ClickHouse log copy while reads remain on MongoDB...'
+  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T backend node scripts/clickhouse-backfill.js --rate 500
+  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T backend node scripts/clickhouse-verify.js --sample 50
+  if ! grep -q '^LOGS_STORE=' .env; then printf 'LOGS_STORE=mongo\n' >>.env; fi
+  sed -i 's/^LOGS_STORE=.*/LOGS_STORE=clickhouse/' .env
+  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps backend
+  for attempt in $(seq 1 60); do
+    health=$(docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml ps --format json backend 2>/dev/null | python3 -c 'import json,sys; rows=[json.loads(x) for x in sys.stdin if x.strip()]; print(rows[0].get("Health", "") if rows else "")' 2>/dev/null || true)
+    [[ $health == healthy ]] && break
+    sleep 2
+  done
+  [[ $health == healthy ]] || { echo 'Backend did not recover after enabling ClickHouse reads; set LOGS_STORE=mongo and restart backend.' >&2; exit 1; }
+fi
+
 ADMIN_EMAIL=$(sed -n 's/^DEMO_ADMIN_EMAIL=//p' "$SECRETS_FILE")
 ADMIN_PASSWORD=$(sed -n 's/^DEMO_ADMIN_PASSWORD=//p' "$SECRETS_FILE")
 printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | \
@@ -173,9 +222,7 @@ printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | \
   }
 unset ADMIN_PASSWORD
 
-install -m 0644 deploy/demo/systemd/icp-demo-backup.service /etc/systemd/system/icp-demo-backup.service
-install -m 0644 deploy/demo/systemd/icp-demo-backup.timer /etc/systemd/system/icp-demo-backup.timer
-systemctl daemon-reload
-systemctl enable --now icp-demo-backup.timer
+systemctl disable --now icp-demo-backup.timer 2>/dev/null || true
+echo "Nightly backup schedule is managed by ops-agent: $DEMO_BACKUPS_ENABLED."
 
 echo "Demo deployment started. Credentials are stored in $SECRETS_FILE (root-only); do not paste them into logs or tickets."

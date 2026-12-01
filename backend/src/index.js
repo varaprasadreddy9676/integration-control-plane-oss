@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs/promises');
 
 const { requestLogger, log, logError } = require('./logger');
 const { closeLogStreams } = require('./logger');
@@ -40,6 +41,7 @@ const authRouter = require('./routes/auth');
 const usersRouter = require('./routes/users');
 const adminRouter = require('./routes/admin');
 const instanceSettingsRouter = require('./routes/instance-settings');
+const componentsOpsRouter = require('./routes/components-ops').createComponentsOpsRouter();
 const internalRouter = require('./routes/internal');
 const rolesRouter = require('./routes/roles');
 const apiKeysRouter = require('./routes/api-keys');
@@ -133,9 +135,16 @@ const healthRouter = createHealthRouter({
       activeLogsStore.status().catch(() => ({ lagSeconds: null, unavailable: true })),
     ]);
     const clickhouseEnabled = Boolean(config.logs?.clickhouse?.enabled || String(config.logs?.store || '').toLowerCase() === 'clickhouse');
-    const clickhouseAvailable = clickhouseEnabled
-      ? Boolean(activeLogsStore._client && await activeLogsStore._client.ping())
-      : true;
+    let clickhouseAvailable = true;
+    if (clickhouseEnabled) {
+      try { clickhouseAvailable = Boolean(activeLogsStore._client && await activeLogsStore._client.ping()); }
+      catch (_error) { clickhouseAvailable = false; }
+    }
+    let diskUsagePercent = null;
+    try {
+      const filesystem = await fs.statfs('/');
+      if (filesystem.blocks > 0) diskUsagePercent = ((filesystem.blocks - filesystem.bfree) / filesystem.blocks) * 100;
+    } catch (_error) { /* Disk usage is informational when the runtime cannot inspect it. */ }
     const stageRunner = require('./stages/runtime').getStageRuntime();
     const result = dependencyHealth({
       mongoConnected,
@@ -144,7 +153,9 @@ const healthRouter = createHealthRouter({
       stageRunnerEnabled: config.stages?.disabled !== true,
       stageRunnerReady: Boolean(stageRunner.ready),
       workers,
-      queueLagSeconds: queue.lagSeconds,
+      queueLagSeconds: null,
+      logCopyLagSeconds: queue.lagSeconds,
+      diskUsagePercent,
     });
     const mysql = describeMysqlHealth({ configured: db.isConfigured(), available: data.isMysqlAvailable() });
     return {
@@ -373,6 +384,7 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/admin/audit`, auth, auditRouter);
   app.use(`${config.api.basePrefix}/admin/roles`, auth, rolesRouter);
   app.use(`${config.api.basePrefix}/admin/instance-settings`, auth, instanceSettingsRouter);
+  app.use(`${config.api.basePrefix}/admin/components`, auth, componentsOpsRouter);
   app.use(`${config.api.basePrefix}/api-keys`, auth, apiKeysRouter);
   app.use(`${config.api.basePrefix}/mcp-server`, auth, mcpServerRouter);
   app.use(`${config.api.basePrefix}/admin`, auth, adminRouter);
