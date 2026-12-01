@@ -44,7 +44,8 @@ function GithubStars() {
       fetch(`https://api.github.com/repos/${match[1]}`, { signal: controller.signal })
         .then((response) => response.ok ? response.json() : null)
         .then((repo: { stargazers_count?: number } | null) => {
-          if (typeof repo?.stargazers_count === 'number') setStars(repo.stargazers_count);
+          // A tiny count reads worse than none; show it once it means something.
+          if (typeof repo?.stargazers_count === 'number' && repo.stargazers_count >= 25) setStars(repo.stargazers_count);
         })
         .catch(() => { /* The GitHub link remains useful without a star count. */ });
     }
