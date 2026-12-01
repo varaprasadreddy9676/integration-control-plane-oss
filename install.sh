@@ -61,8 +61,9 @@ DISK_GB=${ICP_TEST_DISK_GB:-$(df -Pk "${ICP_INSTALL_ROOT:-/opt}" 2>/dev/null | a
 (( DISK_GB >= 10 )) || fail "Only ${DISK_GB} GB disk is free; free at least 10 GB and rerun."
 for port in 80 443; do
   if [[ ${ICP_TEST_PORTS_FREE:-yes} != yes ]]; then fail "Port $port is already in use by ${ICP_TEST_PORT_PROCESS:-a process}. Stop that service and rerun."; fi
-  if [[ ${ICP_INSTALL_TEST:-0} == 0 ]] && command -v ss >/dev/null && ss -ltnp "sport = :$port" | tail -n +2 | grep -q .; then
-    process=$(ss -ltnp "sport = :$port" | tail -n +2 | head -1 | sed -E 's/.*users:\(("([^"]+)".*/\2/')
+  # An existing install of this app legitimately holds 80/443 (re-run, --update, --reset).
+  if [[ ${ICP_INSTALL_TEST:-0} == 0 && ! -d $APP_DIR/.git ]] && command -v ss >/dev/null && ss -ltnp "sport = :$port" | tail -n +2 | grep -q .; then
+    process=$(ss -ltnp "sport = :$port" | tail -n +2 | head -1 | sed -E 's/.*\(\("([^"]+)".*/\1/')
     fail "Port $port is in use by $process. Stop it and rerun."
   fi
 done
