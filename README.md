@@ -20,7 +20,7 @@ Open-source, multi-tenant integration control plane for outbound webhooks, inbou
 git clone https://github.com/varaprasadreddy9676/integration-control-plane-oss.git && cd integration-control-plane-oss && docker compose up -d
 ```
 
-Open [http://localhost:80/integration-gateway/setup](http://localhost:80/integration-gateway/setup), finish the setup wizard, then open **Examples**, install **Simple Webhook**, and send its sample event. The delivery result should be **SUCCESS**. No `.env` file is needed.
+Open [http://localhost/setup](http://localhost/setup), finish the setup wizard, then open **Examples**, install **Simple Webhook**, and send its sample event. The delivery result should be **SUCCESS**. No `.env` file is needed.
 
 ### 2. On a VPS
 
