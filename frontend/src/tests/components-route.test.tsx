@@ -36,6 +36,7 @@ describe('ComponentsRoute', () => {
     expect(screen.getByRole('heading', { name: 'Backups' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Updates' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Services' })).toBeInTheDocument();
+    expect(screen.getByText('Step runner')).toBeInTheDocument();
     expect(screen.getByText(/Degraded · MongoDB is serving log reads/)).toBeInTheDocument();
     expect(screen.getByText(/log copy lag 3 min/)).toBeInTheDocument();
     expect(screen.getByText(/mongo-20261201T000000Z\.archive\.gz · 2 KiB/)).toBeInTheDocument();

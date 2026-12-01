@@ -112,6 +112,7 @@ export function ComponentsRoute() {
     const found = services.find((item) => item.Service === service);
     return found?.Health || found?.State || (service === 'clickhouse' && clickhouse === 'disabled' ? 'disabled' : 'unknown');
   };
+  const serviceLabel = (service: string) => service === 'stage-runner' ? 'Step runner' : service === 'mongodb' ? 'MongoDB' : service === 'clickhouse' ? 'ClickHouse' : 'Backend';
 
   return (
     <Stack gap={4} className="components-route">
@@ -157,8 +158,8 @@ export function ComponentsRoute() {
 
       <Card padding={4} variant="default"><Stack gap={3}>
         <Heading level={2}>Services</Heading>
-        {(['backend', 'stage-runner', 'clickhouse', 'mongodb'] as const).map((service) => <Stack key={service} direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}><Text>{service}</Text>{stateBadge(statusFor(service))}{actionButton(`restart.${service}` as ComponentAction, `Restart ${service}`, service === 'mongodb' ? 'Restart MongoDB. Deliveries and API requests may pause while the database recovers.' : `Restart ${service}. In-flight work may pause briefly.`)}</Stack>)}
-        {check.stageRunner?.status === 'critical' && actionButton('fix.stage-runner-memory', 'Fix runner memory', 'Raise the stage memory cap to 256 MiB, give its runner up to 1.5 GiB of RAM, then restart the runner and backend.', 'primary')}
+        {(['backend', 'stage-runner', 'clickhouse', 'mongodb'] as const).map((service) => <Stack key={service} direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}><Text>{serviceLabel(service)}</Text>{stateBadge(statusFor(service))}{actionButton(`restart.${service}` as ComponentAction, `Restart ${serviceLabel(service)}`, service === 'mongodb' ? 'Restart MongoDB. Deliveries and API requests may pause while the database recovers.' : `Restart ${serviceLabel(service)}. In-flight work may pause briefly.`)}</Stack>)}
+        {check.stageRunner?.status === 'critical' && actionButton('fix.stage-runner-memory', 'Fix runner memory', 'Raise the step memory cap to 256 MiB, give the step runner up to 1.5 GiB of RAM, then restart the runner and backend.', 'primary')}
         <Text>Reset confirmation requires typing RESET. Active super-admin accounts stay; trial organizations and their data are removed.</Text>
         <Button label="Reset demo data" variant="destructive" isLoading={busy === 'reset-demo-data'} onClick={() => void perform('reset-demo-data', 'Reset demo data', 'Remove organizations and trial data. Active super-admin accounts remain. This cannot be undone.')} />
       </Stack></Card>
