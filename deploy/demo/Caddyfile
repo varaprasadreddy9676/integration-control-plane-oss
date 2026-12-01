@@ -1,4 +1,5 @@
-{$DEMO_DOMAIN:localhost} {
+# DEMO_ALIAS_DOMAINS: optional extra host names (space separated) served by the same site, e.g. "example.com www.example.com".
+{$DEMO_DOMAIN:localhost} {$DEMO_ALIAS_DOMAINS} {
 	@health path /health
 	handle @health {
 		reverse_proxy backend:3545
