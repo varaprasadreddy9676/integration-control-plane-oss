@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { login as loginRequest, impersonate as impersonateRequest } from '../services/auth-api';
+import { exchangeSsoCode, login as loginRequest, impersonate as impersonateRequest } from '../services/auth-api';
 import {
   type AuthUser,
   getAuthToken,
@@ -18,6 +18,7 @@ interface AuthContextValue {
   token: string | null;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithSsoCode: (code: string) => Promise<void>;
   logout: () => void;
   impersonate: (orgId: number, role?: 'ORG_ADMIN' | 'ORG_USER') => Promise<void>;
   exitImpersonation: () => void;
@@ -46,11 +47,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const login = async (email: string, password: string) => {
     const response = await loginRequest(email, password);
+    storeLoginResponse(response.accessToken, response.user as AuthUser);
+  };
+
+  const loginWithSsoCode = async (code: string) => {
+    const response = await exchangeSsoCode(code);
+    storeLoginResponse(response.accessToken, response.user as AuthUser);
+  };
+
+  const storeLoginResponse = (accessToken: string, authUser: AuthUser) => {
     clearImpersonationBackup();
-    setAuthToken(response.accessToken);
-    setAuthUser(response.user as AuthUser);
-    setToken(response.accessToken);
-    setUser(response.user as AuthUser);
+    setAuthToken(accessToken);
+    setAuthUser(authUser);
+    setToken(accessToken);
+    setUser(authUser);
   };
 
   const logout = () => {
@@ -98,6 +108,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       token,
       isAuthenticated: !!token,
       login,
+      loginWithSsoCode,
       logout,
       impersonate,
       exitImpersonation

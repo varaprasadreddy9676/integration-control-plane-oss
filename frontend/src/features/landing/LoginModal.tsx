@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { useAuth } from '../../app/auth-context';
+import { getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
 
 interface LoginModalProps {
   open: boolean;
@@ -18,6 +19,7 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [sso, setSso] = useState<{ enabled: boolean; label: string }>({ enabled: false, label: 'SSO' });
   const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -37,7 +39,16 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
     };
   }, [open, onClose]);
 
+  useEffect(() => {
+    getSsoConfig().then(setSso);
+  }, []);
+
   if (!open) return null;
+
+  const startSso = () => {
+    const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
+    window.location.assign(getSsoStartUrl(redirect));
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -101,6 +112,14 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+        {sso.enabled && (
+          <div className="pl-login-sso">
+            <div className="pl-login-sso-divider"><span>or</span></div>
+            <button type="button" className="pl-secondary pl-login-sso-button" onClick={startSso}>
+              Continue with {sso.label}
+            </button>
+          </div>
+        )}
       </section>
     </div>,
     document.body

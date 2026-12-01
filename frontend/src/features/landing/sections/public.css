@@ -248,6 +248,10 @@
 .pl-login-password button:hover { color: var(--pl-text); }
 .pl-login-submit { width: 100%; margin-top: 14px; border: 0; font: 650 15px/1 Inter, -apple-system, sans-serif; cursor: pointer; }
 .pl-login-submit:disabled { opacity: .6; cursor: progress; }
+.pl-login-sso-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: var(--pl-subtle); font-size: 13px; }
+.pl-login-sso-divider::before, .pl-login-sso-divider::after { content: ""; flex: 1; border-top: 1px solid var(--pl-border); }
+.pl-login-sso-button { width: 100%; border: 1px solid var(--pl-border-strong); background: var(--pl-surface-raised); cursor: pointer; }
+.pl-login-sso-button:hover { border-color: var(--pl-accent); }
 .pl-login-error { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgb(255 130 125 / 35%); border-radius: 9px; background: rgb(255 130 125 / 10%); color: var(--pl-danger); font-size: 14px; }
 .pl-login-close { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: var(--pl-muted); cursor: pointer; }
 .pl-login-close:hover { background: var(--pl-surface-raised); color: var(--pl-text); }

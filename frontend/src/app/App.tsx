@@ -83,6 +83,7 @@ const n = <K extends string>(mod: Promise<Record<K, React.ComponentType>>, key: 
 const DocsPage = lazy(() => n(import('../features/landing/DocsPage'), 'DocsPage'));
 const LandingPage = lazy(() => n(import('../features/landing/LandingPage'), 'LandingPage'));
 const LoginRoute = lazy(() => n(import('../features/auth/LoginRoute'), 'LoginRoute'));
+const LoginSsoRoute = lazy(() => n(import('../features/auth/LoginSsoRoute'), 'LoginSsoRoute'));
 const SetupWizard = lazy(() => import('../features/setup/SetupWizard').then((m) => ({ default: m.SetupWizard })));
 const PortalLaunchRoute = lazy(() => n(import('../features/auth/PortalLaunchRoute'), 'PortalLaunchRoute'));
 const DashboardRoute = lazy(() => n(import('../features/dashboard/DashboardRoute'), 'DashboardRoute'));
@@ -1119,7 +1120,8 @@ export const App = () => {
   }
 
   if (isLoginRoute) {
-    return isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginRoute />;
+    if (isAuthenticated && location.pathname !== '/login/sso') return <Navigate to="/dashboard" replace />;
+    return location.pathname === '/login/sso' ? <LoginSsoRoute /> : <LoginRoute />;
   }
 
   if (!isAuthenticated) {
