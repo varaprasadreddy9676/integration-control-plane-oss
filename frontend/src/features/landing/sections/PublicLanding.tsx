@@ -17,8 +17,8 @@ const capabilities = [
   { icon: Clock3, title: 'Delayed and recurring', text: 'Run deliveries on a schedule, or hold them for approval.' },
   { icon: Activity, title: 'Execution traces', text: 'Inspect request, response, attempts and timings.', wide: true },
   { icon: Bell, title: 'Alerts and daily reports', text: 'Track delivery failures, backlogs and scheduled summaries.' },
-  { icon: Users, title: 'Organizations and roles', text: 'Scope integrations, credentials and access by organization.' },
-  { icon: GitBranch, title: 'Version history', text: 'Compare saved revisions and restore a previous configuration.' },
+  { icon: Users, title: 'Organizations and roles', text: 'Scope integrations, credentials and access by organization.', wide: true },
+  { icon: GitBranch, title: 'Version history', text: 'Compare saved revisions and restore a previous configuration.', wide: true },
 ];
 const security = [
   { icon: LockKeyhole, title: 'Encrypted credentials', text: 'Stored with AES-256-GCM.' },
