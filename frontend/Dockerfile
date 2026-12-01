@@ -26,12 +26,14 @@ ARG VITE_API_BASE_URL=/api/v1
 ARG VITE_BASE_PATH=/
 ARG VITE_APP_NAME="Integration Gateway"
 ARG VITE_APP_VERSION="2.0.0"
+ARG VITE_LANDING_PUBLIC_MODE=false
 
 # Ensure Vite sees these values during build (they override .env defaults)
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_BASE_PATH=${VITE_BASE_PATH}
 ENV VITE_APP_NAME=${VITE_APP_NAME}
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
+ENV VITE_LANDING_PUBLIC_MODE=${VITE_LANDING_PUBLIC_MODE}
 
 # Keep the image bundle within the 1.5 GiB build heap for the small demo VM.
 # TypeScript project checking runs separately in frontend verification.

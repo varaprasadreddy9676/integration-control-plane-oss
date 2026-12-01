@@ -13,6 +13,16 @@ describe('public demo deployment safeguards', () => {
     expect(compose).toMatch(/ALLOW_NODE_PROCESS_JOBS:\s*'false'/);
   });
 
+  it('enables the landing page at build time only for the demo stack', () => {
+    const dockerfile = read('frontend/Dockerfile');
+    const compose = read('deploy/demo/docker-compose.demo.yml');
+    expect(dockerfile).toContain('ARG VITE_LANDING_PUBLIC_MODE=false');
+    expect(dockerfile.indexOf('ENV VITE_LANDING_PUBLIC_MODE=${VITE_LANDING_PUBLIC_MODE}')).toBeGreaterThan(-1);
+    expect(dockerfile.indexOf('ENV VITE_LANDING_PUBLIC_MODE=')).toBeLessThan(dockerfile.indexOf('RUN npx vite build'));
+    expect(compose).toMatch(/frontend:\s+build:\s+args:\s+VITE_LANDING_PUBLIC_MODE: 'true'/);
+    expect(read('docker-compose.yml')).not.toContain('VITE_LANDING_PUBLIC_MODE');
+  });
+
   it('limits reset to tenant collections and keeps seeded/global configuration', () => {
     const reset = read('deploy/demo/reset-demo.sh');
     expect(reset).toContain('const tenantCollections = [');
