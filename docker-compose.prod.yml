@@ -81,6 +81,7 @@ services:
       # compose refuses to start without it, and so does the app.
       GATEWAY_SECRET_KEY: ${GATEWAY_SECRET_KEY:?Set GATEWAY_SECRET_KEY in .env.prod (64 hex chars) - see docs/compliance/policies/secrets-management.md}
       GATEWAY_SECRET_KEY_REQUIRED: "true"
+      STAGE_MEMORY_MB: ${STAGE_MEMORY_MB:-128}
       # Optional tuning — uncomment as needed
       # AI_DEFAULT_TIMEOUT_MS: ${AI_DEFAULT_TIMEOUT_MS:-120000}
       # AI_LOCAL_RUNTIME_ALLOW_LOOPBACK: ${AI_LOCAL_RUNTIME_ALLOW_LOOPBACK:-false}

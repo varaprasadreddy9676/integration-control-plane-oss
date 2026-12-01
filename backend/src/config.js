@@ -2,6 +2,10 @@ const path = require('path');
 const fs = require('fs');
 const dotenv = require('dotenv');
 
+// CLI scripts run with `docker compose exec`, which bypasses the container
+// entrypoint. Load the shared generated values before any config is read.
+require('./utils/load-generated-secrets').loadGeneratedSecrets();
+
 const ROOT_ENV_PATH = path.join(__dirname, '..', '..', '.env');
 const BACKEND_ENV_PATH = path.join(__dirname, '..', '.env');
 
@@ -12,7 +16,7 @@ if (process.env.NODE_ENV !== 'test') {
   }
 
   if (fs.existsSync(BACKEND_ENV_PATH)) {
-    dotenv.config({ path: BACKEND_ENV_PATH, override: true });
+    dotenv.config({ path: BACKEND_ENV_PATH });
   }
 }
 

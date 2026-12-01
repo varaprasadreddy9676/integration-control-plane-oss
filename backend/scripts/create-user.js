@@ -1,19 +1,6 @@
 // Print only the result unless the caller asks for more (LOG_LEVEL=info).
 process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'warn';
 
-// `docker compose exec` skips the container entrypoint, which is what loads the generated secrets.
-// Load them here so this script reaches the same database the running backend uses.
-const fs = require('fs');
-try {
-  const lines = fs.readFileSync('/run/icp-secrets/secrets.env', 'utf8').split('\n');
-  for (const line of lines) {
-    const at = line.indexOf('=');
-    if (at > 0 && !process.env[line.slice(0, at)]) process.env[line.slice(0, at)] = line.slice(at + 1);
-  }
-} catch (_error) {
-  // No generated secrets file (not a Docker install): use the normal environment.
-}
-
 const bcrypt = require('bcryptjs');
 const mongodb = require('../src/mongodb');
 const data = require('../src/data');

@@ -165,6 +165,10 @@ async function connect(retries = 3) {
     } catch (error) {
       const isLastAttempt = attempt === retries;
 
+      if (isLastAttempt && (error.code === 18 || /authentication failed/i.test(error.message || ''))) {
+        log('error', 'MongoDB authentication failed: the database credentials do not match its initialized users. Run sudo /opt/icp/deploy/demo/doctor.sh; for disposable data only, rerun sudo bash install.sh --reset --yes.', { code: error.code || null });
+      }
+
       if (!isLastAttempt) {
         const delayMs = Math.min(2000 * 2 ** attempt, 10000); // Max 10s
         log('warn', 'MongoDB connection failed, retrying', {

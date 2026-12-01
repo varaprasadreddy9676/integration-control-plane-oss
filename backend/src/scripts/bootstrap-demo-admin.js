@@ -1,6 +1,7 @@
 'use strict';
 
 const bcrypt = require('bcryptjs');
+require('../config');
 const { MongoClient } = require('mongodb');
 
 async function main() {

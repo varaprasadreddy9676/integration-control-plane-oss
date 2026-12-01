@@ -235,3 +235,63 @@ jobs:
       - name: Audit frontend production dependencies
         working-directory: frontend
         run: npm audit --omit=dev --audit-level=high
+
+  script-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require executable shell scripts and parse them
+        run: |
+          while IFS= read -r -d '' script; do
+            [[ -x "$script" ]] || { echo "Missing executable bit: $script"; exit 1; }
+            bash -n "$script"
+          done < <(find deploy scripts tools -type f -name '*.sh' -print0)
+          [[ -x install.sh ]] || { echo 'Missing executable bit: install.sh'; exit 1; }
+          bash -n install.sh
+      - name: Run ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+          find deploy scripts tools -type f -name '*.sh' -print0 | xargs -0 -r shellcheck -S error
+          shellcheck -S error install.sh
+      - name: Run installer output and shell regression guards
+        run: bash scripts/tests/test-easy-install.sh
+
+  demo-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Verify the VPS compose path with a restrictive umask
+        env:
+          ICP_SMOKE_PROJECT: icpeasy1
+          ICP_SMOKE_HTTP_PORT: '6723'
+          ICP_SMOKE_HTTPS_PORT: '6724'
+        run: umask 077; bash deploy/demo/smoke-local.sh
+
+  quickstart-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run laptop quickstart without an env file
+        env:
+          ICP_QUICKSTART_PROJECT: icpeasy2
+          ICP_QUICKSTART_API_PORT: '6725'
+          ICP_QUICKSTART_WEB_PORT: '6726'
+        run: bash scripts/quickstart-smoke.sh
+
+  installer-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Exercise installer options, preflight, DNS wait, reset guard, and output
+        run: bash scripts/tests/test-easy-install.sh

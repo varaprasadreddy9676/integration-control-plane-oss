@@ -2,7 +2,9 @@
 set -Eeuo pipefail
 umask 077
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-PROJECT=icpdemo2
+PROJECT=${ICP_SMOKE_PROJECT:-icpdemo2}
+HTTP_PORT=${ICP_SMOKE_HTTP_PORT:-6180}
+HTTPS_PORT=${ICP_SMOKE_HTTPS_PORT:-6143}
 COMPOSE=(docker compose -p "$PROJECT" --env-file)
 
 if docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" | grep -q . || \
@@ -35,6 +37,14 @@ trap cleanup EXIT
 openssl rand -base64 756 | tr -d '\n' >"$TMP/mongo-keyfile"
 chmod 400 "$TMP/mongo-keyfile"
 docker run --rm -v "$TMP:/keys" alpine:3 sh -c 'chown 999:999 /keys/mongo-keyfile && chmod 400 /keys/mongo-keyfile'
+source "$ROOT/deploy/demo/container-readable.sh"
+ensure_container_readable "$ROOT/deploy/demo/mongo-init"
+ensure_container_readable "$ROOT/deploy/demo/Caddyfile"
+for mounted_script in docker-init-secrets.sh docker-start-mongo.sh docker-mongo-healthcheck.sh docker-start-clickhouse.sh; do
+  ensure_container_readable "$ROOT/scripts/$mounted_script"
+done
+ensure_container_readable "$TMP/mongo-keyfile"
+chmod 400 "$TMP/mongo-keyfile"
 
 MONGO_ROOT_USERNAME="icp$(openssl rand -hex 6)"
 MONGO_ROOT_PASSWORD=$(openssl rand -hex 32)
@@ -42,8 +52,8 @@ MONGO_APP_USERNAME="app$(openssl rand -hex 6)"
 MONGO_APP_PASSWORD=$(openssl rand -hex 32)
 cat >"$TMP/demo.env" <<EOF
 DEMO_DOMAIN=localhost
-DEMO_HTTP_PORT=6180
-DEMO_HTTPS_PORT=6143
+DEMO_HTTP_PORT=$HTTP_PORT
+DEMO_HTTPS_PORT=$HTTPS_PORT
 MONGO_ROOT_USERNAME=$MONGO_ROOT_USERNAME
 MONGO_ROOT_PASSWORD=$MONGO_ROOT_PASSWORD
 MONGO_APP_USERNAME=$MONGO_APP_USERNAME
@@ -61,6 +71,12 @@ EOF
 chmod 600 "$TMP/demo.env"
 ADMIN_EMAIL=smoke-admin@example.invalid
 ADMIN_PASSWORD=$(openssl rand -hex 24)
+cat >"$TMP/.env" <<EOF
+DEMO_DOMAIN=localhost
+DEMO_HTTPS_PORT=$HTTPS_PORT
+EOF
+printf 'DEMO_ADMIN_EMAIL=%s\nDEMO_ADMIN_PASSWORD=%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" >"$TMP/credentials-once.txt"
+chmod 600 "$TMP/credentials-once.txt"
 COMPOSE+=("$TMP/demo.env" -f "$ROOT/deploy/demo/docker-compose.demo.yml")
 
 # Build the UI with the checkout's locked local dependencies, then package the
@@ -86,15 +102,35 @@ DOCKER
 docker build --quiet -t "integration-control-plane-frontend:$PROJECT" "$TMP/frontend"
 "${COMPOSE[@]}" --parallel 1 build --quiet backend stage-runner
 "${COMPOSE[@]}" up -d --quiet-pull >/dev/null
+backend_ready=false
+for _ in $(seq 1 90); do
+  backend_id=$("${COMPOSE[@]}" ps -q backend)
+  if [[ -n $backend_id && $(docker inspect --format '{{.State.Health.Status}}' "$backend_id" 2>/dev/null || true) == healthy ]]; then backend_ready=true; break; fi
+  sleep 5
+done
+[[ $backend_ready == true ]] || { echo 'Backend did not become healthy before admin bootstrap.' >&2; exit 1; }
 printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | \
   "${COMPOSE[@]}" exec -T backend node src/scripts/bootstrap-demo-admin.js
 
 ready=false
 for _ in $(seq 1 60); do
-  if curl -kfsS https://localhost:6143/health >/dev/null 2>&1; then ready=true; break; fi
+  if curl -kfsS "https://localhost:$HTTPS_PORT/health" >/dev/null 2>&1; then ready=true; break; fi
   sleep 5
 done
 [[ $ready == true ]] || { echo 'Public-facing health check did not become ready.' >&2; exit 1; }
+curl -kfsS "https://localhost:$HTTPS_PORT/health" >"$TMP/health.json"
+python3 - "$TMP/health.json" <<'PY'
+import json, sys
+health = json.load(open(sys.argv[1], encoding='utf8'))
+assert health.get('status') not in ('critical', 'warning'), health
+assert health.get('checks', {}).get('stageRunner', {}).get('status') == 'healthy', health
+PY
+
+# Assert that the Mongo init script created the application account.
+"${COMPOSE[@]}" exec -T mongodb mongosh --quiet -u "$MONGO_APP_USERNAME" -p "$MONGO_APP_PASSWORD" \
+  --authenticationDatabase integration_gateway integration_gateway --eval 'db.runCommand({ping:1}).ok' | grep -q 1
+backend_id=$("${COMPOSE[@]}" ps -q backend)
+[[ $(docker inspect --format '{{.State.Health.Status}}' "$backend_id") == healthy ]]
 
 printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" >"$TMP/login-input"
 python3 - "$TMP/login-input" >"$TMP/login.json" <<'PY'
@@ -103,7 +139,7 @@ email, password = open(sys.argv[1], encoding='utf8').read().splitlines()
 print(json.dumps({'email': email, 'password': password}))
 PY
 curl -kfsS -H 'Content-Type: application/json' --data-binary @"$TMP/login.json" \
-  https://localhost:6143/api/v1/auth/login >"$TMP/auth.json"
+  "https://localhost:$HTTPS_PORT/api/v1/auth/login" >"$TMP/auth.json"
 TOKEN=$(python3 - "$TMP/auth.json" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1], encoding='utf8'))['accessToken'])
@@ -114,7 +150,7 @@ for n in $(seq 1 10); do
   printf -v suffix '%02d' "$n"
   http_code=$(curl -k -sS -o "$TMP/org.json" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
     -H 'Content-Type: application/json' --data "{\"name\":\"Smoke Org $suffix\",\"code\":\"smoke-$suffix\"}" \
-    https://localhost:6143/api/v1/admin/orgs)
+    "https://localhost:$HTTPS_PORT/api/v1/admin/orgs")
   [[ $http_code == 201 ]] || { echo "Organization cap setup failed at item $n (HTTP $http_code)." >&2; exit 1; }
   if [[ $n == 1 ]]; then
     first_org_id=$(python3 - "$TMP/org.json" <<'PY'
@@ -126,11 +162,11 @@ PY
 done
 cap_code=$(curl -k -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' --data '{"name":"Over cap","code":"over-cap"}' \
-  https://localhost:6143/api/v1/admin/orgs)
+  "https://localhost:$HTTPS_PORT/api/v1/admin/orgs")
 [[ $cap_code == 429 ]] || { echo "Organization cap returned HTTP $cap_code instead of 429." >&2; exit 1; }
 allowlist_code=$(curl -k -sS -o /dev/null -w '%{http_code}' -X PUT -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' --data '{"internalNetworkAllowlist":["localhost"]}' \
-  "https://localhost:6143/api/v1/admin/orgs/$first_org_id")
+  "https://localhost:$HTTPS_PORT/api/v1/admin/orgs/$first_org_id")
 [[ $allowlist_code == 400 ]] || { echo "Demo private allowlist was not refused (HTTP $allowlist_code)." >&2; exit 1; }
 "${COMPOSE[@]}" exec -T backend node <<'NODE'
 const assert = require('node:assert/strict');
@@ -152,14 +188,14 @@ const { requestForOrg, requestFetchForOrg } = require('./src/services/destinatio
 NODE
 
 curl -kfsS -X POST -H "Authorization: Bearer $TOKEN" \
-  'https://localhost:6143/api/v1/realtime/ticket?orgId=100' >"$TMP/ticket.json"
+  "https://localhost:$HTTPS_PORT/api/v1/realtime/ticket?orgId=100" >"$TMP/ticket.json"
 STREAM_TICKET=$(python3 - "$TMP/ticket.json" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1], encoding='utf8'))['ticket'])
 PY
 )
 set +e
-timeout 3 curl -kfsS --no-buffer "https://localhost:6143/api/v1/realtime/stream?ticket=$STREAM_TICKET" >"$TMP/stream"
+timeout 3 curl -kfsS --no-buffer "https://localhost:$HTTPS_PORT/api/v1/realtime/stream?ticket=$STREAM_TICKET" >"$TMP/stream"
 stream_rc=$?
 set -e
 [[ $stream_rc -eq 0 || $stream_rc -eq 124 ]]
@@ -188,6 +224,10 @@ if ! "${COMPOSE[@]}" exec -T mongodb sh -ec '
   exit 1
 fi
 echo 'Mongo backup and restore dry run passed.'
+
+cp "$TMP/demo.env" "$TMP/.env"
+ICP_ROOT="$TMP" DEMO_HTTPS_PORT="$HTTPS_PORT" bash "$ROOT/deploy/demo/healthcheck.sh"
+ICP_ROOT="$TMP" ICP_COMPOSE_PROJECT="$PROJECT" ICP_COMPOSE_FILE="$ROOT/deploy/demo/docker-compose.demo.yml" bash "$ROOT/deploy/demo/doctor.sh"
 
 echo 'Local demo smoke checks passed: health, admin login, caps, private allowlist rejection, SSE, SSRF rejection, public echo, Mongo backup/restore dry run.'
 "${COMPOSE[@]}" ps

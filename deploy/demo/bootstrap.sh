@@ -7,22 +7,22 @@ if [[ ${EUID} -ne 0 ]]; then echo 'Run this script as root.' >&2; exit 1; fi
 APP_DIR=/opt/icp
 REPO_URL=${DEMO_REPO_URL:-https://github.com/varaprasadreddy9676/integration-control-plane-oss.git}
 GIT_REF=${DEMO_GIT_REF:-main}
-DOMAIN=${DEMO_DOMAIN:-demo.icplane.com}
+DOMAIN=${DEMO_DOMAIN:-localhost}
 SECRETS_FILE="$APP_DIR/credentials-once.txt"
 if [[ ! $DOMAIN =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; then echo 'DEMO_DOMAIN must be a valid DNS host name.' >&2; exit 2; fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl gnupg git ufw fail2ban unattended-upgrades util-linux
+apt-get install -y -qq ca-certificates curl gnupg git ufw fail2ban unattended-upgrades util-linux iproute2
 
 if ! docker compose version >/dev/null 2>&1; then
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/ubuntu/gpg" -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
-  # shellcheck disable=SC1091
   . /etc/os-release
-  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu %s stable\n' \
-    "$(dpkg --print-architecture)" "$VERSION_CODENAME" >/etc/apt/sources.list.d/docker.list
+  DOCKER_OS=${ID:-ubuntu}
+  curl -fsSL "https://download.docker.com/linux/$DOCKER_OS/gpg" -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
+    "$(dpkg --print-architecture)" "$DOCKER_OS" "$VERSION_CODENAME" >/etc/apt/sources.list.d/docker.list
   apt-get update -qq
   apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
@@ -62,16 +62,28 @@ systemctl enable --now fail2ban
 dpkg-reconfigure -f noninteractive unattended-upgrades >/dev/null
 
 install -d -m 0750 "$APP_DIR"
-if [[ ! -d "$APP_DIR/.git" ]]; then
-  git clone --depth 1 --single-branch --branch "$GIT_REF" "$REPO_URL" "$APP_DIR"
-else
-  git -C "$APP_DIR" fetch --depth 1 origin "$GIT_REF"
-  git -C "$APP_DIR" checkout -q -B demo-current FETCH_HEAD
+if [[ ${DEMO_SOURCE_READY:-false} != true ]]; then
+  if [[ ! -d "$APP_DIR/.git" ]]; then
+    git clone --depth 1 --no-checkout "$REPO_URL" "$APP_DIR"
+    git -C "$APP_DIR" fetch --depth 1 origin "$GIT_REF"
+    git -C "$APP_DIR" checkout -q -B demo-current FETCH_HEAD
+  else
+    git -C "$APP_DIR" fetch --depth 1 origin "$GIT_REF"
+    git -C "$APP_DIR" checkout -q -B demo-current FETCH_HEAD
+  fi
+fi
+. "$APP_DIR/deploy/demo/container-readable.sh"
+if [[ -n ${DEMO_ACME_EMAIL:-} ]]; then
+  sed -i "1i\\{\n\\temail $DEMO_ACME_EMAIL\n\\}\n" "$APP_DIR/deploy/demo/Caddyfile"
 fi
 install -d -m 0700 "$APP_DIR/backups"
-# The bootstrap runs with umask 077; the MongoDB container (a non-root user) must still read its init script.
-chmod 0755 "$APP_DIR/deploy/demo/mongo-init"
-chmod 0644 "$APP_DIR"/deploy/demo/mongo-init/*
+# These are all host paths mounted into containers by the demo compose file.
+# Keep them readable for non-root container users even when umask is 077.
+ensure_container_readable "$APP_DIR/deploy/demo/mongo-init"
+ensure_container_readable "$APP_DIR/deploy/demo/Caddyfile"
+for mounted_script in docker-init-secrets.sh docker-start-mongo.sh docker-mongo-healthcheck.sh docker-start-clickhouse.sh; do
+  ensure_container_readable "$APP_DIR/scripts/$mounted_script"
+done
 
 if [[ ! -f "$APP_DIR/.env" ]]; then
   MONGO_ROOT_USERNAME="icp$(openssl rand -hex 5)"
@@ -81,7 +93,7 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
   JWT_SECRET=$(openssl rand -hex 48)
   GATEWAY_SECRET_KEY=$(openssl rand -hex 32)
   API_KEY=$(openssl rand -hex 32)
-  DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-demo-admin@icplane.com}
+  DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@example.invalid}
   ADMIN_PASSWORD=$(openssl rand -base64 30 | tr -d '/+=\n' | head -c 32)
   cat >"$APP_DIR/.env" <<EOF
 DEMO_DOMAIN=$DOMAIN
@@ -121,16 +133,44 @@ elif [[ ! -s "$APP_DIR/mongo-keyfile" || ! -s "$SECRETS_FILE" ]]; then
   echo 'Existing install is missing credentials or Mongo keyfile; refusing to replace secrets.' >&2
   exit 1
 fi
+if grep -q '^DEMO_DOMAIN=' "$APP_DIR/.env"; then
+  sed -i "s#^DEMO_DOMAIN=.*#DEMO_DOMAIN=$DOMAIN#" "$APP_DIR/.env"
+else
+  printf 'DEMO_DOMAIN=%s\n' "$DOMAIN" >>"$APP_DIR/.env"
+fi
+ensure_container_readable "$APP_DIR/mongo-keyfile"
+chmod 0400 "$APP_DIR/mongo-keyfile"
 rm -f "$APP_DIR/ADMIN_PASSWORD"
 
 cd "$APP_DIR"
 docker compose --parallel 1 --env-file .env -f deploy/demo/docker-compose.demo.yml build
 docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d
 
+echo 'Waiting for backend health...'
+backend_ready=false
+for attempt in $(seq 1 84); do
+  health=$(docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml ps --format json backend 2>/dev/null | \
+    python3 -c 'import json,sys; rows=[json.loads(x) for x in sys.stdin if x.strip()]; print(rows[0].get("Health", "") if rows else "")' 2>/dev/null || true)
+  if [[ $health == healthy ]]; then backend_ready=true; break; fi
+  printf '  Backend status: %s (%s/84)\n' "${health:-starting}" "$attempt"
+  sleep 5
+done
+if [[ $backend_ready != true ]]; then
+  echo 'Backend did not become healthy within 7 minutes. Recent service logs:' >&2
+  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml logs --no-color --tail=40 mongodb backend stage-runner >&2 || true
+  echo 'Likely cause: MongoDB credentials or stage-runner isolation did not initialize. Run: sudo /opt/icp/deploy/demo/doctor.sh' >&2
+  exit 1
+fi
+
 ADMIN_EMAIL=$(sed -n 's/^DEMO_ADMIN_EMAIL=//p' "$SECRETS_FILE")
 ADMIN_PASSWORD=$(sed -n 's/^DEMO_ADMIN_PASSWORD=//p' "$SECRETS_FILE")
 printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | \
-  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T backend node src/scripts/bootstrap-demo-admin.js
+  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T backend node src/scripts/bootstrap-demo-admin.js || {
+    echo 'Admin creation failed. Recent backend logs:' >&2
+    docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml logs --no-color --tail=40 backend >&2 || true
+    echo 'Likely cause: the database is unavailable. Run: sudo /opt/icp/deploy/demo/doctor.sh' >&2
+    exit 1
+  }
 unset ADMIN_PASSWORD
 
 install -m 0644 deploy/demo/systemd/icp-demo-backup.service /etc/systemd/system/icp-demo-backup.service

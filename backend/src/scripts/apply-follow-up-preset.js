@@ -1,4 +1,5 @@
 'use strict';
+require('../config');
 /**
  * Give every existing integration of a known provider its delivery follow-up
  * (see services/delivery-follow-up-presets.js). New integrations get it when

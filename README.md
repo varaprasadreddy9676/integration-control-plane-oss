@@ -6,13 +6,45 @@ Open-source, multi-tenant integration control plane for outbound webhooks, inbou
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Website](https://img.shields.io/badge/Website-icplane.com-blue)](https://icplane.com)
 
+## Run it in 5 minutes
+
+| Requirement | Laptop | VPS |
+|---|---|---|
+| Memory | 2 GB recommended | 2 GB minimum, 1 vCPU |
+| Disk | 10 GB free | 10 GB free |
+| OS | macOS, Linux, or Windows with Docker Desktop | Ubuntu 22.04/24.04 |
+
+### 1. On your laptop
+
+```bash
+git clone https://github.com/varaprasadreddy9676/integration-control-plane-oss.git && cd integration-control-plane-oss && docker compose up -d
+```
+
+Open [http://localhost:80/integration-gateway/setup](http://localhost:80/integration-gateway/setup), finish the setup wizard, then open **Examples**, install **Simple Webhook**, and send its sample event. The delivery result should be **SUCCESS**. No `.env` file is needed.
+
+### 2. On a VPS
+
+Choose a VPS with a public IPv4 address and ports 80 and 443 available. Paste this one line into its provider web console (or run it over SSH):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/varaprasadreddy9676/integration-control-plane-oss/main/install.sh | sudo bash
+```
+
+The installer uses `<public-ip-with-dashes>.sslip.io` for HTTPS when no domain is supplied. For a pinned release, replace `main` in the script URL with a published tag or commit and add `--ref <tag-or-commit>` after `bash -s --`.
+
+### 3. Sign in and send an event
+
+Use the HTTPS URL and one-time administrator credentials printed at the end of setup. Change the password after first sign-in, open **Examples**, install **Simple Webhook**, then send its sample event and confirm **SUCCESS**.
+
+See [VPS installation](docs/guides/VPS-INSTALL.md) and the [Examples gallery](frontend/src/features/landing/sections/ExamplesSection.tsx).
+
 ## 💡 Why I Built This (The Origin Story)
 
 If you're building a B2B SaaS platform—especially a growing, multi-tenant one—managing how your system talks to your customers' external systems is a massive pain point. 
 
 I faced this exact problem while building integrations for a large enterprise SaaS platform. I was spending weeks building custom webhook delivery systems, inbound API gateways, rate limiters, and dead-letter queues just so our internal products could integrate reliably with external tools and third-party vendors. 
 
-Enterprise integration platforms like **MuleSoft** or **Kong** cost a fortune and are incredibly heavy to run. On the other hand, hacking together custom scripts per organization was completely unmaintainable as we scaled. 
+Large integration platforms can be costly and heavy to run. On the other hand, hacking together custom scripts per organization was difficult to maintain as systems scaled.
 
 So, I built precisely what growing multi-tenant companies actually need: a fast, organization-scoped **Integration Control Plane**. 
 
@@ -20,7 +52,7 @@ This system acts as a unified traffic controller. Instead of spending 3-6 months
 
 ### 🌟 Why It's Unique
 
-While there are other webhook services (like Svix) or API Gateways (like Kong), this project occupies a highly valuable middle ground:
+This project occupies a middle ground between a basic webhook sender and a full API gateway:
 1. **The "All-in-One" Approach**: It handles **Outbound Webhooks** (pushing events), **Inbound Proxying** (receiving requests), and **Scheduled Jobs** (batch data fetching) in a single platform. Most competitors only do one.
 2. **Operator-Friendly Automation**: The platform exposes a governed MCP server for external automation clients while keeping validation, permissions, audit, and execution inside the gateway.
 3. **Deep Multi-Tenancy**: Everything is strictly scoped by `orgId` (organization) and supports organizational hierarchies, meaning it is built for B2B scale from day one.

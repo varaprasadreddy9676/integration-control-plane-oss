@@ -5,16 +5,14 @@ import { withBasePath } from '../../../utils/base-path';
 
 const repoName = GITHUB_URL.replace(/\/+$/, '').split('/').pop() || 'integration-control-plane';
 
-// Mirrors "Run With Docker" in the README.
+// Mirrors the laptop and VPS quickstart in the README.
 const STEPS = [
-  { title: 'Clone the repository', code: `git clone ${GITHUB_URL}.git\ncd ${repoName}` },
-  { title: 'Generate secrets', code: './scripts/init-env.sh' },
-  { title: 'Start the stack', code: 'docker compose up -d --build' },
+  { title: 'Start on your laptop', code: `git clone ${GITHUB_URL}.git && cd ${repoName} && docker compose up -d` },
   {
-    title: 'Create your first admin',
-    code: "docker compose exec backend node scripts/create-user.js \\\n  --email you@example.com \\\n  --password 'ChangeMe123!' \\\n  --role SUPER_ADMIN",
+    title: 'Install on a VPS',
+    code: 'curl -fsSL https://raw.githubusercontent.com/varaprasadreddy9676/integration-control-plane-oss/main/install.sh | sudo bash',
   },
-  { title: 'Open the console', code: `http://localhost${withBasePath('/', import.meta.env.BASE_URL)}` },
+  { title: 'Finish setup and test delivery', code: `Open http://localhost${withBasePath('/setup', import.meta.env.BASE_URL)}, then Examples → Simple Webhook → Send sample event` },
 ];
 
 const CodeBlock = ({ code }: { code: string }) => {
@@ -43,14 +41,12 @@ export default function QuickstartSection() {
     <section id="quickstart" className="pl-section">
       <div className="pl-wrap qs">
         <div className="pl-head console-margin-bottom-none">
-          <h2>Running on your machine in five minutes.</h2>
+          <h2>Run it in five minutes.</h2>
           <p className="pl-lead">
-            Docker Compose brings up MongoDB, the backend and the console together. No account, no license key, no phone
-            call.
+            Docker Compose starts the laptop console without an .env file. The first-run wizard creates your administrator and organization.
           </p>
           <p className="qs-needs">
-            You need Docker with Compose. Running without Docker needs Node.js 24 or later and MongoDB 7.0 or later;
-            MySQL and Kafka only if you use them as event sources.
+            Laptop: 2 GB RAM and 10 GB free disk. VPS: Ubuntu 22.04/24.04, 2 GB RAM, 1 vCPU, 10 GB disk, and public ports 80/443. A provider web console can paste the one-line installer from a phone.
           </p>
         </div>
         <ol className="qs-steps">
