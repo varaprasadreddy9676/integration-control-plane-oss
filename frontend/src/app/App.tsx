@@ -44,6 +44,7 @@ import '../design-system/theme/responsive-dashboard.css';
 import { Button } from '../components/common/LegacyButton';
 import { Typography } from '../components/common/LegacyTypography';
 import { LANDING_PUBLIC_MODE } from '../features/landing/landing-config';
+import { HeaderSystemStatus } from '../features/system-status/ServiceStatusStrip';
 
 // ── Lazy-loaded route chunks ────────────────────────────────────────────────
 // Each import() becomes a separate bundle chunk loaded only when first visited.
@@ -829,16 +830,7 @@ export const App = () => {
                       </Button>
                     </Tooltip>
 
-                    <Tooltip title="System check">
-                      <Button
-                        type="text"
-                        icon={<GatewayIcon name="CloudServerOutlined" />}
-                        aria-label="System check"
-                        title="System check"
-                        className="global-header-icon-button"
-                        onClick={() => navigate('/status/system')}
-                      />
-                    </Tooltip>
+                    <HeaderSystemStatus />
 
                     {!isPortalSession && (
                       <Dropdown trigger={['click']} menu={{ items: createMenuItems }}>

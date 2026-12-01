@@ -81,7 +81,7 @@ export const GettingStartedCard = ({ orgId, onNavigate }: GettingStartedCardProp
               {step.done ? <GatewayIcon name="CheckCircleFilled" /> : index + 1}
             </span>
             <div className="console-flex-min-width-0">
-              <Text weight="semibold" color={step.done ? 'secondary' : 'primary'} hasStrikethrough={step.done}>
+              <Text as="div" display="block" weight="semibold" color={step.done ? 'secondary' : 'primary'} hasStrikethrough={step.done}>
                 {step.title}
               </Text>
               {step.done && <span className="console-visually-hidden"> (done)</span>}

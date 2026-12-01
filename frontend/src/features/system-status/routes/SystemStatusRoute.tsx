@@ -6,6 +6,7 @@ import { Tab, TabList } from '@astryxdesign/core';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader } from '../../../components/common/PageHeader';
+import { ServiceStatusStrip } from '../ServiceStatusStrip';
 import { cssVar } from '../../../design-system/utils';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { Row as ItemRow, RowList } from '../../../design-system/primitives';
@@ -1199,6 +1200,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
           />
         }
       >
+        <ServiceStatusStrip placement="system-status" role={user?.role} />
         {error && <Banner status="error" title="Failed to load system status" description={(error as Error).message} />}
 
         {data?.processLifecycle?.current?.status === 'draining' && (

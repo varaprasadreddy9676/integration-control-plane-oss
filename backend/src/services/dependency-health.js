@@ -3,6 +3,22 @@
 const QUEUE_LAG_WARNING_SECONDS = 30;
 const QUEUE_LAG_CRITICAL_SECONDS = 300;
 
+function withTimeoutFallback(value, timeoutMs, fallback) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), timeoutMs);
+    Promise.resolve(value).then(
+      (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      }
+    );
+  });
+}
+
 function dependencyHealth({
   mongoConnected,
   clickhouseEnabled = false,
@@ -46,4 +62,4 @@ function dependencyHealth({
   return { status, statusCode: hasCritical ? 503 : 200, timestamp: new Date().toISOString(), checks };
 }
 
-module.exports = { dependencyHealth, QUEUE_LAG_WARNING_SECONDS, QUEUE_LAG_CRITICAL_SECONDS };
+module.exports = { dependencyHealth, withTimeoutFallback, QUEUE_LAG_WARNING_SECONDS, QUEUE_LAG_CRITICAL_SECONDS };

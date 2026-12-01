@@ -44,6 +44,7 @@ function invalidateViews(queryClient: ReturnType<typeof useQueryClient>, view: s
   };
   const keys = prefixes[view] || Object.values(prefixes).flat();
   keys.forEach((queryKey) => { void queryClient.invalidateQueries({ queryKey }); });
+  void queryClient.invalidateQueries({ queryKey: ['gatewayHealth'] });
 }
 
 async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun: number) {

@@ -3,17 +3,40 @@
 const express = require('express');
 const request = require('supertest');
 const { createHealthRouter } = require('../../src/routes/health');
-const { dependencyHealth } = require('../../src/services/dependency-health');
+const { dependencyHealth, withTimeoutFallback } = require('../../src/services/dependency-health');
 
-function appFor(dependencies, delivery = async () => ({ status: 'critical', failedCount24h: 100, total24h: 100 })) {
+function appFor(dependencies, delivery = async () => ({ status: 'critical', failedCount24h: 100, total24h: 100 }), healthTimeoutMs = 5000) {
   const app = express();
   app.use((req, _res, next) => { req.orgId = 7; next(); });
-  app.use(createHealthRouter({ getDependencies: dependencies, getDelivery: delivery }));
+  app.use(createHealthRouter({
+    apiPrefix: '/api/v1',
+    healthTimeoutMs,
+    authMiddleware: (req, res, next) => {
+      const role = req.header('x-test-role');
+      if (!role) return res.status(401).json({ error: 'Authentication required' });
+      req.user = { role };
+      next();
+    },
+    deliveryPermission: (req, res, next) => req.user?.role === 'ADMIN' ? next() : res.status(403).json({ error: 'Forbidden' }),
+    getDependencies: dependencies,
+    getDelivery: delivery,
+  }));
   app.use((error, _req, res, _next) => res.status(error.statusCode || 500).json({ error: error.message }));
   return app;
 }
 
 describe('health route dependency and delivery boundaries', () => {
+  it('returns the fallback when a dependency probe does not respond in time', async () => {
+    await expect(withTimeoutFallback(new Promise(() => {}), 5, false)).resolves.toBe(false);
+  });
+
+  it('returns a readable critical dependency state when the scoped health probe times out', async () => {
+    const app = appFor(() => new Promise(() => {}), undefined, 5);
+    const response = await request(app).get('/api/v1/health/details').set('x-test-role', 'ADMIN');
+    expect(response.status).toBe(503);
+    expect(response.body.checks.mongodb).toMatchObject({ status: 'critical', reason: 'Health check timed out' });
+  });
+
   it('keeps /health 200 when every customer delivery is failing', async () => {
     const getDelivery = jest.fn(async () => ({ status: 'critical', failedCount24h: 100, total24h: 100 }));
     const app = appFor(async () => dependencyHealth({ mongoConnected: true, workers: { deliveryWorker: { alive: true }, schedulerWorker: { alive: true } } }), getDelivery);
@@ -21,7 +44,7 @@ describe('health route dependency and delivery boundaries', () => {
     expect(health.body.status).toBe('healthy');
     expect(getDelivery).not.toHaveBeenCalled();
 
-    const delivery = await request(app).get('/health/delivery').expect(200);
+    const delivery = await request(app).get('/health/delivery').set('x-test-role', 'ADMIN').expect(200);
     expect(delivery.body).toMatchObject({ informational: true, scope: 'delivery', orgId: 7, status: 'critical', failedCount24h: 100, total24h: 100 });
   });
 
@@ -29,6 +52,37 @@ describe('health route dependency and delivery boundaries', () => {
     const app = appFor(async () => dependencyHealth({ mongoConnected: false, workers: { deliveryWorker: { alive: true } } }));
     const response = await request(app).get('/health').expect(503);
     expect(response.body).toMatchObject({ status: 'critical', checks: { mongodb: { status: 'critical' } } });
+  });
+
+  it('keeps the public health payload backward compatible and exposes only a coarse authenticated summary', async () => {
+    const dependencies = async () => ({ status: 'critical', statusCode: 503, timestamp: '2026-12-01T00:00:00.000Z', checks: { mongodb: { status: 'critical' } }, metrics: { secretLike: 'must not leak' } });
+    const app = appFor(dependencies);
+    const publicResponse = await request(app).get('/health').expect(503);
+    expect(publicResponse.body).toMatchObject({ checks: { mongodb: { status: 'critical' } }, metrics: { secretLike: 'must not leak' } });
+    const unauthenticated = await request(app).get('/api/v1/health').expect(401);
+    expect(unauthenticated.body).toEqual({ error: 'Authentication required' });
+    const summary = await request(app).get('/api/v1/health').set('x-test-role', 'ORG_USER').expect(503);
+    expect(summary.body).toEqual({ status: 'critical', timestamp: '2026-12-01T00:00:00.000Z' });
+  });
+
+  it('requires system health permission for detailed dependency checks', async () => {
+    const dependencies = async () => dependencyHealth({ mongoConnected: true });
+    const app = appFor(dependencies);
+    await request(app).get('/api/v1/health/details').set('x-test-role', 'ORG_USER').expect(403);
+    const details = await request(app).get('/api/v1/health/details').set('x-test-role', 'ADMIN').expect(200);
+    expect(details.body).toMatchObject({ status: 'healthy', checks: { mongodb: { status: 'healthy' } } });
+  });
+
+  it('reports backend initialization as starting during its grace period', async () => {
+    const app = appFor(async () => ({
+      status: 'warning',
+      statusCode: 503,
+      timestamp: '2026-12-01T00:00:00.000Z',
+      metrics: { system: { uptime: { seconds: 25 } } },
+      checks: { stageRunner: { status: 'critical' } },
+    }));
+    const summary = await request(app).get('/api/v1/health').set('x-test-role', 'ORG_USER').expect(503);
+    expect(summary.body).toEqual({ status: 'starting', timestamp: '2026-12-01T00:00:00.000Z' });
   });
 
   it('treats enabled ClickHouse, the stage runner, worker liveness, and queue lag as dependencies', async () => {
