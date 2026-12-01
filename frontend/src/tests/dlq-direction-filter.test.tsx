@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
 import { ThemeProvider } from '../app/theme-provider';
 
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }) }));
+
 // Regression test: the DLQ screen's Direction filter only offered "Outbound" and "Scheduled",
 // silently hiding every inbound-direction DLQ entry from ever being viewed or managed, even
 // though the stats banner (unfiltered by direction) counted them. Confirmed live via direct

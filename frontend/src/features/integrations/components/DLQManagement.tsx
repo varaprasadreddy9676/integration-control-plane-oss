@@ -37,6 +37,7 @@ import { StatePanel } from '../../../components/common/StatePanel';
 import { ListActions } from '../../../components/common/ListControls';
 import type { Breakpoint } from '@/components/common/LegacyAntdControls';
 import { Button } from '../../../components/common/LegacyButton';
+import { usePermissions } from '../../../hooks/usePermissions';
 
 const { TextArea } = Input;
 
@@ -45,6 +46,7 @@ interface DLQManagementProps {
 }
 
 export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
+  const { retryDLQ, deleteDLQ } = usePermissions();
   const { message: messageApi, modal } = App.useApp();
   const { spacing } = useDesignTokens();
   const colors = cssVar.legacy;
@@ -353,16 +355,14 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
       render: (_: unknown, record: DLQEntry) => {
         const terminal = record.status === 'resolved' || record.status === 'abandoned';
         const items: MenuProps['items'] = [
-          { key: 'retry', label: 'Retry', icon: <GatewayIcon name="ReloadOutlined" />, disabled: terminal },
-          {
+          ...(retryDLQ() ? [{ key: 'retry', label: 'Retry', icon: <GatewayIcon name="ReloadOutlined" />, disabled: terminal }] : []),
+          ...(deleteDLQ() ? [{
             key: 'abandon',
             label: 'Abandon',
             icon: <GatewayIcon name="StopOutlined" />,
             danger: true,
             disabled: terminal,
-          },
-          { type: 'divider' },
-          { key: 'delete', label: 'Delete', icon: <GatewayIcon name="DeleteOutlined" />, danger: true },
+          }, { type: 'divider' as const }, { key: 'delete', label: 'Delete', icon: <GatewayIcon name="DeleteOutlined" />, danger: true }] : []),
         ];
 
         return (
@@ -375,7 +375,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
                 onClick={() => viewDetails(record.dlqId)}
               />
             </Tooltip>
-            <Dropdown
+            {(retryDLQ() || deleteDLQ()) && <Dropdown
               trigger={['click']}
               placement="bottomRight"
               menu={{
@@ -394,7 +394,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
                   icon={<GatewayIcon name="MoreOutlined" />}
                 />
               </Tooltip>
-            </Dropdown>
+            </Dropdown>}
           </Space>
         );
       },
@@ -405,7 +405,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
     selectedRowKeys,
     onChange: setSelectedRowKeys,
     getCheckboxProps: (record: DLQEntry) => ({
-      disabled: record.status === 'resolved' || record.status === 'abandoned',
+      disabled: record.status === 'resolved' || record.status === 'abandoned' || (!retryDLQ() && !deleteDLQ()),
     }),
   };
 
@@ -434,20 +434,20 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
           <>
             {selectedRowKeys.length > 0 && (
               <div className="dlq-bulk-actions" aria-label={`${selectedRowKeys.length} entries selected`}>
-                <Button
+                {retryDLQ() && <Button
                   type="primary"
                   icon={<GatewayIcon name="ReloadOutlined" />}
                   onClick={handleBulkRetry}
                   size="small"
                 >
                   Retry ({selectedRowKeys.length})
-                </Button>
-                <Button danger icon={<GatewayIcon name="StopOutlined" />} onClick={handleBulkAbandon} size="small">
+                </Button>}
+                {deleteDLQ() && <Button danger icon={<GatewayIcon name="StopOutlined" />} onClick={handleBulkAbandon} size="small">
                   Abandon ({selectedRowKeys.length})
-                </Button>
-                <Button danger icon={<GatewayIcon name="DeleteOutlined" />} onClick={handleBulkDelete} size="small">
+                </Button>}
+                {deleteDLQ() && <Button danger icon={<GatewayIcon name="DeleteOutlined" />} onClick={handleBulkDelete} size="small">
                   Delete ({selectedRowKeys.length})
-                </Button>
+                </Button>}
               </div>
             )}
             <ListActions

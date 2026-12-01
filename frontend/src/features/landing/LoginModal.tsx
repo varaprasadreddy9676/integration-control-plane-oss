@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { useAuth } from '../../app/auth-context';
-import { getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
+import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
 
 interface LoginModalProps {
   open: boolean;
@@ -12,7 +12,7 @@ interface LoginModalProps {
 
 /** Sign-in popup for the public landing, so visitors stay on the page instead of jumping to /login. */
 export function LoginModal({ open, onClose }: LoginModalProps) {
-  const { login } = useAuth();
+  const { login, loginWithToken } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,10 +20,13 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sso, setSso] = useState<{ enabled: boolean; label: string }>({ enabled: false, label: 'SSO' });
+  const [demoEnabled, setDemoEnabled] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return undefined;
+    let active = true;
+    getDemoLoginEnabled().then((enabled) => { if (active) setDemoEnabled(enabled); }).catch(() => { if (active) setDemoEnabled(false); });
     const returnFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -33,6 +36,7 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
     };
     document.addEventListener('keydown', onKey);
     return () => {
+      active = false;
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = previousOverflow;
       returnFocus?.focus();
@@ -42,6 +46,21 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   useEffect(() => {
     getSsoConfig().then(setSso);
   }, []);
+  const handleDemoLogin = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      localStorage.removeItem('integration_gateway_entity_rid');
+      sessionStorage.removeItem('integration_gateway_entity_rid');
+      loginWithToken(await demoLogin());
+      onClose();
+      navigate('/dashboard', { replace: true });
+    } catch (err: unknown) {
+      setError((err as { message?: string })?.message || 'Demo sign-in failed');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   if (!open) return null;
 
@@ -77,6 +96,15 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
         </button>
         <h2 id="pl-login-title">Sign in</h2>
         <p className="pl-login-lead">Open the console for your organization.</p>
+        {demoEnabled && (
+          <div className="pl-demo-access">
+            <button type="button" className="pl-primary pl-login-submit" disabled={loading} onClick={handleDemoLogin}>
+              {loading ? 'Opening demo…' : 'Explore the demo'}
+            </button>
+            <p>Read-only, sample data. No sign-up.</p>
+            <div className="pl-login-divider"><span>or sign in</span></div>
+          </div>
+        )}
         {error && (
           <p className="pl-login-error" role="alert">
             {error}
@@ -108,7 +136,7 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
               {showPassword ? 'Hide' : 'Show'}
             </button>
           </span>
-          <button type="submit" className="pl-primary pl-login-submit" disabled={loading}>
+          <button type="submit" className={`${demoEnabled ? 'pl-secondary' : 'pl-primary'} pl-login-submit`} disabled={loading}>
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
         </form>

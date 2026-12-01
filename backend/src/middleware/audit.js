@@ -153,7 +153,7 @@ const auditAuth = {
     };
   },
 
-  login: (success, user, errorMessage = null) => {
+  login: (success, user, errorMessage = null, options = {}) => {
     return async (req, _res) => {
       await logAudit({
         action: success ? ACTION_TYPES.LOGIN : ACTION_TYPES.LOGIN_FAILED,
@@ -164,6 +164,7 @@ const auditAuth = {
         userAgent: req.headers['user-agent'],
         success,
         errorMessage,
+        ...(options.method ? { metadata: { method: options.method } } : {}),
       });
     };
   },

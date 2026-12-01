@@ -12,7 +12,12 @@ const { loginMock, navigateMock, ssoConfigMock, ssoStartUrlMock } = vi.hoisted((
 }));
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ login: loginMock }) }));
-vi.mock('../services/auth-api', () => ({ getSsoConfig: ssoConfigMock, getSsoStartUrl: ssoStartUrlMock }));
+vi.mock('../services/auth-api', () => ({
+  getSsoConfig: ssoConfigMock,
+  getSsoStartUrl: ssoStartUrlMock,
+  getDemoLoginEnabled: () => Promise.resolve(false),
+  demoLogin: vi.fn(),
+}));
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return { ...actual, useNavigate: () => navigateMock };

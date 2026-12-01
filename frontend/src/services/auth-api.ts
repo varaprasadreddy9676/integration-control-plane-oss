@@ -41,6 +41,7 @@ export interface LoginResponse {
     role: string;
     orgId?: number | null;
     isActive?: boolean;
+    isDemo?: boolean;
   };
   impersonatedBy?: string | null;
 }
@@ -80,6 +81,21 @@ export async function login(email: string, password: string): Promise<LoginRespo
   });
 
   return handleResponse(response, 'Login failed');
+}
+
+export async function getDemoLoginEnabled(): Promise<boolean> {
+  const response = await fetch(`${API_BASE_URL}/auth/demo-login`);
+  const data = await handleResponse(response, 'Could not check demo availability');
+  return data.enabled === true;
+}
+
+export async function demoLogin(): Promise<LoginResponse> {
+  const response = await fetch(`${API_BASE_URL}/auth/demo-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  return handleResponse(response, 'Demo sign-in failed');
 }
 
 export async function getMe(): Promise<LoginResponse> {

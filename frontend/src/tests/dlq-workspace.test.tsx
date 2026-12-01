@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from '../app/theme-provider';
 
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }) }));
+
 const mockApi = vi.hoisted(() => ({
   listDLQEntries: vi.fn(),
   getDLQEntry: vi.fn(),

@@ -148,6 +148,45 @@ describe('dlq-worker', () => {
     );
   });
 
+  it('reuses the seeded demo run key when retrying a demo target from the DLQ', async () => {
+    mockFindOne.mockResolvedValue({
+      _id: 'integration-demo',
+      isActive: true,
+      orgId: 812,
+      name: 'Payment recovery',
+      targetUrl: 'http://demo.invalid/demo-target/flaky?fail=2',
+      httpMethod: 'POST',
+      eventType: 'payment.failed',
+      direction: 'OUTBOUND',
+      galleryExampleId: 'demo-viewer',
+      retryCount: 3,
+    });
+    mockGetDLQEntriesForRetry.mockResolvedValue([{
+      dlqId: 'dlq-demo',
+      traceId: 'trace-demo',
+      orgId: 812,
+      direction: 'OUTBOUND',
+      retryCount: 1,
+      maxRetries: 3,
+      integrationConfigId: 'integration-demo',
+      eventId: 'demo-initial-2',
+      messageId: 'demo-initial-2',
+      payload: { paymentId: 'PAY-2071' },
+    }]);
+    mockGetExecutionLog.mockResolvedValue({ eventType: 'payment.failed' });
+
+    await processDLQRetries();
+
+    const runtimeFetch = jest.requireMock('../../src/utils/runtime').fetch;
+    expect(runtimeFetch).toHaveBeenCalledWith(
+      'http://demo.invalid/demo-target/flaky?fail=2',
+      expect.objectContaining({
+        headers: expect.objectContaining({ 'X-Demo-Run-Key': 'demo-initial-2' }),
+      }),
+      812
+    );
+  });
+
   it('replays inbound DLQ entries through the original action delivery path', async () => {
     mockGetDLQEntriesForRetry.mockResolvedValue([
       {

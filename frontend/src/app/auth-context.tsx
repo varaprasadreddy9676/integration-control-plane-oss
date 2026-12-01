@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { exchangeSsoCode, login as loginRequest, impersonate as impersonateRequest } from '../services/auth-api';
+import { exchangeSsoCode, login as loginRequest, impersonate as impersonateRequest, type LoginResponse } from '../services/auth-api';
 import {
   type AuthUser,
   getAuthToken,
@@ -19,6 +19,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginWithSsoCode: (code: string) => Promise<void>;
+  loginWithToken: (response: LoginResponse) => void;
   logout: () => void;
   impersonate: (orgId: number, role?: 'ORG_ADMIN' | 'ORG_USER') => Promise<void>;
   exitImpersonation: () => void;
@@ -45,13 +46,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
-  const login = async (email: string, password: string) => {
-    const response = await loginRequest(email, password);
+  const loginWithSsoCode = async (code: string) => {
+    const response = await exchangeSsoCode(code);
     storeLoginResponse(response.accessToken, response.user as AuthUser);
   };
 
-  const loginWithSsoCode = async (code: string) => {
-    const response = await exchangeSsoCode(code);
+  const loginWithToken = (response: LoginResponse) => {
     storeLoginResponse(response.accessToken, response.user as AuthUser);
   };
 
@@ -61,6 +61,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setAuthUser(authUser);
     setToken(accessToken);
     setUser(authUser);
+  };
+
+  const login = async (email: string, password: string) => {
+    const response = await loginRequest(email, password);
+    storeLoginResponse(response.accessToken, response.user as AuthUser);
   };
 
   const logout = () => {
@@ -109,6 +114,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       isAuthenticated: !!token,
       login,
       loginWithSsoCode,
+      loginWithToken,
       logout,
       impersonate,
       exitImpersonation
