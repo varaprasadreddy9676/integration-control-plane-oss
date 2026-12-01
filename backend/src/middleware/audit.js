@@ -137,6 +137,22 @@ function auditMiddleware(options = {}) {
  */
 
 const auditAuth = {
+  ssoLogin: (success, user, errorCode = null) => {
+    return async (req, _res) => {
+      await logAudit({
+        action: success ? ACTION_TYPES.LOGIN : ACTION_TYPES.LOGIN_FAILED,
+        resourceType: RESOURCE_TYPES.USER,
+        resourceId: user?.id || user?._id,
+        user: success ? user : null,
+        ipAddress: getIpAddress(req),
+        userAgent: req.headers['user-agent'],
+        success,
+        errorMessage: errorCode,
+        metadata: { method: 'sso' },
+      });
+    };
+  },
+
   login: (success, user, errorMessage = null) => {
     return async (req, _res) => {
       await logAudit({

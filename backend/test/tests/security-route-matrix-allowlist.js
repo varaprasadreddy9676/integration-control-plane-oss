@@ -6,6 +6,10 @@ module.exports = [
   { mount: '/api/v1/public/integrations', method: 'POST', path: '/:type' },
   { mount: '/api/v1/public/integrations', method: 'PUT', path: '/:type' },
   { mount: '/api/v1/auth', method: 'POST', path: '/login' },
+  { mount: '/api/v1/auth', method: 'GET', path: '/sso/config' },
+  { mount: '/api/v1/auth', method: 'GET', path: '/sso/start' },
+  { mount: '/api/v1/auth', method: 'GET', path: '/sso/callback' },
+  { mount: '/api/v1/auth', method: 'POST', path: '/sso/exchange' },
   { mount: '/api/v1/auth', method: 'POST', path: '/portal/launch' },
   { mount: '/api/v1/auth', method: 'POST', path: '/portal/refresh' },
 ];
