@@ -1,4 +1,4 @@
-# DEMO_ALIAS_DOMAINS: optional extra host names (space separated) served by the same site, e.g. "example.com www.example.com".
+# DEMO_ALIAS_DOMAINS: optional extra host names served by the same site. In .env quote the list: DEMO_ALIAS_DOMAINS="example.com www.example.com"
 {$DEMO_DOMAIN:localhost} {$DEMO_ALIAS_DOMAINS} {
 	@health path /health
 	handle @health {
