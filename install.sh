@@ -108,7 +108,13 @@ if [[ -d $APP_DIR/.git && $UPDATE != true && $RESET != true ]] && curl -kfsS --c
 if [[ $HEALTHY_NOOP != true ]]; then
   if [[ ! -d $APP_DIR/.git ]]; then git clone --depth 1 --no-single-branch "$DEMO_REPO_URL" "$APP_DIR" >>"$LOG_FILE" 2>&1; fi
   step 4 'Fetching the selected source revision'
-  git -C "$APP_DIR" fetch --depth 1 origin "$REF" >>"$LOG_FILE" 2>&1
+  # GitHub only serves exact commits by their full 40-character id; short ids need a full fetch.
+  if ! git -C "$APP_DIR" fetch --depth 1 origin "$REF" >>"$LOG_FILE" 2>&1; then
+    git -C "$APP_DIR" fetch --unshallow origin >>"$LOG_FILE" 2>&1 || git -C "$APP_DIR" fetch origin >>"$LOG_FILE" 2>&1 || true
+    git -C "$APP_DIR" fetch origin '+refs/heads/*:refs/remotes/origin/*' >>"$LOG_FILE" 2>&1 || true
+    git -C "$APP_DIR" rev-parse -q --verify "${REF}^{commit}" >/dev/null 2>&1 || fail "Could not find '$REF' in the repository. Use a branch, a tag, or a full commit id."
+    git -C "$APP_DIR" update-ref FETCH_HEAD "$(git -C "$APP_DIR" rev-parse "${REF}^{commit}")"
+  fi
   git -C "$APP_DIR" checkout -q -B installer-current FETCH_HEAD
 else
   step 4 'Keeping the installed source revision'
@@ -119,18 +125,22 @@ step 5 'Preparing configuration and secrets'
 step 6 'Building and starting the console'
 if [[ $HEALTHY_NOOP != true ]]; then
   if [[ $VERBOSE == true ]]; then
-    if ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@example.invalid} bash "$APP_DIR/deploy/demo/bootstrap.sh" 2>&1 | tee -a "$LOG_FILE"; then
+    if ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@$DOMAIN} bash "$APP_DIR/deploy/demo/bootstrap.sh" 2>&1 | tee -a "$LOG_FILE"; then
       echo 'Install failed. Recent installer output:' >&2; tail -n 40 "$LOG_FILE" >&2
       if [[ -x $APP_DIR/deploy/demo/doctor.sh ]]; then ICP_ROOT="$APP_DIR" "$APP_DIR/deploy/demo/doctor.sh" >&2 || true; fi
       echo "Full log: $LOG_FILE" >&2; exit 1
     fi
-  elif ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@example.invalid} bash "$APP_DIR/deploy/demo/bootstrap.sh" >>"$LOG_FILE" 2>&1; then
+  elif ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@$DOMAIN} bash "$APP_DIR/deploy/demo/bootstrap.sh" >>"$LOG_FILE" 2>&1; then
     echo 'Install failed. Recent installer output:' >&2; tail -n 40 "$LOG_FILE" >&2
     if [[ -x $APP_DIR/deploy/demo/doctor.sh ]]; then ICP_ROOT="$APP_DIR" "$APP_DIR/deploy/demo/doctor.sh" >&2 || true; fi
     echo "Full log: $LOG_FILE" >&2; exit 1
   fi
 fi
 step 7 'Checking the installation and showing sign-in details'
+if [[ ${ICP_INSTALL_TEST:-0} == 0 ]]; then
+  # The first certificate can take a minute after the stack starts; wait for HTTPS before judging health.
+  for _ in $(seq 1 30); do curl -fsS --connect-timeout 5 "https://$DOMAIN/health" >/dev/null 2>&1 && break; sleep 5; done
+fi
 if [[ -x $APP_DIR/deploy/demo/doctor.sh ]] && ! ICP_ROOT="$APP_DIR" "$APP_DIR/deploy/demo/doctor.sh"; then fail "Install health check needs attention. Full log: $LOG_FILE"; fi
 ELAPSED=$((SECONDS - STARTED))
 ADMIN_EMAIL=$(awk -F= '$1=="DEMO_ADMIN_EMAIL" {sub(/^[^=]*=/, ""); print; exit}' "$APP_DIR/credentials-once.txt")
