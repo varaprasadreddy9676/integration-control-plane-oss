@@ -21,3 +21,7 @@ docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T st
 docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps backend frontend
 docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d caddy
 deploy/demo/healthcheck.sh
+if [[ ${DEMO_VIEWER_ENABLED:-false} == true ]]; then
+  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T backend node src/scripts/seed-demo-org.js --refresh-traffic \
+    || echo 'Warning: demo sample data refresh failed; the update itself succeeded.' >&2
+fi

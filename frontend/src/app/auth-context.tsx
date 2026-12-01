@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { login as loginRequest, impersonate as impersonateRequest } from '../services/auth-api';
+import { login as loginRequest, impersonate as impersonateRequest, type LoginResponse } from '../services/auth-api';
 import {
   type AuthUser,
   getAuthToken,
@@ -18,6 +18,7 @@ interface AuthContextValue {
   token: string | null;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithToken: (response: LoginResponse) => void;
   logout: () => void;
   impersonate: (orgId: number, role?: 'ORG_ADMIN' | 'ORG_USER') => Promise<void>;
   exitImpersonation: () => void;
@@ -44,13 +45,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
-  const login = async (email: string, password: string) => {
-    const response = await loginRequest(email, password);
+  const loginWithToken = (response: LoginResponse) => {
     clearImpersonationBackup();
     setAuthToken(response.accessToken);
     setAuthUser(response.user as AuthUser);
     setToken(response.accessToken);
     setUser(response.user as AuthUser);
+  };
+
+  const login = async (email: string, password: string) => {
+    loginWithToken(await loginRequest(email, password));
   };
 
   const logout = () => {
@@ -98,6 +102,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       token,
       isAuthenticated: !!token,
       login,
+      loginWithToken,
       logout,
       impersonate,
       exitImpersonation

@@ -55,7 +55,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   const queryClient = useQueryClient();
   const { spacing, token } = useDesignTokens();
   const { user } = useAuth();
-  const isPortalSession = !!(user as any)?.isPortalSession;
+  const isPortalSession = !!(user as any)?.isPortalSession || user?.role === 'VIEWER';
   const colors = cssVar.legacy;
   const {
     data = [],

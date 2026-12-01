@@ -2,7 +2,8 @@
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_KEYS = 512;
-const TTL_MS = 60_000;
+// Preserve retry progress across the delivery worker's backoff window.
+const TTL_MS = 30 * 60_000;
 const attempts = new Map();
 
 const isEnabled = () => process.env.DEMO_TARGET_ENABLED === 'true';

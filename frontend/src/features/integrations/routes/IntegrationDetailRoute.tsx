@@ -75,7 +75,7 @@ export const IntegrationDetailRoute = () => {
   const { mode } = useThemeMode();
   const colors = cssVar.legacy;
   const { user } = useAuth();
-  const isPortalSession = !!(user as any)?.isPortalSession;
+  const isPortalSession = !!(user as any)?.isPortalSession || user?.role === 'VIEWER';
   const { tenant } = useTenant();
   const { id } = useParams();
   const location = useLocation();

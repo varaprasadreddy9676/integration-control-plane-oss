@@ -45,6 +45,7 @@ import { Button } from '../components/common/LegacyButton';
 import { Typography } from '../components/common/LegacyTypography';
 import { LANDING_PUBLIC_MODE } from '../features/landing/landing-config';
 import { HeaderSystemStatus } from '../features/system-status/ServiceStatusStrip';
+import { DemoViewerBanner } from '../components/common/DemoViewerBanner';
 
 // ── Lazy-loaded route chunks ────────────────────────────────────────────────
 // Each import() becomes a separate bundle chunk loaded only when first visited.
@@ -571,7 +572,7 @@ export const App = () => {
   ];
   const mobileMoreMenuItems = [
     { key: 'user', label: user?.email ?? 'Account', disabled: true },
-    ...(!isPortalSession ? [{ type: 'group' as const, label: 'Create', children: createMenuItems }] : []),
+    ...(!isPortalSession && user?.role !== 'VIEWER' ? [{ type: 'group' as const, label: 'Create', children: createMenuItems }] : []),
     { type: 'divider' as const },
     ...(failedCount > 0
       ? [
@@ -832,7 +833,7 @@ export const App = () => {
 
                     <HeaderSystemStatus />
 
-                    {!isPortalSession && (
+                    {!isPortalSession && user?.role !== 'VIEWER' && (
                       <Dropdown trigger={['click']} menu={{ items: createMenuItems }}>
                         <Button
                           className="global-create-trigger"
@@ -995,6 +996,7 @@ export const App = () => {
           }}
         >
           <div className="content-shell">
+            <DemoViewerBanner />
             {isImpersonating && (
               <div className="console-margin-bottom-4">
                 <div

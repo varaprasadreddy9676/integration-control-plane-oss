@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useBranding } from '../../app/branding-provider';
 import { Form, Input } from "@/components/common/LegacyAntdControls";
 import { Heading } from '@astryxdesign/core/Heading';
@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
 import { Button } from '../../components/common/LegacyButton';
 import { InlineNotice as Notice } from '../../components/common';
+import { demoLogin, getDemoLoginEnabled } from '../../services/auth-api';
 
 import './login.css';
 
@@ -84,10 +85,32 @@ const HeroPanel = () => {
 
 export const LoginRoute = () => {
   const { branding } = useBranding();
-  const { login } = useAuth();
+  const { login, loginWithToken } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getDemoLoginEnabled().then((enabled) => { if (active) setDemoEnabled(enabled); }).catch(() => { if (active) setDemoEnabled(false); });
+    return () => { active = false; };
+  }, []);
+
+  const handleDemoLogin = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      localStorage.removeItem('integration_gateway_entity_rid');
+      sessionStorage.removeItem('integration_gateway_entity_rid');
+      loginWithToken(await demoLogin());
+      navigate('/dashboard', { replace: true });
+    } catch (err: any) {
+      setError(err?.message || 'Demo sign-in failed');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (values: { email: string; password: string }) => {
     setError(null);
@@ -127,6 +150,14 @@ export const LoginRoute = () => {
 
           {error && <Notice type="error" message={error} className="console-margin-bottom-4" />}
 
+          {demoEnabled && (
+            <div className="console-margin-bottom-4">
+              <Button type="primary" block loading={loading} onClick={handleDemoLogin}>Explore the demo</Button>
+              <Text className="console-margin-top-2">Read-only, sample data. No sign-up.</Text>
+              <div className="pl-login-divider"><span>or sign in</span></div>
+            </div>
+          )}
+
           <Form className="login-form" layout="vertical" onFinish={handleSubmit} requiredMark={false}>
             <Form.Item
               label="Email"
@@ -152,7 +183,7 @@ export const LoginRoute = () => {
               />
             </Form.Item>
 
-            <Button type="primary" htmlType="submit" loading={loading} block className="login-submit">
+            <Button type={demoEnabled ? 'default' : 'primary'} htmlType="submit" loading={loading} block className="login-submit">
               Sign in
             </Button>
           </Form>

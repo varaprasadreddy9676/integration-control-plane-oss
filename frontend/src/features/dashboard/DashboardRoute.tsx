@@ -150,7 +150,7 @@ export const DashboardRoute = () => {
   } = useQuery({
     queryKey: ['dashboard-integrations', orgId],
     queryFn: async () => {
-      const [integrations, scheduledJobs] = await Promise.all([getAllIntegrations(), getAllScheduledJobs()]);
+      const [integrations, scheduledJobs] = await Promise.all([getAllIntegrations(orgId), getAllScheduledJobs(orgId)]);
 
       const outboundInboundOptions = (integrations || []).map((integration: any) => ({
         label: `${integration.direction ? `${integration.direction.toLowerCase()}: ` : ''}${integration.name || integration.type || integration.id || 'Integration'}`,
@@ -514,7 +514,7 @@ export const DashboardRoute = () => {
   // Conditional queries for Scheduled tab
   const { data: scheduledJobs } = useQuery({
     queryKey: ['dashboard-scheduled-jobs', orgId],
-    queryFn: () => getAllScheduledJobs(),
+    queryFn: () => getAllScheduledJobs(orgId),
     enabled: detailsTab === 'performance' && effectiveScope === 'SCHEDULED' && hasConfiguredEntitiesInScope,
     staleTime: 5 * 60 * 1000,
   });

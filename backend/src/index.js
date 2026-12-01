@@ -37,6 +37,7 @@ const holdReleaseJobs = require('./stages/integration-hold-release-jobs');
 const { dependencyHealth } = require('./services/dependency-health');
 
 const authRouter = require('./routes/auth');
+const demoLoginRouter = require('./routes/demo-login');
 const usersRouter = require('./routes/users');
 const adminRouter = require('./routes/admin');
 const instanceSettingsRouter = require('./routes/instance-settings');
@@ -366,6 +367,7 @@ async function bootstrap() {
 
   // Auth routes (no API key required)
   app.use(`${config.api.basePrefix}/setup`, setupRouter.createSetupRouter());
+  app.use(`${config.api.basePrefix}/auth/demo-login`, demoLoginRouter);
   app.use(`${config.api.basePrefix}/auth`, authRouter);
   app.use(`${config.api.basePrefix}/realtime`, createRealtimeRouter());
   app.use(`${config.api.basePrefix}/users`, usersRouter); // User management (auth required inside routes)

@@ -76,6 +76,15 @@ const resolveContentType = (integration) => {
   return raw;
 };
 
+function setDemoRunKey(headers, integration, entry) {
+  if (!integration?.galleryExampleId) return;
+  let target;
+  try { target = new URL(integration.targetUrl); } catch (_error) { return; }
+  if (target.hostname !== 'demo.invalid' || !/^\/demo-target\/(echo|flaky|slow)$/.test(target.pathname)) return;
+  const key = entry.eventId || entry.messageId || entry.id || entry.dlqId;
+  if (key) headers['X-Demo-Run-Key'] = String(key);
+}
+
 const getByPath = (obj, path) => {
   if (!path || !obj || typeof obj !== 'object') return undefined;
   return path.split('.').reduce((acc, key) => (acc == null ? undefined : acc[key]), obj);
@@ -599,6 +608,7 @@ async function retryOutboundIntegration(dlqEntry, integration) {
     headers['X-Trace-ID'] = dlqEntry.traceId;
     headers['X-DLQ-Retry'] = 'true';
     headers['Idempotency-Key'] = String(dlqEntry.messageId || dlqEntry.dlqId);
+    setDemoRunKey(headers, integration, dlqEntry);
 
     // Make HTTP request with timeout
     const controller = new AbortController();

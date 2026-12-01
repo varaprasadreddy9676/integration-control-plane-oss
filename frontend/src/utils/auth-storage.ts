@@ -10,6 +10,7 @@ export interface AuthUser {
   impersonatedBy?: string | null;
   impersonated?: boolean;
   isPortalSession?: boolean;
+  isDemo?: boolean;
 }
 
 export const getAuthToken = () => localStorage.getItem(TOKEN_KEY);

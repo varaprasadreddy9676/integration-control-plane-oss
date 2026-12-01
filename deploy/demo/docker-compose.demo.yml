@@ -33,6 +33,7 @@ services:
       MONGODB_URI: mongodb://${MONGO_APP_USERNAME:?set by bootstrap.sh}:${MONGO_APP_PASSWORD:?set by bootstrap.sh}@mongodb:27017/integration_gateway?replicaSet=rs0&authSource=integration_gateway
       MONGODB_AUTH_REQUIRED: 'true'
       DEMO_MODE: 'true'
+      DEMO_VIEWER_EMAIL: ${DEMO_VIEWER_EMAIL:-}
       BLOCK_PRIVATE_NETWORKS: 'true'
       DEMO_LOG_RETENTION_DAYS: '7'
       FRONTEND_URL: https://${DEMO_DOMAIN:-localhost}

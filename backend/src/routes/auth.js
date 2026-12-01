@@ -539,4 +539,4 @@ router.get(
   })
 );
 
-module.exports = router;
+module.exports = Object.assign(router, { signAccessToken, buildUserResponse });
