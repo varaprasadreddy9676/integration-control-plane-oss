@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type MouseEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Circle, Copy, Play, RotateCcw, X } from 'lucide-react';
 import { copyTextToClipboard } from '../../../utils/clipboard';
@@ -12,7 +12,14 @@ const steps = [
 ];
 const delays = [400, 520, 680, 740, 760];
 
-export default function PublicHero() {
+/** Opens the sign-in popup on a plain click; modified clicks (new tab, etc.) still follow the /login link. */
+export const openOnPlainClick = (open: () => void) => (event: MouseEvent) => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+  event.preventDefault();
+  open();
+};
+
+export default function PublicHero({ onTryDemo }: { onTryDemo?: (event: MouseEvent) => void }) {
   const [position, setPosition] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? steps.length - 1 : 0
   );
@@ -38,7 +45,7 @@ export default function PublicHero() {
   return <section className="pl-hero" aria-labelledby="pl-hero-title"><div className="pl-wrap pl-hero-grid">
     <div className="pl-hero-copy"><p className="pl-eyebrow">Open source · self-hosted · AGPL-3.0</p><h1 id="pl-hero-title" aria-label="Every delivery, accounted for.">Every delivery,<br />accounted for.</h1>
       <p className="pl-hero-sub">Webhooks out, APIs in, jobs on a clock — one self-hosted control plane that traces every request, retries what fails, and lets you replay it after the fix.</p>
-      <div className="pl-hero-actions"><Link className="pl-primary" to="/login">Try the live demo <ArrowRight size={17} /></Link><a className="pl-secondary" href="#quickstart">Explore the quickstart <ArrowRight size={16} /></a></div>
+      <div className="pl-hero-actions"><Link className="pl-primary" to="/login" onClick={onTryDemo}>Try the live demo <ArrowRight size={17} /></Link><a className="pl-secondary" href="#quickstart">Explore the quickstart <ArrowRight size={16} /></a></div>
       <div className="pl-install-label">Install on a VPS <span>·</span> copy and run</div>
       <div className="pl-install"><code>{command}</code><button type="button" onClick={onCopy} aria-label="Copy VPS install command"><Copy size={16} />{copied ? 'Copied' : 'Copy'}</button></div>
       <p className="pl-laptop-note">Or <a href="#quickstart"><code>docker compose up -d</code> on your laptop</a></p>

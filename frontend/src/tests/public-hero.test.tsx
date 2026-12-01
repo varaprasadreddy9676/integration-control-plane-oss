@@ -6,6 +6,8 @@ import PublicLanding from '../features/landing/sections/PublicLanding';
 import { copyTextToClipboard } from '../utils/clipboard';
 
 vi.mock('../utils/clipboard', () => ({ copyTextToClipboard: vi.fn() }));
+const login = vi.fn();
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ login }) }));
 
 const renderPublicLanding = () => render(<MemoryRouter><PublicLanding /></MemoryRouter>);
 
@@ -57,5 +59,26 @@ describe('Public landing', () => {
     expect(copy).not.toMatch(/certified|compliant|not promised/);
     expect(screen.getByRole('link', { name: /See what’s done and what isn’t/ })).toHaveAttribute('href', expect.stringContaining('/docs/compliance/TRUST.md'));
     expect(within(container).getByRole('heading', { name: 'Security built in.' })).toBeInTheDocument();
+  });
+
+  it('opens sign-in as a popup from the demo button instead of leaving the page', async () => {
+    login.mockRejectedValueOnce(new Error('Invalid email or password'));
+    renderPublicLanding();
+    fireEvent.click(screen.getByRole('link', { name: /Try the live demo/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Sign in' });
+    expect(within(dialog).getByLabelText('Email')).toHaveFocus();
+    fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'a@b.co' } });
+    fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'x' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign in' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Invalid email or password');
+    expect(login).toHaveBeenCalledWith('a@b.co', 'x');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens the same popup from the nav Sign in link', () => {
+    renderPublicLanding();
+    fireEvent.click(screen.getAllByRole('link', { name: 'Sign in' })[0]);
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).toBeInTheDocument();
   });
 });

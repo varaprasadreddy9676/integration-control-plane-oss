@@ -230,3 +230,27 @@
 @media (prefers-reduced-motion: reduce) {
   .public-landing-v2 *, .public-landing-v2 *::before, .public-landing-v2 *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Sign-in popup (portalled to body, so it uses the :root tokens directly). */
+.pl-login-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgb(0 0 0 / 62%); backdrop-filter: blur(6px); animation: pl-login-fade 180ms ease-out; }
+.pl-login { position: relative; width: min(400px, 100%); padding: 32px; border: 1px solid var(--pl-border-strong); border-radius: var(--pl-radius); background: var(--pl-surface); color: var(--pl-text); font: 400 15px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; box-shadow: 0 24px 80px rgb(0 0 0 / 55%); animation: pl-login-rise 220ms ease-out; }
+.pl-login h2 { margin: 0; color: var(--pl-text); font-size: 24px; font-weight: 680; letter-spacing: -.03em; }
+.pl-login-lead { margin: 6px 0 22px; color: var(--pl-muted); }
+.pl-login form { display: grid; gap: 8px; }
+.pl-login label { margin-top: 6px; color: var(--pl-muted); font-size: 13px; font-weight: 600; }
+.pl-login input { width: 100%; min-height: 46px; padding: 0 14px; border: 1px solid var(--pl-border-strong); border-radius: 9px; background: var(--pl-code); color: var(--pl-text); font: inherit; }
+.pl-login input::placeholder { color: var(--pl-subtle); }
+.pl-login input:focus { outline: none; border-color: var(--pl-accent); box-shadow: 0 0 0 3px rgb(182 243 107 / 22%); }
+.pl-login :focus-visible { outline: 3px solid var(--pl-accent); outline-offset: 2px; }
+.pl-login-password { position: relative; display: block; }
+.pl-login-password input { padding-right: 70px; }
+.pl-login-password button { position: absolute; inset: 0 4px 0 auto; min-width: 56px; border: 0; background: none; color: var(--pl-muted); font: 600 13px/1 inherit; cursor: pointer; }
+.pl-login-password button:hover { color: var(--pl-text); }
+.pl-login-submit { width: 100%; margin-top: 14px; border: 0; font: 650 15px/1 Inter, -apple-system, sans-serif; cursor: pointer; }
+.pl-login-submit:disabled { opacity: .6; cursor: progress; }
+.pl-login-error { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgb(255 130 125 / 35%); border-radius: 9px; background: rgb(255 130 125 / 10%); color: var(--pl-danger); font-size: 14px; }
+.pl-login-close { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: var(--pl-muted); cursor: pointer; }
+.pl-login-close:hover { background: var(--pl-surface-raised); color: var(--pl-text); }
+@keyframes pl-login-fade { from { opacity: 0; } }
+@keyframes pl-login-rise { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .pl-login-backdrop, .pl-login { animation: none; } }

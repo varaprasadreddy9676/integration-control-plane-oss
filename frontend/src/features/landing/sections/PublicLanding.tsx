@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity, Archive, ArrowRight, Bell, CalendarClock, Check, Clock3,
@@ -6,7 +6,8 @@ import {
   ShieldCheck, Terminal, Users, Waypoints, Webhook, X,
 } from 'lucide-react';
 import { GITHUB_URL } from '../landing-config';
-import PublicHero from './PublicHero';
+import { LoginModal } from '../LoginModal';
+import PublicHero, { openOnPlainClick } from './PublicHero';
 import QuickstartSection from './QuickstartSection';
 
 const trustUrl = `${GITHUB_URL}/blob/main/docs/compliance/TRUST.md`;
@@ -122,7 +123,11 @@ function PublicFooter() {
 
 export default function PublicLanding() {
   const [menuOpen, setMenuOpen] = useState(false);
-  return <div className="public-landing-v2"><header className="pl-nav"><div className="pl-wrap pl-nav-inner"><Link to="/" className="pl-brand"><Layers3 size={19} /> ICPlane</Link><nav className="pl-nav-links" aria-label="Main navigation"><a href="#product" onClick={() => setMenuOpen(false)}>Product</a><Link to="/docs" onClick={() => setMenuOpen(false)}>Docs</Link><GithubStars /><Link className="pl-signin" to="/login" onClick={() => setMenuOpen(false)}>Sign in</Link></nav><button className="pl-menu-toggle" type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} aria-controls="pl-mobile-menu" onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button></div>{menuOpen && <nav className="pl-mobile-menu" id="pl-mobile-menu" aria-label="Mobile navigation"><a href="#product" onClick={() => setMenuOpen(false)}>Product</a><Link to="/docs" onClick={() => setMenuOpen(false)}>Docs</Link><GithubStars /><Link to="/login" onClick={() => setMenuOpen(false)}>Sign in</Link></nav>}</header>
-    <main><PublicHero /><ProofStrip /><DirectionTiles /><FeatureGrid /><McpPanel /><SecuritySection /><QuickstartSection /><PublicFooter /></main>
+  const [loginOpen, setLoginOpen] = useState(false);
+  const closeLogin = useCallback(() => setLoginOpen(false), []);
+  const openLogin = openOnPlainClick(() => { setMenuOpen(false); setLoginOpen(true); });
+  return <div className="public-landing-v2"><header className="pl-nav"><div className="pl-wrap pl-nav-inner"><Link to="/" className="pl-brand"><Layers3 size={19} /> ICPlane</Link><nav className="pl-nav-links" aria-label="Main navigation"><a href="#product" onClick={() => setMenuOpen(false)}>Product</a><Link to="/docs" onClick={() => setMenuOpen(false)}>Docs</Link><GithubStars /><Link className="pl-signin" to="/login" onClick={openLogin}>Sign in</Link></nav><button className="pl-menu-toggle" type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} aria-controls="pl-mobile-menu" onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button></div>{menuOpen && <nav className="pl-mobile-menu" id="pl-mobile-menu" aria-label="Mobile navigation"><a href="#product" onClick={() => setMenuOpen(false)}>Product</a><Link to="/docs" onClick={() => setMenuOpen(false)}>Docs</Link><GithubStars /><Link to="/login" onClick={openLogin}>Sign in</Link></nav>}</header>
+    <main><PublicHero onTryDemo={openLogin} /><ProofStrip /><DirectionTiles /><FeatureGrid /><McpPanel /><SecuritySection /><QuickstartSection /><PublicFooter /></main>
+    <LoginModal open={loginOpen} onClose={closeLogin} />
   </div>;
 }

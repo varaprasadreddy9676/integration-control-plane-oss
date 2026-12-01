@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Icon } from '../../components/common/Icon';
+import { X } from 'lucide-react';
 import { useAuth } from '../../app/auth-context';
 
 interface LoginModalProps {
@@ -9,6 +9,7 @@ interface LoginModalProps {
   onClose: () => void;
 }
 
+/** Sign-in popup for the public landing, so visitors stay on the page instead of jumping to /login. */
 export function LoginModal({ open, onClose }: LoginModalProps) {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -17,11 +18,29 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const returnFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    emailRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      returnFocus?.focus();
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     setError(null);
     setLoading(true);
     try {
@@ -33,123 +52,57 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
       onClose();
       navigate(redirect, { replace: true });
     } catch (err: unknown) {
-      setError((err as { message?: string })?.message || 'Login failed');
+      setError((err as { message?: string })?.message || 'Sign-in failed');
     } finally {
       setLoading(false);
     }
   };
 
   return createPortal(
-    <>
-      {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm ui-extracted-c2ff41a34c"  onClick={onClose} />
-
-      {/* Modal */}
-      <div className="fixed inset-0 flex items-center justify-center p-4 ui-extracted-523f072073" >
-        <div
-          className="relative w-full max-w-sm rounded-2xl border border-[var(--card-border)] p-8 shadow-2xl ui-extracted-4ff7419d93"
-
-        >
-          {/* Close */}
-          <button
-            onClick={onClose}
-            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg transition-colors landing-text-secondary"
-            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-            aria-label="Close"
-          >
-            <Icon name="CloseOutlined" size="sm" />
-          </button>
-
-          {/* Brand */}
-          <div className="mb-6">
-            <div className="mb-4 flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600">
-                <Icon name="ThunderboltOutlined" size="sm" className="text-white" />
-              </div>
-              <span className="text-sm font-semibold landing-text-primary">Integration Gateway</span>
-            </div>
-            <h2 className="text-xl font-bold landing-text-primary">Sign in</h2>
-            <p className="mt-1 text-sm landing-text-secondary">Sign in to your organization's workspace</p>
-          </div>
-
-          {/* Error */}
-          {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400">
-              {error}
-            </div>
-          )}
-
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Email */}
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold landing-text-secondary">Email</label>
-              <div className="relative">
-                <Icon
-                  name="MailOutlined"
-                  size="sm"
-                  className="absolute left-3 top-1/2 -translate-y-1/2 landing-text-secondary"
-                />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@company.com"
-                  autoComplete="email"
-                  className="h-10 w-full rounded-lg border pl-9 pr-3 text-sm transition-all focus:outline-none focus:ring-2 ui-extracted-4bfc181720"
-
-                />
-              </div>
-            </div>
-
-            {/* Password */}
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold landing-text-secondary">Password</label>
-              <div className="relative">
-                <Icon
-                  name="LockOutlined"
-                  size="sm"
-                  className="absolute left-3 top-1/2 -translate-y-1/2 landing-text-secondary"
-                />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  className="h-10 w-full rounded-lg border pl-9 pr-10 text-sm transition-all focus:outline-none focus:ring-2 ui-extracted-4bfc181720"
-
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs landing-text-secondary"
-                  tabIndex={-1}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </div>
-
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn-primary w-full disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? 'Signing in…' : 'Sign in'}
-            </button>
-          </form>
-
-          <p className="mt-5 text-center text-xs landing-text-secondary">
-            Need access? Contact your system administrator.
+    <div className="pl-login-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="pl-login" role="dialog" aria-modal="true" aria-labelledby="pl-login-title">
+        <button type="button" className="pl-login-close" onClick={onClose} aria-label="Close sign-in">
+          <X size={18} />
+        </button>
+        <h2 id="pl-login-title">Sign in</h2>
+        <p className="pl-login-lead">Open the console for your organization.</p>
+        {error && (
+          <p className="pl-login-error" role="alert">
+            {error}
           </p>
-        </div>
-      </div>
-    </>,
+        )}
+        <form onSubmit={handleSubmit}>
+          <label htmlFor="pl-login-email">Email</label>
+          <input
+            id="pl-login-email"
+            ref={emailRef}
+            type="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="name@company.com"
+            autoComplete="username"
+          />
+          <label htmlFor="pl-login-password">Password</label>
+          <span className="pl-login-password">
+            <input
+              id="pl-login-password"
+              type={showPassword ? 'text' : 'password'}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+            />
+            <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
+          </span>
+          <button type="submit" className="pl-primary pl-login-submit" disabled={loading}>
+            {loading ? 'Signing in…' : 'Sign in'}
+          </button>
+        </form>
+      </section>
+    </div>,
     document.body
   );
 }
