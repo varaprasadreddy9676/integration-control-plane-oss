@@ -82,7 +82,9 @@ compliance-ready controls and evidence tooling; it is not certified.
 - Backend Jest: **258 suites passed, 2,176 tests passed, 35 suites skipped, 292
   tests skipped**.
 - Frontend TypeScript: `npx tsc --noEmit` passed. Touched Vitest files:
-  **2 files and 16 tests passed**.
+  **2 files and 16 tests passed**; after the final runner-label wording change,
+  TypeScript passed again and the Components test passed again (**1 file,
+  5 tests**).
 - Frontend `npm run check` passed with **22 existing warnings**. Backend
   `npm run check` passed with **229 existing warnings**.
 - Installer RAM/flag shell tests passed, including the 1.9, 3.4, 3.6 and 8 GiB
