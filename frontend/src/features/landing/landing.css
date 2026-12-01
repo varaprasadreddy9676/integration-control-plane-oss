@@ -3,6 +3,23 @@
    rendered at the same time — unauthenticated users only see this. */
 @import "tailwindcss";
 
+/* Public landing design tokens. Components consume these instead of raw colors. */
+:root {
+  --pl-bg: #08090b;
+  --pl-surface: #101216;
+  --pl-surface-raised: #15181d;
+  --pl-border: rgb(255 255 255 / 10%);
+  --pl-border-strong: rgb(255 255 255 / 17%);
+  --pl-text: #f4f6f8;
+  --pl-muted: #b5bbc4;
+  --pl-subtle: #929aa5;
+  --pl-accent: #b6f36b;
+  --pl-accent-ink: #15220a;
+  --pl-danger: #ff827d;
+  --pl-code: #0b0d10;
+  --pl-radius: 14px;
+}
+
 /* Tell Tailwind v4 which files to scan for utility classes */
 @source "./sections";
 @source "./LandingPage.tsx";
