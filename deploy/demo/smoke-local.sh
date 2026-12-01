@@ -43,8 +43,6 @@ ensure_container_readable "$ROOT/deploy/demo/Caddyfile"
 for mounted_script in docker-init-secrets.sh docker-start-mongo.sh docker-mongo-healthcheck.sh docker-start-clickhouse.sh; do
   ensure_container_readable "$ROOT/scripts/$mounted_script"
 done
-ensure_container_readable "$TMP/mongo-keyfile"
-chmod 400 "$TMP/mongo-keyfile"
 
 MONGO_ROOT_USERNAME="icp$(openssl rand -hex 6)"
 MONGO_ROOT_PASSWORD=$(openssl rand -hex 32)
