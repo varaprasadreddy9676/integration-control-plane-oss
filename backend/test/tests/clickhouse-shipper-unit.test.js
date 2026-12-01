@@ -2,6 +2,15 @@
 
 const { createLogShipper } = require('../../src/log-store/shipper');
 
+/** Poll an explicit condition (not a fixed number of ticks) so a loaded machine only makes the test slower, never wrong. */
+async function waitFor(condition, label, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 function cursor(rows) {
   return { sort() { return this; }, limit() { return this; }, toArray: async () => rows };
 }
@@ -45,7 +54,7 @@ describe('ClickHouse shipper change stream reads', () => {
     });
 
     await shipper.start();
-    for (let i = 0; i < 50 && written.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    await waitFor(() => written.length > 0, 'the first change to be written');
     await shipper.stop();
 
     expect(written).toHaveLength(1);
@@ -108,7 +117,11 @@ describe('ClickHouse shipper change stream reads', () => {
     });
 
     await shipper.start();
-    for (let i = 0; i < 100 && (written.length < 2 || shipper.status().oversizedEvents === 0); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    // The catch-up scan alone writes both rows and counts the oversize event, so those are not
+    // enough: stop() before the restarted stream handles its event leaves no resume token behind.
+    await waitFor(() => written.length >= 2 && shipper.status().oversizedEvents > 0, 'the watermark scan to write both rows');
+    await waitFor(() => watchCount >= 2, 'the stream to restart');
+    await waitFor(() => Boolean((checkpoint.get('execution_logs') || {}).resumeToken), 'the restarted stream to save a resume token');
     await shipper.stop();
 
     expect(shipper.status().oversizedEvents).toBe(1);
