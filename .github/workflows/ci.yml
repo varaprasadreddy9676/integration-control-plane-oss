@@ -250,6 +250,22 @@ jobs:
           done < <(find deploy scripts tools -type f -name '*.sh' -print0)
           [[ -x install.sh ]] || { echo 'Missing executable bit: install.sh'; exit 1; }
           bash -n install.sh
+
+  clickhouse-demo-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Exercise ClickHouse outage and recovery in an isolated demo compose project
+        run: bash scripts/tests/clickhouse-demo-smoke.sh
       - name: Run ShellCheck
         run: |
           sudo apt-get update -qq
