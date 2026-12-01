@@ -200,6 +200,8 @@ You need Docker with Compose. The first build can take several minutes. No `.env
 
 The default Docker stack runs MongoDB as a self-initialising, single-node replica set inside Docker and waits for it to become PRIMARY. Realtime console updates and worker change streams work by default; no MongoDB setup step is needed. MongoDB is not published to a host port.
 
+Plain `docker compose up -d` keeps ClickHouse off so laptop installs do not start a memory-heavy service silently. The demo/VPS installer enables ClickHouse by default when it detects at least 3.5 GiB RAM; it leaves ClickHouse off on smaller hosts and explains that it needs about 1 GiB extra. Use installer flags `--clickhouse` or `--no-clickhouse` to override. MongoDB remains authoritative; ClickHouse is a verified searchable log copy. See [the ClickHouse log-store guide](docs/guides/clickhouse-log-store.md).
+
 The first run creates random secrets inside a named Docker volume; no host `.env` is needed. Back up the `local_secrets` volume with your other deployment data. In particular, `GATEWAY_SECRET_KEY` is required to decrypt stored credentials after restore. See [First-run setup](docs/guides/first-run-setup.md).
 
 For advanced CLI setup, `./scripts/init-env.sh` can still generate a host `.env`. Keep it private and backed up. The direct API is published at `http://localhost:3545/api/v1`; MongoDB remains internal to Compose.

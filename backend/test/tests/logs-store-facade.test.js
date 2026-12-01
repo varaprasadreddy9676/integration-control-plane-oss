@@ -82,7 +82,7 @@ describe('logs store facade', () => {
     const writer = { append: jest.fn(() => true), stop: jest.fn() };
     const store = initLogsStore({
       config: config({ url: 'http://ch:8123', store: 'clickhouse' }),
-      deps: { mongoStore: mongo, clickhouseStore: ch, writer },
+      deps: { mongoStore: mongo, clickhouseStore: ch, writer, client: { ping: async () => true } },
     });
 
     expect(store.kind).toBe('clickhouse');
@@ -90,6 +90,22 @@ describe('logs store facade', () => {
 
     expect(store.appendLog).toBeUndefined();
     expect(writer.append).not.toHaveBeenCalled();
+  });
+
+  it('falls back to Mongo reads while ClickHouse is unavailable and returns to ClickHouse when healthy', async () => {
+    const mongo = mongoStore();
+    const ch = clickhouseStore();
+    let available = false;
+    const store = initLogsStore({
+      config: config({ url: 'http://ch:8123', store: 'clickhouse' }),
+      deps: { mongoStore: mongo, clickhouseStore: ch, client: { ping: async () => available } },
+    });
+
+    await expect(store.trace('log-1', 33)).resolves.toMatchObject({ delivery: { id: 'log-1' } });
+    expect(mongo.trace).toHaveBeenCalledTimes(1);
+    available = true;
+    await expect(store.trace('log-1', 33)).resolves.toMatchObject({ delivery: { id: 'ch' } });
+    expect(ch.trace).toHaveBeenCalledTimes(1);
   });
 
   it('fails startup when ClickHouse is selected but has no URL', () => {

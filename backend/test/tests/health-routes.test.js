@@ -85,15 +85,40 @@ describe('health route dependency and delivery boundaries', () => {
     expect(summary.body).toEqual({ status: 'starting', timestamp: '2026-12-01T00:00:00.000Z' });
   });
 
-  it('treats enabled ClickHouse, the stage runner, worker liveness, and queue lag as dependencies', async () => {
+  it('keeps Mongo-backed health available when ClickHouse is down and reports the outage as a warning', () => {
     const status = dependencyHealth({
       mongoConnected: true, clickhouseEnabled: true, clickhouseAvailable: false,
+      stageRunnerEnabled: true, stageRunnerReady: true,
+      workers: { deliveryWorker: { alive: true }, schedulerWorker: { alive: true } },
+    });
+    expect(status.statusCode).toBe(200);
+    expect(status.status).toBe('warning');
+    expect(status.checks.clickhouse).toMatchObject({ status: 'warning', reason: 'ClickHouse is unavailable; log reads are using MongoDB.' });
+  });
+
+  it('marks a lagging log copy as a warning with its measured checkpoint lag', () => {
+    const status = dependencyHealth({ mongoConnected: true, logCopyLagSeconds: 121 });
+    expect(status.status).toBe('warning');
+    expect(status.statusCode).toBe(200);
+    expect(status.checks.logCopyLag).toMatchObject({ status: 'warning', seconds: 121, warningThresholdSeconds: 60 });
+  });
+
+  it('warns above 80 percent disk usage and reports critical above 90 percent', () => {
+    expect(dependencyHealth({ mongoConnected: true, diskUsagePercent: 80.1 }).checks.diskUsage)
+      .toMatchObject({ status: 'warning', percent: 80.1 });
+    expect(dependencyHealth({ mongoConnected: true, diskUsagePercent: 90.1 }))
+      .toMatchObject({ status: 'critical', statusCode: 503, checks: { diskUsage: { status: 'critical', percent: 90.1 } } });
+  });
+
+  it('treats the stage runner, worker liveness, and queue lag as dependencies', async () => {
+    const status = dependencyHealth({
+      mongoConnected: true,
       stageRunnerEnabled: true, stageRunnerReady: false,
       workers: { deliveryWorker: { alive: true }, schedulerWorker: { alive: false } }, queueLagSeconds: 301,
     });
     expect(status.statusCode).toBe(503);
     expect(status.checks).toMatchObject({
-      clickhouse: { status: 'critical' }, stageRunner: { status: 'critical' },
+      clickhouse: { status: 'disabled' }, stageRunner: { status: 'critical' },
       workers: { schedulerWorker: { status: 'critical' } }, queueLag: { status: 'critical' },
     });
   });

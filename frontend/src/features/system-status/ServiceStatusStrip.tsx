@@ -42,9 +42,9 @@ export function ServiceStatusStrip({ placement = 'dashboard', role }: { placemen
 
         {isAdmin ? (
           <ul className="service-status__rows" aria-label="Service health" aria-busy={isLoading}>
-            {(isLoading || isError ? ['mongodb', 'clickhouse', 'stageRunner', 'workers', 'queue', 'realtime'] : rows.map((row) => row.key)).map((key, index) => {
+            {(isLoading || isError ? ['mongodb', 'clickhouse', 'stageRunner', 'workers', 'queue', 'realtime', 'diskUsage'] : rows.map((row) => row.key)).map((key, index) => {
               const row = rows.find((item) => item.key === key);
-              const name = row?.name || ['Database (MongoDB)', 'Log analytics (ClickHouse)', 'Script runner', 'Delivery workers', 'Queue', 'Realtime updates'][index];
+              const name = row?.name || ['Database (MongoDB)', 'Log analytics (ClickHouse)', 'Script runner', 'Delivery workers', 'Queue', 'Realtime updates', 'Disk usage'][index];
               const state = row?.state || 'unknown';
               return (
                 <li className="service-status__row" key={key}>

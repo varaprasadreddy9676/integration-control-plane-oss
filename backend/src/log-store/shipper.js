@@ -179,7 +179,20 @@ function createLogShipper(options = {}) {
         // so a reconnect never reuses a collection from the closed client.
         const collection = dbHandle().collection(name);
         // Everything that can fail sits inside the try, so a failure backs off and retries instead of ending the loop.
-        if (!loaded) { cp = await checkpoint(name); loaded = true; }
+        if (!loaded) {
+          cp = await checkpoint(name);
+          loaded = true;
+          // Persist a starting point before consuming the first change. If the
+          // first ClickHouse write fails, reopening without a checkpoint would
+          // start at "now" and silently skip the event already read.
+          if (!cp || (!cp.resumeToken && !cp.operationTime)) {
+            const operationTime = await currentOperationTime();
+            if (operationTime) {
+              cp = { ...(cp || {}), operationTime };
+              await saveCheckpoint(name, { operationTime });
+            }
+          }
+        }
         const watchOptions = {};
         if (cp && cp.resumeToken) watchOptions.resumeAfter = cp.resumeToken;
         else if (cp && cp.operationTime) watchOptions.startAtOperationTime = cp.operationTime;

@@ -38,6 +38,13 @@ export function deriveServiceRows(
   const mongoCheck = payload.checks?.mongodb;
   const mongoExtra = mongoCheck?.replicaSet ? ` · replica set ${mongoCheck.replicaSet}` : '';
   const clickhouseState = statusOf(payload, 'clickhouse');
+  const copyLag = payload.checks?.logCopyLag || {};
+  const copyLagSeconds = Number(copyLag.seconds ?? payload.logShipper?.lagSeconds);
+  const effectiveClickhouseState: ServiceState = clickhouseState === 'healthy' && ['warning', 'critical'].includes(readStatus(copyLag))
+    ? readStatus(copyLag)
+    : clickhouseState;
+  const diskUsage = payload.checks?.diskUsage || {};
+  const diskState = readStatus(diskUsage);
   const runnerState = statusOf(payload, 'stageRunner');
   const runnerReason = payload.checks?.stageRunner?.reason || payload.checks?.stageRunner?.message;
   const queue = payload.checks?.queueLag || {};
@@ -70,10 +77,14 @@ export function deriveServiceRows(
       action: mongoState === 'critical' ? 'Check the database container; run `docker compose logs mongodb`.' : 'No action needed while connected.',
     },
     {
-      key: 'clickhouse', name: 'Log analytics (ClickHouse)', state: clickhouseState,
-      label: clickhouseState === 'healthy' ? 'Connected' : clickhouseState === 'disabled' ? 'Not enabled (optional)' : clickhouseState === 'critical' ? 'Not reachable' : 'Status unavailable',
+      key: 'clickhouse', name: 'Log analytics (ClickHouse)', state: effectiveClickhouseState,
+      label: clickhouseState === 'healthy' && Number.isFinite(copyLagSeconds) && copyLagSeconds >= 60
+        ? `Log copy is lagging by ${minutes(copyLagSeconds)} min`
+        : clickhouseState === 'healthy' ? 'Connected'
+          : clickhouseState === 'disabled' ? 'Not enabled (optional)'
+            : clickhouseState === 'warning' || clickhouseState === 'critical' ? 'Unavailable · log reads are using MongoDB' : 'Status unavailable',
       meaning: 'Stores searchable delivery logs when enabled.',
-      action: clickhouseState === 'critical' ? 'Check ClickHouse and the configured log store.' : 'Optional service; no action needed when disabled.',
+      action: clickhouseState === 'warning' || clickhouseState === 'critical' ? 'Check ClickHouse; delivery logs remain available from MongoDB.' : effectiveClickhouseState === 'warning' || effectiveClickhouseState === 'critical' ? 'Check the ClickHouse shipper and its MongoDB checkpoint.' : 'Optional service; no action needed when disabled.',
     },
     {
       key: 'stageRunner', name: 'Script runner', state: runnerState,
@@ -98,6 +109,12 @@ export function deriveServiceRows(
       label: realtimeConnected ? 'Live' : 'Using slower refresh',
       meaning: 'Keeps this page current when system events change.',
       action: realtimeConnected ? 'No action needed.' : 'Check the browser connection; the page refreshes periodically as a fallback.',
+    },
+    {
+      key: 'diskUsage', name: 'Disk usage', state: diskState,
+      label: Number.isFinite(Number(diskUsage.percent)) ? `${Math.round(Number(diskUsage.percent))}% used` : 'Status unavailable',
+      meaning: 'Shows space used by the backend container filesystem.',
+      action: diskState === 'critical' || diskState === 'warning' ? 'Free disk space or expand the host disk; remove old backups only after checking retention needs.' : 'No action needed while below 80%.',
     },
   ];
 }

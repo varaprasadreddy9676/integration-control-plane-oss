@@ -57,7 +57,7 @@ describe('services strip', () => {
   it.each([
     ['mongo down', { checks: { mongodb: { status: 'critical' } } }, 'Not reachable'],
     ['clickhouse disabled', { checks: { clickhouse: { status: 'disabled' } } }, 'Not enabled (optional)'],
-    ['clickhouse down', { checks: { clickhouse: { status: 'critical' } } }, 'Not reachable'],
+    ['clickhouse down', { checks: { clickhouse: { status: 'warning' } } }, 'Unavailable · log reads are using MongoDB'],
     ['runner critical', { checks: { stageRunner: { status: 'critical' } } }, 'Needs attention · runner health check failed'],
     ['workers stopped', { checks: { workers: { delivery: { status: 'critical', enabled: true } } }, logShipper: { queued: 4, lagSeconds: 125 } }, '1 stopped'],
   ] as const)('renders %s as a named service row', (_name, override, expected) => {
@@ -78,14 +78,29 @@ describe('services strip', () => {
   it('shows an error state for every service after a health request error', () => {
     mocks.response = { data: null, isLoading: false, isError: true };
     render(<MemoryRouter><ServiceStatusStrip role="ADMIN" /></MemoryRouter>);
-    expect(within(screen.getByRole('list', { name: 'Service health' })).getAllByText('Status unavailable')).toHaveLength(6);
+    expect(within(screen.getByRole('list', { name: 'Service health' })).getAllByText('Status unavailable')).toHaveLength(7);
     expect(deriveOverallServiceState(undefined, true)).toBe('unavailable');
   });
 
   it('shows a loading state for every service before the first response', () => {
     mocks.response = { data: null, isLoading: true, isError: false };
     render(<MemoryRouter><ServiceStatusStrip role="ADMIN" /></MemoryRouter>);
-    expect(screen.getAllByText('Checking…')).toHaveLength(6);
+    expect(screen.getAllByText('Checking…')).toHaveLength(7);
     expect(screen.getByText('Starting up')).toBeInTheDocument();
+  });
+
+  it('shows the ClickHouse checkpoint delay and disk warning in plain words', () => {
+    const payload = {
+      ...healthy(),
+      checks: {
+        ...healthy().checks,
+        logCopyLag: { status: 'warning', seconds: 181 },
+        diskUsage: { status: 'warning', percent: 82 },
+      },
+    };
+    mocks.response = { data: payload, isLoading: false, isError: false };
+    render(<MemoryRouter><ServiceStatusStrip role="ADMIN" /></MemoryRouter>);
+    expect(screen.getByText('Log copy is lagging by 3 min')).toBeInTheDocument();
+    expect(screen.getByText('82% used')).toBeInTheDocument();
   });
 });

@@ -1,0 +1,12 @@
+<clickhouse>
+    <!-- 307 MiB is about 40% of the demo container's 768 MiB limit. -->
+    <max_server_memory_usage>322122547</max_server_memory_usage>
+    <mark_cache_size>67108864</mark_cache_size>
+    <background_pool_size>1</background_pool_size>
+    <background_schedule_pool_size>1</background_schedule_pool_size>
+    <merge_tree>
+        <number_of_free_entries_in_pool_to_execute_mutation>1</number_of_free_entries_in_pool_to_execute_mutation>
+        <number_of_free_entries_in_pool_to_lower_max_size_of_merge>1</number_of_free_entries_in_pool_to_lower_max_size_of_merge>
+        <number_of_free_entries_in_pool_to_execute_optimize_entire_partition>1</number_of_free_entries_in_pool_to_execute_optimize_entire_partition>
+    </merge_tree>
+</clickhouse>
