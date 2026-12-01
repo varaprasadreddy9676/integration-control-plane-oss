@@ -26,6 +26,8 @@ deploy_ref() {
   git checkout -q -B demo-current FETCH_HEAD
   chmod 0755 deploy/demo/*.sh
   DEMO_GIT_REF="$1" bash deploy/demo/update.sh
+  # Never report success for a commit that is not actually checked out.
+  [[ $(git rev-parse HEAD) == "$1" ]] || { echo "Checked out $(git rev-parse HEAD), expected $1." >&2; return 1; }
 }
 
 if deploy_ref "$sha"; then

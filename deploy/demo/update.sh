@@ -2,11 +2,13 @@
 set -Eeuo pipefail
 if [[ ${EUID} -ne 0 ]]; then echo 'Run this script as root.' >&2; exit 1; fi
 cd /opt/icp
+# A ref passed by the caller (CI deploy, Components page) wins over the install-time ref saved in .env.
+requested_ref=${DEMO_GIT_REF:-}
 set -a
 # shellcheck disable=SC1091
 . ./.env
 set +a
-DEMO_GIT_REF=${DEMO_GIT_REF:-main}
+DEMO_GIT_REF=${requested_ref:-${DEMO_GIT_REF:-main}}
 git fetch --depth 1 origin "$DEMO_GIT_REF"
 git checkout -q -B demo-current FETCH_HEAD
 docker compose --parallel 1 --env-file .env -f deploy/demo/docker-compose.demo.yml build backend stage-runner frontend
