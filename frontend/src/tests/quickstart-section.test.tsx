@@ -8,7 +8,7 @@ describe('landing quickstart', () => {
 
     expect(screen.getByText(/docker compose up -d/)).toBeInTheDocument();
     expect(screen.getByText(/raw\.githubusercontent\.com.*install\.sh \| sudo bash/)).toBeInTheDocument();
-    expect(screen.getByText(/localhost:80\/integration-gateway\/setup/)).toBeInTheDocument();
+    expect(screen.getByText(/localhost\/setup/)).toBeInTheDocument();
     expect(screen.queryByText(/create-user\.js/)).not.toBeInTheDocument();
   });
 });
