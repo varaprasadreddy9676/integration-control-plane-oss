@@ -3,8 +3,11 @@ name: CI
 on:
   push:
     branches: ["main"]
+    # Docs-only commits cannot change behaviour: skip CI, and with it the image build and demo deploy.
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
   pull_request:
     branches: ["main"]
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
 
 # A push that supersedes an in-flight run makes the older one pointless.
 concurrency:
@@ -95,6 +98,12 @@ jobs:
 
   frontend-tests:
     runs-on: ubuntu-latest
+    # The suite is ~4.5 minutes on one runner; two shards in parallel roughly halve the wait.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: frontend-tests (${{ matrix.shard }}/2)
     steps:
       - uses: actions/checkout@v5
 
@@ -111,14 +120,7 @@ jobs:
 
       - name: Run frontend tests
         working-directory: frontend
-        run: npm test
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          files: frontend/coverage/lcov.info
-          flags: frontend
-          fail_ci_if_error: false
+        run: npx vitest run --shard=${{ matrix.shard }}/2
 
   frontend-base-path:
     runs-on: ubuntu-latest
