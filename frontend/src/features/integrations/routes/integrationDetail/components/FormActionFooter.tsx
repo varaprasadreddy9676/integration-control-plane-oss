@@ -1,5 +1,5 @@
-import { Space, Tooltip } from "@/components/common/LegacyAntdControls";
-import { Icon as GatewayIcon } from "../../../../../components/common/Icon";
+import { Space, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { FormActions } from '../../../components/common';
 import { spacingToNumber, cssVar } from '../../../../../design-system/utils';
 import { Button } from '../../../../../components/common/LegacyButton';
@@ -86,7 +86,7 @@ export const FormActionFooter = ({
         {showActivate && onActivate && (
           <Tooltip
             title={
-              canSave ? 'Save and activate this event rule immediately' : 'Complete required fields before activating'
+              canSave ? 'Save and activate this integration immediately' : 'Complete required fields before activating'
             }
           >
             <Button

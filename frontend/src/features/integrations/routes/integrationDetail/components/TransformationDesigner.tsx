@@ -1,4 +1,5 @@
 import { TransformationSection } from '../../../components/TransformationSection';
+import type { MappingDefinition } from '../../../components/visual-mapper';
 
 interface TransformationDesignerProps {
   scriptValue: string;
@@ -14,6 +15,8 @@ interface TransformationDesignerProps {
   onValidateScript: () => void;
   eventTypes: string[];
   currentEventType?: string;
+  mappingDefinition?: MappingDefinition | null;
+  onMappingDefinitionChange?: (definition: MappingDefinition | null) => void;
 }
 
 export const TransformationDesigner = (props: TransformationDesignerProps) => (

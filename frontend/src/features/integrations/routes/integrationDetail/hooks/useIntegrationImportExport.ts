@@ -23,7 +23,7 @@ export const useIntegrationImportExport = ({
   navigate,
   allIntegrations = [],
   modal,
-  queryClient
+  queryClient,
 }: UseIntegrationImportExportParams) => {
   const handleDuplicate = async () => {
     if (!existingIntegration) return;
@@ -37,7 +37,7 @@ export const useIntegrationImportExport = ({
         }
         navigate(`/integrations/${newIntegration.id}`);
       } catch (error) {
-        messageApi.error('Failed to duplicate event rule');
+        messageApi.error('Failed to duplicate integration');
         console.error('Duplicate error:', error);
       }
     };
@@ -50,11 +50,11 @@ export const useIntegrationImportExport = ({
     // Warn if duplicating for the same event type and modal is available
     if (sameEventTypeIntegrations.length > 0 && modal) {
       modal.confirm({
-        title: 'Duplicate event rule for same event type?',
+        title: 'An integration already uses this event type. Duplicate it anyway?',
         content: `You already have ${sameEventTypeIntegrations.length} integration(s) configured for "${existingIntegration.eventType}". Are you sure you want to create another one for the same event type?`,
         okText: 'Yes, Duplicate',
         cancelText: 'Cancel',
-        onOk: proceedWithDuplicate
+        onOk: proceedWithDuplicate,
       });
     } else {
       await proceedWithDuplicate();
@@ -83,7 +83,7 @@ export const useIntegrationImportExport = ({
       URL.revokeObjectURL(url);
       messageApi.success('Event rule configuration exported');
     } catch (error) {
-      messageApi.error('Failed to export event rule configuration');
+      messageApi.error('Failed to export integration configuration');
       console.error('Export error:', error);
     }
   };
@@ -103,7 +103,7 @@ export const useIntegrationImportExport = ({
           const importedData = JSON.parse(text);
 
           if (!importedData.name || !importedData.eventType) {
-            messageApi.error('Invalid event rule configuration file - missing required fields');
+            messageApi.error('Invalid integration configuration file - missing required fields');
             return;
           }
 
@@ -117,7 +117,7 @@ export const useIntegrationImportExport = ({
 
       input.click();
     } catch (error) {
-      messageApi.error('Failed to import event rule configuration');
+      messageApi.error('Failed to import integration configuration');
       console.error('Import error:', error);
     }
   };

@@ -1,8 +1,18 @@
-import { Row, Col, Form, Input, Select, AutoComplete, Space, Divider, Collapse } from "@/components/common/LegacyAntdControls";
+import {
+  Row,
+  Col,
+  Form,
+  Input,
+  Select,
+  AutoComplete,
+  Space,
+  Divider,
+  Collapse,
+} from '@/components/common/LegacyAntdControls';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusBadge } from '../../../../components/common/StatusBadge';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import type { FormInstance } from '@/components/common/LegacyAntdControls';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { cssVar, spacingToNumber, withAlpha } from '../../../../design-system/utils';
@@ -58,7 +68,7 @@ export const ConfigurationSection = ({
     <div>
       <Row gutter={[spacingToNumber(spacing[4]), 0]}>
         <Col xs={24} lg={12}>
-          <Form.Item name="name" label="Event Rule Name" rules={[{ required: true, message: 'Name is required' }]}>
+          <Form.Item name="name" label="Integration name" rules={[{ required: true, message: 'Name is required' }]}>
             <Input placeholder="e.g., New order to CRM" size="middle" />
           </Form.Item>
         </Col>
@@ -82,7 +92,7 @@ export const ConfigurationSection = ({
                 label: value === '*' ? '* (All Events)' : value,
                 value,
               }))}
-              placeholder="Select event to trigger this event rule"
+              placeholder="Select the event this integration listens for"
               loading={eventTypesLoading}
               showSearch
               size="middle"
@@ -127,7 +137,7 @@ export const ConfigurationSection = ({
             name="scope"
             label={
               <Space size={4}>
-                Entity Scope
+                Send to
                 {scopeValue === 'INCLUDE_CHILDREN' &&
                   tenant &&
                   tenant.childEntities &&
@@ -141,7 +151,13 @@ export const ConfigurationSection = ({
             }
             rules={[{ required: true }]}
           >
-            <Select options={uiConfig?.scopeTypes || []} size="middle" />
+            <Select
+              options={[
+                { value: 'ENTITY_ONLY', label: 'This organization' },
+                { value: 'INCLUDE_CHILDREN', label: 'This organization and its branches' },
+              ]}
+              size="middle"
+            />
           </Form.Item>
           <Text type="supporting" size="sm" color="secondary">
             Entity only applies to this entity. Include children applies to all child entities of the parent.
@@ -198,7 +214,9 @@ export const ConfigurationSection = ({
               label={
                 <Space>
                   <span>Excluded Child Entities (Optional)</span>
-                  <Text type="supporting" color="secondary">{tenant.childEntities.length} available</Text>
+                  <Text type="supporting" color="secondary">
+                    {tenant.childEntities.length} available
+                  </Text>
                 </Space>
               }
               tooltip="Exclude specific child entities"
@@ -260,7 +278,9 @@ export const ConfigurationSection = ({
                           <Text size="base" weight="semibold">
                             {tenant.tenantName}
                           </Text>
-                          <Text type="supporting" color="secondary">Parent</Text>
+                          <Text type="supporting" color="secondary">
+                            Parent
+                          </Text>
                           <Text type="code">RID: {tenant.orgId}</Text>
                         </Space>
                         <StatusBadge status="SUCCESS" label="Included" />

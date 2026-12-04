@@ -15,7 +15,7 @@ export const DeliveryLayoutSwitch = ({
   <div className="configuration-view-control">
     <Space size={6}>
       <Text weight="semibold">Layout</Text>
-      <Tooltip title="Classic keeps the familiar tabs: Transformation, Response Transform, Delivery follow-up. Steps puts checks, follow-ups and alerts in one diagram. Same engine either way, and your choice is remembered.">
+        <Tooltip title="Keep extra delivery actions in the familiar sections or open them together in one view.">
         <GatewayIcon size="xsm" name="InfoCircleOutlined" style={{ color: cssVar.text.secondary }} />
       </Tooltip>
     </Space>
@@ -28,7 +28,7 @@ export const DeliveryLayoutSwitch = ({
       aria-label="Layout"
     >
       <Radio.Button value="classic">Classic</Radio.Button>
-      <Radio.Button value="steps">Steps</Radio.Button>
+      <Radio.Button value="steps">Extra actions</Radio.Button>
     </Radio.Group>
   </div>
 );

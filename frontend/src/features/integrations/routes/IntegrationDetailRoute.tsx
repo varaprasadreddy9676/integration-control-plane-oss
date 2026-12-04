@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useParams, useLocation } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
-import { App, Form, Space, Collapse } from "@/components/common/LegacyAntdControls";
+import { App, Form, Space, Collapse } from '@/components/common/LegacyAntdControls';
 import { InlineNotice as Notice } from '../../../components/common';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
@@ -68,6 +68,8 @@ import {
   normalizeLifecycleRulesForForm,
   normalizeLifecycleRulesForSave,
 } from './integrationDetail/utils/followUpRules';
+import { EasyCreateRoute } from './EasyCreateRoute';
+import type { MappingDefinition } from '../components/visual-mapper';
 
 // Helper component for action transformation preview
 export const IntegrationDetailRoute = () => {
@@ -85,6 +87,7 @@ export const IntegrationDetailRoute = () => {
   const [form] = Form.useForm();
   // The script is the transformation; empty means the event is sent as it is.
   const [scriptValue, setScriptValue] = useState('');
+  const [mappingDefinition, setMappingDefinition] = useState<MappingDefinition | null>(null);
   // For an integration that runs on steps: what the classic tabs showed when it loaded, to write back only what changes.
   const classicOnLoad = useRef<ClassicSteps | null>(null);
   const [responseTransformEnabled, setResponseTransformEnabled] = useState(false);
@@ -133,6 +136,7 @@ export const IntegrationDetailRoute = () => {
     // Reset form and state
     form.resetFields();
     setScriptValue('');
+    setMappingDefinition(null);
     setActivePanels(currentIsCreate ? ['configuration'] : []);
     setMultiActionMode(false);
     setSchedulingScriptValidation({ status: 'idle' });
@@ -312,7 +316,7 @@ export const IntegrationDetailRoute = () => {
       const normalizedTransformation = existingIntegration.transformation
         ? {
             ...existingIntegration.transformation,
-            script: formatScriptForDisplay((existingIntegration.transformation as any).script),
+            script: (existingIntegration.transformation as any).script,
           }
         : existingIntegration.transformation;
 
@@ -375,8 +379,10 @@ export const IntegrationDetailRoute = () => {
         actions: normalizedActions,
       });
       if ((existingIntegration.transformation as any)?.script) {
-        setScriptValue(formatScriptForDisplay((existingIntegration.transformation as any).script));
+        setScriptValue((existingIntegration.transformation as any).script);
       }
+      const savedMapping = (existingIntegration.transformation as any)?.mappingDefinition;
+      setMappingDefinition(savedMapping?.version === 1 && Array.isArray(savedMapping.rows) ? savedMapping : null);
 
       // Load response transformation
       const responseScript = (existingIntegration as any).responseTransformation?.script;
@@ -506,9 +512,7 @@ const firstTime = addHours(now(), 1);
       // Validate multi-action integration
       if (isMultiActionSubmit) {
         if (!resolvedActions || !Array.isArray(resolvedActions) || resolvedActions.length === 0) {
-          messageApi.error(
-            'Multi-action event rule must have at least one action. Either add an action or use single-action mode.'
-          );
+          messageApi.error('Add an extra action or choose to send to one place.');
           return;
         }
         // Check if all actions have required fields
@@ -701,6 +705,7 @@ const firstTime = addHours(now(), 1);
           payload.transformation = {
             mode: transformationHasContent ? 'SCRIPT' : 'NONE',
             script: scriptValue,
+            ...(mappingDefinition ? { mappingDefinition } : {}),
           };
           (payload as any).responseTransformation = {
             mode: 'SCRIPT',
@@ -746,19 +751,19 @@ const firstTime = addHours(now(), 1);
         if (isCreate) {
           await createIntegration(payload);
           clearDraft(); // clears the legacy draft key left by older builds
-          messageApi.success('Event rule created');
+          messageApi.success('Integration created');
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
           navigate('/integrations');
         } else if (existingIntegration) {
           await updateIntegration(existingIntegration.id, payload);
-          messageApi.success('Event rule updated');
+          messageApi.success('Integration updated');
           // Exit edit mode and return to view mode (professional enterprise pattern)
           setIsEditMode(false);
           setActivePanels([]);
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
         }
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to save event rule';
+        const errorMessage = error instanceof Error ? error.message : 'Failed to save integration';
         messageApi.error(errorMessage);
       }
     } catch (validationError) {
@@ -909,6 +914,8 @@ const firstTime = addHours(now(), 1);
       onValidateScript={() => messageApi.success('Script validated')}
       eventTypes={eventTypes.map((et) => et.eventType)}
       currentEventType={form.getFieldValue('eventType')}
+      mappingDefinition={mappingDefinition}
+      onMappingDefinitionChange={setMappingDefinition}
     />
   );
 
@@ -970,6 +977,11 @@ const firstTime = addHours(now(), 1);
     );
   }
 
+  const createParams = new URLSearchParams(location.search);
+  if (isCreate && createParams.get('fullForm') !== '1') {
+    return <EasyCreateRoute onOpenFullForm={() => navigate('/integrations/new?fullForm=1')} />;
+  }
+
   return (
     <PageTemplate
       as="main"
@@ -1016,7 +1028,13 @@ const firstTime = addHours(now(), 1);
                     integrationId={isCreate ? undefined : id}
                     onRestored={() => queryClient.invalidateQueries({ queryKey: ['integration', id] })}
                   />
-                  {isMultiAction && <ActionsToStepsPreview integrationId={isCreate ? undefined : id} enabled={existingIntegration?.useStepsForActions === true} isReadOnly={isPortalSession} />}
+                  {isMultiAction && (
+                    <ActionsToStepsPreview
+                      integrationId={isCreate ? undefined : id}
+                      enabled={existingIntegration?.useStepsForActions === true}
+                      isReadOnly={isPortalSession}
+                    />
+                  )}
                   <CredentialCheckButton integrationId={isCreate ? undefined : id} />
                   <RevealCredentialsButton
                     integrationId={isCreate ? undefined : id}
@@ -1034,39 +1052,49 @@ const firstTime = addHours(now(), 1);
           )}
           <div className="integration-detail-layout">
             <div className="integration-detail-main">
-          {isDetailLoading ? (
-            <StatePanel glyph="connecting" tone="busy" title="Loading configuration" size="regular" />
-          ) : (
-            <IntegrationFormBody
-              isCreate={isCreate}
-              isEditMode={isEditMode}
-              isMultiAction={isMultiAction}
-              isSaving={isSaving}
-              isActiveValue={isActiveValue}
-              canTest={!isCreate}
-              canSave={isMultiAction ? multiActionValidationErrors.length === 0 && hasActions : true}
-              spacing={spacing}
-              token={token}
-              colors={colors}
-              deliveryModeChoice={deliveryModeChoice}
-              onChangeDeliveryMode={handleSwitchMode}
-              onExpandAll={handleExpandAll}
-              onCollapseAll={handleCollapseAll}
-              activePanels={activePanels}
-              onPanelsChange={(keys) => setActivePanels(keys)}
-              onSave={handlePrimarySave}
-              onTest={handleTest}
-              onCancel={() => {
-                if (form.isFieldsTouched()) {
-                  modal.confirm({
-                    title: isCreate ? 'Discard draft?' : 'Discard unsaved changes?',
-                    content: isCreate
-                      ? 'Your draft will be lost. Are you sure you want to leave?'
-                      : 'You have unsaved changes. Discarding will reset all fields to their last saved values.',
-                    okText: isCreate ? 'Discard draft' : 'Discard changes',
-                    okButtonProps: { danger: true },
-                    cancelText: 'Keep editing',
-                    onOk: () => {
+              {isDetailLoading ? (
+                <StatePanel glyph="connecting" tone="busy" title="Loading configuration" size="regular" />
+              ) : (
+                <IntegrationFormBody
+                  isCreate={isCreate}
+                  isEditMode={isEditMode}
+                  isMultiAction={isMultiAction}
+                  isSaving={isSaving}
+                  isActiveValue={isActiveValue}
+                  canTest={!isCreate}
+                  canSave={isMultiAction ? multiActionValidationErrors.length === 0 && hasActions : true}
+                  spacing={spacing}
+                  token={token}
+                  colors={colors}
+                  deliveryModeChoice={deliveryModeChoice}
+                  onChangeDeliveryMode={handleSwitchMode}
+                  onExpandAll={handleExpandAll}
+                  onCollapseAll={handleCollapseAll}
+                  activePanels={activePanels}
+                  onPanelsChange={(keys) => setActivePanels(keys)}
+                  onSave={handlePrimarySave}
+                  onTest={handleTest}
+                  onCancel={() => {
+                    if (form.isFieldsTouched()) {
+                      modal.confirm({
+                        title: isCreate ? 'Discard draft?' : 'Discard unsaved changes?',
+                        content: isCreate
+                          ? 'Your draft will be lost. Are you sure you want to leave?'
+                          : 'You have unsaved changes. Discarding will reset all fields to their last saved values.',
+                        okText: isCreate ? 'Discard draft' : 'Discard changes',
+                        okButtonProps: { danger: true },
+                        cancelText: 'Keep editing',
+                        onOk: () => {
+                          if (isEditMode) {
+                            form.resetFields();
+                            setIsEditMode(false);
+                            setActivePanels([]);
+                          } else {
+                            navigate('/integrations');
+                          }
+                        },
+                      });
+                    } else {
                       if (isEditMode) {
                         form.resetFields();
                         setIsEditMode(false);
@@ -1074,87 +1102,78 @@ const firstTime = addHours(now(), 1);
                       } else {
                         navigate('/integrations');
                       }
-                    },
-                  });
-                } else {
-                  if (isEditMode) {
-                    form.resetFields();
-                    setIsEditMode(false);
-                    setActivePanels([]);
-                  } else {
-                    navigate('/integrations');
+                    }
+                  }}
+                  saveText={isCreate ? 'Review & Create' : 'Save Changes'}
+                  testText="Test Integration"
+                  formAlerts={
+                    <FormAlerts
+                      isDisabled={isActiveValue === false}
+                      disabledReason="This integration is paused. Enable it to process events."
+                      spacing={spacing}
+                    />
                   }
-                }
-              }}
-              saveText={isCreate ? 'Review & Create' : 'Save Changes'}
-              testText="Test Event Rule"
-              formAlerts={
-                <FormAlerts
-                  isDisabled={isActiveValue === false}
-                  disabledReason="This integration is paused. Enable it to process events."
-                  spacing={spacing}
+                  validationErrors={multiActionValidationErrors}
+                  onActivate={() => {
+                    form.setFieldsValue({ isActive: true });
+                    form.submit();
+                  }}
+                  sectionItems={buildIntegrationSectionItems({
+                    form,
+                    tenant,
+                    eventTypes,
+                    uiConfig,
+                    isMultiAction,
+                    isCreate,
+                    isEditMode,
+                    eventTypesLoading,
+                    scopeValue: formState.scopeValue,
+                    excludedOrgUnits: formState.excludedOrgUnits,
+                    actionsCount: formState.actions?.length ?? 0,
+                    existingActionsCount: existingIntegration?.actions?.length ?? 0,
+                    selectedEventTypeData,
+                    availableFields,
+                    spacing,
+                    token,
+                    editorTheme: mode === 'dark' ? 'vs-dark' : 'light',
+                    colors,
+                    loadCleverTapTemplate,
+                    multiActionValidationErrors,
+                    formatScriptForDisplay,
+                    selectedAuthType: formState.selectedAuthType,
+                    deliveryModeValue: formState.deliveryModeValue,
+                    samplePayload:
+                      sampleInput || JSON.stringify(selectedEventTypeData?.samplePayload ?? recentEventSample ?? {}),
+                    schedulingScriptValidation,
+                    isValidatingScript,
+                    onValidateScript: handleValidateSchedulingScript,
+                    onCopyExampleScript: handleCopyExampleScript,
+                    onValidationClose: () => setSchedulingScriptValidation({ status: 'idle' }),
+                    selectedEventType: formState.selectedEventType || existingIntegration?.eventType,
+                    scriptValue,
+                    transformationEditor,
+                    isReadOnly: !isCreate && !isEditMode,
+                    isLoading: isDetailLoading,
+                    integrationId: existingIntegration?.id,
+                    onOpenTab: (key: string) => setActivePanels([key]),
+                    hasPersistedFollowUpConfig: Boolean(
+                      existingIntegration?.resourceType ||
+                        existingIntegration?.subjectExtraction ||
+                        (existingIntegration?.lifecycleRules?.length ?? 0) > 0 ||
+                        (existingIntegration?.cancelOnEvents?.length ?? 0) > 0 ||
+                        (existingIntegration as any)?.conditionConfig
+                    ),
+                    onSave: handlePrimarySave,
+                    onCancel: isCreate ? () => navigate('/integrations') : handleCancelEdit,
+                    isSaving,
+                    isActiveValue,
+                    responseTransformEnabled,
+                    responseTransformScript,
+                    onResponseTransformEnabledChange: setResponseTransformEnabled,
+                    onResponseTransformScriptChange: setResponseTransformScript,
+                  })}
                 />
-              }
-              validationErrors={multiActionValidationErrors}
-              onActivate={() => {
-                form.setFieldsValue({ isActive: true });
-                form.submit();
-              }}
-              sectionItems={buildIntegrationSectionItems({
-                form,
-                tenant,
-                eventTypes,
-                uiConfig,
-                isMultiAction,
-                isCreate,
-                isEditMode,
-                eventTypesLoading,
-                scopeValue: formState.scopeValue,
-                excludedOrgUnits: formState.excludedOrgUnits,
-                actionsCount: formState.actions?.length ?? 0,
-                existingActionsCount: existingIntegration?.actions?.length ?? 0,
-                selectedEventTypeData,
-                availableFields,
-                spacing,
-                token,
-                editorTheme: mode === 'dark' ? 'vs-dark' : 'light',
-                colors,
-                loadCleverTapTemplate,
-                multiActionValidationErrors,
-                formatScriptForDisplay,
-                selectedAuthType: formState.selectedAuthType,
-                deliveryModeValue: formState.deliveryModeValue,
-                samplePayload: sampleInput || JSON.stringify(selectedEventTypeData?.samplePayload ?? recentEventSample ?? {}),
-                schedulingScriptValidation,
-                isValidatingScript,
-                onValidateScript: handleValidateSchedulingScript,
-                onCopyExampleScript: handleCopyExampleScript,
-                onValidationClose: () => setSchedulingScriptValidation({ status: 'idle' }),
-                selectedEventType: formState.selectedEventType || existingIntegration?.eventType,
-                scriptValue,
-                transformationEditor,
-                isReadOnly: !isCreate && !isEditMode,
-                isLoading: isDetailLoading,
-                integrationId: existingIntegration?.id,
-                onOpenTab: (key: string) => setActivePanels([key]),
-                hasPersistedFollowUpConfig: Boolean(
-                  existingIntegration?.resourceType ||
-                    existingIntegration?.subjectExtraction ||
-                    (existingIntegration?.lifecycleRules?.length ?? 0) > 0 ||
-                    (existingIntegration?.cancelOnEvents?.length ?? 0) > 0 ||
-                    (existingIntegration as any)?.conditionConfig
-                ),
-                onSave: handlePrimarySave,
-                onCancel: isCreate ? () => navigate('/integrations') : handleCancelEdit,
-                isSaving,
-                isActiveValue,
-                responseTransformEnabled,
-                responseTransformScript,
-                onResponseTransformEnabledChange: setResponseTransformEnabled,
-                onResponseTransformScriptChange: setResponseTransformScript,
-              })}
-            />
-          )}
+              )}
             </div>
             {!isCreate && existingIntegration && (
               <IntegrationContextRail
@@ -1165,7 +1184,7 @@ const firstTime = addHours(now(), 1);
           </div>
         </IntegrationFormContainer>
 
-{/* Integration Signing Modal - TEMPORARILY HIDDEN */}
+        {/* Integration Signing Modal - TEMPORARILY HIDDEN */}
         {/*
         <Modal
           title={

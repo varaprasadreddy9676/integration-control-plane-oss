@@ -139,9 +139,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     queryFn: getIntegrationHealth,
     staleTime: 60_000,
   });
-  const needsAttention = (healthQuery.data || []).filter(
-    (row) => row.status !== 'ok' && row.status !== 'never'
-  );
+  const needsAttention = (healthQuery.data || []).filter((row) => row.status !== 'ok' && row.status !== 'never');
 
   const onDelete = async (record: IntegrationConfig) => {
     Modal.confirm({
@@ -154,7 +152,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           msgApi.success('Event rule deleted');
           refetch();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to delete event rule';
+          const errorMessage = error instanceof Error ? error.message : 'Failed to delete integration';
           msgApi.error(errorMessage);
         }
       },
@@ -187,7 +185,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             msgApi.success('Event rule disabled');
             refetch();
           } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Failed to update event rule';
+            const errorMessage = error instanceof Error ? error.message : 'Failed to update integration';
             msgApi.error(errorMessage);
           }
         },
@@ -201,7 +199,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       msgApi.success('Event rule enabled');
       refetch();
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to update event rule';
+      const errorMessage = error instanceof Error ? error.message : 'Failed to update integration';
       msgApi.error(errorMessage);
     }
   };
@@ -217,14 +215,14 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
           navigate(`/integrations/${newIntegration.id}`);
         } catch (error) {
-          msgApi.error('Failed to duplicate event rule');
+          msgApi.error('Failed to duplicate integration');
           console.error('Duplicate error:', error);
         }
       };
 
       if (sameEventTypeIntegrations.length > 0) {
         modal.confirm({
-          title: 'Duplicate event rule for same event type?',
+          title: 'An integration already uses this event type. Duplicate it anyway?',
           content: `You already have ${sameEventTypeIntegrations.length} integration(s) configured for "${record.eventType}". Are you sure you want to create another one for the same event type?`,
           okText: 'Yes, Duplicate',
           onOk: proceedWithDuplicate,
@@ -240,51 +238,51 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
 
   const handleBulkEnable = async () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select event rules to enable');
+      msgApi.warning('Please select integrations to enable');
       return;
     }
 
     try {
       const result = await bulkEnableIntegrations(selectedRowKeys as string[]);
       if (result.updatedCount > 0) celebrateActivation();
-      msgApi.success(result.message || `Enabled ${result.updatedCount} event rule(s)`);
+      msgApi.success(result.message || `Enabled ${result.updatedCount} integration(s)`);
 
       if (result.failedIds && result.failedIds.length > 0) {
-        msgApi.warning(`Failed to enable ${result.failedIds.length} event rule(s)`);
+        msgApi.warning(`Failed to enable ${result.failedIds.length} integration(s)`);
       }
 
       setSelectedRowKeys([]);
       refetch();
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to enable event rules';
+      const errorMessage = error instanceof Error ? error.message : 'Failed to enable integrations';
       msgApi.error(errorMessage);
     }
   };
 
   const handleBulkDisable = async () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select event rules to disable');
+      msgApi.warning('Please select integrations to disable');
       return;
     }
 
     modal.confirm({
-      title: `Disable ${selectedRowKeys.length} event rule(s)?`,
-      content: 'Selected event rules will stop processing events immediately. This may affect production systems.',
+      title: `Disable ${selectedRowKeys.length} integration(s)?`,
+      content: 'Selected integrations will stop processing events immediately. This may affect production systems.',
       okText: 'Yes, Disable All',
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           const result = await bulkDisableIntegrations(selectedRowKeys as string[]);
-          msgApi.success(result.message || `Disabled ${result.updatedCount} event rule(s)`);
+          msgApi.success(result.message || `Disabled ${result.updatedCount} integration(s)`);
 
           if (result.failedIds && result.failedIds.length > 0) {
-            msgApi.warning(`Failed to disable ${result.failedIds.length} event rule(s)`);
+            msgApi.warning(`Failed to disable ${result.failedIds.length} integration(s)`);
           }
 
           setSelectedRowKeys([]);
           refetch();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to disable event rules';
+          const errorMessage = error instanceof Error ? error.message : 'Failed to disable integrations';
           msgApi.error(errorMessage);
         }
       },
@@ -293,28 +291,28 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
 
   const handleBulkDelete = async () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select event rules to delete');
+      msgApi.warning('Please select integrations to delete');
       return;
     }
 
     modal.confirm({
-      title: `Delete ${selectedRowKeys.length} event rule(s)?`,
+      title: `Delete ${selectedRowKeys.length} integration(s)?`,
       content: 'This action cannot be undone. Downstream systems will stop receiving these events.',
       okText: 'Delete',
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           const result = await bulkDeleteIntegrations(selectedRowKeys as string[]);
-          msgApi.success(result.message || `Deleted ${result.deletedCount} event rule(s)`);
+          msgApi.success(result.message || `Deleted ${result.deletedCount} integration(s)`);
 
           if (result.failedIds && result.failedIds.length > 0) {
-            msgApi.warning(`Failed to delete ${result.failedIds.length} event rule(s)`);
+            msgApi.warning(`Failed to delete ${result.failedIds.length} integration(s)`);
           }
 
           setSelectedRowKeys([]);
           refetch();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to delete event rules';
+          const errorMessage = error instanceof Error ? error.message : 'Failed to delete integrations';
           msgApi.error(errorMessage);
         }
       },
@@ -333,7 +331,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           break;
         case 'selected':
           if (selectedRowKeys.length === 0) {
-            msgApi.warning('Please select event rules to export');
+            msgApi.warning('Please select integrations to export');
             return;
           }
           integrationIds = selectedRowKeys.map(String);
@@ -346,16 +344,16 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       }
 
       if (exportCount === 0) {
-        msgApi.warning('No event rules to export');
+        msgApi.warning('No integrations to export');
         return;
       }
 
       setExportLoading(true);
       const { onProgress, finish } = createExportProgress(msgApi, 'Export JSON');
       await downloadIntegrationExport({ format: 'json', includeInactive: true, integrationIds }, { onProgress });
-      finish(`Exported ${exportCount} event rule(s)`);
+      finish(`Exported ${exportCount} integration(s)`);
     } catch (error) {
-      msgApi.error(error instanceof Error ? error.message : 'Failed to export event rules');
+      msgApi.error(error instanceof Error ? error.message : 'Failed to export integrations');
     } finally {
       setExportLoading(false);
     }
@@ -468,7 +466,8 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
               title={needsAttention
                 .slice(0, 4)
                 .map((row) => {
-                  const name = outboundData.find((w: any) => String(w.id) === row.integrationId)?.name || row.integrationId;
+                  const name =
+                    outboundData.find((w: any) => String(w.id) === row.integrationId)?.name || row.integrationId;
                   return `${name}: ${row.reason || row.status}`;
                 })
                 .join(' · ')}
@@ -525,8 +524,8 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           value={scopeFilter}
           onChange={(value) => setScopeFilter(value)}
           options={[
-            { value: 'ENTITY_ONLY', label: 'Entity only' },
-            { value: 'INCLUDE_CHILDREN', label: 'Include children' },
+            { value: 'ENTITY_ONLY', label: 'This organization' },
+            { value: 'INCLUDE_CHILDREN', label: 'This organization and its branches' },
           ]}
         />
         <Select
@@ -540,11 +539,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           options={providerOptions.map((p) => ({ value: p, label: p }))}
         />
 
-        <ListActions
-          onReset={resetFilters}
-          onRefresh={() => refetch()}
-          refreshLabel="Refresh outbound integrations"
-        >
+        <ListActions onReset={resetFilters} onRefresh={() => refetch()} refreshLabel="Refresh outbound integrations">
           <Button icon={<GatewayIcon name="AppstoreOutlined" />} size="small" onClick={() => navigate('/templates')}>
             Templates
           </Button>
@@ -558,7 +553,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             glyph="disrupted"
             tone="critical"
             size="compact"
-            title="Failed to load event rules"
+            title="Failed to load integrations"
             description="Check your connection and try again."
             footnote={error instanceof Error ? error.message : 'An unexpected error occurred.'}
             actions={
@@ -575,8 +570,8 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
         <StatePanel
           size="regular"
           glyph="searching"
-          title="No event rules yet"
-          description="Create a rule or start from a template."
+          title="No integrations yet"
+          description="Create an integration or start from a template."
           actions={
             !isPortalSession ? (
               <Space>
@@ -585,7 +580,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                   icon={<GatewayIcon name="PlusOutlined" />}
                   onClick={() => navigate('/integrations/new')}
                 >
-                  Create Event Rule
+                  Create Integration
                 </Button>
                 <Button icon={<GatewayIcon name="AppstoreOutlined" />} onClick={() => navigate('/templates')}>
                   Browse Templates
@@ -603,7 +598,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
         <StatePanel
           size="compact"
           glyph="searching"
-          title="No matching event rules"
+          title="No matching integrations"
           description="Clear filters to see all rules."
           actions={
             <Button
@@ -645,7 +640,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             }}
             columns={[
               {
-                title: 'Event Rule',
+                title: 'Integration',
                 dataIndex: 'name',
                 key: 'name',
                 width: 260,
@@ -688,14 +683,14 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                 width: 145,
                 sorter: (a, b) => a.scope.localeCompare(b.scope),
                 filters: [
-                  { text: 'Include children', value: 'INCLUDE_CHILDREN' },
-                  { text: 'Entity only', value: 'ENTITY_ONLY' },
+                  { text: 'This organization and its branches', value: 'INCLUDE_CHILDREN' },
+                  { text: 'This organization', value: 'ENTITY_ONLY' },
                 ],
                 onFilter: (value, record) => record.scope === value,
                 render: (scope: IntegrationScope, record) => (
                   <Space direction="vertical" size={4}>
                     <MetaTag variant="neutral" size="default">
-                      {scope === 'INCLUDE_CHILDREN' ? 'Include children' : 'Entity only'}
+                      {scope === 'INCLUDE_CHILDREN' ? 'This organization and its branches' : 'This organization'}
                     </MetaTag>
                     {record.excludedOrgUnits && record.excludedOrgUnits.length > 0 && (
                       <Text type="supporting" color="secondary">

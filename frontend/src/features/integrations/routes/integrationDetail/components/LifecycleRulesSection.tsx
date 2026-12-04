@@ -47,11 +47,11 @@ export const LifecycleRulesSection = ({ eventTypeOptions, defaultMatchKeys }: Li
               <StatePanel
                 size="compact"
                 glyph="searching"
-                title="No lifecycle rules"
+                title="No cancel or reschedule rules"
                 description="Add a rule to manage held deliveries."
               />
             )}
-            <RowList label="Lifecycle rules">
+            <RowList label="Cancel or reschedule rules">
               {fields.map((field, index) => (
                 <LifecycleRuleCard
                   key={field.key}

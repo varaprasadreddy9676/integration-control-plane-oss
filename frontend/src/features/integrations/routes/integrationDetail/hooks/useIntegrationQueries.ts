@@ -5,7 +5,7 @@ import {
   getIntegrations,
   getAllEventTypes,
   getEventType,
-  getUIConfig
+  getUIConfig,
 } from '../../../../../services/api';
 import { useTenant } from '../../../../../app/tenant-context';
 import { getAuthUser } from '../../../../../utils/auth-storage';
@@ -33,11 +33,24 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
     staleTime: 60_000,
   });
 
-  const { data: eventTypes = [], isLoading: eventTypesLoading } = useQuery({
+  const { data: catalogEventTypes = [], isLoading: eventTypesLoading } = useQuery({
     queryKey: ['eventTypeCatalog', orgId],
     queryFn: getAllEventTypes,
     staleTime: 5 * 60 * 1000, // event catalogue changes rarely — 5 min matches backend cache TTL
   });
+
+  const eventTypes = useMemo(() => {
+    const known = new Map(catalogEventTypes.map((item) => [item.eventType, item]));
+    allIntegrations.forEach((integration) => {
+      if (integration.eventType && !known.has(integration.eventType)) {
+        known.set(integration.eventType, {
+          eventType: integration.eventType,
+          label: integration.eventType,
+        } as (typeof catalogEventTypes)[number]);
+      }
+    });
+    return [...known.values()];
+  }, [catalogEventTypes, allIntegrations]);
 
   const allowUiConfig = canReadUiConfig(getAuthUser());
   const { data: uiConfig } = useQuery({
@@ -49,7 +62,7 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
 
   const eventOptions = useMemo(() => {
     return ['*', ...eventTypes.map((et) => et.eventType)];
-  }, [eventTypes]);
+  }, [eventTypes, allIntegrations]);
 
   const { data: selectedEventTypeData } = useQuery({
     queryKey: ['eventType', selectedEventType],
@@ -57,7 +70,10 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
     // An integration can reference an event type whose field schema is not
     // registered in this tenant. Avoid a guaranteed 404 in that case; callers
     // can still use the integration's own sample payload.
-    enabled: Boolean(selectedEventType) && selectedEventType !== '*' && eventTypes.some((eventType) => eventType.eventType === selectedEventType),
+    enabled:
+      Boolean(selectedEventType) &&
+      selectedEventType !== '*' &&
+      catalogEventTypes.some((eventType) => eventType.eventType === selectedEventType),
     staleTime: 5 * 60 * 1000, // backend caches for 5 min — match it
   });
 
@@ -72,6 +88,6 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
     eventTypesLoading,
     uiConfig,
     eventOptions,
-    selectedEventTypeData
+    selectedEventTypeData,
   };
 };

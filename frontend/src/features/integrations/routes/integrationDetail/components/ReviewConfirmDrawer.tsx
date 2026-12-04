@@ -154,12 +154,12 @@ export const ReviewConfirmDrawer = ({
         <div className="review-confirm-header">
           <Space direction="vertical" size={spacingToNumber(spacing[2])}>
             <Title level={3} className="console-margin-none">
-              {isCreating ? 'Final Step: Create Event Rule' : 'Review Changes'}
+              {isCreating ? 'Final Step: Create Integration' : 'Review Changes'}
             </Title>
             <Text type="secondary" className="console-text-secondary">
               {isCreating
-                ? 'Review the rule, then choose whether to create it as a draft or create and activate it now.'
-                : 'Review what will change before saving or re-activating this event rule.'}
+                ? 'Review the integration, then choose whether to create it as a draft or activate it now.'
+                : 'Review what will change before saving or re-activating this integration.'}
             </Text>
           </Space>
           <Button type="text" icon={<GatewayIcon name="CloseOutlined" />} onClick={onClose} />
@@ -169,9 +169,8 @@ export const ReviewConfirmDrawer = ({
         <AstryxText as="p" display="block" type="supporting" className="console-margin-bottom-5">
           {isCreating ? 'You are about to create this rule:' : 'This rule will:'} Automatically send{' '}
           <AstryxText weight="semibold">{httpMethod}</AstryxText> requests to{' '}
-          <AstryxText type="code">{targetUrl}</AstryxText> when{' '}
-          <AstryxText weight="semibold">{eventType}</AstryxText> events occur{' '}
-          {scope === 'ALL' ? 'across all entities' : 'in the current tenant'}.
+          <AstryxText type="code">{targetUrl}</AstryxText> when <AstryxText weight="semibold">{eventType}</AstryxText>{' '}
+          events occur {scope === 'ALL' ? 'across all entities' : 'in the current tenant'}.
           {deliveryMode && ` ${getDeliveryModeSummaryText(deliveryMode)}`}
         </AstryxText>
 
@@ -413,7 +412,7 @@ export const ReviewConfirmDrawer = ({
           {activationChoice === 'activate'
             ? isCreating
               ? 'Create & Activate'
-              : 'Activate Event Rule'
+              : 'Activate Integration'
             : isCreating
               ? 'Create Draft'
               : 'Save Draft'}

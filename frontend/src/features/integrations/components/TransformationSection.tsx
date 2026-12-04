@@ -1,6 +1,18 @@
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { App, Card, Divider, Dropdown, Flex, Grid, Input, Space, Switch, Collapse, Tooltip } from "@/components/common/LegacyAntdControls";
+import {
+  App,
+  Card,
+  Divider,
+  Dropdown,
+  Flex,
+  Grid,
+  Input,
+  Space,
+  Switch,
+  Collapse,
+  Tooltip,
+} from '@/components/common/LegacyAntdControls';
 import { Text } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
@@ -10,6 +22,8 @@ import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { InlineNotice as Notice } from '../../../components/common';
 import { withBasePath } from '../../../utils/base-path';
+import { VisualFieldMapper } from './VisualFieldMapper';
+import type { MappingDefinition } from './visual-mapper';
 
 // Default source fields will be dynamically loaded from the API based on selected event type
 // No hardcoded values here - everything comes from the event_types collection in MongoDB
@@ -40,6 +54,8 @@ interface Props {
   examplePayloads?: Array<{ label: string; payload: unknown }>;
   eventTypes?: string[];
   currentEventType?: string;
+  mappingDefinition?: MappingDefinition | null;
+  onMappingDefinitionChange?: (definition: MappingDefinition | null) => void;
 }
 
 /**
@@ -187,7 +203,11 @@ items: payload.items?.map(item => ({
   externalCode: lookup(item.code, 'ITEM_CODE')
 }))`}
                   </pre>
-                  <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
+                  <a
+                    href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     <GatewayIcon name="BookOutlined" className="console-margin-right-1" />
                     View Complete Lookup Tables Guide
                   </a>
@@ -278,10 +298,7 @@ const TestTransformationPanel = ({
           {lastRunMeta?.durationMs && (
             <Text type="supporting" size="sm" color="secondary">
               {isSuccess && (
-                <GatewayIcon
-                  name="CheckCircleFilled"
-                  className="console-text-success console-margin-right-1"
-                />
+                <GatewayIcon name="CheckCircleFilled" className="console-text-success console-margin-right-1" />
               )}
               {lastRunMeta.durationMs}ms
             </Text>
@@ -332,7 +349,8 @@ const TestTransformationPanel = ({
       {/* Event Schema Reference - Collapsed */}
       {eventPayloadText && (
         <Collapse
-          ghost className="console-margin-bottom-2"
+          ghost
+          className="console-margin-bottom-2"
           items={[
             {
               key: 'schema',
@@ -342,12 +360,7 @@ const TestTransformationPanel = ({
                 </Text>
               ),
               children: (
-                <Input.TextArea
-                  rows={5}
-                  value={eventPayloadText}
-                  readOnly
-                  className="transformation-code-textarea"
-                />
+                <Input.TextArea rows={5} value={eventPayloadText} readOnly className="transformation-code-textarea" />
               ),
             },
           ]}
@@ -376,12 +389,7 @@ const TestTransformationPanel = ({
             {isError && <StatusBadge label="Error" variant="error" showIcon={false} />}
             {isSuccess && <StatusBadge label="Success" variant="success" showIcon={false} />}
           </Flex>
-          <Input.TextArea
-            rows={12}
-            value={sampleOutput}
-            readOnly
-            className="transformation-code-textarea"
-          />
+          <Input.TextArea rows={12} value={sampleOutput} readOnly className="transformation-code-textarea" />
         </div>
       </div>
     </Card>
@@ -401,12 +409,19 @@ export const TransformationSection = ({
   onUseEventPayload,
   availableFields = defaultSourceFields,
   examplePayloads = [],
+  mappingDefinition,
+  onMappingDefinitionChange,
 }: Props) => {
   const { message, modal } = App.useApp();
   const { spacing } = useDesignTokens();
   const [validationState, setValidationState] = useState<{ status: 'idle' | 'success' | 'error'; message?: string }>({
     status: 'idle',
   });
+  const [codeMode, setCodeMode] = useState(Boolean(scriptValue.trim() && !mappingDefinition));
+  useEffect(() => {
+    if (mappingDefinition) setCodeMode(false);
+    else if (scriptValue.trim()) setCodeMode(true);
+  }, [mappingDefinition]);
   const [lastRunMeta, setLastRunMeta] = useState<{ durationMs?: number; status?: number }>();
   const [autoRun, setAutoRun] = useState(true);
   const handleRunPreview = useCallback(() => {
@@ -492,17 +507,47 @@ return result;`);
 
   return (
     <div>
-      <div className="console-margin-bottom-3">
-        <JavascriptTab
-          scriptValue={scriptValue}
-          onScriptChange={onScriptChange}
-          onValidate={handleValidateScript}
-          onReset={handleResetScript}
-          availableFields={availableFields}
-          validationStatus={validationState.status}
-          validationMessage={validationState.message}
+      {!codeMode ? (
+        <VisualFieldMapper
+          payload={
+            eventPayload ??
+            (() => {
+              try {
+                return JSON.parse(sampleInput || '{}');
+              } catch {
+                return {};
+              }
+            })()
+          }
+          definition={mappingDefinition || { version: 1, rows: [] }}
+          onChange={(definition, script) => {
+            onMappingDefinitionChange?.(definition);
+            onScriptChange(script);
+          }}
+          onWriteCode={() => {
+            if (
+              window.confirm(
+                'Writing code switches to the code editor. The visual mapping will be removed when you save. Continue?'
+              )
+            ) {
+              onMappingDefinitionChange?.(null);
+              setCodeMode(true);
+            }
+          }}
         />
-      </div>
+      ) : (
+        <div className="console-margin-bottom-3">
+          <JavascriptTab
+            scriptValue={scriptValue}
+            onScriptChange={onScriptChange}
+            onValidate={handleValidateScript}
+            onReset={handleResetScript}
+            availableFields={availableFields}
+            validationStatus={validationState.status}
+            validationMessage={validationState.message}
+          />
+        </div>
+      )}
 
       <Divider className="console-margin-y-3" />
 

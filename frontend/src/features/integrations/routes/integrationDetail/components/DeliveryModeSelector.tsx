@@ -18,13 +18,13 @@ export const DeliveryModeSelector = ({ value, onChange }: DeliveryModeSelectorPr
     <div className="configuration-view-control">
       <Space size={6}>
         <Text weight="semibold">Delivery mode</Text>
-        <Tooltip title="Choose single delivery for one target endpoint, or multi-action for sequential requests.">
+        <Tooltip title="Choose one destination or send the event to several destinations.">
           <GatewayIcon size="xsm" name="InfoCircleOutlined" style={{ color: cssVar.text.secondary }} />
         </Tooltip>
       </Space>
       <Radio.Group value={value} onChange={handleChange} optionType="button" buttonStyle="solid" size="small">
-        <Radio.Button value="single">Single delivery</Radio.Button>
-        <Radio.Button value="multi">Multi-action</Radio.Button>
+        <Radio.Button value="single">Send to one place</Radio.Button>
+        <Radio.Button value="multi">Send to several places</Radio.Button>
       </Radio.Group>
     </div>
   );

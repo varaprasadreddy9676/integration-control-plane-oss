@@ -1,0 +1,40 @@
+.easy-create {
+  width: min(100%, 76rem);
+  margin-inline: auto;
+}
+
+.easy-create__sample {
+  max-height: 24rem;
+  overflow: auto;
+  padding: var(--space-4);
+  border: var(--border-subtle);
+  border-radius: var(--radius-container);
+  background: var(--color-background-muted);
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
+
+.easy-create__label {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 12rem;
+  color: var(--color-text-secondary);
+}
+
+.easy-create__label select {
+  min-height: 2.5rem;
+  padding-inline: var(--space-3);
+  border: var(--border-subtle);
+  border-radius: var(--radius-inner);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+}
+
+.visual-mapper__fields { flex: 1 1 18rem; }
+.visual-mapper__outputs { flex: 2 1 30rem; min-width: min(100%, 28rem); }
+.visual-mapper__row { padding: var(--space-3); border: var(--border-subtle); border-radius: var(--radius-inner); }
+
+@media (max-width: 48rem) {
+  .easy-create { padding: var(--space-3); }
+  .easy-create__label { min-width: 100%; }
+}

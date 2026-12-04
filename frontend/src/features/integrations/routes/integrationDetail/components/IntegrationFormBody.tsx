@@ -1,4 +1,4 @@
-import { Space } from "@/components/common/LegacyAntdControls";
+import { Space } from '@/components/common/LegacyAntdControls';
 import type { ReactNode } from 'react';
 import type { IntegrationSectionItem } from './IntegrationSections';
 import { spacingToNumber } from '../../../../../design-system/utils';
@@ -100,11 +100,7 @@ export const IntegrationFormBody = ({
         </section>
       )}
 
-      <IntegrationSections
-        activePanels={activePanels}
-        onChange={onPanelsChange}
-        items={sectionItems}
-      />
+      <IntegrationSections activePanels={activePanels} onChange={onPanelsChange} items={sectionItems} />
 
       <FormActionFooter
         visible={isCreate || isEditMode}
@@ -119,7 +115,7 @@ export const IntegrationFormBody = ({
         saveText={saveText}
         testText={testText}
         testDisabledTooltip="Fix validation errors before testing"
-        testEnabledTooltip="Send a test event to this event rule"
+        testEnabledTooltip="Send a test event to this integration"
         spacing={spacing}
         onActivate={shouldShowActivate ? onActivate : undefined}
         showActivate={shouldShowActivate}

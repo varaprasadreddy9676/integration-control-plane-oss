@@ -57,7 +57,7 @@ export const MultiActionList = ({
   return (
     <SectionCard
       icon={<GatewayIcon name="BranchesOutlined" />}
-      title="Multi-Action Configuration"
+      title="Send to several places"
       description="Configure multiple sequential API calls for a single event (e.g., CleverTap profile + event upload)"
       spacing={spacing}
       token={token}
@@ -72,7 +72,7 @@ export const MultiActionList = ({
             label: (
               <div className="console-flex-center-gap-2">
                 <Text size="base" weight="semibold">
-                  Multi-Action Configuration
+                  Several destinations
                 </Text>
                 {isMultiAction && (
                   <Text type="supporting" color="secondary">
@@ -86,7 +86,7 @@ export const MultiActionList = ({
                 <Col xs={24}>
                   <Space direction="vertical" size="small">
                     <Text type="supporting" size="sm" color="secondary" display="block">
-                      Multi-Action Mode: Execute multiple HTTP or HL7 MLLP deliveries per event. Actions run sequentially.
+                      Send this event to several destinations. They run in order.
                     </Text>
                     <Space size="small">
                       <Button type="primary" size="small" onClick={loadCleverTapTemplate}>

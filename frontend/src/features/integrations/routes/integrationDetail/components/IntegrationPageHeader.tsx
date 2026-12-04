@@ -55,7 +55,7 @@ export const IntegrationPageHeader = ({
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
   const summary = [
     isCreate ? 'Draft' : null,
-    isMultiAction ? 'Multi-action' : 'Single action',
+    isMultiAction ? 'Send to several places' : 'Send to one place',
     deliveryModeValue ? getDeliveryModeChipLabel(deliveryModeValue) : null,
     !isCreate && existingIntegration?.updatedAt
       ? `Last updated ${formatDateTime(existingIntegration.updatedAt)}`
@@ -68,7 +68,9 @@ export const IntegrationPageHeader = ({
     <PageHeader
       // While the record loads, show the name the list passed along, so the
       // morphing title lands on the right text instead of a placeholder.
-      title={isCreate ? 'Create Event Rule' : (existingIntegration?.name ?? passedTitle ?? 'Event Rule Configuration')}
+      title={
+        isCreate ? 'Create Integration' : (existingIntegration?.name ?? passedTitle ?? 'Integration Configuration')
+      }
       morphTitle={!isCreate}
       breadcrumb={[
         { label: 'Configuration', path: '/integrations' },
@@ -97,12 +99,29 @@ export const IntegrationPageHeader = ({
         !isCreate && !isEditMode ? (
           <section className="integration-page-header-actions" aria-label="Integration actions">
             {extraActions && <div className="integration-page-header-secondary-actions">{extraActions}</div>}
-            <Dropdown trigger={['click']} menu={{ items: [
-              { key: 'export', label: 'Export configuration', icon: <GatewayIcon name="DownloadOutlined" />, onClick: onExport },
-              ...(!isPortalSession ? [
-                { key: 'duplicate', label: 'Duplicate integration', icon: <GatewayIcon name="CopyOutlined" />, onClick: onDuplicate },
-              ] : []),
-            ] }}>
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  {
+                    key: 'export',
+                    label: 'Export configuration',
+                    icon: <GatewayIcon name="DownloadOutlined" />,
+                    onClick: onExport,
+                  },
+                  ...(!isPortalSession
+                    ? [
+                        {
+                          key: 'duplicate',
+                          label: 'Duplicate integration',
+                          icon: <GatewayIcon name="CopyOutlined" />,
+                          onClick: onDuplicate,
+                        },
+                      ]
+                    : []),
+                ],
+              }}
+            >
               <Button icon={<GatewayIcon name="MoreOutlined" />} aria-label="More integration actions" />
             </Dropdown>
             <div className="integration-page-header-primary-actions ui-extracted-55a6f49ed2">
@@ -123,11 +142,11 @@ export const IntegrationPageHeader = ({
                 onDuplicate={onDuplicate}
                 onExport={onExport}
                 onImport={onImport}
-                saveText={isCreate ? 'Create Event Rule' : 'Save Changes'}
+                saveText={isCreate ? 'Create Integration' : 'Save Changes'}
                 editText="Edit Integration"
-                testText="Test Event Rule"
-                testDisabledTooltip="Enable the event rule to test it"
-                testEnabledTooltip="Send a test event to this event rule"
+                testText="Test Integration"
+                testDisabledTooltip="Enable the integration to test it"
+                testEnabledTooltip="Send a test event to this integration"
                 spacing={spacing}
                 colors={colors}
                 size="middle"

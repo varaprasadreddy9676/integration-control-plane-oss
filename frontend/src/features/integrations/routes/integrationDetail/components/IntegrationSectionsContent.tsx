@@ -191,7 +191,7 @@ export const buildIntegrationSectionItems = ({
   );
 
   const renderMultiActionSummary = () => (
-    <ConfigSection icon={<GatewayIcon name="ThunderboltOutlined" />} title="Multi-Action Configuration">
+    <ConfigSection icon={<GatewayIcon name="ThunderboltOutlined" />} title="Send to several places">
       <div className="console-flex-gap-2">
         <Text type="secondary" className="console-label-min-width">
           Actions Configured:
@@ -307,7 +307,7 @@ export const buildIntegrationSectionItems = ({
   if (isMultiAction) {
     items.push({
       key: 'multiAction',
-      label: 'Multi-Action',
+      label: 'Several destinations',
       disabled: false, // Requires Basic Info to be complete
       children: wrapContent(
         isReadOnly ? (
@@ -417,7 +417,7 @@ export const buildIntegrationSectionItems = ({
   const stageCount = stageCountOf(form.getFieldsValue(true));
   items.push({
     key: 'delivery',
-    label: stageCount > 0 ? `Steps (${stageCount})` : 'Steps',
+    label: stageCount > 0 ? `Extra actions (${stageCount})` : 'Extra actions',
     disabled: false,
     children: null, // filled in once every tab's content exists (below): the diagram edits their sections in place
   });
