@@ -647,7 +647,7 @@ export const EventAuditRoute = () => {
                 key: 'eventId',
                 width: 140,
                 render: (value: string) => (
-                  <Text type="code" maxLines={1} hasTruncateTooltip>
+                  <Text type="code" maxLines={1} hasTruncateTooltip className="event-audit-id">
                     {value || '—'}
                   </Text>
                 ),

@@ -6003,11 +6003,12 @@ body .ant-switch-inner-unchecked {
   row-gap: var(--spacing-3);
 }
 
-.page-header-content[data-layout="dense"] > .console-flex-min-width-0 {
+/* Row layout only: in the stacked phone layout a 22rem basis would become a 22rem tall gap. */
+.page-header-content[data-layout="dense"][data-narrow="false"] > .console-flex-min-width-0 {
   flex: 1 1 22rem !important;
 }
 
-.page-header-content[data-layout="dense"] > .page-header-actions {
+.page-header-content[data-layout="dense"][data-narrow="false"] > .page-header-actions {
   flex: 0 1 auto;
   margin-inline-start: auto;
 }
@@ -6031,7 +6032,8 @@ body .ant-switch-inner-unchecked {
 
 /* Event audit: a long skip reason ends in an ellipsis (full text on hover) instead of widening the table
    until its last columns scroll out of view. */
-.event-audit-reason {
+.event-audit-reason,
+.event-audit-id {
   display: block;
   max-width: 9.5rem;
 }
