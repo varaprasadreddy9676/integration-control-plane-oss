@@ -313,7 +313,7 @@ export const DeliveryStagesSection = ({
                 <GatewayIcon name="SendOutlined" />
                 <Text strong>Values for this send</Text>
                 <Text type="secondary">
-                  Put values from the steps above into this send's headers, query or message fields.
+                  Optional: put values from the event or the steps above into this send's headers, query or message fields.
                 </Text>
               </Space>
               <Form.Item name={[...target.namePath, 'send']} noStyle>
