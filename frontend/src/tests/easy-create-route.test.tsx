@@ -163,7 +163,7 @@ describe('EasyCreateRoute', () => {
     fireEvent.change(screen.getAllByLabelText('Helper')[1], { target: { value: 'uppercase' } });
     expect(screen.getByText(/"order"/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send a test' }));
-    expect(await screen.findByRole('heading', { name: 'Test response' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Test result' })).toBeInTheDocument();
     await waitFor(() =>
       expect(testIntegration).toHaveBeenCalledWith('temp-id', { payload: sample.sampleEvent.payload })
     );
@@ -208,5 +208,17 @@ describe('EasyCreateRoute', () => {
     expect(await screen.findByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', { name: 'Send a test' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(/read-only/i)).toBeInTheDocument();
+  });
+});
+
+describe('test result summary', () => {
+  it('says in plain words whether the test was delivered', async () => {
+    const { summarizeTestResult } = await import('../features/integrations/routes/EasyCreateRoute');
+    expect(summarizeTestResult(JSON.stringify({ status: 'success', responseStatus: 201, responseTimeMs: 12 }))).toBe(
+      'Delivered: the destination answered 201 in 12 ms.'
+    );
+    expect(
+      summarizeTestResult(JSON.stringify({ status: 'failed', responseStatus: 500, responseTimeMs: 40, errorMessage: 'boom' }))
+    ).toBe('Not delivered: the destination answered 500 in 40 ms. boom');
   });
 });

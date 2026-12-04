@@ -408,7 +408,7 @@ describe('Outbound Integrations Routes', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('DESTINATION_NOT_ALLOWED');
-      expect(res.body.error).toMatch(/BLOCK_PRIVATE_NETWORKS=false on a test install only/);
+      expect(res.body.error).toMatch(/internal network allowlist in Instance settings/);
     });
   });
 
