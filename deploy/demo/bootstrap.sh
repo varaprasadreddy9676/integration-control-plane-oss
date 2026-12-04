@@ -123,7 +123,7 @@ CLICKHOUSE_PASSWORD=unused
 DEMO_CLICKHOUSE_ENABLED=${DEMO_CLICKHOUSE_ENABLED:-false}
 DEMO_BACKUPS_ENABLED=${DEMO_BACKUPS_ENABLED:-true}
 OPS_AGENT_ENABLED=${OPS_AGENT_ENABLED:-true}
-COMPOSE_PROJECT_NAME=icp-demo
+COMPOSE_PROJECT_NAME=demo
 COMPOSE_PROFILES=ops-true$([[ ${DEMO_CLICKHOUSE_ENABLED:-false} == true ]] && echo ',clickhouse' || true)
 DEMO_GIT_REF=$GIT_REF
 DEMO_VIEWER_ENABLED=$DEMO_VIEWER_ENABLED
@@ -161,7 +161,7 @@ for setting in DEMO_CLICKHOUSE_ENABLED DEMO_BACKUPS_ENABLED OPS_AGENT_ENABLED; d
   else printf '%s=%s\n' "$setting" "$value" >>"$APP_DIR/.env"; fi
 done
 if ! grep -q '^OPS_AGENT_SECRET=.' "$APP_DIR/.env"; then printf 'OPS_AGENT_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$APP_DIR/.env"; fi
-if ! grep -q '^COMPOSE_PROJECT_NAME=' "$APP_DIR/.env"; then printf 'COMPOSE_PROJECT_NAME=icp-demo\n' >>"$APP_DIR/.env"; fi
+if ! grep -q '^COMPOSE_PROJECT_NAME=' "$APP_DIR/.env"; then printf 'COMPOSE_PROJECT_NAME=demo\n' >>"$APP_DIR/.env"; fi
 value=ops-true
 if [[ $DEMO_CLICKHOUSE_ENABLED == true ]]; then value=ops-true,clickhouse; fi
 if grep -q '^COMPOSE_PROFILES=' "$APP_DIR/.env"; then sed -i "s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=$value/" "$APP_DIR/.env"

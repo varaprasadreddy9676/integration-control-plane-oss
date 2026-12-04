@@ -17,7 +17,10 @@ deploy_revision() {
   local revision=$1
   git checkout -q -B demo-current "$revision"
   docker compose --parallel 1 --env-file .env -f deploy/demo/docker-compose.demo.yml build backend stage-runner frontend ops-agent
-  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps ops-agent
+  # Recreating the agent from inside the agent would kill this update mid-way; it picks up its new image on the next host-side update.
+  if [[ ${ICP_FROM_OPS_AGENT:-0} != 1 ]]; then
+    docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps ops-agent
+  fi
   docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps stage-runner
   for _ in $(seq 1 30); do
     if docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T stage-runner test -S /run/stage-runner/runner.sock 2>/dev/null; then break; fi

@@ -99,7 +99,7 @@ function send(res, statusCode, payload) {
 }
 
 function compose(args) {
-  const base = ['compose', '-p', process.env.COMPOSE_PROJECT_NAME || 'icp-demo', '--env-file', ENV_FILE, '-f', COMPOSE_FILE];
+  const base = ['compose', '-p', process.env.COMPOSE_PROJECT_NAME || 'demo', '--env-file', ENV_FILE, '-f', COMPOSE_FILE];
   return require('node:child_process').execFileSync('docker', [...base, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 900000, maxBuffer: 2 * 1024 * 1024 });
 }
 
