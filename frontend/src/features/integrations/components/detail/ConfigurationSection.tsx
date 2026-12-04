@@ -117,6 +117,7 @@ export const ConfigurationSection = ({
               </Space>
             }
             rules={[{ required: true }]}
+            tooltip="Which organizations' events this integration uses: this one only, or this one and the organizations below it."
           >
             <Select
               options={[
@@ -126,19 +127,16 @@ export const ConfigurationSection = ({
               size="middle"
             />
           </Form.Item>
-          <Text type="supporting" size="sm" color="secondary">
-            "This organization" uses events from this organization only. "This organization and its branches" also uses events from the organizations below it.
-          </Text>
         </Col>
         <Col xs={24} sm={8}>
           <Form.Item
             name="provider"
             label="Provider"
-            tooltip="Tag this integration with a provider name (e.g. QikChat WhatsApp, ClevrTap). Used to filter integrations in the list."
+            tooltip="Tag this integration with the service it talks to (for example Slack or Twilio). Used to filter integrations in the list."
           >
             <AutoComplete
               options={providerOptions}
-              placeholder="e.g. QikChat WhatsApp"
+              placeholder="e.g. Slack"
               filterOption={(input, option) => (option?.value as string)?.toLowerCase().includes(input.toLowerCase())}
               size="middle"
               allowClear

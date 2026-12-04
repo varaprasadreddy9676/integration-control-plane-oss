@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Card } from '@astryxdesign/core/Card';
 import { Button } from '@astryxdesign/core/Button';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -314,6 +314,12 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
                   onClick={() => chooseTemplate(String(template.id))}
                 />
               ))}
+              {templates.length === 0 && (
+                <Text type="supporting" color="secondary">
+                  No templates yet. Save an integration as a template, or set up Slack, Stripe or HubSpot from{' '}
+                  <Link to="/templates">Templates</Link>.
+                </Text>
+              )}
             </VStack>
           </Card>
           <Card padding={4}>

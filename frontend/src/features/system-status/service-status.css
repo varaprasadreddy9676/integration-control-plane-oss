@@ -42,7 +42,7 @@
 }
 
 .service-status__link {
-  color: var(--color-text-link, var(--color-text-primary));
+  color: var(--color-text-accent, var(--color-text-primary));
   font-size: var(--console-type-control);
   text-decoration: underline;
   text-underline-offset: 0.15em;
