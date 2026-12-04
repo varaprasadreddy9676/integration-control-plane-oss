@@ -134,7 +134,7 @@ export function SetupWizard() {
               <TextInput label="Your name" value={name} onChange={setName} autoComplete="name" isRequired />
               <TextInput label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" isRequired />
               <TextInput label="Password" type="password" value={password} onChange={setPassword} autoComplete="new-password" description="At least 12 characters, with uppercase and lowercase letters, a number, and a symbol." isRequired />
-              {status.requiresSetupCode && <TextInput label="One-time setup code" value={setupCode} onChange={setSetupCode} autoComplete="one-time-code" description="Find this code in the backend startup log." isRequired />}
+              {status.requiresSetupCode && <TextInput label="One-time setup code" value={setupCode} onChange={setSetupCode} autoComplete="one-time-code" description="Printed once in the backend log. With Docker run: docker compose logs backend | grep 'setup code'." isRequired />}
             </FormLayout>
           </VStack>}
           {step === 1 && <VStack gap={4}>

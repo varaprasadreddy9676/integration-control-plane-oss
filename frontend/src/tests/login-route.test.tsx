@@ -80,4 +80,23 @@ describe('LoginRoute', () => {
     expect(screen.getByText("This account isn't set up here yet. Ask your administrator to add you.")).toBeInTheDocument();
     await waitFor(() => expect(ssoConfigMock).toHaveBeenCalledOnce());
   });
+
+  it('opens first-run setup on a brand-new install instead of an unusable sign-in', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ needsSetup: true, adminExists: false }), { status: 200 })
+    );
+    render(<ThemeProvider><LoginRoute /></ThemeProvider>);
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/setup', { replace: true }));
+    fetchMock.mockRestore();
+  });
+
+  it('stays on sign-in once setup is done', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ needsSetup: false, adminExists: true }), { status: 200 })
+    );
+    render(<ThemeProvider><LoginRoute /></ThemeProvider>);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(navigateMock).not.toHaveBeenCalledWith('/setup', expect.anything());
+    fetchMock.mockRestore();
+  });
 });

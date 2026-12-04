@@ -8,6 +8,7 @@ import {
   getUIConfig,
 } from '../../../../../services/api';
 import { useTenant } from '../../../../../app/tenant-context';
+import { useReceivedEventTypes } from '../../../../events/received-event-types';
 import { getAuthUser } from '../../../../../utils/auth-storage';
 import { canReadUiConfig } from '../../../../../utils/permissions';
 
@@ -39,8 +40,16 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
     staleTime: 5 * 60 * 1000, // event catalogue changes rarely — 5 min matches backend cache TTL
   });
 
+  const { data: receivedEventTypes = [] } = useReceivedEventTypes();
+
   const eventTypes = useMemo(() => {
     const known = new Map(catalogEventTypes.map((item) => [item.eventType, item]));
+    // Events already received count too, so a new user can pick what their system sends right away.
+    receivedEventTypes.forEach((item) => {
+      if (!known.has(item.eventType)) {
+        known.set(item.eventType, { eventType: item.eventType, label: item.eventType } as (typeof catalogEventTypes)[number]);
+      }
+    });
     allIntegrations.forEach((integration) => {
       if (integration.eventType && !known.has(integration.eventType)) {
         known.set(integration.eventType, {
@@ -50,7 +59,7 @@ export const useIntegrationQueries = (id: string | undefined, selectedEventType?
       }
     });
     return [...known.values()];
-  }, [catalogEventTypes, allIntegrations]);
+  }, [catalogEventTypes, allIntegrations, receivedEventTypes]);
 
   const allowUiConfig = canReadUiConfig(getAuthUser());
   const { data: uiConfig } = useQuery({

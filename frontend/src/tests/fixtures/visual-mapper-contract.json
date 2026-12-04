@@ -1,0 +1,126 @@
+{
+  "note": "Generated from visual-mapper.ts. The frontend test checks the script and preview; the backend test runs the same script through applyTransform.",
+  "payload": {
+    "customer": {
+      "name": " Ada ",
+      "age": ""
+    },
+    "when": "not-a-date",
+    "created": "2026-12-04T10:00:00Z",
+    "qty": 0,
+    "flag": false,
+    "code": "A",
+    "tags": [
+      "x",
+      "y"
+    ],
+    "first": "a",
+    "second": "b"
+  },
+  "rows": [
+    {
+      "output": "customer.fullName",
+      "source": "customer.name",
+      "fixed": "",
+      "helper": "trim"
+    },
+    {
+      "output": "upper",
+      "source": "customer.name",
+      "fixed": "",
+      "helper": "uppercase"
+    },
+    {
+      "output": "age",
+      "source": "customer.age",
+      "fixed": "",
+      "helper": "number"
+    },
+    {
+      "output": "qty",
+      "source": "qty",
+      "fixed": "5",
+      "helper": "default if empty"
+    },
+    {
+      "output": "flag",
+      "source": "flag",
+      "fixed": "yes",
+      "helper": "default if empty"
+    },
+    {
+      "output": "emptyAge",
+      "source": "customer.age",
+      "fixed": "unknown",
+      "helper": "default if empty"
+    },
+    {
+      "output": "missingUpper",
+      "source": "nope",
+      "fixed": "",
+      "helper": "uppercase"
+    },
+    {
+      "output": "badDate",
+      "source": "when",
+      "fixed": "",
+      "helper": "date format"
+    },
+    {
+      "output": "goodDate",
+      "source": "created",
+      "fixed": "",
+      "helper": "date format"
+    },
+    {
+      "output": "translated",
+      "source": "code",
+      "fixed": "{\"A\":\"alpha\"}",
+      "helper": "lookup table value"
+    },
+    {
+      "output": "untranslated",
+      "source": "first",
+      "fixed": "{\"A\":\"alpha\"}",
+      "helper": "lookup table value"
+    },
+    {
+      "output": "joined",
+      "source": "tags",
+      "fixed": "|",
+      "helper": "join"
+    },
+    {
+      "output": "combined",
+      "source": "first",
+      "secondSource": "second",
+      "fixed": "",
+      "helper": "concatenate two fields"
+    },
+    {
+      "output": "fixedValue",
+      "source": "",
+      "fixed": "web-shop",
+      "helper": "None"
+    }
+  ],
+  "script": "const isEmpty = (v) => v === undefined || v === null || v === \"\";\nconst str = (v, f) => (v === undefined || v === null ? null : f(String(v)));\nconst num = (v) => { if (isEmpty(v)) return null; const n = Number(v); return Number.isNaN(n) ? null : n; };\nconst isoDate = (v) => { if (isEmpty(v)) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };\nconst result = {};\nconst set = (path, value) => { const parts = path.split(\".\"); let target = result; for (const part of parts.slice(0, -1)) { if (part === \"__proto__\" || part === \"constructor\" || part === \"prototype\") return; if (!target[part] || typeof target[part] !== \"object\") target[part] = {}; target = target[part]; } const last = parts[parts.length - 1]; if (last === \"__proto__\" || last === \"constructor\" || last === \"prototype\") return; target[last] = value === undefined ? null : value; };\nset(\"customer.fullName\", str(payload?.[\"customer\"]?.[\"name\"], (s) => s.trim()));\nset(\"upper\", str(payload?.[\"customer\"]?.[\"name\"], (s) => s.toUpperCase()));\nset(\"age\", num(payload?.[\"customer\"]?.[\"age\"]));\nset(\"qty\", (isEmpty(payload?.[\"qty\"]) ? \"5\" : payload?.[\"qty\"]));\nset(\"flag\", (isEmpty(payload?.[\"flag\"]) ? \"yes\" : payload?.[\"flag\"]));\nset(\"emptyAge\", (isEmpty(payload?.[\"customer\"]?.[\"age\"]) ? \"unknown\" : payload?.[\"customer\"]?.[\"age\"]));\nset(\"missingUpper\", str(payload?.[\"nope\"], (s) => s.toUpperCase()));\nset(\"badDate\", isoDate(payload?.[\"when\"]));\nset(\"goodDate\", isoDate(payload?.[\"created\"]));\nset(\"translated\", (Object.prototype.hasOwnProperty.call({\"A\":\"alpha\"}, String(payload?.[\"code\"])) ? ({\"A\":\"alpha\"})[String(payload?.[\"code\"])] : payload?.[\"code\"]));\nset(\"untranslated\", (Object.prototype.hasOwnProperty.call({\"A\":\"alpha\"}, String(payload?.[\"first\"])) ? ({\"A\":\"alpha\"})[String(payload?.[\"first\"])] : payload?.[\"first\"]));\nset(\"joined\", (Array.isArray(payload?.[\"tags\"]) ? payload?.[\"tags\"].join(\"|\") : payload?.[\"tags\"]));\nset(\"combined\", String(payload?.[\"first\"] ?? '') + String(payload?.[\"second\"] ?? ''));\nset(\"fixedValue\", \"web-shop\");\nreturn result;",
+  "expected": {
+    "customer": {
+      "fullName": "Ada"
+    },
+    "upper": " ADA ",
+    "age": null,
+    "qty": 0,
+    "flag": false,
+    "emptyAge": "unknown",
+    "missingUpper": null,
+    "badDate": null,
+    "goodDate": "2026-12-04T10:00:00.000Z",
+    "translated": "alpha",
+    "untranslated": "a",
+    "joined": "x|y",
+    "combined": "ab",
+    "fixedValue": "web-shop"
+  }
+}

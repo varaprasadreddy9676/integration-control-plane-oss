@@ -50,3 +50,26 @@ describe('visual mapper serialization', () => {
     });
   });
 });
+
+describe('visual mapper contract with the delivery runtime', () => {
+  // The backend test (backend/test/tests/visual-mapper-contract.test.js) runs this same script through
+  // applyTransform, so the preview, the saved script and the delivery all agree.
+  it('generates the contract script and shows exactly what it produces', async () => {
+    const contract = (await import('./fixtures/visual-mapper-contract.json')).default as {
+      payload: unknown;
+      rows: MappingRow[];
+      script: string;
+      expected: Record<string, unknown>;
+    };
+    expect(mappingToScript(contract.rows)).toBe(contract.script);
+    expect(mappingPreview(contract.payload, contract.rows)).toEqual(contract.expected);
+    expect(contract.expected).toMatchObject({
+      age: null, // empty text is not turned into 0
+      qty: 0, // a real 0 is not replaced by the default
+      flag: false,
+      emptyAge: 'unknown',
+      missingUpper: null, // a missing field stays missing
+      badDate: null, // an invalid date does not crash the delivery
+    });
+  });
+});

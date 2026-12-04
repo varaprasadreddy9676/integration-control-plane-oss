@@ -22,6 +22,7 @@ import { useAuth } from '../../../app/auth-context';
 import { useQuery } from '@tanstack/react-query';
 import { VisualFieldMapper } from '../components/VisualFieldMapper';
 import { mappingToScript, type MappingDefinition } from '../components/visual-mapper';
+import { fetchReceivedSample } from '../../events/received-event-types';
 import { MonacoEditorInput } from '../components/MonacoEditorInput';
 import './easy-create.css';
 
@@ -110,9 +111,17 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
     return [...values].filter((value) => value.toLowerCase().includes(search.toLowerCase()));
   }, [catalog, integrations, recentEvents, search]);
   const selectedSchema = catalog.find((item) => item.eventType === eventType);
+  // The event list carries no payloads; fetch the newest received event of this type for a real sample.
+  const latestReceivedId = recentEvents?.events.find((event) => event.eventType === eventType)?.eventId;
+  const { data: receivedSample } = useQuery({
+    queryKey: ['receivedSample', latestReceivedId],
+    queryFn: () => fetchReceivedSample(String(latestReceivedId)),
+    enabled: guided && Boolean(latestReceivedId) && !selectedSchema?.samplePayload,
+    staleTime: 5 * 60_000,
+  });
   const sample =
     selectedSchema?.samplePayload ||
-    recentEvents?.events.find((event) => event.eventType === eventType && event.payload)?.payload ||
+    receivedSample ||
     examples.find((item) => item.sampleEvent.event_type === eventType)?.sampleEvent.payload ||
     {};
   const codePreview = useMemo(() => {

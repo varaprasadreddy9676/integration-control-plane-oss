@@ -26,11 +26,28 @@ interface Props {
   existing?: EventType | null;
   /** Pre-populated category list from current catalogue */
   categories?: string[];
+  /** Create mode only: start from an event the organization already received. */
+  draft?: { eventType: string; samplePayload?: Record<string, unknown> | null } | null;
 }
+
+/** Use the exact name your systems send: order.created, payment-failed and ORDER_PLACED all work. */
+export const EVENT_TYPE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 const FIELD_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
 
 const emptyField = (): FormField => ({ path: '', type: 'string', description: '', example: '' });
+
+/** Fields read from a sample payload, so nobody has to retype what the event already shows. */
+export const inferFieldsFromSample = (sample: unknown, prefix = ''): FormField[] => {
+  if (!sample || typeof sample !== 'object' || Array.isArray(sample)) return [];
+  return Object.entries(sample as Record<string, unknown>).flatMap(([key, value]) => {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (value && typeof value === 'object' && !Array.isArray(value)) return inferFieldsFromSample(value, path);
+    const type = Array.isArray(value) ? 'array' : value === null ? 'string' : typeof value;
+    const example = Array.isArray(value) || value === null ? '' : String(value);
+    return [{ path, type: FIELD_TYPES.includes(type) ? type : 'string', description: '', example }];
+  });
+};
 
 /**
  * Modal for creating or editing an org-specific event type.
@@ -38,7 +55,7 @@ const emptyField = (): FormField => ({ path: '', type: 'string', description: ''
  * - Create: eventType ID is editable (set once, then immutable)
  * - Edit: eventType ID is read-only; all other fields can be changed
  */
-export const EventTypeEditorModal = ({ open, onClose, existing, categories = [] }: Props) => {
+export const EventTypeEditorModal = ({ open, onClose, existing, categories = [], draft = null }: Props) => {
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
@@ -64,6 +81,12 @@ export const EventTypeEditorModal = ({ open, onClose, existing, categories = [] 
         });
         setFields(existing.fields?.length ? (existing.fields as unknown as FormField[]) : [emptyField()]);
         setSamplePayloadText(existing.samplePayload ? JSON.stringify(existing.samplePayload, null, 2) : '');
+      } else if (draft) {
+        form.resetFields();
+        form.setFieldsValue({ eventType: draft.eventType, label: draft.eventType });
+        const inferred = inferFieldsFromSample(draft.samplePayload);
+        setFields(inferred.length ? inferred : [emptyField()]);
+        setSamplePayloadText(draft.samplePayload ? JSON.stringify(draft.samplePayload, null, 2) : '');
       } else {
         form.resetFields();
         setFields([emptyField()]);
@@ -72,7 +95,7 @@ export const EventTypeEditorModal = ({ open, onClose, existing, categories = [] 
       setSamplePayloadError('');
       setError('');
     }
-  }, [open, existing, form]);
+  }, [open, existing, draft, form]);
 
   const handleFieldChange = (index: number, key: keyof FormField, value: string) => {
     setFields((prev) => prev.map((f, i) => (i === index ? { ...f, [key]: value } : f)));
@@ -105,9 +128,10 @@ export const EventTypeEditorModal = ({ open, onClose, existing, categories = [] 
       const samplePayload = validateSamplePayload();
       if (samplePayloadText.trim() && samplePayload === undefined) return; // JSON error
 
-      const validFields = fields.filter((f) => f.path.trim());
+      const typedFields = fields.filter((f) => f.path.trim());
+      const validFields = typedFields.length ? typedFields : inferFieldsFromSample(samplePayload);
       if (validFields.length === 0) {
-        setError('At least one field with a non-empty path is required.');
+        setError('Add at least one field, or paste a sample payload and the fields are read from it.');
         return;
       }
 
@@ -168,13 +192,17 @@ export const EventTypeEditorModal = ({ open, onClose, existing, categories = [] 
           rules={[
             { required: true, message: 'Event type ID is required' },
             {
-              pattern: /^[A-Z0-9_]+$/,
-              message: 'Use uppercase letters, numbers, and underscores only (e.g. ORDER_PLACED)',
+              pattern: EVENT_TYPE_ID_PATTERN,
+              message: 'Use letters, numbers, dots, dashes, colons or underscores (e.g. order.created)',
             },
           ]}
-          extra={isEdit ? 'Event type ID cannot be changed after creation.' : 'Uppercase, e.g. ORDER_PLACED'}
+          extra={
+            isEdit
+              ? 'Event type ID cannot be changed after creation.'
+              : 'Use the exact name your systems send, e.g. order.created or ORDER_PLACED'
+          }
         >
-          <Input disabled={isEdit} placeholder="ORDER_PLACED" className="console-font-mono" />
+          <Input disabled={isEdit} placeholder="order.created" className="console-font-mono" />
         </Form.Item>
 
         <Form.Item name="label" label="Label" rules={[{ required: true, message: 'Label is required' }]}>
@@ -283,7 +311,10 @@ export const EventTypeEditorModal = ({ open, onClose, existing, categories = [] 
         {/* Sample payload JSON editor */}
         <div>
           <Text weight="semibold" display="block" className="console-margin-bottom-2">
-            Sample Payload (JSON, optional)
+            Sample payload (JSON)
+          </Text>
+          <Text type="supporting" size="sm" color="secondary" display="block" className="console-margin-bottom-2">
+            Paste one real event. If you leave the fields above empty, they are read from it.
           </Text>
           <TextArea
             rows={5}

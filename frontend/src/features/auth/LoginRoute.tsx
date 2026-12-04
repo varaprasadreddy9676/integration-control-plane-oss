@@ -10,6 +10,7 @@ import { Button } from '../../components/common/LegacyButton';
 import { InlineNotice as Notice } from '../../components/common';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
 
+import { resolveApiBase } from '../../utils/api-base';
 import './login.css';
 
 const CHIPS = ['Multi-tenant', 'DLQ + Retries', 'Rate Limits', 'Execution Traces', 'OAuth2 / HMAC'];
@@ -94,6 +95,20 @@ export const LoginRoute = () => {
   useEffect(() => {
     getSsoConfig().then(setSso);
   }, []);
+
+  // A brand-new install has no accounts yet: open the first-run setup instead of a sign-in nobody can use.
+  useEffect(() => {
+    let active = true;
+    fetch(`${resolveApiBase(import.meta.env.VITE_API_BASE_URL)}/setup/status`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((status) => {
+        if (active && status?.needsSetup && !status?.adminExists) navigate('/setup', { replace: true });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
 
   const ssoErrorCode = new URLSearchParams(window.location.search).get('sso_error');
   const ssoErrorMessages: Record<string, string> = {

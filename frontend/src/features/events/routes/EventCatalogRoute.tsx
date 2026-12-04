@@ -10,6 +10,7 @@ import { EventDetailDrawer } from '../components/EventDetailDrawer';
 import { PermissionGuard } from '../../../components/common/PermissionGuard';
 import { FEATURES } from '../../../utils/permissions';
 import { EventTypeEditorModal } from './EventTypeEditorModal';
+import { fetchReceivedSample, useReceivedEventTypes } from '../received-event-types';
 import { useTenant } from '../../../app/tenant-context';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
@@ -41,6 +42,8 @@ export const EventCatalogRoute = () => {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventType | null>(null);
   const [importing, setImporting] = useState(false);
+  const [draft, setDraft] = useState<{ eventType: string; samplePayload?: Record<string, unknown> | null } | null>(null);
+  const [addingReceived, setAddingReceived] = useState<string | null>(null);
 
   // Fetch all event types
   const { data: eventTypes = [], isLoading, error, refetch } = useQuery({
@@ -48,6 +51,26 @@ export const EventCatalogRoute = () => {
     queryFn: getAllEventTypes,
     staleTime: 10 * 60 * 1000 // 10 minutes
   });
+
+  const { data: received = [] } = useReceivedEventTypes();
+  // Events this organization already sends but nobody has described yet: one click adds them,
+  // with the fields read from a real event.
+  const receivedNotInCatalog = useMemo(() => {
+    const known = new Set(eventTypes.map((event) => event.eventType));
+    return received.filter((item) => !known.has(item.eventType));
+  }, [eventTypes, received]);
+
+  const handleAddReceived = async (eventType: string, latestEventId: string) => {
+    setAddingReceived(eventType);
+    try {
+      const samplePayload = await fetchReceivedSample(latestEventId).catch(() => null);
+      setEditingEvent(null);
+      setDraft({ eventType, samplePayload });
+      setEditorOpen(true);
+    } finally {
+      setAddingReceived(null);
+    }
+  };
 
   // Collect categories for the editor modal
   const categories = useMemo(
@@ -132,6 +155,7 @@ export const EventCatalogRoute = () => {
 
   const handleAddNew = () => {
     setEditingEvent(null);
+    setDraft(null);
     setEditorOpen(true);
   };
 
@@ -254,6 +278,32 @@ export const EventCatalogRoute = () => {
         />
       </FilterBar>
 
+      {receivedNotInCatalog.length > 0 && (
+        <section className="event-catalog-received" aria-label="Received events not in the catalog">
+          <Text weight="semibold" display="block">Received, not in the catalog yet</Text>
+          <Text type="supporting" size="sm" color="secondary" display="block">
+            Your systems already send these. Add one to pick it in integrations and map its fields.
+          </Text>
+          <div className="event-catalog-category-list">
+            {receivedNotInCatalog.map((item) => (
+              <div key={item.eventType} className="event-catalog-received-row">
+                <Text type="code">{item.eventType}</Text>
+                <MetaTag size="small" variant="neutral">{item.count} recent</MetaTag>
+                <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
+                  <Button
+                    size="small"
+                    loading={addingReceived === item.eventType}
+                    onClick={() => handleAddReceived(item.eventType, item.latestEventId)}
+                  >
+                    Add to catalog
+                  </Button>
+                </PermissionGuard>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="event-catalog-summary" aria-label="Event catalog summary">
         <div><span>Total event types</span><strong>{eventTypes.length.toLocaleString()}</strong></div>
         <div><span>Categories shown</span><strong>{Object.keys(eventsByCategory).length.toLocaleString()}</strong></div>
@@ -315,9 +365,11 @@ export const EventCatalogRoute = () => {
         onClose={() => {
           setEditorOpen(false);
           setEditingEvent(null);
+          setDraft(null);
         }}
         existing={editingEvent}
         categories={categories}
+        draft={draft}
       />
     </PageTemplate>
   );

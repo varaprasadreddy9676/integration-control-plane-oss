@@ -13,6 +13,15 @@ import {
   type MappingRow,
 } from './visual-mapper';
 
+const previewText = (payload: unknown, rows: MappingRow[]): string => {
+  if (!rows.length) return JSON.stringify(payload, null, 2);
+  try {
+    return JSON.stringify(mappingPreview(payload, rows), null, 2);
+  } catch (error) {
+    return `This mapping cannot run on the sample event: ${error instanceof Error ? error.message : String(error)}`;
+  }
+};
+
 export function VisualFieldMapper({
   payload,
   definition,
@@ -162,7 +171,7 @@ export function VisualFieldMapper({
       <VStack gap={2}>
         <Heading level={3}>Live message preview</Heading>
         <pre className="easy-create__sample">
-          {JSON.stringify(rows.length ? mappingPreview(payload, rows) : payload, null, 2)}
+          {previewText(payload, rows)}
         </pre>
       </VStack>
     </VStack>

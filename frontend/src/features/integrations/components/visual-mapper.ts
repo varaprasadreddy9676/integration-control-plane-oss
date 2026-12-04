@@ -44,49 +44,35 @@ const access = (source: string) =>
     .split('.')
     .map((part) => `?.[${JSON.stringify(part)}]`)
     .join('')}`;
-const read = (payload: unknown, path: string) =>
-  path.split('.').reduce((current: any, part) => current?.[part], payload);
-
-export const evaluateMappingRow = (payload: unknown, row: MappingRow): unknown => {
-  const first = row.source ? read(payload, row.source) : row.fixed;
-  if (row.helper === 'uppercase' && first != null) return String(first).toUpperCase();
-  if (row.helper === 'lowercase' && first != null) return String(first).toLowerCase();
-  if (row.helper === 'trim' && first != null) return String(first).trim();
-  if (row.helper === 'date format' && first != null) {
-    const date = new Date(String(first));
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-  }
-  if (row.helper === 'number' && first !== '' && first != null) return Number(first);
-  if ((first === '' || first == null) && row.helper === 'default if empty') return row.fixed;
-  if (row.helper === 'join') return Array.isArray(first) ? first.join(row.fixed || ', ') : first;
-  if (row.helper === 'lookup table value') {
-    try {
-      return (JSON.parse(row.fixed || '{}') as Record<string, unknown>)[String(first)] ?? first;
-    } catch {
-      return first;
-    }
-  }
-  if (row.helper === 'concatenate two fields') return `${first ?? ''}${read(payload, row.secondSource || '') ?? ''}`;
-  return first;
-};
+// The generated script is the single source of truth: the preview runs the exact same code that
+// is saved and executed on delivery, so what you see is what is sent.
+// Helpers keep missing values missing (null) instead of inventing "" or 0.
+const RUNTIME = [
+  'const isEmpty = (v) => v === undefined || v === null || v === "";',
+  'const str = (v, f) => (v === undefined || v === null ? null : f(String(v)));',
+  'const num = (v) => { if (isEmpty(v)) return null; const n = Number(v); return Number.isNaN(n) ? null : n; };',
+  'const isoDate = (v) => { if (isEmpty(v)) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };',
+  'const result = {};',
+  'const set = (path, value) => { const parts = path.split("."); let target = result; for (const part of parts.slice(0, -1)) { if (part === "__proto__" || part === "constructor" || part === "prototype") return; if (!target[part] || typeof target[part] !== "object") target[part] = {}; target = target[part]; } const last = parts[parts.length - 1]; if (last === "__proto__" || last === "constructor" || last === "prototype") return; target[last] = value === undefined ? null : value; };',
+].join('\n');
 
 const expressionFor = (row: MappingRow) => {
   const first = row.source ? access(row.source) : JSON.stringify(row.fixed);
   switch (row.helper) {
     case 'uppercase':
-      return `String(${first} ?? '').toUpperCase()`;
+      return `str(${first}, (s) => s.toUpperCase())`;
     case 'lowercase':
-      return `String(${first} ?? '').toLowerCase()`;
+      return `str(${first}, (s) => s.toLowerCase())`;
     case 'trim':
-      return `String(${first} ?? '').trim()`;
+      return `str(${first}, (s) => s.trim())`;
     case 'date format':
-      return `((${first}) && !Number.isNaN(new Date(${first}).getTime()) ? new Date(${first}).toISOString() : null)`;
+      return `isoDate(${first})`;
     case 'number':
-      return `Number(${first})`;
+      return `num(${first})`;
     case 'default if empty':
-      return `(${first} || ${JSON.stringify(row.fixed)})`;
+      return `(isEmpty(${first}) ? ${JSON.stringify(row.fixed)} : ${first})`;
     case 'join':
-      return `Array.isArray(${first}) ? ${first}.join(${JSON.stringify(row.fixed || ', ')}) : ${first}`;
+      return `(Array.isArray(${first}) ? ${first}.join(${JSON.stringify(row.fixed || ', ')}) : ${first})`;
     case 'lookup table value': {
       let lookup: Record<string, unknown> = {};
       try {
@@ -94,7 +80,7 @@ const expressionFor = (row: MappingRow) => {
       } catch {
         /* Keep an empty table until the JSON is valid. */
       }
-      return `(${JSON.stringify(lookup)})[String(${first})] ?? ${first}`;
+      return `(Object.prototype.hasOwnProperty.call(${JSON.stringify(lookup)}, String(${first})) ? (${JSON.stringify(lookup)})[String(${first})] : ${first})`;
     }
     case 'concatenate two fields':
       return `String(${first} ?? '') + String(${access(row.secondSource || '')} ?? '')`;
@@ -106,21 +92,20 @@ const expressionFor = (row: MappingRow) => {
 export const mappingToScript = (rows: MappingRow[]) => {
   const assignments = rows
     .filter((row) => row.output.trim())
-    .map((row) => `set(${JSON.stringify(row.output)}, ${expressionFor(row)});`);
-  return `const result = {};\nconst set = (path, value) => { const parts = path.split('.'); let target = result; for (const part of parts.slice(0, -1)) target = target[part] = target[part] || {}; target[parts[parts.length - 1]] = value; };\n${assignments.join('\n')}\nreturn result;`;
+    .map((row) => `set(${JSON.stringify(row.output.trim())}, ${expressionFor(row)});`);
+  return `${RUNTIME}\n${assignments.join('\n')}\nreturn result;`;
 };
 
-export const mappingPreview = (payload: unknown, rows: MappingRow[]) => {
-  const result: Record<string, any> = {};
-  for (const row of rows) {
-    if (!row.output.trim()) continue;
-    const path = row.output.split('.');
-    let target = result;
-    for (const part of path.slice(0, -1)) {
-      if (!target[part] || typeof target[part] !== 'object' || Array.isArray(target[part])) target[part] = {};
-      target = target[part];
-    }
-    target[path[path.length - 1]] = evaluateMappingRow(payload, row);
-  }
-  return result;
+/** Runs the generated script on the sample payload. Throws with the script's own error. */
+export const runMappingScript = (payload: unknown, rows: MappingRow[]): unknown =>
+  // biome-ignore lint/security/noGlobalEval: previews the exact script the user is about to save, in their own browser.
+  new Function('payload', mappingToScript(rows))(payload);
+
+export const mappingPreview = (payload: unknown, rows: MappingRow[]) => runMappingScript(payload, rows) as Record<string, unknown>;
+
+/** One row's value, from the same generated script. */
+export const evaluateMappingRow = (payload: unknown, row: MappingRow): unknown => {
+  if (!row.output.trim()) return undefined;
+  const value = mappingPreview(payload, [{ ...row, output: 'value' }]);
+  return (value as Record<string, unknown>).value;
 };
