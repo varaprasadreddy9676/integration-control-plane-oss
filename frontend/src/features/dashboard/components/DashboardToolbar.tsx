@@ -93,7 +93,7 @@ export const DashboardToolbar = ({
             display: 'inline-block',
           }}
         />
-        <Text type="code" color="secondary">
+        <Text type="supporting" color="secondary" hasTabularNumbers>
           {statusText}
         </Text>
       </div>

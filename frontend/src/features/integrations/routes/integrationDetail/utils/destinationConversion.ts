@@ -21,7 +21,7 @@ export const singleToDestinations = (values: Record<string, any>) => {
     send: undefined,
     actions: [{
       kind: 'HTTP',
-      name: values.name ? `${values.name} destination` : 'Destination 1',
+      name: 'Destination 1',
       targetUrl: targetUrl || '',
       httpMethod: httpMethod || 'POST',
       outgoingAuthType,

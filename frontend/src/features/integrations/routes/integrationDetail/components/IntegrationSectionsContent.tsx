@@ -24,6 +24,7 @@ import { classicFromSteps } from '../utils/classicSteps';
 import type { DeliveryLayout } from '../utils/deliveryLayout';
 import { DeliveryTab } from '../../../../stages/components/delivery-tab/DeliveryTab';
 import { DeliveryStagesSection } from '../../../../stages/components/delivery-tab/DeliveryStagesSection';
+import { DeliveryStagesView } from '../../../../stages/components/delivery-tab/DeliveryStagesView';
 import type { StageConfig, StageHook } from '../../../../../services/stages-api';
 import type { DeliveryTarget } from '../../../../stages/deliveryTargets';
 import type { MappingRow } from '../../../components/visual-mapper';
@@ -52,6 +53,38 @@ const DestinationStages = ({
       onChange={(next) => form.setFieldValue(path, next)}
       {...rest}
     />
+  );
+};
+
+/** A destination as it reads when only viewing: where it sends, what it sends, and its steps in order. */
+const ReadOnlyDestinationCard = ({ title, destination }: { title: string; destination: any }) => {
+  const rows = destination?.transformation?.mappingDefinition?.rows as MappingRow[] | undefined;
+  const script = String(destination?.transformation?.script || '').trim();
+  const message = rows?.length
+    ? `${rows.length} field${rows.length === 1 ? '' : 's'} mapped`
+    : !script || script === 'return payload;'
+      ? 'The event as it is'
+      : 'Custom code';
+  return (
+    <ConfigSection icon={<GatewayIcon name="ApiOutlined" />} title={title}>
+      <div className="integration-basic-summary">
+        <div className="integration-basic-summary__row">
+          <Text type="secondary" className="integration-basic-summary__label">Send to</Text>
+          <Text className="integration-basic-summary__url">
+            {destination?.targetUrl ? `${destination.httpMethod || 'POST'} ${destination.targetUrl}` : <Text type="secondary">Needs a URL</Text>}
+          </Text>
+        </div>
+        <div className="integration-basic-summary__row">
+          <Text type="secondary" className="integration-basic-summary__label">Message</Text>
+          <Text>{message}</Text>
+        </div>
+      </div>
+      {Array.isArray(destination?.stages) && destination.stages.length > 0 && (
+        <div className="console-margin-top-3">
+          <DeliveryStagesView stages={destination.stages} />
+        </div>
+      )}
+    </ConfigSection>
   );
 };
 
@@ -454,11 +487,9 @@ export const buildIntegrationSectionItems = ({
         </Button>
       </Space>
     </ConfigSection>
-  ) : (
-    <ConfigSection icon={<GatewayIcon name="ApiOutlined" />} title="Destination 1">
-      <div>{values.targetUrl || <Text type="secondary">Needs a URL</Text>}</div>
-    </ConfigSection>
-  );
+  ) : !isMultiAction ? (
+    <ReadOnlyDestinationCard title="Destination 1" destination={values} />
+  ) : null;
 
   items.push(
     {
@@ -797,10 +828,11 @@ export const buildIntegrationSectionItems = ({
                 {isReadOnly && isMultiAction && (
                   <Space direction="vertical" size="middle" className="console-width-full">
                     {(values.actions || []).map((destination: any, index: number) => (
-                      <ConfigSection key={`${destination.name || index}`} title={destination.name || `Destination ${index + 1}`}>
-                        <Text>{destination.targetUrl || 'Needs a URL'}</Text>
-                        <Text type="secondary">{destination.httpMethod || 'POST'}</Text>
-                      </ConfigSection>
+                      <ReadOnlyDestinationCard
+                        key={`${destination.name || index}`}
+                        title={`${index + 1}. ${destination.name || `Destination ${index + 1}`}`}
+                        destination={destination}
+                      />
                     ))}
                   </Space>
                 )}

@@ -82,7 +82,7 @@ export const DeliveryTab = ({
           value={view}
           onChange={(next) => chooseView(next as View)}
           options={[
-            { value: 'list', label: stepsOnCards && !readOnly ? 'Cards' : 'List' },
+            { value: 'list', label: stepsOnCards ? 'Cards' : 'List' },
             { value: 'workflow', label: 'Diagram' },
           ]}
         />
@@ -124,7 +124,7 @@ export const DeliveryTab = ({
             stepEditors={stepEditors}
           />
         </div>
-      ) : stepsOnCards && !readOnly ? null : (
+      ) : stepsOnCards ? null : (
         <>
           {targets.length > 1 && (
             <div>

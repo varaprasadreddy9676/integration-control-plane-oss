@@ -15,7 +15,7 @@ describe('destination conversion', () => {
 
   it('one card to two cards keeps delivery settings and stages on the first destination', () => {
     const converted = singleToDestinations({ name: 'Orders', ...delivery });
-    expect(converted.actions).toEqual([{ kind: 'HTTP', name: 'Orders destination', ...delivery }]);
+    expect(converted.actions).toEqual([{ kind: 'HTTP', name: 'Destination 1', ...delivery }]);
     expect(converted.targetUrl).toBeUndefined();
   });
 

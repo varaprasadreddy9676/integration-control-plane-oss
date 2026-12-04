@@ -1139,7 +1139,7 @@ export const DashboardRoute = () => {
   const renderDashboardHeader = (onRefresh: () => void, isRefreshing: boolean) => (
     <DashboardHeader
       title="Dashboard"
-      subtitle="This organization’s delivery health is informational; gateway readiness reflects dependencies and workers."
+      subtitle="Deliveries and service health for this organization."
       manageLabel={scopeMeta.manageLabel}
       onManage={() => navigate(scopeMeta.managePath)}
       onViewLogs={() => navigateWithFilters('/logs')}
@@ -1219,7 +1219,7 @@ export const DashboardRoute = () => {
           <Stack as="section" direction="horizontal" wrap="wrap" gap={3} hAlign="between" aria-label="Organization delivery health">
             <Stack gap={0.5}>
               <Text as="p" type="label" weight="semibold">Organization delivery health</Text>
-              <Text as="p" type="supporting">Informational delivery outcomes; gateway readiness uses dependencies and workers.</Text>
+              <Text as="p" type="supporting">Delivery results over the last 24 hours.</Text>
             </Stack>
             <Stack direction="horizontal" wrap="wrap" gap={3}>
               <Text as="p" type="label">
