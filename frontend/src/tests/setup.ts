@@ -1,16 +1,9 @@
 import '@ant-design/v5-patch-for-react-19';
 import '@testing-library/jest-dom';
 import { cleanup, configure } from '@testing-library/react';
-import { message, notification } from 'antd';
 import { afterEach } from 'vitest';
 
-// Toasts close on their own timer; one that fires after the test environment is torn down
-// throws "window is not defined" and fails the whole run. Close them with each test.
-afterEach(() => {
-  message.destroy();
-  notification.destroy();
-  cleanup();
-});
+afterEach(() => cleanup());
 
 // findBy*/waitFor give up after 1s by default, which a busy CI runner can
 // exceed while React Query settles; the per-test timeout (20s) still applies.

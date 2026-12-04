@@ -1,9 +1,9 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App, message, notification } from 'antd';
 
 vi.mock('../app/theme-provider', () => ({ useThemeMode: () => ({ mode: 'light' }) }));
 
@@ -87,6 +87,13 @@ const mockApi = {
 };
 
 vi.mock('../services/api', () => mockApi);
+
+// A toast left open closes on its own timer after this file's environment is gone and crashes the run.
+afterEach(async () => {
+  message.destroy();
+  notification.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+});
 
 describe('Scheduled Job edit — tab gating and Monaco layout on an already-complete script job', () => {
   beforeEach(() => {
