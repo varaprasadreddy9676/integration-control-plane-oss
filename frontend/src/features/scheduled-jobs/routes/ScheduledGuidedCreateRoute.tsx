@@ -1,15 +1,23 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Input, Select, Space, message } from '@/components/common/LegacyAntdControls';
-import { Alert } from 'antd';
-import { Button } from '../../../components/common/LegacyButton';
-import { Typography } from '@/components/common/LegacyTypography';
+import { Card } from '@astryxdesign/core/Card';
+import { Button } from '@astryxdesign/core/Button';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TimeInput } from '@astryxdesign/core/TimeInput';
+import type { ISOTimeString } from '@astryxdesign/core/TimeInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { message } from '@/components/common/LegacyAntdControls';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../../app/auth-context';
 import { createScheduledJob, testDataSource } from '../../../services/api';
 import { useTenant } from '../../../app/tenant-context';
 import { VisualFieldMapper } from '../../integrations/components/VisualFieldMapper';
 import { mappingToScript, type MappingDefinition } from '../../integrations/components/visual-mapper';
+import '../../integrations/routes/easy-create.css';
 
 const exampleRows = [
   { id: 101, status: 'ready', amount: 25.5 },
@@ -22,10 +30,18 @@ const cronFor = (preset: string, time: string) => {
   return { type: 'CRON', expression: preset === 'weekday' ? `${minute} ${hour} * * 1-5` : `${minute} ${hour} * * *` };
 };
 const upcoming = (schedule: any, timezone: string) => {
+  const formatRun = (date: Date) =>
+    new Intl.DateTimeFormat('en', {
+      timeZone: timezone,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(date);
   if (schedule.type === 'INTERVAL')
-    return [1, 2, 3].map((i) =>
-      new Date(Date.now() + schedule.intervalMs * i).toLocaleString(undefined, { timeZone: timezone })
-    );
+    return [1, 2, 3].map((i) => formatRun(new Date(Date.now() + schedule.intervalMs * i)));
   const match = schedule.expression.match(/^(\d+) (\d+) \* \* (\*|1-5)$/);
   if (!match) return ['Next runs are calculated after saving this custom schedule.'];
   const [, minute, hour, days] = match;
@@ -66,7 +82,7 @@ const upcoming = (schedule: any, timezone: string) => {
       candidate += targetTime - Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'));
     }
     const run = new Date(candidate);
-    if (run.getTime() > Date.now()) found.push(run.toLocaleString(undefined, { timeZone: timezone }));
+    if (run.getTime() > Date.now()) found.push(formatRun(run));
   }
   return found;
 };
@@ -185,210 +201,140 @@ export function ScheduledGuidedCreateRoute() {
     }
   };
   const dataExample = sample[0] || {};
+  const select = (
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    options: { value: string; label: string }[]
+  ) => <Selector label={label} value={value} onChange={(next) => next && onChange(next)} options={options} />;
+  const input = (
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    type: 'text' | 'password' | 'url' = 'text',
+    placeholder?: string
+  ) => <TextInput label={label} value={value} onChange={onChange} type={type} placeholder={placeholder} />;
+  const steps = ['When', 'Get the data', 'Send it'];
+  const descriptions = [
+    'Choose when this job runs.',
+    'Choose where the job reads its data.',
+    'Map the data and choose its destination.',
+  ];
   return (
-    <main className="page-template" style={{ maxWidth: 980, margin: '0 auto', padding: 24 }}>
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        <div>
-          <Typography.Title level={2}>New scheduled job</Typography.Title>
-          <Typography.Text>
-            Step {step + 1} of 3 · {['When', 'Get the data', 'Send it'][step]}
-          </Typography.Text>
-          <br />
-          <Button type="link" onClick={fullForm}>
-            Open the full form
-          </Button>
-        </div>
-        {step === 0 && (
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <label>
-              Job name
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this job" />
-            </label>
-            <label>
-              Run schedule
-              <Select
-                value={preset}
-                onChange={setPreset}
-                style={{ width: '100%' }}
-                options={[
-                  { value: '15m', label: 'Every 15 minutes' },
-                  { value: 'hour', label: 'Every hour' },
-                  { value: 'day', label: 'Every day at a time' },
-                  { value: 'weekday', label: 'Every weekday at a time' },
-                  { value: 'custom', label: 'Custom cron' },
-                ]}
-              />
-            </label>
+    <VStack as="main" gap={4} padding={5} className="easy-create">
+      <HStack justify="between" align="start" wrap="wrap">
+        <VStack gap={1}>
+          <Text type="label" color="accent">
+            STEP {step + 1} OF 3
+          </Text>
+          <Heading level={1}>{steps[step]}</Heading>
+          <Text color="secondary">{descriptions[step]}</Text>
+        </VStack>
+        <Button label="Open the full form" variant="ghost" onClick={fullForm} />
+      </HStack>
+      {step === 0 && (
+        <Card padding={4}>
+          <VStack gap={3}>
+            {input('Job name', name, setName, 'text', 'Name this job')}
+            {select('Run schedule', preset, setPreset, [
+              { value: '15m', label: 'Every 15 minutes' },
+              { value: 'hour', label: 'Every hour' },
+              { value: 'day', label: 'Every day at a time' },
+              { value: 'weekday', label: 'Every weekday at a time' },
+              { value: 'custom', label: 'Custom cron' },
+            ])}
             {['day', 'weekday'].includes(preset) && (
-              <label>
-                Time
-                <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-              </label>
+              <TimeInput label="Time" value={time as ISOTimeString} onChange={(next) => next && setTime(next)} />
             )}
-            {preset === 'custom' && (
-              <label>
-                Cron expression
-                <Input value={customCron} onChange={(e) => setCustomCron(e.target.value)} />
-              </label>
-            )}
-            <label>
-              Timezone
-              <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} />
-            </label>
-            <Alert
-              type="info"
-              message="Next 3 runs"
-              description={
-                <ul>
-                  {runs.map((run) => (
-                    <li key={run}>
-                      {run} ({timezone})
-                    </li>
-                  ))}
-                </ul>
-              }
-            />
-          </Space>
-        )}
-        {step === 1 && (
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <Select
-              value={source}
-              onChange={setSource}
-              style={{ width: '100%' }}
-              options={[
-                { value: 'API', label: 'Call an API' },
-                { value: 'SQL', label: 'Query a database (SQL)' },
-                { value: 'MONGODB', label: 'Query MongoDB' },
-              ]}
-            />
+            {preset === 'custom' && input('Cron expression', customCron, setCustomCron)}
+            {input('Timezone', timezone, setTimezone)}
+            <VStack gap={1} className="easy-create__sample">
+              <Text>Next 3 runs</Text>
+              {runs.map((run, index) => (
+                <Text key={`${run}-${index}`}>
+                  {run} ({timezone})
+                </Text>
+              ))}
+            </VStack>
+          </VStack>
+        </Card>
+      )}
+      {step === 1 && (
+        <Card padding={4}>
+          <VStack gap={3}>
+            {select('Data source', source, setSource, [
+              { value: 'API', label: 'Call an API' },
+              { value: 'SQL', label: 'Query a database (SQL)' },
+              { value: 'MONGODB', label: 'Query MongoDB' },
+            ])}
             {source === 'API' && (
               <>
-                <label>
-                  API URL
-                  <Input
-                    value={apiUrl}
-                    onChange={(e) => setApiUrl(e.target.value)}
-                    placeholder="https://api.example.com/data"
-                  />
-                </label>
-                <label>
-                  Method
-                  <Select
-                    value={apiMethod}
-                    onChange={setApiMethod}
-                    options={['GET', 'POST'].map((x) => ({ value: x, label: x }))}
-                  />
-                </label>
-                <label>
-                  Headers (JSON)
-                  <Input.TextArea rows={3} value={apiHeaders} onChange={(e) => setApiHeaders(e.target.value)} />
-                </label>
+                {input('API URL', apiUrl, setApiUrl, 'url', 'https://api.example.com/data')}
+                {select(
+                  'Method',
+                  apiMethod,
+                  setApiMethod,
+                  ['GET', 'POST'].map((value) => ({ value, label: value }))
+                )}
+                <TextArea label="Headers (JSON)" rows={3} value={apiHeaders} onChange={setApiHeaders} />
               </>
             )}
             {source === 'SQL' && (
               <>
-                <label>
-                  Database connection string
-                  <Input.Password
-                    value={sqlConnectionString}
-                    onChange={(e) => setSqlConnectionString(e.target.value)}
-                  />
-                </label>
-                <label>
-                  SQL query
-                  <Input.TextArea
-                    rows={6}
-                    value={sqlQuery}
-                    onChange={(e) => setSqlQuery(e.target.value)}
-                    placeholder="SELECT id, status FROM records"
-                  />
-                </label>
+                {input('Database connection string', sqlConnectionString, setSqlConnectionString, 'password')}
+                <TextArea
+                  label="SQL query"
+                  rows={6}
+                  value={sqlQuery}
+                  onChange={setSqlQuery}
+                  placeholder="SELECT id, status FROM records"
+                />
               </>
             )}
             {source === 'MONGODB' && (
               <>
-                <label>
-                  Connection string
-                  <Input.Password
-                    value={mongoConnectionString}
-                    onChange={(e) => setMongoConnectionString(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Database
-                  <Input value={mongoDatabase} onChange={(e) => setMongoDatabase(e.target.value)} />
-                </label>
-                <label>
-                  Collection
-                  <Input value={mongoCollection} onChange={(e) => setMongoCollection(e.target.value)} />
-                </label>
-                <label>
-                  Pipeline (JSON)
-                  <Input.TextArea rows={5} value={mongoPipeline} onChange={(e) => setMongoPipeline(e.target.value)} />
-                </label>
+                {input('Connection string', mongoConnectionString, setMongoConnectionString, 'password')}
+                {input('Database', mongoDatabase, setMongoDatabase)}
+                {input('Collection', mongoCollection, setMongoCollection)}
+                <TextArea label="Pipeline (JSON)" rows={5} value={mongoPipeline} onChange={setMongoPipeline} />
               </>
             )}
-            <Button disabled={readonly} loading={testing} onClick={trySource}>
-              Try it
-            </Button>
-            {sample.length > 0 && (
-              <Alert
-                type="success"
-                message={`${sample.length} sample rows available`}
-                description={<pre>{JSON.stringify(sample.slice(0, 3), null, 2)}</pre>}
+            <HStack gap={2} align="center">
+              <Button
+                label="Try it"
+                variant="secondary"
+                isDisabled={readonly}
+                isLoading={testing}
+                onClick={trySource}
               />
+              <Text color="secondary">{sample.length} sample rows available</Text>
+            </HStack>
+            {sample.length > 0 && (
+              <pre className="easy-create__sample">{JSON.stringify(sample.slice(0, 3), null, 2)}</pre>
             )}
             {readonly && (
-              <Typography.Text>Read-only access: you can review setup, but cannot create or test.</Typography.Text>
+              <Text color="secondary">Read-only access: you can review setup, but cannot create or test.</Text>
             )}
-          </Space>
-        )}
-        {step === 2 && (
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <label>
-              Destination URL
-              <Input
-                value={targetUrl}
-                onChange={(e) => setTargetUrl(e.target.value)}
-                placeholder="https://api.example.com/results"
-              />
-            </label>
-            <label>
-              Sign-in
-              <Select
-                value={authType}
-                onChange={setAuthType}
-                options={[
-                  { value: 'NONE', label: 'No sign-in' },
-                  { value: 'BEARER', label: 'Bearer token' },
-                  { value: 'API_KEY', label: 'API key' },
-                  { value: 'BASIC', label: 'Username and password' },
-                ]}
-              />
-            </label>
-            {(authType === 'BEARER' || authType === 'API_KEY') && (
-              <label>
-                {authType === 'BEARER' ? 'Token' : 'API key'}
-                <Input.Password value={token} onChange={(e) => setToken(e.target.value)} />
-              </label>
-            )}
-            {authType === 'API_KEY' && (
-              <label>
-                Header name
-                <Input value={authHeaderName} onChange={(e) => setAuthHeaderName(e.target.value)} />
-              </label>
-            )}
+          </VStack>
+        </Card>
+      )}
+      {step === 2 && (
+        <Card padding={4}>
+          <VStack gap={3}>
+            {input('Destination URL', targetUrl, setTargetUrl, 'url', 'https://api.example.com/results')}
+            {select('Sign-in', authType, setAuthType, [
+              { value: 'NONE', label: 'No sign-in' },
+              { value: 'BEARER', label: 'Bearer token' },
+              { value: 'API_KEY', label: 'API key' },
+              { value: 'BASIC', label: 'Username and password' },
+            ])}
+            {(authType === 'BEARER' || authType === 'API_KEY') &&
+              input(authType === 'BEARER' ? 'Token' : 'API key', token, setToken, 'password')}
+            {authType === 'API_KEY' && input('Header name', authHeaderName, setAuthHeaderName)}
             {authType === 'BASIC' && (
               <>
-                <label>
-                  Username
-                  <Input value={username} onChange={(e) => setUsername(e.target.value)} />
-                </label>
-                <label>
-                  Password
-                  <Input.Password value={password} onChange={(e) => setPassword(e.target.value)} />
-                </label>
+                {input('Username', username, setUsername)}
+                {input('Password', password, setPassword, 'password')}
               </>
             )}
             <VisualFieldMapper
@@ -397,22 +343,25 @@ export function ScheduledGuidedCreateRoute() {
               onChange={(definition) => setMapping(definition)}
               onWriteCode={() => message.info('Use the full form to write a custom transformation.')}
             />
-          </Space>
-        )}
-        {step > 0 && <Button onClick={() => setStep(step - 1)}>Back</Button>}
-        {step < 2 ? (
-          <Button type="primary" onClick={() => setStep(step + 1)}>
-            Continue
-          </Button>
-        ) : (
-          <Button type="primary" disabled={readonly} loading={saving} onClick={create}>
-            Create
-          </Button>
-        )}
-        <Button type="link" onClick={() => navigate(`/scheduled-jobs?orgId=${orgId}`)}>
-          Cancel
-        </Button>
-      </Space>
-    </main>
+          </VStack>
+        </Card>
+      )}
+      <HStack justify="between" align="center" className="easy-create__footer">
+        <Button
+          label="Back"
+          variant="secondary"
+          isDisabled={step === 0}
+          onClick={() => setStep((current) => Math.max(0, current - 1))}
+        />
+        <HStack gap={2} align="center">
+          <Button label="Cancel" variant="ghost" onClick={() => navigate(`/scheduled-jobs?orgId=${orgId}`)} />
+          {step < 2 ? (
+            <Button label="Next" variant="primary" onClick={() => setStep((current) => Math.min(2, current + 1))} />
+          ) : (
+            <Button label="Create" variant="primary" isDisabled={readonly} isLoading={saving} onClick={create} />
+          )}
+        </HStack>
+      </HStack>
+    </VStack>
   );
 }

@@ -37,6 +37,10 @@ describe('guided inbound and scheduled creation', () => {
       '../features/inbound-integrations/routes/InboundGuidedCreateRoute'
     );
     renderGuide(<InboundGuidedCreateRoute />, '/inbound-integrations/new');
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+    expect(screen.getByText(/public\/integrations\/your-address\?orgId=77/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy URL' })).toHaveAttribute('aria-disabled', 'true');
     fireEvent.change(screen.getByPlaceholderText('For example, Order updates'), { target: { value: 'Order feed' } });
     fireEvent.change(screen.getByPlaceholderText('order-updates'), { target: { value: 'orders' } });
     expect(
@@ -48,11 +52,11 @@ describe('guided inbound and scheduled creation', () => {
     fireEvent.mouseDown(auth);
     fireEvent.click(await screen.findByText('Bearer token'));
     fireEvent.change(screen.getByLabelText('Token'), { target: { value: 'demo-token' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.change(screen.getByPlaceholderText('https://api.example.com/events'), {
       target: { value: 'https://sink.example.test/events' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add all fields' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(api.createInboundIntegration).toHaveBeenCalledTimes(1));
@@ -75,7 +79,7 @@ describe('guided inbound and scheduled creation', () => {
     renderGuide(<InboundGuidedCreateRoute />, '/inbound-integrations/new');
     fireEvent.change(screen.getByPlaceholderText('For example, Order updates'), { target: { value: 'Email alerts' } });
     fireEvent.change(screen.getByPlaceholderText('order-updates'), { target: { value: 'email-alerts' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
     fireEvent.click(await screen.findByText('Send a message'));
     fireEvent.change(screen.getByLabelText('Mail server'), { target: { value: 'mail.example.test' } });
@@ -83,7 +87,7 @@ describe('guided inbound and scheduled creation', () => {
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'sender' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
     fireEvent.change(screen.getByLabelText('From email'), { target: { value: 'sender@example.test' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(api.createInboundIntegration).toHaveBeenCalledTimes(1));
     expect(api.createInboundIntegration.mock.calls[0][0].actions[0]).toEqual(
@@ -110,14 +114,14 @@ describe('guided inbound and scheduled creation', () => {
     fireEvent.change(screen.getByPlaceholderText('Name this job'), { target: { value: 'Daily export' } });
     fireEvent.change(screen.getByLabelText('Time'), { target: { value: '09:00' } });
     expect(screen.getByText(/Next 3 runs/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.change(screen.getByPlaceholderText('https://api.example.com/data'), {
       target: { value: 'https://source.example.test/rows' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Try it' }));
     await waitFor(() => expect(api.testDataSource).toHaveBeenCalled());
     expect(await screen.findByText(/2 sample rows available/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.change(screen.getByPlaceholderText('https://api.example.com/results'), {
       target: { value: 'https://sink.example.test/results' },
     });

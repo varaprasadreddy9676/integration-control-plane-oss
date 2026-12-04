@@ -14,6 +14,16 @@
   white-space: pre-wrap;
 }
 
+.easy-create__url {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-family-mono, monospace);
+}
+
+.easy-create__footer { width: 100%; }
+
+.easy-create__sample > * { margin: 0; }
+
 .easy-create__label {
   display: grid;
   gap: var(--space-1);

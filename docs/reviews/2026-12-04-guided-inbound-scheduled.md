@@ -16,10 +16,14 @@
 
 ## Verification
 
-- Focused Vitest: 5 files, 21 tests passed.
+- Rebased `codex/guided-inbound-scheduled` on `origin/main` before changes; no conflicts.
+- Inbound and scheduled guides now use the outbound guide's Astryx stacks, cards, step eyebrow, heading, one-line description, header action and footer row. Form fields use Astryx inputs, selectors, checkbox and time input; mapper and payload behavior are retained.
+- Caller URL uses the readable `your-address` placeholder while the address is empty, wraps at narrow widths, and disables Copy URL until an address is entered. Run previews are plain muted content with weekday, date, time and selected timezone.
+- Added assertions for the empty-address URL, disabled Copy and Back actions, and the Next footer action. Updated existing guided-flow selectors for the new Next label.
+- Focused Vitest: 2 files, 4 tests passed.
 - Frontend `npx tsc --noEmit`: passed.
-- Frontend `npm run check`: passed with 21 existing warnings; changed files lint clean.
-- Full frontend Vitest: 191 files passed; 761 tests passed.
+- Frontend `npm run check`: exited 0; 21 existing repo warnings, with no diagnostics in changed files.
+- Full frontend Vitest: 192 files passed; 763 tests passed (108.33 seconds).
 - Backend Jest not run: no backend files changed.
 - No live demo or cloud account was contacted.
 
