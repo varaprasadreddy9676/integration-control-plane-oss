@@ -16,6 +16,10 @@ target=$(git rev-parse FETCH_HEAD)
 deploy_revision() {
   local revision=$1
   git checkout -q -B demo-current "$revision"
+  # A checkout under umask 077 makes changed files root-only; non-root containers must still read their mounts.
+  # shellcheck source=deploy/demo/container-readable.sh
+  . deploy/demo/container-readable.sh
+  ensure_compose_mounts_readable "$PWD"
   docker compose --parallel 1 --env-file .env -f deploy/demo/docker-compose.demo.yml build backend stage-runner frontend ops-agent
   # Recreating the agent from inside the agent would kill this update mid-way; it picks up its new image on the next host-side update.
   if [[ ${ICP_FROM_OPS_AGENT:-0} != 1 ]]; then
