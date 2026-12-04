@@ -16,7 +16,7 @@ type ActionResult = Record<string, unknown>;
 
 const manual: Record<ComponentAction, string> = {
   status: 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml ps',
-  'clickhouse.enable': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml --profile clickhouse up -d clickhouse',
+  'clickhouse.enable': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d clickhouse',
   'clickhouse.disable': 'cd /opt/icp && sed -i.bak "s/^LOGS_STORE=.*/LOGS_STORE=mongo/" .env && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml stop clickhouse && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps backend',
   'clickhouse.rebuild': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec backend node scripts/clickhouse-backfill.js --rate 500 && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec backend node scripts/clickhouse-verify.js --sample 50',
   'backups.on': 'cd /opt/icp && sed -i "s/^DEMO_BACKUPS_ENABLED=.*/DEMO_BACKUPS_ENABLED=true/" .env && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --force-recreate ops-agent',
@@ -107,7 +107,7 @@ export function ComponentsRoute() {
   };
 
   const stateBadge = (status: string) => <Badge label={status} variant={status === 'healthy' || status === 'running' ? 'success' : status === 'warning' || status === 'degraded' ? 'warning' : status === 'critical' ? 'error' : 'neutral'} />;
-  const actionButton = (action: ComponentAction, label: string, risk: string, variant: 'primary' | 'secondary' | 'destructive' = 'secondary') => <Stack gap={1}><Button label={label} variant={variant} isLoading={busy === action} onClick={() => void perform(action, label, risk)} />{availability && !availability.enabled && <Text type="supporting">Manual command: {manual[action]}</Text>}</Stack>;
+  const actionButton = (action: ComponentAction, label: string, risk: string, variant: 'primary' | 'secondary' | 'destructive' = 'secondary') => <Stack gap={1} hAlign="start"><Button label={label} variant={variant} isLoading={busy === action} onClick={() => void perform(action, label, risk)} />{availability && !availability.enabled && <Text type="supporting">Manual command: {manual[action]}</Text>}</Stack>;
   const statusFor = (service: string) => {
     const found = services.find((item) => item.Service === service);
     return found?.Health || found?.State || (service === 'clickhouse' && clickhouse === 'disabled' ? 'disabled' : 'unknown');

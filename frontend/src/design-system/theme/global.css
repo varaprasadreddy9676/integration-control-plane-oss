@@ -106,14 +106,6 @@ a:hover {
   color: var(--color-primary-700);
 }
 
-html[data-theme="dark"] a {
-  color: var(--color-primary-200);
-}
-
-html[data-theme="dark"] a:hover {
-  color: var(--color-primary-100);
-}
-
 *:focus-visible {
   outline: 3px solid rgba(91, 141, 239, 0.12);
   outline-offset: 2px;

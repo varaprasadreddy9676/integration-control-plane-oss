@@ -81,3 +81,29 @@ describe('backend component ops authorization and audit', () => {
     expect(record).toMatchObject({ action: 'component_operation', resourceId: 'status', adminId: 'user-1', adminRole: 'SUPER_ADMIN', success: true });
   });
 });
+
+describe('components availability', () => {
+  const saved = { demo: process.env.DEMO_CLICKHOUSE_ENABLED, plain: process.env.CLICKHOUSE_ENABLED };
+  afterEach(() => {
+    for (const [key, value] of [['DEMO_CLICKHOUSE_ENABLED', saved.demo], ['CLICKHOUSE_ENABLED', saved.plain]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const availability = () => {
+    const app = express();
+    app.use('/', createComponentsOpsRouter({ execute: async () => ({}) }));
+    return request(app).get('/availability');
+  };
+
+  it('reports ClickHouse on for a plain compose install where only CLICKHOUSE_ENABLED is set', async () => {
+    delete process.env.DEMO_CLICKHOUSE_ENABLED;
+    process.env.CLICKHOUSE_ENABLED = 'true';
+    expect((await availability()).body.clickhouseEnabled).toBe(true);
+  });
+
+  it('lets the demo installer setting decide when it is present', async () => {
+    process.env.DEMO_CLICKHOUSE_ENABLED = 'false';
+    process.env.CLICKHOUSE_ENABLED = 'true';
+    expect((await availability()).body.clickhouseEnabled).toBe(false);
+  });
+});

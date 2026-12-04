@@ -131,7 +131,7 @@ const MAPPING_FIELDS = [
     key: 'orgId',
     label: 'Org ID',
     required: true,
-    description: 'Column that identifies the organisation (used to scope queries)',
+    description: 'Column that identifies the organization (used to scope queries)',
   },
   {
     key: 'eventType',
@@ -318,7 +318,7 @@ function MysqlFields({
               }
               tooltip={
                 field.key === 'orgId'
-                  ? `Column in your MySQL table that contains the organisation identifier. The system will automatically filter rows where this column equals your org ID${orgId ? ` (${orgId})` : ''}.`
+                  ? `Column in your MySQL table that contains the organization identifier. The system will automatically filter rows where this column equals your org ID${orgId ? ` (${orgId})` : ''}.`
                   : field.description
               }
             >
@@ -1068,7 +1068,7 @@ export const EventSourceSettingsRoute = () => {
         <PageTemplate
           as="main"
           title="Event Source"
-          description="Configure how this organisation's events are ingested."
+          description="Configure how this organization's events are ingested."
           breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]}
           compact
         >
@@ -1088,7 +1088,7 @@ export const EventSourceSettingsRoute = () => {
         header={
           <PageHeader
             title="Event Source"
-            description="Configure how this organisation's events are ingested — MySQL polling, Kafka consumer, HTTP Push, or HL7 MLLP."
+            description="Configure how this organization's events are ingested — MySQL polling, Kafka consumer, HTTP Push, or HL7 MLLP."
             breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]}
             compact
             actions={statusBadge}

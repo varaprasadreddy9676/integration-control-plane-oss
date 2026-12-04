@@ -706,6 +706,8 @@ export const StageEditorDrawer = ({ open, onClose, ...editorProps }: StageEditor
         </TabList>
         <Space
           id="stage-settings-panel"
+          direction="vertical"
+          className="console-width-full"
           role="tabpanel"
           aria-labelledby="stage-settings-panel-tab"
           hidden={tab !== 'settings'}
@@ -716,6 +718,8 @@ export const StageEditorDrawer = ({ open, onClose, ...editorProps }: StageEditor
         </Space>
         <Space
           id="stage-test-panel"
+          direction="vertical"
+          className="console-width-full"
           role="tabpanel"
           aria-labelledby="stage-test-panel-tab"
           hidden={tab !== 'test'}
@@ -724,7 +728,7 @@ export const StageEditorDrawer = ({ open, onClose, ...editorProps }: StageEditor
         >
           {test}
         </Space>
-        <Text type="secondary" className="console-type-caption">
+        <Text type="secondary" className="console-type-caption console-caption-block">
           Applying keeps the change in this form; it takes effect when the integration is saved.
         </Text>
       </Drawer>

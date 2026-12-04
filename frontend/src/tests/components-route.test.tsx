@@ -46,7 +46,7 @@ describe('ComponentsRoute', () => {
     api.availability = { enabled: false, backupsEnabled: true, clickhouseEnabled: false };
     render(<ComponentsRoute />);
     expect(await screen.findByText('Actions are turned off on this install. Use the manual command shown under each component.')).toBeInTheDocument();
-    expect(screen.getByText(/docker compose --env-file \.env .*--profile clickhouse up -d clickhouse/)).toBeInTheDocument();
+    expect(screen.getByText(/docker compose --env-file \.env .*docker-compose\.demo\.yml up -d clickhouse/)).toBeInTheDocument();
   });
 
   it('confirms an action and shows the real action result', async () => {

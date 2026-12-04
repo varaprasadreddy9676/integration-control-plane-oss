@@ -132,7 +132,7 @@ const TemplateText = ({ value, onChange, label, disabled, multiline, choices = [
   const unknown = templateEnabled ? unknownExpressions(value, choices) : [];
   return (
     <Space direction="vertical" size={4} className="console-width-full">
-      <Space align="start" className="console-width-full">
+      <Space align="start" className="console-width-full schema-form__control">
         {multiline ? (
           <Input.TextArea
             id={controlId}
@@ -461,7 +461,7 @@ export const SchemaForm = ({ fields, value, onChange, errors = {}, disabled, dat
               </Text>
             </label>
           )}
-          <Space className="console-width-full">
+          <Space className="console-width-full schema-form__control">
             <Widget
               controlId={id}
               field={field}

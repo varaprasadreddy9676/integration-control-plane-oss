@@ -1,3 +1,19 @@
 .stage-editor-tabs {
   margin-block-end: var(--space-4);
 }
+
+/* Text fields in a step's settings (URL, body, names) use the drawer's full width; selects keep their own size. */
+.schema-form__control.ant-space {
+  display: flex;
+}
+
+.schema-form__control > .ant-space-item:has(> .ant-input, > .ant-input-textarea, > textarea, > .astryx-stack) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.schema-form__control > .ant-space-item > .ant-input,
+.schema-form__control > .ant-space-item > .ant-input-textarea,
+.schema-form__control > .ant-space-item > textarea {
+  width: 100%;
+}

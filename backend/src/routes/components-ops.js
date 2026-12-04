@@ -38,7 +38,7 @@ function allowRate(action) {
 
 function createComponentsOpsRouter({ execute = callAgent, getAuditDb = () => require('../mongodb').getDb() } = {}) {
   const router = express.Router();
-  router.get('/availability', (_req, res) => res.json({ enabled: actionEnabled(), backupsEnabled: String(process.env.DEMO_BACKUPS_ENABLED || 'true').toLowerCase() === 'true', clickhouseEnabled: String(process.env.DEMO_CLICKHOUSE_ENABLED || 'false').toLowerCase() === 'true' }));
+  router.get('/availability', (_req, res) => res.json({ enabled: actionEnabled(), backupsEnabled: String(process.env.DEMO_BACKUPS_ENABLED || 'true').toLowerCase() === 'true', clickhouseEnabled: String(process.env.DEMO_CLICKHOUSE_ENABLED || process.env.CLICKHOUSE_ENABLED || 'false').toLowerCase() === 'true' }));
   router.post('/action', asyncHandler(async (req, res) => {
     if (req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Only super admins can run component actions.' });
     const action = req.body?.action;

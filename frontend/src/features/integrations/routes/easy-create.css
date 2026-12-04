@@ -16,20 +16,26 @@
 
 .easy-create__label {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 12rem;
-  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: var(--color-text-primary);
 }
 
+/* Native selects match the Astryx text inputs beside them: same height, corners and border. */
 .easy-create__label select {
   width: 100%;
   min-width: 0;
-  min-height: 2.5rem;
-  padding-inline: var(--space-3);
-  border: var(--border-subtle);
-  border-radius: var(--radius-inner);
+  height: 2rem;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-element);
   background: var(--color-background-surface);
   color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 400;
 }
 
 .visual-mapper__fields { flex: 1 1 18rem; }
