@@ -222,7 +222,7 @@ export function ScheduledGuidedCreateRoute() {
   ];
   return (
     <VStack as="main" gap={4} padding={5} className="easy-create">
-      <HStack justify="between" align="start" wrap="wrap">
+      <HStack justify="between" align="start" wrap="wrap" className="easy-create__header">
         <VStack gap={1}>
           <Text type="label" color="accent">
             STEP {step + 1} OF 3
