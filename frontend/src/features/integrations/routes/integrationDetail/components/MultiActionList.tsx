@@ -84,26 +84,7 @@ export const MultiActionList = ({
       spacing={spacing}
       token={token}
     >
-      <Collapse
-        defaultActiveKey={isMultiAction || existingActionsCount > 0 ? ['actions'] : []}
-        expandIconPosition="end"
-        className="multi-action-collapse"
-        items={[
-          {
-            key: 'actions',
-            label: (
-              <div className="console-flex-center-gap-2">
-                <Text size="base" weight="semibold">
-                    Destinations
-                </Text>
-                {isMultiAction && (
-                  <Text type="supporting" color="secondary">
-                    {actionsCount} destination{actionsCount !== 1 ? 's' : ''}
-                  </Text>
-                )}
-              </div>
-            ),
-            children: (
+      {/* The destinations are the point of this section: always shown, not folded inside another panel. */}
               <Row gutter={[spacingToNumber(spacing[4]), 0]}>
                 <Col xs={24}>
                   <Space direction="vertical" size="small">
@@ -656,10 +637,6 @@ providerID: lookup(payload.doctorId, 'PROVIDER_ID') || 'UNKNOWN'`}
                   </Form.List>
                 </Col>
               </Row>
-            ),
-          },
-        ]}
-      />
     </SectionCard>
   );
 };

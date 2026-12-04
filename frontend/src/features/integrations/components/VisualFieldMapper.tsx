@@ -130,7 +130,7 @@ export function VisualFieldMapper({
                 />
               )}
               {!row.output.trim() && (
-                <Text role="alert" color="secondary">
+                <Text role="alert" color="secondary" className="visual-mapper__note">
                   Add an output name.
                 </Text>
               )}
@@ -149,6 +149,7 @@ export function VisualFieldMapper({
                   }
                 })()}
               <Button
+                className="visual-mapper__remove"
                 label="Remove"
                 variant="ghost"
                 onClick={() => {

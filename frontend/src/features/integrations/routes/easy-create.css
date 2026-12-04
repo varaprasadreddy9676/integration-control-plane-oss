@@ -34,6 +34,21 @@
 .visual-mapper__outputs { flex: 2 1 30rem; min-width: min(100%, 28rem); }
 .visual-mapper__row { padding: var(--space-3); border: var(--border-subtle); border-radius: var(--radius-inner); }
 
+/* One compact line per field: output name, source, helper and Remove side by side; extras and notes go below. */
+@media (min-width: 48rem) {
+  .visual-mapper__row.visual-mapper__row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .visual-mapper__row > .easy-create__label { min-width: 0; }
+
+  .visual-mapper__remove { grid-column: 4; grid-row: 1; }
+
+  .visual-mapper__note { grid-column: 1 / -1; }
+}
+
 @media (max-width: 48rem) {
   .easy-create { padding: var(--space-3); }
   .easy-create__label { min-width: 100%; }

@@ -6074,3 +6074,8 @@ body .ant-switch-inner-unchecked {
     display: none;
   }
 }
+
+/* Step section headers: the "Add a step" button keeps its full label in a narrow destination card. */
+[aria-label^="Add a step:"] {
+  flex-shrink: 0;
+}

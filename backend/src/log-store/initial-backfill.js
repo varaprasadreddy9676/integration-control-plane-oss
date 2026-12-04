@@ -28,7 +28,15 @@ async function runOnce({ db, backfill, log, now }) {
   if (!claimed.upsertedCount) return { skipped: true };
   try {
     log('info', 'Copying existing delivery logs into ClickHouse (one time)');
+    const cutoff = now();
     const inserted = await backfill({ options: { batch: 200, rate: 500, dryRun: false }, logger: { log: (message) => log('info', message) } });
+    // Everything up to the start of this copy is now in ClickHouse; later changes come through the live copy.
+    // Without this bookmark the copy's lag was measured from the oldest log ever written.
+    for (const name of ['execution_logs', 'delivery_attempts']) {
+      await markers
+        .updateOne({ _id: name, watermark: { $exists: false } }, { $set: { watermark: cutoff, savedAt: now() } }, { upsert: true })
+        .catch((error) => { if (!error || error.code !== 11000) throw error; });
+    }
     await markers.updateOne({ _id: MARKER_ID }, { $set: { state: 'done', completedAt: now(), inserted } });
     log('info', 'Existing delivery logs copied into ClickHouse', { inserted });
     return { inserted };
