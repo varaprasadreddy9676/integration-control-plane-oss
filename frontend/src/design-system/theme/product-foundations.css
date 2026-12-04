@@ -3935,6 +3935,15 @@ html[data-theme="dark"] .dashboard-metric-tile {
     min-width: 5.5rem;
   }
 
+  /* The theme's minimum control height made the box taller than its row, which cut off its bottom edge. */
+  .mobile-org-switcher.ant-select {
+    height: 2.25rem;
+  }
+
+  .mobile-org-switcher .ant-select-selector {
+    min-height: 0 !important;
+  }
+
   .product-top-nav-content {
     min-height: 52px;
     gap: var(--spacing-2);
@@ -6070,8 +6079,19 @@ body .ant-switch-inner-unchecked {
 
 /* Phones: the user menu shows only the avatar, so the organization name has room instead of both truncating. */
 @media (max-width: 30rem) {
-  .global-user-menu-trigger > span > span > .astryx-text {
+  .global-user-menu-trigger > span > span > .astryx-text,
+  .global-logout-trigger--mobile .global-logout-label {
     display: none;
+  }
+
+  /* The ellipsis sets an inline display, so this one needs the override. */
+  .mobile-account-name {
+    display: none !important;
+  }
+
+  /* The room freed above goes to the organization name. */
+  .mobile-org-switcher {
+    width: clamp(5.5rem, 40vw, 10rem);
   }
 }
 
