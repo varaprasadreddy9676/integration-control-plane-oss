@@ -141,7 +141,10 @@ agent_id=$("${COMPOSE[@]}" ps -q ops-agent)
 [[ -z $(docker port "$agent_id" 8787/tcp 2>/dev/null || true) ]] || { echo 'Ops agent must not publish a host port.' >&2; exit 1; }
 agent_networks=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$agent_id")
 backend_networks=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$backend_id")
-[[ $(wc -l <<<"$agent_networks" | tr -d ' ') == 1 ]] || { echo "Ops agent is attached to unexpected networks: $agent_networks" >&2; exit 1; }
+# Allowed: ops-private (shared only with the backend) and ops-egress (outbound only, for update checks, no other members).
+if grep -vE "^${PROJECT}_ops-(private|egress)$" <<<"$agent_networks" | grep -q .; then echo "Ops agent is attached to unexpected networks: $agent_networks" >&2; exit 1; fi
+egress_members=$(docker network inspect "${PROJECT}_ops-egress" --format '{{range .Containers}}{{println .Name}}{{end}}' 2>/dev/null || true)
+if grep -vE "^${PROJECT}-ops-agent-[0-9]+$" <<<"$egress_members" | grep -q .; then echo "Only the ops agent may join ops-egress: $egress_members" >&2; exit 1; fi
 grep -q "${PROJECT}_ops-private" <<<"$agent_networks"
 grep -q "${PROJECT}_ops-private" <<<"$backend_networks"
 ops_members=$(docker network inspect "${PROJECT}_ops-private" --format '{{range .Containers}}{{println .Name}}{{end}}')

@@ -132,7 +132,7 @@ agent_id=$("${COMPOSE[@]}" ps -q ops-agent); backend_id=$("${COMPOSE[@]}" ps -q 
 [[ -n $agent_id && -n $backend_id ]]
 [[ -z $(docker port "$agent_id" 8787/tcp 2>/dev/null || true) ]] || { echo 'Ops agent unexpectedly published port 8787.' >&2; exit 1; }
 agent_networks=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$agent_id")
-[[ $(wc -l <<<"$agent_networks" | tr -d ' ') == 1 ]]
+if grep -vE "^${PROJECT}_ops-(private|egress)$" <<<"$agent_networks" | grep -q .; then echo "Ops agent is attached to unexpected networks: $agent_networks" >&2; exit 1; fi
 grep -q "${PROJECT}_ops-private" <<<"$agent_networks"
 grep -q "${PROJECT}_ops-private" <<<"$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$backend_id")"
 

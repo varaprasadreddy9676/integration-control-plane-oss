@@ -64,3 +64,6 @@ integration-gateway-frontend/dist/
 # Server-specific deployment files (contain infra details, stay local only)
 DOCKER_MIGRATION.md
 .env.prod
+
+# Worktree symlinks to a shared install (a symlink is a file, so "node_modules/" does not match it)
+node_modules
