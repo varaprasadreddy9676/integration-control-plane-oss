@@ -42,8 +42,9 @@ export const useDeliveryModeSwitch = ({
           name: form.getFieldValue('name') ? `${form.getFieldValue('name')} Action` : 'Action 1',
           httpMethod,
           targetUrl: targetUrl || '',
-          transformationMode: hasTransformation ? 'SCRIPT' : 'NONE',
-          transformation: { script: scriptValue }
+          // Without a transformation the first action sends the event as it is.
+          transformationMode: 'SCRIPT',
+          transformation: { script: hasTransformation ? scriptValue : 'return payload;' }
         };
         form.setFieldsValue({ actions: [action] });
         setMultiActionMode(true);

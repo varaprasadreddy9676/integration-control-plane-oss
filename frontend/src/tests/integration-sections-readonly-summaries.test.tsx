@@ -44,7 +44,6 @@ const baseProps = {
   spacing,
   token: {},
   colors,
-  loadCleverTapTemplate: () => {},
   multiActionValidationErrors: [],
   formatScriptForDisplay: (s?: string) => s || '',
   samplePayload: '',

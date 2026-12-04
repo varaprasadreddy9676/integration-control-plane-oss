@@ -174,7 +174,7 @@ export const MultiActionModeHelp = () => (
       Execute multiple HTTP requests sequentially for a single event.
     </Text>
     <Text as="p" display="block">
-      <strong>Use case:</strong> CleverTap profile upload + event upload in one integration
+      <strong>Use case:</strong> send an order to your ERP, then post a note to a chat channel
     </Text>
     <Text as="p" display="block" className="console-margin-bottom-none">
       <strong>Note:</strong> All actions share the same authentication configuration

@@ -25,10 +25,12 @@ interface MultiActionListProps {
   spacing: Record<string, string>;
   token: any;
   colors: any;
-  loadCleverTapTemplate: () => void;
   multiActionValidationErrors: string[];
   formatScriptForDisplay: (script?: string) => string;
 }
+
+/** New actions start by sending the event as it is, so they work before any code is written. */
+export const SEND_AS_IS = 'return payload;';
 
 export const MultiActionList = ({
   form,
@@ -43,7 +45,6 @@ export const MultiActionList = ({
   spacing,
   token,
   colors,
-  loadCleverTapTemplate,
   multiActionValidationErrors,
   formatScriptForDisplay,
 }: MultiActionListProps) => {
@@ -58,7 +59,7 @@ export const MultiActionList = ({
     <SectionCard
       icon={<GatewayIcon name="BranchesOutlined" />}
       title="Send to several places"
-      description="Configure multiple sequential API calls for a single event (e.g., CleverTap profile + event upload)"
+      description="Call several services for one event, one after another (for example: your ERP, then a chat channel)."
       spacing={spacing}
       token={token}
     >
@@ -88,14 +89,6 @@ export const MultiActionList = ({
                     <Text type="supporting" size="sm" color="secondary" display="block">
                       Send this event to several destinations. They run in order.
                     </Text>
-                    <Space size="small">
-                      <Button type="primary" size="small" onClick={loadCleverTapTemplate}>
-                        Load CleverTap Template
-                      </Button>
-                      <Text type="supporting" size="sm" color="secondary">
-                        Pre-configured example
-                      </Text>
-                    </Space>
                   </Space>
                 </Col>
 
@@ -114,7 +107,7 @@ export const MultiActionList = ({
                               size="small"
                               icon={<GatewayIcon name="PlusOutlined" />}
                               onClick={() =>
-                                add({ kind: 'HTTP', name: '', httpMethod: 'POST', transformationMode: 'SCRIPT' })
+                                add({ kind: 'HTTP', name: '', httpMethod: 'POST', transformationMode: 'SCRIPT', transformation: { script: SEND_AS_IS } })
                               }
                             >
                               Add Action
@@ -443,7 +436,7 @@ export const MultiActionList = ({
                                                 },
                                               ]}
                                             >
-                                              <Input placeholder="https://api.clevertap.com/1/upload" size="middle" />
+                                              <Input placeholder="https://erp.example.com/api/orders" size="middle" />
                                             </Form.Item>
                                           </Col>
                                           <Col xs={24}>
@@ -549,7 +542,7 @@ providerID: lookup(payload.doctorId, 'PROVIDER_ID') || 'UNKNOWN'`}
                                           >
                                             <MonacoEditorInput
                                               height="300px"
-                                              placeholder={`function transform(payload, context) {\n  return {\n    d: [{\n      identity: payload.recordId,\n      type: 'profile',\n      profileData: { Name: payload.name }\n    }]\n  };\n}`}
+                                              placeholder={`// Return what this destination should receive.\n// return payload;            sends the event as it is\n// return { id: payload.orderId, total: payload.total };`}
                                             />
                                           </Form.Item>
                                         </>
@@ -574,7 +567,7 @@ providerID: lookup(payload.doctorId, 'PROVIDER_ID') || 'UNKNOWN'`}
 
                         <Button
                           type="dashed"
-                          onClick={() => add({ name: '', httpMethod: 'POST', transformationMode: 'SCRIPT' })}
+                          onClick={() => add({ name: '', httpMethod: 'POST', transformationMode: 'SCRIPT', transformation: { script: SEND_AS_IS } })}
                           block
                           size="middle"
                           icon={<GatewayIcon name="PlusOutlined" />}

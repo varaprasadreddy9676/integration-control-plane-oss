@@ -156,88 +156,6 @@ export const IntegrationDetailRoute = () => {
   const [deliveryModeChoice, setDeliveryModeChoice] = useState<'single' | 'multi'>('single');
   const [multiActionMode, setMultiActionMode] = useState(false);
 
-  // CleverTap template helper
-  const loadCleverTapTemplate = () => {
-    const cleverTapActions = [
-      {
-        name: 'Profile Upload',
-        targetUrl: 'https://api.clevertap.com/1/upload',
-        httpMethod: 'POST',
-        condition: 'eventType === "PATIENT_REGISTRATION"',
-        transformationMode: 'SCRIPT',
-        transformation: {
-          script: `function transform(payload, context) {
-  // Resolve identity: MRN → Phone → Email fallback
-  const identity = payload.recordId || payload.phone || payload.email || 'unknown';
-
-  // Format phone with +91 prefix
-  let phone = payload.phone || '';
-  if (phone && !phone.startsWith('+91')) {
-    phone = phone.startsWith('91') ? '+' + phone : '+91' + phone;
-  }
-
-  return {
-    d: [{
-      identity: identity,
-      type: 'profile',
-      profileData: {
-        Name: payload.name,
-        MRN: payload.recordId,
-        Phone: phone,
-        Email: payload.email,
-        Address: payload.patientAddress,
-        Age: payload.patientAge,
-        Gender: payload.patientGender,
-        RegistrationDate: new Date().toISOString()
-      }
-    }]
-  };
-}`,
-        },
-      },
-      {
-        name: 'Event Upload',
-        targetUrl: 'https://api.clevertap.com/1/upload',
-        httpMethod: 'POST',
-        transformationMode: 'SCRIPT',
-        transformation: {
-          script: `function transform(payload, context) {
-  const identity = payload.recordId || payload.phone || payload.email || 'unknown';
-
-  return {
-    d: [{
-      identity: identity,
-      type: 'event',
-      evtName: 'Patient Registered',
-      evtData: {
-        recordId: payload.recordId,
-        registrationDate: new Date().toISOString(),
-        orgName: context.entityName || 'Organization',
-        source: 'source-system'
-      }
-    }]
-  };
-}`,
-        },
-      },
-    ];
-
-    form.setFieldsValue({
-      actions: cleverTapActions,
-      outgoingAuthType: 'CUSTOM_HEADERS',
-      outgoingAuthConfig: {
-        headers: [
-          { key: 'X-CleverTap-Account-Id', value: 'YOUR_ACCOUNT_ID' },
-          { key: 'X-CleverTap-Passcode', value: 'YOUR_PASSCODE' },
-        ],
-      },
-      httpMethod: 'POST',
-      timeoutMs: 30000,
-      retryCount: 3,
-    });
-
-    messageApi.success('CleverTap template loaded! Update credentials and event type as needed.');
-  };
 
   const {
     existingIntegration,
@@ -1137,7 +1055,6 @@ const firstTime = addHours(now(), 1);
                     token,
                     editorTheme: mode === 'dark' ? 'vs-dark' : 'light',
                     colors,
-                    loadCleverTapTemplate,
                     multiActionValidationErrors,
                     formatScriptForDisplay,
                     selectedAuthType: formState.selectedAuthType,

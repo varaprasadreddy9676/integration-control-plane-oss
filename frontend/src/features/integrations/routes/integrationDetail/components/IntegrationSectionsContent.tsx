@@ -46,7 +46,6 @@ export interface IntegrationSectionsContentProps {
   token: any;
   editorTheme: 'vs-dark' | 'light';
   colors: any;
-  loadCleverTapTemplate: () => void;
   multiActionValidationErrors: string[];
   formatScriptForDisplay: (script?: string) => string;
   selectedAuthType?: string;
@@ -96,7 +95,6 @@ export const buildIntegrationSectionItems = ({
   token,
   editorTheme,
   colors,
-  loadCleverTapTemplate,
   multiActionValidationErrors,
   formatScriptForDisplay,
   selectedAuthType,
@@ -326,7 +324,6 @@ export const buildIntegrationSectionItems = ({
             spacing={spacing}
             token={token}
             colors={colors}
-            loadCleverTapTemplate={loadCleverTapTemplate}
             multiActionValidationErrors={multiActionValidationErrors}
             formatScriptForDisplay={formatScriptForDisplay}
           />

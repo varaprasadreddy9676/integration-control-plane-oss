@@ -27,7 +27,6 @@ const baseProps = {
   spacing,
   token: {},
   colors: { primary: { 600: '#1677ff' }, success: { 600: '#52c41a' }, neutral: { 900: '#111' } },
-  loadCleverTapTemplate: () => {},
   multiActionValidationErrors: [],
   formatScriptForDisplay: (s?: string) => s || '',
   samplePayload: '',
