@@ -427,14 +427,22 @@ export const buildIntegrationSectionItems = ({
         <Button
           type="primary"
           onClick={() => {
-            form.setFieldsValue(singleToDestinations({
+            const converted = singleToDestinations({
               ...form.getFieldsValue(true),
               transformation: {
                 mode: 'SCRIPT',
                 script: scriptValue.trim() ? scriptValue : 'return payload;',
                 ...(mappingDefinition ? { mappingDefinition } : {}),
               },
-            }));
+            });
+            // "Add another destination" means a second card appears right away.
+            form.setFieldsValue({
+              ...converted,
+              actions: [
+                ...converted.actions,
+                { kind: 'HTTP', name: '', httpMethod: 'POST', transformationMode: 'SCRIPT', transformation: { script: 'return payload;' } },
+              ],
+            });
             onMultiActionChange?.(true);
           }}
         >

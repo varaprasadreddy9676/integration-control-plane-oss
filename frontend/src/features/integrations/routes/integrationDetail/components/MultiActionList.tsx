@@ -191,7 +191,7 @@ export const MultiActionList = ({
                                   label="Destination name"
                                   rules={[{ required: true, message: 'Destination name is required' }]}
                                 >
-                                  <Input placeholder="e.g., Profile Upload" size="middle" />
+                                  <Input placeholder="e.g., ERP or Chat channel" size="middle" />
                                 </Form.Item>
                               </Col>
 
@@ -482,7 +482,7 @@ export const MultiActionList = ({
                                   label="Condition (Optional)"
                                   tooltip="When to send to this destination"
                                 >
-                                  <Input placeholder="e.g., eventType === 'PATIENT_REGISTRATION'" size="middle" />
+                                  <Input placeholder="e.g., payload.total > 100" size="middle" />
                                 </Form.Item>
                               </Col>
 
