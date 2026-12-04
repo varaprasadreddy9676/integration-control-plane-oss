@@ -199,7 +199,7 @@ export function UserActivityRoute() {
       dataIndex: 'success',
       key: 'success',
       width: 100,
-      render: (success: boolean) => <StatusBadge status={success ? 'SUCCESS' : 'FAILED'} size="small" />,
+      render: (success: boolean) => <StatusBadge status={success ? 'SUCCESS' : 'FAILED'} label={success ? 'Success' : 'Failed'} size="small" />,
     },
     {
       title: 'Duration',

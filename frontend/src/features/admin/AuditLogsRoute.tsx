@@ -238,7 +238,7 @@ export const AuditLogsRoute = () => {
       key: 'success',
       width: 100,
       align: 'center' as const,
-      render: (success: boolean) => <StatusBadge status={success ? 'SUCCESS' : 'FAILED'} size="small" />,
+      render: (success: boolean) => <StatusBadge status={success ? 'SUCCESS' : 'FAILED'} label={success ? 'Success' : 'Failed'} size="small" />,
     },
     {
       title: 'IP Address',
@@ -453,7 +453,7 @@ export const AuditLogsRoute = () => {
                 />
               </Descriptions.Item>
               <Descriptions.Item label="Status">
-                <StatusBadge status={selectedLog.success ? 'SUCCESS' : 'FAILED'} />
+                <StatusBadge status={selectedLog.success ? 'SUCCESS' : 'FAILED'} label={selectedLog.success ? 'Success' : 'Failed'} />
               </Descriptions.Item>
               <Descriptions.Item label="Resource Type">{safeStr(selectedLog.resourceType)}</Descriptions.Item>
               <Descriptions.Item label="Resource ID">{safeStr(selectedLog.resourceId)}</Descriptions.Item>
