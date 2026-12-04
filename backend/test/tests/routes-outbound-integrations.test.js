@@ -397,6 +397,21 @@ describe('Outbound Integrations Routes', () => {
     });
   });
 
+  describe('POST /api/v1/outbound-integrations/:id/test with a blocked destination', () => {
+    it('answers 400 with a plain explanation instead of a server error the console would retry', async () => {
+      mockCollection.findOne.mockResolvedValueOnce({ ...mockIntegrationDoc });
+      fetch.mockRejectedValueOnce(new Error('Destination not allowed: mock resolves to a private or reserved address'));
+
+      const res = await request(app)
+        .post('/api/v1/outbound-integrations/integration-id-123/test')
+        .send({ payload: { hello: 'world' } });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('DESTINATION_NOT_ALLOWED');
+      expect(res.body.error).toMatch(/internal network allowlist in Instance settings/);
+    });
+  });
+
   describe('POST /api/v1/outbound-integrations/preview-subject', () => {
     it('returns extracted generic subject keys from path-based config', async () => {
       const res = await request(app)

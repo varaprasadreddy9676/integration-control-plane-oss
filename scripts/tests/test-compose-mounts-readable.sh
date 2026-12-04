@@ -16,4 +16,8 @@ while read -r path; do
   if [[ -d $path ]]; then bad=$(find "$path" \( -type d ! -perm -005 \) -o \( -type f ! -perm -004 \)); [[ -z $bad ]] || { echo "Not container-readable: $bad"; exit 1; }
   else [[ $(( 8#$(stat -c %a "$path" 2>/dev/null || stat -f %Lp "$path") & 4 )) -ne 0 ]] || { echo "Not container-readable: $path"; exit 1; }; fi
 done <<<"$mounts"
+# Every path that checks out new code must repair the modes afterwards (the demo broke when only the installer did).
+for script in deploy/demo/bootstrap.sh deploy/demo/update.sh; do
+  grep -q "ensure_compose_mounts_readable" "$ROOT/$script" || { echo "$script checks out code but does not make bind mounts readable"; exit 1; }
+done
 echo "compose mount test passed: $count bind mounts readable after a umask 077 checkout."

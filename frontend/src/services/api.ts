@@ -165,7 +165,15 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Check if error is retryable
  */
-const isRetryable = (error: any, statusCode?: number): boolean => {
+const SAFE_TO_REPEAT = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export const isRetryable = (error: any, statusCode?: number, method = 'GET'): boolean => {
+  // A request the server refused before doing anything (rate limited) is safe to repeat for any method.
+  if (statusCode === 429) return true;
+  // Creating, saving, testing or deleting must not be repeated on a server error or a dropped
+  // connection: the first attempt may already have done it.
+  if (!SAFE_TO_REPEAT.has(String(method).toUpperCase())) return false;
+
   // Network errors are retryable
   if (error instanceof NetworkError) {
     return true;
@@ -357,7 +365,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
         const error = new APIError(message, response.status, errorBody?.code, errorBody);
 
         // Check if we should retry
-        if (attempt < DEFAULT_RETRY_CONFIG.maxRetries && isRetryable(error, response.status)) {
+        if (attempt < DEFAULT_RETRY_CONFIG.maxRetries && isRetryable(error, response.status, options.method)) {
           const delay = DEFAULT_RETRY_CONFIG.retryDelay * Math.pow(DEFAULT_RETRY_CONFIG.backoffMultiplier, attempt);
           console.warn(
             `API request failed (attempt ${attempt + 1}/${DEFAULT_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms...`,
@@ -417,7 +425,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
 
       // If it's already an APIError, just rethrow
       if (error instanceof APIError || error instanceof TimeoutError) {
-        if (attempt < DEFAULT_RETRY_CONFIG.maxRetries && isRetryable(error)) {
+        if (attempt < DEFAULT_RETRY_CONFIG.maxRetries && isRetryable(error, undefined, options.method)) {
           const delay = DEFAULT_RETRY_CONFIG.retryDelay * Math.pow(DEFAULT_RETRY_CONFIG.backoffMultiplier, attempt);
           console.warn(
             `Request failed (attempt ${attempt + 1}/${DEFAULT_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms...`,

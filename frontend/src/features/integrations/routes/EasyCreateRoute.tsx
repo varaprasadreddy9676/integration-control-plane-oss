@@ -26,6 +26,18 @@ import { fetchReceivedSample } from '../../events/received-event-types';
 import { MonacoEditorInput } from '../components/MonacoEditorInput';
 import './easy-create.css';
 
+/** One plain line for a test delivery: what happened, the answer code and how long it took. */
+export const summarizeTestResult = (raw: string): string => {
+  try {
+    const result = JSON.parse(raw) as { status?: string; responseStatus?: number; responseTimeMs?: number; errorMessage?: string | null };
+    const timing = typeof result.responseTimeMs === 'number' ? ` in ${result.responseTimeMs} ms` : '';
+    if (result.status === 'success') return `Delivered: the destination answered ${result.responseStatus ?? 'OK'}${timing}.`;
+    return `Not delivered${result.responseStatus ? `: the destination answered ${result.responseStatus}` : ''}${timing}. ${result.errorMessage || ''}`.trim();
+  } catch {
+    return raw;
+  }
+};
+
 export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -443,8 +455,12 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
             />
             {testResult && (
               <>
-                <Heading level={3}>Test response</Heading>
-                <pre className="easy-create__sample">{testResult}</pre>
+                <Heading level={3}>Test result</Heading>
+                <Text>{summarizeTestResult(testResult)}</Text>
+                <details>
+                  <summary>Full response</summary>
+                  <pre className="easy-create__sample">{testResult}</pre>
+                </details>
               </>
             )}
             {error && (
@@ -473,10 +489,10 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
           isDisabled={step === 0}
           onClick={() => setStep((current) => Math.max(0, current - 1))}
         />
+        {step < 2 && (
         <Button
-          label={step === 2 ? 'Finish' : 'Next'}
+          label="Next"
           variant="primary"
-          isDisabled={step === 2}
           onClick={() => {
             if (step === 0 && !eventType) setError('Choose an event type or enter a new name.');
             else if (step === 1 && !/^https?:\/\//i.test(targetUrl)) setError('Enter a valid HTTP or HTTPS URL.');
@@ -491,6 +507,7 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
             }
           }}
         />
+        )}
       </HStack>
     </VStack>
   );

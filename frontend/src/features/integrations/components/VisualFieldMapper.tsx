@@ -77,7 +77,7 @@ export function VisualFieldMapper({
           </HStack>
           <Text color="secondary">Map sample event fields to the message sent to the destination.</Text>
           {rows.map((row, index) => (
-            <HStack key={`${index}-${row.output}`} align="start" gap={2} wrap="wrap" className="visual-mapper__row">
+            <HStack key={index} align="start" gap={2} wrap="wrap" className="visual-mapper__row">
               <TextInput label="Output name" value={row.output} onChange={(value) => update(index, 'output', value)} />
               <label className="easy-create__label">
                 Source

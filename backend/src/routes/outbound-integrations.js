@@ -1417,6 +1417,24 @@ router.post(
         error: err.message,
       });
 
+      // A destination the security policy blocks is the user's to fix, not a server fault: answer at once,
+      // in plain words, with the switch for test installs.
+      if (/^Destination not allowed/.test(String(err.message || ''))) {
+        let blockedHost = '';
+        try {
+          blockedHost = new URL(String(integration.targetUrl || '')).hostname;
+        } catch (_error) {
+          blockedHost = '';
+        }
+        return res.status(400).json({
+          id: integration.id,
+          status: 'failed',
+          code: 'DESTINATION_NOT_ALLOWED',
+          error: `${errorMessage}. Private and internal addresses are blocked to protect your network. If this service is yours, add its host${blockedHost ? ` (${blockedHost})` : ''} to the internal network allowlist in Instance settings → Security & access, or use a public URL.`,
+          responseTimeMs,
+        });
+      }
+
       return res.status(500).json({
         id: integration.id,
         status: 'failed',
