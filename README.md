@@ -39,6 +39,8 @@ Choose a VPS with a public IPv4 address and ports 80 and 443 available. Paste th
 curl -fsSL https://raw.githubusercontent.com/varaprasadreddy9676/integration-control-plane-oss/main/install.sh | sudo bash
 ```
 
+On servers with at least 3.5 GB RAM the installer also turns on ClickHouse for fast log search and analytics; on smaller servers it leaves it off and says so (`--clickhouse` / `--no-clickhouse` override). MongoDB stays the system of record either way. Add `--no-backups` to skip the nightly backup schedule.
+
 The installer uses `<public-ip-with-dashes>.sslip.io` for HTTPS when no domain is supplied. For a pinned release, replace `main` in the script URL with a published tag or commit and add `--ref <tag-or-commit>` after `bash -s --`.
 
 Use the HTTPS URL and one-time administrator credentials printed at the end of setup. Change the password after first sign-in, open **Examples**, install **Simple Webhook**, send the sample event, and confirm **SUCCESS**. See the [VPS installation guide](docs/guides/VPS-INSTALL.md) and [Examples gallery guide](docs/guides/examples-gallery.md).

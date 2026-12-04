@@ -150,6 +150,7 @@ const RoleManagementRoute = lazy(() => n(import('../features/admin/RoleManagemen
 const PermissionsDemoRoute = lazy(() => n(import('../features/admin/PermissionsDemoRoute'), 'PermissionsDemoRoute'));
 const AdminRateLimitsRoute = lazy(() => n(import('../features/settings/AdminRateLimitsRoute'), 'AdminRateLimitsRoute'));
 const InstanceSettingsRoute = lazy(() => n(import('../features/admin/InstanceSettingsRoute'), 'InstanceSettingsRoute'));
+const ComponentsRoute = lazy(() => n(import('../features/admin/ComponentsRoute'), 'ComponentsRoute'));
 const ApiKeysRoute = lazy(() => n(import('../features/settings/ApiKeysRoute'), 'ApiKeysRoute'));
 const SystemStatusRoute = lazy(() =>
   import('../features/system-status/routes/SystemStatusRoute').then((m) => ({ default: m.default }))
@@ -441,7 +442,10 @@ export const App = () => {
       });
     }
     if (isSuperAdmin) {
-      groups.push({ label: 'Instance', items: [{ key: '/admin/instance', icon: <GatewayIcon name="SettingOutlined" />, label: 'Instance settings' }] });
+      groups.push({ label: 'Instance', items: [
+        { key: '/admin/components', icon: <GatewayIcon name="CloudServerOutlined" />, label: 'Components' },
+        { key: '/admin/instance', icon: <GatewayIcon name="SettingOutlined" />, label: 'Instance settings' },
+      ] });
     }
 
     return groups;
@@ -1075,6 +1079,7 @@ export const App = () => {
                     <Route path="/admin/storage" element={<StorageStatsRoute />} />
                     <Route path="/admin/system-status" element={<SystemStatusRoute mode="admin" />} />
                     <Route path="/admin/instance/:section?" element={<InstanceSettingsRoute />} />
+                    <Route path="/admin/components" element={<ComponentsRoute />} />
                     <Route path="/status/system" element={<SystemStatusRoute mode="standalone" />} />
                     <Route path="/help" element={<HelpRoute />} />
                     <Route path="/help/lookup-guide" element={<LookupGuideRoute />} />

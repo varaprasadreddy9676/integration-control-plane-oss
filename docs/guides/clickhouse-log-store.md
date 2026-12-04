@@ -77,6 +77,22 @@ the stored token or watermark when ClickHouse is available. Since delivery
 writers only write MongoDB, a slow or unavailable ClickHouse cannot delay or
 fail a delivery. The shipper holds only a bounded batch in memory.
 
+The demo installer starts with Mongo reads, then runs schema setup, backfill,
+and verification before switching `LOGS_STORE` to ClickHouse. In the running
+demo, each log read checks ClickHouse availability and falls back to MongoDB
+when the copy is unavailable; it returns to ClickHouse reads after recovery.
+The Services strip reports ClickHouse as degraded while MongoDB serves reads.
+Checkpoint lag over one minute is shown as a warning with its age. Backend
+health remains HTTP 200 for a ClickHouse-only outage.
+
+The demo ClickHouse container has a 768 MiB memory limit. Its server memory cap
+is 307 MiB (about 40% of that limit), mark cache is 64 MiB, and merge and
+background schedule pools each use one thread. Combined configured service
+limits are about 3.02 GiB with ClickHouse enabled, leaving about 0.98 GiB of a
+4 GiB VM for the operating system and short-lived activity. These are configured
+container limits, not a measured 4 GiB VM workload guarantee; the local Docker
+host used for this work has more than 4 GiB available.
+
 The delivery table retains rows for 13 months. Request, response, payload,
 step, stage and follow-up body columns expire after 30 days. Mongo deletions are
 not mirrored; ClickHouse TTL controls the analytics copy's retention.

@@ -40,6 +40,9 @@ function httpRequest({ url, headers, body, timeoutMs }) {
         port: target.port || undefined,
         path: `${target.pathname}${target.search}`,
         method: 'POST',
+        // Compose may recreate ClickHouse with a new container IP. Resolve the
+        // service name for every request instead of reusing a socket to the old IP.
+        agent: false,
         headers: {
           ...headers,
           'content-length': Buffer.byteLength(body || ''),

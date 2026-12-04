@@ -5,6 +5,7 @@ APP_DIR=${ICP_INSTALL_ROOT:-/opt/icp}
 LOG_FILE=${ICP_INSTALL_LOG:-/var/log/icp-install.log}
 DOMAIN='' EMAIL='' REF=${ICP_INSTALL_REF:-main}
 NO_DNS_WAIT=false RESET=false UPDATE=false YES=false VERBOSE=false FORCE=false
+CLICKHOUSE_OVERRIDE='' NO_BACKUPS=false
 DEMO_VIEWER_ENABLED=true
 usage() { cat <<'EOF'
 Usage: install.sh [options]
@@ -19,6 +20,9 @@ Usage: install.sh [options]
   --yes               Confirm destructive reset and suppress prompts
   --verbose           Stream installer details
   --force             Continue on an unsupported operating system
+  --clickhouse        Enable ClickHouse even when RAM is below 3.5 GiB
+  --no-clickhouse     Keep ClickHouse off even when RAM allows it
+  --no-backups        Disable the nightly backup timer (demo installs only)
   --help              Show this help
 EOF
 }
@@ -36,6 +40,9 @@ while (($#)); do
     --yes) YES=true; shift ;;
     --verbose) VERBOSE=true; shift ;;
     --force) FORCE=true; shift ;;
+    --clickhouse) CLICKHOUSE_OVERRIDE=true; shift ;;
+    --no-clickhouse) CLICKHOUSE_OVERRIDE=false; shift ;;
+    --no-backups) NO_BACKUPS=true; shift ;;
     --help|-h) usage; exit 0 ;;
     *) fail "unknown option: $1 (try --help)" ;;
   esac
@@ -61,6 +68,23 @@ if ! { [[ $OS_ID == ubuntu && ( $OS_VERSION == 22.04 || $OS_VERSION == 24.04 ) ]
 fi
 RAM_MB=${ICP_TEST_RAM_MB:-$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)}
 (( RAM_MB >= 1900 )) || fail "This server has ${RAM_MB} MiB RAM. It is too small; this needs 2 GB."
+if [[ -n $CLICKHOUSE_OVERRIDE ]]; then
+  CLICKHOUSE_ENABLED=$CLICKHOUSE_OVERRIDE
+elif (( RAM_MB >= 3584 )); then
+  CLICKHOUSE_ENABLED=true
+else
+  CLICKHOUSE_ENABLED=false
+fi
+if [[ $CLICKHOUSE_OVERRIDE == true ]]; then
+  echo "ClickHouse enabled by --clickhouse (detected ${RAM_MB} MiB RAM; the recommended minimum is 3.5 GiB)."
+elif [[ $CLICKHOUSE_OVERRIDE == false ]]; then
+  echo 'ClickHouse disabled by --no-clickhouse.'
+elif [[ $CLICKHOUSE_ENABLED == true ]]; then
+  echo "ClickHouse enabled: ${RAM_MB} MiB RAM detected (recommended minimum 3.5 GiB)."
+else
+  echo "ClickHouse left off: ${RAM_MB} MiB RAM detected. It needs about 1 GB extra; enable it from Components after upsizing."
+fi
+if [[ $NO_BACKUPS == true ]]; then echo 'Nightly backups disabled by --no-backups.'; else echo 'Nightly backups enabled.'; fi
 echo 'A 2 GB swap file is configured if none is already active.'
 DISK_GB=${ICP_TEST_DISK_GB:-$(df -Pk "${ICP_INSTALL_ROOT:-/opt}" 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}' || echo 0)}
 (( DISK_GB >= 10 )) || fail "Only ${DISK_GB} GB disk is free; free at least 10 GB and rerun."
@@ -110,6 +134,7 @@ if [[ $RESET == true && -d $APP_DIR ]]; then
 fi
 HEALTHY_NOOP=false
 if [[ -d $APP_DIR/.git && $UPDATE != true && $RESET != true ]] && curl -kfsS --connect-timeout 5 "https://$DOMAIN/health" >/dev/null 2>&1; then HEALTHY_NOOP=true; fi
+if [[ -n $CLICKHOUSE_OVERRIDE || $NO_BACKUPS == true ]]; then HEALTHY_NOOP=false; fi
 if [[ $HEALTHY_NOOP != true ]]; then
   if [[ ! -d $APP_DIR/.git ]]; then git clone --depth 1 --no-single-branch "$DEMO_REPO_URL" "$APP_DIR" >>"$LOG_FILE" 2>&1; fi
   step 4 'Fetching the selected source revision'
@@ -130,12 +155,12 @@ step 5 'Preparing configuration and secrets'
 step 6 'Building and starting the console'
 if [[ $HEALTHY_NOOP != true ]]; then
   if [[ $VERBOSE == true ]]; then
-    if ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@$DOMAIN} bash "$APP_DIR/deploy/demo/bootstrap.sh" 2>&1 | tee -a "$LOG_FILE"; then
+    if ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@$DOMAIN} DEMO_CLICKHOUSE_ENABLED=$CLICKHOUSE_ENABLED DEMO_BACKUPS_ENABLED=$([[ $NO_BACKUPS == true ]] && echo false || echo true) bash "$APP_DIR/deploy/demo/bootstrap.sh" 2>&1 | tee -a "$LOG_FILE"; then
       echo 'Install failed. Recent installer output:' >&2; tail -n 40 "$LOG_FILE" >&2
       if [[ -x $APP_DIR/deploy/demo/doctor.sh ]]; then ICP_ROOT="$APP_DIR" "$APP_DIR/deploy/demo/doctor.sh" >&2 || true; fi
       echo "Full log: $LOG_FILE" >&2; exit 1
     fi
-  elif ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@$DOMAIN} bash "$APP_DIR/deploy/demo/bootstrap.sh" >>"$LOG_FILE" 2>&1; then
+  elif ! DEMO_SOURCE_READY=true DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_ADMIN_EMAIL=${DEMO_ADMIN_EMAIL:-admin@$DOMAIN} DEMO_CLICKHOUSE_ENABLED=$CLICKHOUSE_ENABLED DEMO_BACKUPS_ENABLED=$([[ $NO_BACKUPS == true ]] && echo false || echo true) bash "$APP_DIR/deploy/demo/bootstrap.sh" >>"$LOG_FILE" 2>&1; then
     echo 'Install failed. Recent installer output:' >&2; tail -n 40 "$LOG_FILE" >&2
     if [[ -x $APP_DIR/deploy/demo/doctor.sh ]]; then ICP_ROOT="$APP_DIR" "$APP_DIR/deploy/demo/doctor.sh" >&2 || true; fi
     echo "Full log: $LOG_FILE" >&2; exit 1

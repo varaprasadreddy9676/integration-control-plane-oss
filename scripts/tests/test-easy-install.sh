@@ -16,6 +16,19 @@ expect_fail() {
 
 if ! output=$(run_install --domain demo.example --ref v1.2 --no-dns-wait); then echo "$output" >&2; exit 1; fi
 grep -Fq 'Preflight OK for demo.example (v1.2).' <<<"$output"
+for ram in 1946 3481; do
+  output=$(ICP_TEST_RAM_MB=$ram run_install --domain localhost --no-dns-wait)
+  grep -Fq 'ClickHouse left off:' <<<"$output"
+done
+for ram in 3686 8192; do
+  output=$(ICP_TEST_RAM_MB=$ram run_install --domain localhost --no-dns-wait)
+  grep -Fq 'ClickHouse enabled:' <<<"$output"
+done
+output=$(ICP_TEST_RAM_MB=1946 run_install --clickhouse --no-backups --domain localhost --no-dns-wait)
+grep -Fq 'ClickHouse enabled' <<<"$output"
+grep -Fq 'Nightly backups disabled by --no-backups.' <<<"$output"
+output=$(ICP_TEST_RAM_MB=8192 run_install --no-clickhouse --domain localhost --no-dns-wait)
+grep -Fq 'ClickHouse disabled by --no-clickhouse.' <<<"$output"
 expect_fail 'unknown option' --nonsense
 expect_fail 'pass --yes to confirm' --reset --domain localhost
 (export ICP_TEST_RAM_MB=1024; expect_fail 'needs 2 GB' --domain localhost --no-dns-wait)
@@ -79,7 +92,7 @@ second=$(run_install --domain console.example)
 grep -Fq 'A healthy install already exists' <<<"$first"
 grep -Fq 'A healthy install already exists' <<<"$second"
 grep -Fq 'Console: https://console.example' <<<"$first"
-! grep -Fq 'Admin-Sentinel-987!' <<<"$first"
+if grep -Fq 'Admin-Sentinel-987!' <<<"$first"; then exit 1; fi
 for secret in hidden-api hidden-jwt hidden-gateway hidden-root hidden-app; do
   if grep -Fq "$secret" <<<"$first"; then echo "Installer output leaked $secret" >&2; exit 1; fi
 done

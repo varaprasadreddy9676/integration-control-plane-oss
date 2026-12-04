@@ -2,11 +2,17 @@
 set -Eeuo pipefail
 umask 077
 ROOT=/opt/icp
+RUN_NOW=false
+[[ ${1:-} != --now ]] || RUN_NOW=true
 cd "$ROOT"
 set -a
 # shellcheck disable=SC1091
 . ./.env
 set +a
+if [[ ${DEMO_BACKUPS_ENABLED:-true} != true && $RUN_NOW != true ]]; then
+  echo 'Nightly backups are disabled for this install.'
+  exit 0
+fi
 mkdir -p "$ROOT/backups"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 target="$ROOT/backups/mongo-$stamp.archive.gz"

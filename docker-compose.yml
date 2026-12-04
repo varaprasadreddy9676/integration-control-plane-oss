@@ -123,6 +123,9 @@ services:
       STAGE_ISOLATION: sidecar
       STAGE_RUNNER_SOCKET: /run/stage-runner/runner.sock
       STAGE_MEMORY_MB: ${STAGE_MEMORY_MB:-128}
+      OPS_AGENT_ENABLED: ${OPS_AGENT_ENABLED:-false}
+      OPS_AGENT_URL: ${OPS_AGENT_URL:-http://ops-agent:8787}
+      OPS_AGENT_SECRET: ${OPS_AGENT_SECRET:-}
     volumes:
       # Optional: Mount logs directory
       - backend_logs:/app/logs

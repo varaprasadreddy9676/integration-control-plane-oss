@@ -4533,6 +4533,20 @@ export const previewInstanceBackup = async (passphrase: string, backup: unknown)
 export const restoreInstanceBackup = async (passphrase: string, backup: unknown): Promise<Record<string, unknown>> =>
   request('/admin/instance-settings/backup/restore', { method: 'POST', body: JSON.stringify({ passphrase, backup, confirm: true }) });
 
+export interface ComponentsAvailability { enabled: boolean; backupsEnabled: boolean; clickhouseEnabled: boolean }
+export type ComponentAction = 'status' | 'clickhouse.enable' | 'clickhouse.disable' | 'clickhouse.rebuild' | 'backups.on' | 'backups.off' | 'backups.run' | 'backups.list' | 'update.check' | 'update.apply' | 'restart.backend' | 'restart.stage-runner' | 'restart.clickhouse' | 'restart.mongodb' | 'reset-demo-data' | 'fix.stage-runner-memory';
+export const getComponentsAvailability = async (): Promise<ComponentsAvailability> => request('/admin/components/availability');
+export const runComponentAction = async <T = Record<string, unknown>>(action: ComponentAction, confirmation?: string, params?: Record<string, string>): Promise<{ ok: true; action: ComponentAction; result: T }> =>
+  request('/admin/components/action', { method: 'POST', body: JSON.stringify({ action, ...(confirmation ? { confirmation } : {}), ...(params ? { params } : {}) }) });
+export const downloadComponentBackup = async (name: string): Promise<Blob> => {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/admin/components/backups/${encodeURIComponent(name)}/download`, { headers: buildAuthHeadersNoContentType() }, 15 * 60 * 1000);
+  if (!response.ok) {
+    const payload = await safeParseResponse(response);
+    throw new APIError(payload?.error || 'Backup download failed', response.status, payload?.code, payload?.details);
+  }
+  return response.blob();
+};
+
 // ---------------------------------------------------------------------------
 // System Status
 // ---------------------------------------------------------------------------

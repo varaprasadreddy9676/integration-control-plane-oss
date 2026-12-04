@@ -16,6 +16,53 @@ function cursor(rows) {
 }
 
 describe('ClickHouse shipper change stream reads', () => {
+  it('replays the first change after a ClickHouse failure before any resume token exists', async () => {
+    const operationTime = { t: 10, i: 1 };
+    const sourceDoc = { _id: 'first-after-outage', id: 'first-after-outage', orgId: 42, status: 'SUCCESS', createdAt: new Date(), updatedAt: new Date() };
+    const event = { _id: { token: 1 }, operationType: 'insert', documentKey: { _id: sourceDoc._id }, clusterTime: { t: 11, i: 1 } };
+    const checkpoints = new Map(); const watchOptions = []; let writes = 0;
+    const stream = () => {
+      let delivered = false; let waiting;
+      return {
+        next: () => {
+          if (!delivered) { delivered = true; return Promise.resolve(event); }
+          return new Promise((resolve) => { waiting = resolve; });
+        },
+        tryNext: async () => null,
+        close: async () => { if (waiting) waiting(null); },
+      };
+    };
+    const cursorFor = (rows) => ({ sort() { return this; }, limit() { return this; }, toArray: async () => rows });
+    const idleStream = () => {
+      let waiting;
+      return { next: () => new Promise((resolve) => { waiting = resolve; }), tryNext: async () => null, close: async () => { if (waiting) waiting(null); } };
+    };
+    const collections = {
+      execution_logs: { watch: (_pipeline, options) => { watchOptions.push(options); return stream(); }, find: () => cursorFor([sourceDoc]) },
+      delivery_attempts: { watch: idleStream, find: () => cursorFor([]) },
+      log_store_lease: { findOneAndUpdate: async () => ({ value: { owner: 'first-outage' } }), updateOne: async () => ({ matchedCount: 1 }) },
+      log_store_checkpoint: {
+        findOne: async ({ _id }) => checkpoints.get(_id) || null,
+        updateOne: async ({ _id }, update) => { checkpoints.set(_id, { ...(checkpoints.get(_id) || {}), ...update.$set }); return { matchedCount: 1 }; },
+      },
+    };
+    const written = [];
+    const shipper = createLogShipper({
+      db: { collection: (name) => collections[name], command: async () => ({ operationTime }) },
+      mode: 'change-stream', batchSize: 1, owner: 'first-outage', leaseMs: 5000, pollIntervalMs: 250,
+      writer: { writeBatch: async (rows) => { writes += 1; if (writes === 1) throw new Error('ClickHouse unavailable'); written.push(...rows); }, flush: async () => {} },
+    });
+
+    await shipper.start();
+    await waitFor(() => written.length === 1, 'the replayed change to be written');
+    await shipper.stop();
+
+    expect(writes).toBe(2);
+    expect(watchOptions[0]).toEqual({ startAtOperationTime: operationTime });
+    expect(watchOptions[1]).toEqual({ startAtOperationTime: operationTime });
+    expect(written.map((row) => row.id)).toEqual(['first-after-outage']);
+  });
+
   it('projects change metadata and fetches full documents by id in a bounded batch', async () => {
     const sourceDoc = { _id: 'row-1', id: 'row-1', orgId: 42, status: 'SUCCESS', createdAt: new Date(), updatedAt: new Date() };
     const event = { _id: { token: 1 }, operationType: 'insert', ns: { coll: 'execution_logs' }, documentKey: { _id: 'row-1' } };

@@ -28,13 +28,18 @@ function initLogsStore({ config = require('../config'), reset = false, deps = {}
     shipper = deps.shipper || createLogShipper({ db: deps.db, client, writer, table: clickhouse.table, batchSize: clickhouse.batchSize, pollIntervalMs: clickhouse.shipperIntervalMs, leaseMs: clickhouse.shipperLeaseMs, mode: clickhouse.shipperMode, log: (level, message, detail) => logEvent(level === 'warn' ? 'failed' : 'queued', { message, ...detail }) });
   }
   const active = wantsClickHouse && clickhouseStore ? clickhouseStore : mongo;
+  async function readStore() {
+    if (!wantsClickHouse || !clickhouseStore) return mongo;
+    try { return await client.ping() ? clickhouseStore : mongo; }
+    catch (_error) { return mongo; }
+  }
   const shipperEnabled = Boolean(shipper);
   state = {
     kind: active.kind,
-    trace: (id, orgId) => active.trace(id, orgId),
-    health: (orgId) => active.health(orgId),
-    summary: (orgId, filters) => active.summary(orgId, filters),
-    stats: (orgId, options) => active.stats ? active.stats(orgId, options) : Promise.resolve(null),
+    trace: async (id, orgId) => (await readStore()).trace(id, orgId),
+    health: async (orgId) => (await readStore()).health(orgId),
+    summary: async (orgId, filters) => (await readStore()).summary(orgId, filters),
+    stats: async (orgId, options) => { const selected = await readStore(); return selected.stats ? selected.stats(orgId, options) : null; },
     async ensureSchema() {
       if (!client) return { ok: false, reason: 'ClickHouse disabled' };
       try { await ensureVersionedSchema(client, clickhouse.database, clickhouse.table); return { ok: true }; }
@@ -47,7 +52,7 @@ function initLogsStore({ config = require('../config'), reset = false, deps = {}
       return shipper.start();
     },
     shipperEnabled,
-    ready: () => active.ready(),
+    ready: async () => (await readStore()).ready(),
     status: async () => shipper ? shipper.status() : { queued: 0, written: 0, failed: 0, lagSeconds: null, mode: 'disabled', leaseOwner: null, lastError: null },
     async shutdown() { if (shipper) await shipper.stop(); if (writer) await writer.stop(); },
     _writer: writer, _shipper: shipper, _client: client, _mongo: mongo, _clickhouse: clickhouseStore,
