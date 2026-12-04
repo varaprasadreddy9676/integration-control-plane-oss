@@ -42,6 +42,7 @@ describe('transformation code panels', () => {
     );
 
     const sampleInput = screen.getByPlaceholderText('{"orderId": 12345}');
+    expect(screen.getByLabelText('JavaScript transform editor')).toBeInTheDocument();
     expect(sampleInput).toHaveClass('transformation-code-textarea');
     expect(sampleInput.closest('.transformation-input-output-grid')).toBeInTheDocument();
   });

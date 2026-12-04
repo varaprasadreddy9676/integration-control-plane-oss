@@ -38,7 +38,7 @@ describe('IntegrationPageHeader mobile actions', () => {
     expect(container.querySelector('.integration-page-header-primary-actions')).toHaveClass(
       'integration-page-header-primary-actions'
     );
-    for (const name of ['Test Event Rule', 'Edit Integration', 'Reveal credentials', 'More integration actions']) {
+    for (const name of ['Test Integration', 'Edit Integration', 'Reveal credentials', 'More integration actions']) {
       expect(within(actions).getByRole('button', { name })).toBeInTheDocument();
     }
     expect(within(actions).queryByRole('button', { name: 'Duplicate' })).not.toBeInTheDocument();

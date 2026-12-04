@@ -1,0 +1,212 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EasyCreateRoute } from '../features/integrations/routes/EasyCreateRoute';
+import {
+  createEventType,
+  createIntegration,
+  deleteIntegration,
+  getAllEventTypes,
+  getEventAudit,
+  getGalleryExamples,
+  getIntegrations,
+  getTemplates,
+  testIntegration,
+} from '../services/api';
+
+const { authState } = vi.hoisted(() => ({ authState: { role: 'ADMIN' } }));
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: authState }) }));
+vi.mock('../services/api', () => ({
+  createEventType: vi.fn(),
+  createIntegration: vi.fn(),
+  deleteIntegration: vi.fn(),
+  getAllEventTypes: vi.fn(),
+  getEventAudit: vi.fn(),
+  getGalleryExamples: vi.fn(),
+  getIntegrations: vi.fn(),
+  getTemplates: vi.fn(),
+  testIntegration: vi.fn(),
+}));
+
+const sample = {
+  id: 'sample',
+  order: 1,
+  title: 'Sample webhook',
+  goal: 'Send sample data',
+  audience: 'Everyone',
+  tags: [],
+  sampleEvent: { event_type: 'orders.created', payload: { orderId: 'ord-1', status: 'paid', amount: 8 } },
+  integration: {
+    eventType: 'orders.created',
+    targetUrl: 'https://receiver.example.test',
+    httpMethod: 'POST',
+    transformationMode: 'NONE',
+  },
+  expectedOutcome: 'HTTP 200',
+  whatToLookAt: [],
+};
+const Location = () => <output data-testid="location">{useLocation().pathname + useLocation().search}</output>;
+const noop = () => undefined;
+const renderRoute = (path = '/integrations/new', onOpenFullForm = noop) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <EasyCreateRoute onOpenFullForm={onOpenFullForm} />
+        <Location />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+};
+
+describe('EasyCreateRoute', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.role = 'ADMIN';
+    vi.mocked(getAllEventTypes).mockResolvedValue([
+      { eventType: 'orders.created', label: 'Orders created', samplePayload: sample.sampleEvent.payload } as any,
+    ]);
+    vi.mocked(getIntegrations).mockResolvedValue([{ id: 'old', eventType: 'payment.failed' }] as any);
+    vi.mocked(getEventAudit).mockResolvedValue({
+      events: [{ eventType: 'shipment.sent', payload: { shipmentId: 'shp-1' } } as any],
+      total: 1,
+      pages: 1,
+      page: 1,
+    });
+    vi.mocked(getGalleryExamples).mockResolvedValue({ examples: [sample] });
+    vi.mocked(getTemplates).mockResolvedValue([
+      {
+        id: 'template-1',
+        name: 'Webhook starter',
+        eventType: 'orders.created',
+        targetUrl: 'https://template.example.test',
+      },
+    ]);
+    vi.mocked(createIntegration).mockImplementation(
+      async (payload: any) => ({ ...payload, id: payload.name.startsWith('Test draft') ? 'temp-id' : 'new-id' }) as any
+    );
+    vi.mocked(testIntegration).mockResolvedValue({
+      status: 'success',
+      responseStatus: 200,
+      responseTimeMs: 17,
+      responseBody: 'ok',
+    } as any);
+    vi.mocked(deleteIntegration).mockResolvedValue(undefined);
+    vi.mocked(createEventType).mockResolvedValue({ success: true, eventType: 'new.event', message: 'created' });
+  });
+
+  it('offers example, template, blank and full form routes', async () => {
+    renderRoute();
+    expect(await screen.findByRole('heading', { name: 'How would you like to start?' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Event Rule|INCLUDE_CHILDREN|Entity Scope/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sample webhook' }));
+    expect(await screen.findByRole('heading', { name: 'When this happens' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('example=sample');
+  });
+
+  it('opens the template, blank guided flow and expert form choices', async () => {
+    renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Webhook starter' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('template=template-1');
+  });
+
+  it('opens guided setup from the blank choice', async () => {
+    renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Guided setup' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('?guided=1');
+  });
+
+  it('opens the full form from the chooser link', async () => {
+    const onOpenFullForm = vi.fn();
+    renderRoute('/integrations/new', onOpenFullForm);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the full form' }));
+    expect(onOpenFullForm).toHaveBeenCalledOnce();
+  });
+
+  it('skips the chooser for event deep links and includes catalog, existing and recent event types', async () => {
+    renderRoute('/integrations/new?eventType=orders.created');
+    expect(await screen.findByRole('heading', { name: 'When this happens' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'How would you like to start?' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'payment.failed' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'shipment.sent' })).toBeInTheDocument();
+  });
+
+  it('keeps values when navigating back and shows validation errors', async () => {
+    renderRoute('/integrations/new?guided=1');
+    await screen.findByRole('heading', { name: 'When this happens' });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Choose an event type or enter a new name.')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'orders.created' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const url = await screen.findByRole('textbox', { name: /Destination URL/ });
+    fireEvent.change(url, { target: { value: 'https://receiver.example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('textbox', { name: /Destination URL/ })).toHaveValue(
+      'https://receiver.example.test'
+    );
+  });
+
+  it('maps fields, previews JSON, sends a test and creates the expected integration', async () => {
+    renderRoute('/integrations/new?guided=1');
+    fireEvent.click(await screen.findByRole('button', { name: 'orders.created' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /Destination URL/ }), {
+      target: { value: 'https://receiver.example.test' },
+    });
+    fireEvent.change(screen.getByLabelText('Authentication'), { target: { value: 'BEARER' } });
+    fireEvent.change(screen.getByLabelText('Bearer token'), { target: { value: 'test-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add all fields' }));
+    fireEvent.change(screen.getAllByLabelText('Output name')[0], { target: { value: 'order.id' } });
+    fireEvent.change(screen.getAllByLabelText('Helper')[1], { target: { value: 'uppercase' } });
+    expect(screen.getByText(/"order"/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send a test' }));
+    expect(await screen.findByRole('heading', { name: 'Test response' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(testIntegration).toHaveBeenCalledWith('temp-id', { payload: sample.sampleEvent.payload })
+    );
+    expect(deleteIntegration).toHaveBeenCalledWith('temp-id');
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await screen.findByRole('heading', { name: 'Integration created' });
+    const saved = vi.mocked(createIntegration).mock.calls.at(-1)?.[0] as any;
+    expect(saved).toMatchObject({
+      eventType: 'orders.created',
+      targetUrl: 'https://receiver.example.test',
+      outgoingAuthType: 'BEARER',
+      outgoingAuthConfig: { token: 'test-token' },
+      scope: 'ENTITY_ONLY',
+      retryCount: 3,
+    });
+    expect(saved.transformation.mappingDefinition.rows).toHaveLength(3);
+    expect(createEventType).not.toHaveBeenCalled();
+  });
+
+  it('adds a newly typed event to the event catalog when saving', async () => {
+    renderRoute('/integrations/new?guided=1');
+    fireEvent.change(await screen.findByLabelText('Or type a new event name'), { target: { value: 'invoice.issued' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /Destination URL/ }), {
+      target: { value: 'https://receiver.example.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create' }));
+    await screen.findByRole('heading', { name: 'Integration created' });
+    expect(createEventType).toHaveBeenCalledWith({ eventType: 'invoice.issued', label: 'invoice.issued', fields: [] });
+  });
+
+  it('disables Create and Send a test for a read-only user', async () => {
+    authState.role = 'VIEWER';
+    renderRoute('/integrations/new?guided=1');
+    fireEvent.click(await screen.findByRole('button', { name: 'orders.created' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /Destination URL/ }), {
+      target: { value: 'https://receiver.example.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Send a test' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText(/read-only/i)).toBeInTheDocument();
+  });
+});

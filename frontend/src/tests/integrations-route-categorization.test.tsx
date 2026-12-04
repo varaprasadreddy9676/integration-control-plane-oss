@@ -134,13 +134,13 @@ describe('Outbound Integrations tab — categorization', () => {
     mockApi.getIntegrations.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValueOnce([]);
     await renderRoute();
 
-    expect(await screen.findByText('Failed to load event rules')).toBeInTheDocument();
+    expect(await screen.findByText('Failed to load integrations')).toBeInTheDocument();
     expect(screen.getByText('Network unavailable')).toBeInTheDocument();
     expect(document.querySelector('.ant-alert')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(mockApi.getIntegrations).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('No event rules yet')).toBeInTheDocument();
+    expect(await screen.findByText('No integrations yet')).toBeInTheDocument();
   });
 });
 
@@ -238,8 +238,8 @@ describe('Outbound Integrations tab — empty state', () => {
   it('explains an empty list and offers both ways to start one', async () => {
     await renderRoute();
 
-    expect(await screen.findByText('No event rules yet')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Create Event Rule/ })).toBeInTheDocument();
+    expect(await screen.findByText('No integrations yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create Integration/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Browse Templates/ })).toBeInTheDocument();
   });
 });
