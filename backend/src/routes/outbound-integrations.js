@@ -1417,6 +1417,18 @@ router.post(
         error: err.message,
       });
 
+      // A destination the security policy blocks is the user's to fix, not a server fault: answer at once,
+      // in plain words, with the switch for test installs.
+      if (/^Destination not allowed/.test(String(err.message || ''))) {
+        return res.status(400).json({
+          id: integration.id,
+          status: 'failed',
+          code: 'DESTINATION_NOT_ALLOWED',
+          error: `${errorMessage}. Private and internal addresses are blocked to protect your network. To test against a service on your own machine or network, set BLOCK_PRIVATE_NETWORKS=false on a test install only, or use a public URL.`,
+          responseTimeMs,
+        });
+      }
+
       return res.status(500).json({
         id: integration.id,
         status: 'failed',
