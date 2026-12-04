@@ -22,6 +22,6 @@ describe('destination conversion', () => {
   it('two cards to one card restores the first destination and returns the single payload shape', () => {
     const converted = destinationToSingle({ name: 'Orders', actions: [{ kind: 'HTTP', name: 'ERP', ...delivery }, { name: 'Chat' }] });
     expect(converted).toMatchObject({ name: 'Orders', ...delivery, actions: [] });
-    expect(Object.hasOwn(converted, 'targetUrl')).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(converted, 'targetUrl')).toBe(true);
   });
 });

@@ -2,7 +2,6 @@ import { Space } from '@/components/common/LegacyAntdControls';
 import type { ReactNode } from 'react';
 import type { IntegrationSectionItem } from './IntegrationSections';
 import { spacingToNumber } from '../../../../../design-system/utils';
-import { DeliveryModeSelector } from './DeliveryModeSelector';
 import { FormActionFooter } from './FormActionFooter';
 import { IntegrationSections } from './IntegrationSections';
 import { RuleStatusBar } from './RuleStatusBar';
@@ -18,8 +17,6 @@ interface IntegrationFormBodyProps {
   spacing: Record<string, string>;
   token: any;
   colors: any;
-  deliveryModeChoice: 'single' | 'multi';
-  onChangeDeliveryMode: (value: 'single' | 'multi') => void;
   onExpandAll: () => void;
   onCollapseAll: () => void;
   activePanels: string[];
@@ -50,8 +47,6 @@ export const IntegrationFormBody = ({
   spacing,
   token,
   colors,
-  deliveryModeChoice,
-  onChangeDeliveryMode,
   onExpandAll,
   onCollapseAll,
   activePanels,
@@ -92,12 +87,6 @@ export const IntegrationFormBody = ({
           validationErrors={validationErrors}
           isValid={isValid}
         />
-      )}
-
-      {(isCreate || isEditMode) && (
-        <section className="configuration-view-tools" aria-label="Configuration layout">
-          <DeliveryModeSelector value={deliveryModeChoice} onChange={onChangeDeliveryMode} />
-        </section>
       )}
 
       <IntegrationSections activePanels={activePanels} onChange={onPanelsChange} items={sectionItems} />

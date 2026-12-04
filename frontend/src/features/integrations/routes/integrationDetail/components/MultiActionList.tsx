@@ -73,11 +73,11 @@ export const MultiActionList = ({
             label: (
               <div className="console-flex-center-gap-2">
                 <Text size="base" weight="semibold">
-                  Several destinations
+                    Destinations
                 </Text>
                 {isMultiAction && (
                   <Text type="supporting" color="secondary">
-                    {actionsCount} action{actionsCount !== 1 ? 's' : ''}
+                    {actionsCount} destination{actionsCount !== 1 ? 's' : ''}
                   </Text>
                 )}
               </div>
@@ -99,7 +99,7 @@ export const MultiActionList = ({
                         {fields.length === 0 && (
                           <Space direction="vertical" size="small">
                             <Text type="supporting" size="sm" color="secondary" display="block">
-                              No actions configured yet. Add your first action to define the target URL, method, and
+                              No destinations configured yet. Add your first destination to define the URL, method, and
                               transformation.
                             </Text>
                             <Button
@@ -110,7 +110,7 @@ export const MultiActionList = ({
                                 add({ kind: 'HTTP', name: '', httpMethod: 'POST', transformationMode: 'SCRIPT', transformation: { script: SEND_AS_IS } })
                               }
                             >
-                              Add Action
+                              Add destination
                             </Button>
                           </Space>
                         )}
@@ -125,7 +125,7 @@ export const MultiActionList = ({
                                   className="multi-action-card-header"
                                 >
                                   <Text size="base" weight="semibold">
-                                    Action {index + 1}
+                                    Destination {index + 1}
                                   </Text>
                                   <Space>
                                     {index > 0 && (
@@ -165,8 +165,8 @@ export const MultiActionList = ({
                                 <Form.Item
                                   {...restField}
                                   name={[name, 'name']}
-                                  label="Action Name"
-                                  rules={[{ required: true, message: 'Action name is required' }]}
+                                  label="Destination name"
+                                  rules={[{ required: true, message: 'Destination name is required' }]}
                                 >
                                   <Input placeholder="e.g., Profile Upload" size="middle" />
                                 </Form.Item>
@@ -429,7 +429,7 @@ export const MultiActionList = ({
                                               name={[name, 'targetUrl']}
                                               label="Target URL"
                                               rules={[
-                                                { required: true, message: 'Target URL is required for each action' },
+                                                { required: true, message: 'URL is required for each destination' },
                                                 {
                                                   pattern: /^https?:\/\/.+/i,
                                                   message: 'Must be a valid HTTP or HTTPS URL',
@@ -442,7 +442,7 @@ export const MultiActionList = ({
                                           <Col xs={24}>
                                             <Text type="supporting" size="sm" color="secondary" display="block">
                                               No localhost/private IPs: Localhost and private IP addresses are blocked for
-                                              HTTP actions. Use publicly accessible URLs only.
+                                              HTTP destinations. Use publicly accessible URLs only.
                                             </Text>
                                           </Col>
                                         </>
@@ -457,7 +457,7 @@ export const MultiActionList = ({
                                   {...restField}
                                   name={[name, 'condition']}
                                   label="Condition (Optional)"
-                                  tooltip="When to execute this action"
+                                  tooltip="When to send to this destination"
                                 >
                                   <Input placeholder="e.g., eventType === 'PATIENT_REGISTRATION'" size="middle" />
                                 </Form.Item>
@@ -572,7 +572,7 @@ providerID: lookup(payload.doctorId, 'PROVIDER_ID') || 'UNKNOWN'`}
                           size="middle"
                           icon={<GatewayIcon name="PlusOutlined" />}
                         >
-                          Add Action
+                          Add destination
                         </Button>
 
                         <FormAlerts

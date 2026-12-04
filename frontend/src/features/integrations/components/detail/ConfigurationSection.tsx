@@ -99,39 +99,6 @@ export const ConfigurationSection = ({
             />
           </Form.Item>
         </Col>
-        {isMultiAction ? (
-          <Col xs={24}>
-            <Space size="small" style={{ color: colors.info[600], marginBottom: spacing[3] }}>
-              <Text type="supporting" size="base" color="secondary">
-                Target URLs are configured in each action below. Expand the <strong>"Actions"</strong> section to edit.
-              </Text>
-            </Space>
-          </Col>
-        ) : (
-          <Col xs={24}>
-            <Form.Item
-              name="targetUrl"
-              validateTrigger="onBlur"
-              label={
-                <Space size={4}>
-                  Target URL
-                  <HelpPopover title="URL Requirements" content={<UrlRequirementsHelp />} />
-                </Space>
-              }
-              rules={[
-                { required: !isMultiAction, message: 'Target URL is required' },
-                { pattern: /^https?:\/\/.+/i, message: 'Must be a valid HTTP or HTTPS URL' },
-              ]}
-            >
-              <Input placeholder="https://api.example.com/integrations/receive" size="middle" />
-            </Form.Item>
-          </Col>
-        )}
-        <Col xs={24} sm={8}>
-          <Form.Item name="httpMethod" label="HTTP Method" rules={[{ required: true }]}>
-            <Select options={uiConfig?.httpMethods || []} size="middle" />
-          </Form.Item>
-        </Col>
         <Col xs={24} sm={8}>
           <Form.Item
             name="scope"

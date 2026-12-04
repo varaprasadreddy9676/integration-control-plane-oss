@@ -33,6 +33,7 @@ import { eventDataChoices, SchemaForm, getPath, setPath } from '../features/stag
 import { StageRunView, buildStageCurl } from '../features/stages/components/StageRunView';
 import { buildStageTabItems, StageSummaryTags } from '../features/stages/components/DeliveryStageTabs';
 import { DeliveryTab } from '../features/stages/components/delivery-tab/DeliveryTab';
+import { splitGetValueFields } from '../features/stages/components/delivery-tab/getValueMode';
 import { deliveriesOf, protocolOf, requestParts, stageCountOf } from '../features/stages/deliveryTargets';
 import { sampleScope } from '../features/stages/components/delivery-tab/StageTestPanel';
 import { RUNNERS } from './fixtures/stage-runners';
@@ -114,6 +115,39 @@ describe('stage draft helpers', () => {
 });
 
 describe('SchemaForm (generated from a runner schema)', () => {
+  it('step editor: keeps status checks collapsed in Get a value mode and exposes them for expansion', () => {
+    const fields = RUNNERS[1].configSchema.fields;
+    const groups = splitGetValueFields(fields);
+    expect(groups.request.map((field) => field.name)).toEqual(['method', 'url', 'headers']);
+    expect(groups.decision.map((field) => field.name)).toEqual(['expectStatus', 'status.from']);
+    expect(groups.decision.map((field) => field.label)).toEqual(['Accepted status codes', 'Status comes from']);
+  });
+
+  it('step editor: lists extracted values in the later-step insert picker', () => {
+    const earlier = {
+      id: 'getToken',
+      name: 'Get token',
+      hook: 'before_send' as const,
+      runner: { type: 'http', config: { extract: [{ name: 'token', from: 'response.body.access_token' }] } },
+    };
+    const choices = outputsOf(earlier, RUNNERS[1]).map((output) => ({
+      expression: `stages.${earlier.id}.output.${output.name}`,
+      type: output.type,
+    }));
+    render(
+      <ThemeProvider>
+        <SchemaForm
+          fields={[{ name: 'url', label: 'URL', widget: 'text', template: true } as any]}
+          value={{ url: 'https://api.example.test/{{ stages.getToken.output.token }}' }}
+          onChange={vi.fn()}
+          dataChoices={choices}
+        />
+      </ThemeProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'URL: Insert data expression' }));
+    expect(screen.getByRole('button', { name: /stages\.getToken\.output\.token.*string/ })).toBeInTheDocument();
+  });
+
   it('offers event fields and earlier outputs, inserts exact expressions, and flags unknown paths', () => {
     const onChange = vi.fn();
     const choices = [

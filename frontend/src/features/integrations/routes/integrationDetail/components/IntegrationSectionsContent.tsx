@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { editorFontSize } from '../../../../../design-system/utils';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Form, Space, Divider, Switch } from '@/components/common/LegacyAntdControls';
+import { Form, Input, Select, Space, Divider, Switch } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { Stack } from '@astryxdesign/core/Stack';
 import Editor from '@monaco-editor/react';
@@ -23,6 +23,8 @@ import { visibleDeliveryTabs } from '../utils/deliveryLayout';
 import { classicFromSteps } from '../utils/classicSteps';
 import type { DeliveryLayout } from '../utils/deliveryLayout';
 import { DeliveryTab } from '../../../../stages/components/delivery-tab/DeliveryTab';
+import { Button } from '../../../../../components/common/LegacyButton';
+import { singleToDestinations, destinationToSingle } from '../utils/destinationConversion';
 import type { StepEditors } from '../../../../stages/canvas/stepEditors';
 import { deliveriesOf, stageCountOf } from '../../../../stages/deliveryTargets';
 import type { IntegrationSectionItem } from './IntegrationSections';
@@ -74,6 +76,10 @@ export interface IntegrationSectionsContentProps {
   responseTransformScript?: string;
   onResponseTransformEnabledChange?: (enabled: boolean) => void;
   onResponseTransformScriptChange?: (script: string) => void;
+  onMultiActionChange?: (value: boolean) => void;
+  onSingleTransformationChange?: (script: string, definition?: any) => void;
+  mappingDefinition?: any;
+  confirm: (options: any) => void;
 }
 
 export const buildIntegrationSectionItems = ({
@@ -121,6 +127,10 @@ export const buildIntegrationSectionItems = ({
   responseTransformScript = '',
   onResponseTransformEnabledChange,
   onResponseTransformScriptChange,
+  onMultiActionChange,
+  onSingleTransformationChange,
+  mappingDefinition,
+  confirm,
 }: IntegrationSectionsContentProps): IntegrationSectionItem[] => {
   const wrapContent = (content: ReactNode) => (
     <fieldset
@@ -302,41 +312,72 @@ export const buildIntegrationSectionItems = ({
     },
   ];
 
-  if (isMultiAction) {
-    items.push({
-      key: 'multiAction',
-      label: 'Several destinations',
-      disabled: false, // Requires Basic Info to be complete
-      children: wrapContent(
-        isReadOnly ? (
-          renderMultiActionSummary()
-        ) : (
-          <MultiActionList
-            form={form}
-            isCreate={isCreate}
-            isEditMode={isEditMode}
-            isMultiAction={isMultiAction}
-            actionsCount={actionsCount}
-            existingActionsCount={existingActionsCount}
-            uiConfig={uiConfig}
-            selectedEventTypeData={selectedEventTypeData}
-            availableFields={availableFields}
-            spacing={spacing}
-            token={token}
-            colors={colors}
-            multiActionValidationErrors={multiActionValidationErrors}
-            formatScriptForDisplay={formatScriptForDisplay}
-          />
-        )
-      ),
-    });
-  }
+  const destinations = isMultiAction && !isReadOnly ? (
+    <MultiActionList
+      form={form}
+      isCreate={isCreate}
+      isEditMode={isEditMode}
+      isMultiAction={isMultiAction}
+      actionsCount={actionsCount}
+      existingActionsCount={existingActionsCount}
+      uiConfig={uiConfig}
+      selectedEventTypeData={selectedEventTypeData}
+      availableFields={availableFields}
+      spacing={spacing}
+      token={token}
+      colors={colors}
+      multiActionValidationErrors={multiActionValidationErrors}
+      formatScriptForDisplay={formatScriptForDisplay}
+    />
+  ) : !isReadOnly ? (
+    <ConfigSection icon={<GatewayIcon name="ApiOutlined" />} title="Destination 1">
+      <Space direction="vertical" size="middle" className="console-width-full">
+        <Form.Item name="targetUrl" label="URL" rules={[{ required: true, message: 'Target URL is required' }]}>
+          <Input placeholder="https://service.example/api" />
+        </Form.Item>
+        <Form.Item name="httpMethod" label="Method" initialValue="POST">
+          <Select options={uiConfig?.httpMethods || [{ value: 'POST', label: 'POST' }]} />
+        </Form.Item>
+        <AuthenticationPanelContent
+          form={form}
+          uiConfig={uiConfig}
+          selectedAuthType={selectedAuthType}
+          isMultiAction={false}
+          spacing={spacing}
+          colors={colors}
+          currentEventType={selectedEventType}
+        />
+        <Text strong>Message</Text>
+        {transformationEditor}
+        <Button
+          type="primary"
+          onClick={() => {
+            form.setFieldsValue(singleToDestinations({
+              ...form.getFieldsValue(true),
+              transformation: {
+                mode: 'SCRIPT',
+                script: scriptValue.trim() ? scriptValue : 'return payload;',
+                ...(mappingDefinition ? { mappingDefinition } : {}),
+              },
+            }));
+            onMultiActionChange?.(true);
+          }}
+        >
+          Add another destination
+        </Button>
+      </Space>
+    </ConfigSection>
+  ) : (
+    <ConfigSection icon={<GatewayIcon name="ApiOutlined" />} title="Destination 1">
+      <div>{values.targetUrl || <Text type="secondary">Needs a URL</Text>}</div>
+    </ConfigSection>
+  );
 
   items.push(
     {
       key: 'authentication',
       label: 'Authentication',
-      disabled: false, // Requires Basic Info to be complete
+      disabled: !isMultiAction, // Single delivery authentication is edited on its destination card.
       children: wrapContent(
         isReadOnly ? (
           renderAuthSummary()
@@ -413,17 +454,17 @@ export const buildIntegrationSectionItems = ({
   // integration's own, or each action's.
   const stageCount = stageCountOf(form.getFieldsValue(true));
   items.push({
-    key: 'delivery',
-    label: stageCount > 0 ? `Extra actions (${stageCount})` : 'Extra actions',
+    key: 'whatHappens',
+    label: 'What happens',
     disabled: false,
-    children: null, // filled in once every tab's content exists (below): the diagram edits their sections in place
+    children: null, // filled in once every section's content exists (below)
   });
 
   if (!isMultiAction) {
     items.push({
       key: 'transformation',
       label: 'Transformation',
-      disabled: false, // Requires Basic Info to be complete
+      disabled: true, // Message mapping is edited on the destination card.
       children: wrapContent(
         isReadOnly ? (
           renderTransformationSummary()
@@ -558,7 +599,7 @@ export const buildIntegrationSectionItems = ({
   const section = (key: string, title: string) => ({ key, title, node: sectionOf(key) });
   const stepEditors: StepEditors = {
     trigger: [section('configuration', 'Event and target')],
-    transform: isMultiAction ? [section('multiAction', 'Actions')] : [section('transformation', 'Transformation')],
+    transform: isMultiAction ? [section('whatHappens', 'Destinations')] : [section('transformation', 'Message')],
     send: [
       section('configuration', 'Target'),
       section('authentication', 'Authentication'),
@@ -579,11 +620,10 @@ export const buildIntegrationSectionItems = ({
   // name → when → steps, and everything else is a detail of one of those.
   const SECTION_ORDER = [
     'configuration',
-    'delivery',
+    'whatHappens',
     'authentication',
     'timingFollowUp',
     'reliability',
-    'multiAction',
     'transformation',
     'responseTransform',
     'deliveryFollowUp',
@@ -592,13 +632,13 @@ export const buildIntegrationSectionItems = ({
   const shown = items
     .filter(
       (item) =>
-        (item.key !== 'delivery' || visible.steps) &&
+        (item.key !== 'whatHappens' || visible.steps || isMultiAction) &&
         (item.key !== 'responseTransform' || visible.responseTransform) &&
         (item.key !== 'deliveryFollowUp' || visible.followUp)
     )
     .sort((a, b) => SECTION_ORDER.indexOf(a.key) - SECTION_ORDER.indexOf(b.key));
   return shown.map((item) =>
-    item.key === 'delivery'
+    item.key === 'whatHappens'
       ? {
           ...item,
           // Not inside the page's disabled fieldset: the tab handles read-only itself, and a
@@ -611,23 +651,60 @@ export const buildIntegrationSectionItems = ({
                   settings.
                 </InlineHint>
               )}
-              <DeliveryTab
-                form={form}
-                integrationId={integrationId}
-                samplePayload={samplePayload}
-                readOnly={isReadOnly}
-                targets={deliveriesOf(form.getFieldsValue(true))}
-                onOpenTab={onOpenTab}
-                stepEditors={stepEditors}
-                context={() => {
-                  const current = form.getFieldsValue(true);
-                  return {
-                    direction: current.direction || 'OUTBOUND',
-                    actions: current.actions || [],
-                    targetUrl: current.targetUrl,
-                  };
-                }}
-              />
+              <Space direction="vertical" size="large" className="console-width-full">
+                {destinations}
+                {isMultiAction && !isReadOnly && (
+                  <Button
+                    danger
+                    onClick={() => confirm({
+                      title: 'Keep only the first destination?',
+                      content: 'The other destinations will be removed.',
+                      okText: 'Keep first destination',
+                      okButtonProps: { danger: true },
+                      cancelText: 'Cancel',
+                      onOk: () => {
+                        const current = form.getFieldsValue(true);
+                        const firstTransformation = current.actions?.[0]?.transformation;
+                        form.setFieldsValue(destinationToSingle(current));
+                        onSingleTransformationChange?.(
+                          firstTransformation?.script || '',
+                          firstTransformation?.mappingDefinition
+                        );
+                        onMultiActionChange?.(false);
+                      },
+                    })}
+                  >
+                    Keep one destination
+                  </Button>
+                )}
+                {isReadOnly && isMultiAction && (
+                  <Space direction="vertical" size="middle" className="console-width-full">
+                    {(values.actions || []).map((destination: any, index: number) => (
+                      <ConfigSection key={`${destination.name || index}`} title={destination.name || `Destination ${index + 1}`}>
+                        <Text>{destination.targetUrl || 'Needs a URL'}</Text>
+                        <Text type="secondary">{destination.httpMethod || 'POST'}</Text>
+                      </ConfigSection>
+                    ))}
+                  </Space>
+                )}
+                <DeliveryTab
+                  form={form}
+                  integrationId={integrationId}
+                  samplePayload={samplePayload}
+                  readOnly={isReadOnly}
+                  targets={deliveriesOf(form.getFieldsValue(true))}
+                  onOpenTab={onOpenTab}
+                  stepEditors={stepEditors}
+                  context={() => {
+                    const current = form.getFieldsValue(true);
+                    return {
+                      direction: current.direction || 'OUTBOUND',
+                      actions: current.actions || [],
+                      targetUrl: current.targetUrl,
+                    };
+                  }}
+                />
+              </Space>
             </div>
           ),
         }

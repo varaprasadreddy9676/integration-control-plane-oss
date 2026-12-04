@@ -22,6 +22,7 @@ import { errorsForStage, isInline, issueText, outputsOf, RUNNERS_WITHOUT_STAGE_S
 import { Button } from '../../../../components/common/LegacyButton';
 import { InlineNotice as Notice } from '../../../../components/common';
 import { nextWaitOccurrences } from './waitPreview';
+import { splitGetValueFields } from './getValueMode';
 
 const { Text } = Typography;
 
@@ -234,6 +235,10 @@ export const StageEditor = ({
           : []
   );
   const hasWaitModes = runner?.type === 'wait' && runner.configSchema.fields.some((field) => field.name === 'afterSeconds');
+  const getValueMode = draft?.hook === 'before_send' && runner?.type === 'http';
+  const { request: requestFields, decision: decisionFields } = getValueMode
+    ? splitGetValueFields(runner.configSchema.fields)
+    : { request: runner?.configSchema.fields || [], decision: [] };
   const hasLegacyFollowUpSettings = draft?.hook === 'after_delivery'
     && !RUNNERS_WITHOUT_STAGE_SCHEDULE.includes(draft.runner.type);
 
@@ -339,13 +344,31 @@ export const StageEditor = ({
             </Field>
           )}
           <SchemaForm
-            fields={hasWaitModes ? waitFieldsForMode(runner.configSchema.fields, waitMode(draft.runner.config)) : runner.configSchema.fields}
+            fields={hasWaitModes ? waitFieldsForMode(requestFields, waitMode(draft.runner.config)) : requestFields}
             value={draft.runner.config}
             errors={runnerFields}
             dataChoices={dataChoices}
             templateFields={templateFields}
             onChange={(config) => update({ runner: { ...draft.runner, config } })}
           />
+          {getValueMode && decisionFields.length > 0 && (
+            <Collapse
+              items={[{
+                key: 'answer-status',
+                label: "Use the answer to decide the delivery's status",
+                children: (
+                  <SchemaForm
+                    fields={decisionFields}
+                    value={draft.runner.config}
+                    errors={runnerFields}
+                    dataChoices={dataChoices}
+                    templateFields={templateFields}
+                    onChange={(config) => update({ runner: { ...draft.runner, config } })}
+                  />
+                ),
+              }]}
+            />
+          )}
         </Space>
       ) : (
         <Notice
@@ -438,13 +461,15 @@ export const StageEditor = ({
       {runner?.type === 'http' && (
         <Space direction="vertical" className="console-width-full">
           <Text strong className="console-display-block">
-            Sign-in
+            {getValueMode ? 'Get a value' : 'Sign-in'}
           </Text>
           <Text
             type="secondary"
             className="ui-extracted-e8bd2112ae"
           >
-            How this step proves who you are to the service it calls.
+            {getValueMode
+              ? 'Call a service and use values from its answer in later steps or this message.'
+              : 'How this step proves who you are to the service it calls.'}
           </Text>
           {signIn}
         </Space>

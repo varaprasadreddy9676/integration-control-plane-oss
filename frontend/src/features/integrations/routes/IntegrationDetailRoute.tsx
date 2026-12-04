@@ -31,9 +31,7 @@ import { useIntegrationKeyboardShortcuts } from './integrationDetail/hooks/useIn
 import { useIntegrationQueries } from './integrationDetail/hooks/useIntegrationQueries';
 import { useMultiActionValidation } from './integrationDetail/hooks/useMultiActionValidation';
 import { useAutoExpandSections } from './integrationDetail/hooks/useAutoExpandSections';
-import { useDeliveryModeSync } from './integrationDetail/hooks/useDeliveryModeSync';
 import { useSamplePayload } from './integrationDetail/hooks/useSamplePayload';
-import { useDeliveryModeSwitch } from './integrationDetail/hooks/useDeliveryModeSwitch';
 import { useIntegrationTest } from './integrationDetail/hooks/useIntegrationTest';
 import { useIntegrationImportExport } from './integrationDetail/hooks/useIntegrationImportExport';
 import { IntegrationPageHeader } from './integrationDetail/components/IntegrationPageHeader';
@@ -144,16 +142,12 @@ export const IntegrationDetailRoute = () => {
     setMultiActionValidationErrors([]);
     setSampleInput('');
     setSampleOutput('Awaiting preview…');
-    setDeliveryModeChoice('single');
     setResponseTransformEnabled(false);
   }, [id]);
 
   const [sampleInput, setSampleInput] = useState<string>('');
   const [sampleOutput, setSampleOutput] = useState<string>('Awaiting preview…');
   const [isSigningModalOpen, setIsSigningModalOpen] = useState(false);
-  const prevSingleConfigRef = useRef<{ targetUrl?: string; httpMethod?: string } | null>(null);
-  const prevSingleTransformRef = useRef<{ script?: string } | null>(null);
-  const [deliveryModeChoice, setDeliveryModeChoice] = useState<'single' | 'multi'>('single');
   const [multiActionMode, setMultiActionMode] = useState(false);
 
 
@@ -195,7 +189,6 @@ export const IntegrationDetailRoute = () => {
   const hasActions = Array.isArray(formState.actions) && formState.actions.length > 0;
   const isMultiAction = multiActionMode;
 
-  useDeliveryModeSync({ isMultiAction, setDeliveryModeChoice });
 
   // Available fields for transformation (dynamic based on selected event type)
   // Transform backend schema to UI format
@@ -804,19 +797,6 @@ const firstTime = addHours(now(), 1);
     ]
   );
 
-  const { handleSwitchMode } = useDeliveryModeSwitch({
-    form,
-    deliveryModeChoice,
-    isMultiAction,
-    scriptValue,
-    setDeliveryModeChoice,
-    setMultiActionMode,
-    setActivePanels,
-    prevSingleConfigRef,
-    prevSingleTransformRef,
-    modal,
-  });
-
   const transformationEditor = (
     <TransformationDesigner
       scriptValue={scriptValue}
@@ -984,8 +964,6 @@ const firstTime = addHours(now(), 1);
                   spacing={spacing}
                   token={token}
                   colors={colors}
-                  deliveryModeChoice={deliveryModeChoice}
-                  onChangeDeliveryMode={handleSwitchMode}
                   onExpandAll={handleExpandAll}
                   onCollapseAll={handleCollapseAll}
                   activePanels={activePanels}
@@ -1069,6 +1047,13 @@ const firstTime = addHours(now(), 1);
                     selectedEventType: formState.selectedEventType || existingIntegration?.eventType,
                     scriptValue,
                     transformationEditor,
+                    onMultiActionChange: setMultiActionMode,
+                    mappingDefinition,
+                    onSingleTransformationChange: (script, definition) => {
+                      setScriptValue(script);
+                      setMappingDefinition(definition?.version === 1 ? definition : null);
+                    },
+                    confirm: (options) => modal.confirm(options),
                     isReadOnly: !isCreate && !isEditMode,
                     isLoading: isDetailLoading,
                     integrationId: existingIntegration?.id,

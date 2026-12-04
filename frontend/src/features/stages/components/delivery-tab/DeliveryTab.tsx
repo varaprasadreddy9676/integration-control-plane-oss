@@ -41,9 +41,7 @@ const savedView = (): View => {
 };
 
 /**
- * The Delivery tab of any integration: one switch for all its stages, and the
- * stages of each of its deliveries. An integration with actions picks the
- * action; every kind of delivery is edited the same way.
+ * The workflow view for the integration's deliveries.
  */
 export const DeliveryTab = ({
   form,
@@ -131,10 +129,10 @@ export const DeliveryTab = ({
                 type="secondary"
                 className="ui-extracted-e8bd2112ae"
               >
-                Each action is its own delivery, with its own stages.
+                Each destination has its own steps.
               </Text>
               <Segmented
-                aria-label="Action"
+                aria-label="Destination"
                 value={index}
                 onChange={(next) => setPicked(Number(next))}
                 options={targets.map((candidate, position) => ({

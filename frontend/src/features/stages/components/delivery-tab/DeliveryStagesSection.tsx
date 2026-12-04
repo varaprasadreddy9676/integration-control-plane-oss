@@ -182,6 +182,17 @@ export const DeliveryStagesSection = ({
                 {scheduleSummary(stage)}
               </Text>
             )}
+            {stage.hook === 'before_send' && outputsOf(
+              stage,
+              runners.data?.find((candidate) => candidate.type === stage.runner.type)
+            ).length > 0 && (
+              <Text type="secondary" className="console-type-caption">
+                Values for later steps: {outputsOf(
+                  stage,
+                  runners.data?.find((candidate) => candidate.type === stage.runner.type)
+                ).map((output) => output.name).join(', ')} · insert with {'{ }'}
+              </Text>
+            )}
           </Space>
           <Space size={4}>
             <Switch
