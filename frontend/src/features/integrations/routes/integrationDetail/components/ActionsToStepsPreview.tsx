@@ -26,9 +26,9 @@ export function ActionsToStepsPreview({ integrationId, enabled, isReadOnly = fal
   if (!integrationId) return null;
 
   return (
-    <Stack as="section" gap={1} aria-label="Actions to steps conversion">
+    <Stack as="section" direction="horizontal" gap={1} aria-label="Actions to steps conversion">
       <Button
-        label="Convert to steps preview"
+        label="Engine preview"
         variant="secondary"
         isLoading={previewMutation.isPending}
         onClick={() => previewMutation.mutate()}
@@ -36,7 +36,6 @@ export function ActionsToStepsPreview({ integrationId, enabled, isReadOnly = fal
       {enabled && !isReadOnly && (
         <Button label="Opt out · use legacy actions" variant="ghost" isLoading={optInMutation.isPending} onClick={() => optInMutation.mutate(false)} />
       )}
-      <Text as="p" type="supporting">Opt-in is per integration. New and existing integrations keep using legacy actions by default.</Text>
       <Modal
         title="Convert to steps · preview"
         open={open}
@@ -54,7 +53,7 @@ export function ActionsToStepsPreview({ integrationId, enabled, isReadOnly = fal
       >
         {preview && (
           <Stack as="section" gap={2}>
-            <Text as="p" type="supporting">Dry run only. This preview changes no integration settings. The opt-in switch is saved only when you choose a button below.</Text>
+            <Text as="p" type="supporting">Opt-in is per integration; integrations keep the current engine by default. Dry run only. This preview changes no integration settings. The opt-in switch is saved only when you choose a button below.</Text>
             <Text as="p" type="label" weight="semibold">Action list → generated steps</Text>
             <Card padding={2} variant="muted">
               <pre>{JSON.stringify(preview.diff, null, 2)}</pre>

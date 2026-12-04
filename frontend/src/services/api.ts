@@ -590,7 +590,7 @@ export const refreshPortalToken = async (
     body: JSON.stringify({ refreshToken }),
   });
 
-const serializeIntegrationInput = (input: IntegrationConfig) => ({
+export const serializeIntegrationInput = (input: IntegrationConfig) => ({
   name: input.name,
   eventType: input.eventType,
   targetUrl: input.targetUrl,
@@ -624,6 +624,7 @@ const serializeIntegrationInput = (input: IntegrationConfig) => ({
   stages: input.stages,
   send: input.send,
   stagesPaused: input.stagesPaused,
+  actionDelayMs: input.actionDelayMs,
 });
 
 export const getTenantInfo = async (): Promise<TenantInfo> => request('/tenant');

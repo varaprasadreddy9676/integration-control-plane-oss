@@ -48,6 +48,7 @@ import { IntegrationFormContainer } from './integrationDetail/components/Integra
 import { useUnsavedChangesWarning } from '../../../hooks/useUnsavedChangesWarning';
 import { IntegrationFormBody } from './integrationDetail/components/IntegrationFormBody';
 import { buildFollowUpStep } from '../../../services/stages-api';
+import { getAuthUser } from '../../../utils/auth-storage';
 import { ActionsToStepsPreview } from './integrationDetail/components/ActionsToStepsPreview';
 import { applyClassicToSteps, classicFromSteps } from './integrationDetail/utils/classicSteps';
 import type { ClassicSteps } from './integrationDetail/utils/classicSteps';
@@ -926,7 +927,8 @@ const firstTime = addHours(now(), 1);
                     integrationId={isCreate ? undefined : id}
                     onRestored={() => queryClient.invalidateQueries({ queryKey: ['integration', id] })}
                   />
-                  {isMultiAction && (
+                  {/* An engine migration switch, for operators only: everyone else just sees destinations and their steps. */}
+                  {isMultiAction && getAuthUser()?.role === 'SUPER_ADMIN' && (
                     <ActionsToStepsPreview
                       integrationId={isCreate ? undefined : id}
                       enabled={existingIntegration?.useStepsForActions === true}
