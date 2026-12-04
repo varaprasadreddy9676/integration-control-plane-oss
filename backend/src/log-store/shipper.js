@@ -7,6 +7,22 @@ const isRejection = (error) => Boolean(error && Number.isFinite(Number(error.sta
 const isResumeError = (error) => Boolean(error && ([260, 286, 280, 136].includes(error.code) || /resume token|oplog.*rollover|history lost/i.test(error.message || '')));
 const isOversizeEventError = (error) => Boolean(error && (/exceeds maximum|BSONObjectTooLarge|BSON object too large|document too large/i.test(error.message || '') || error.code === 10334));
 
+/**
+ * The copy bookmark after a batch: the newest log the batch copied, and never earlier than the bookmark already saved.
+ * An update to an old log (or a batch whose last change is not its newest log) must not move it back, or rows
+ * already copied would count as waiting and the reported copy lag would never settle.
+ */
+function forwardWatermark(cp, changed) {
+  let best = null;
+  for (const { doc } of changed) {
+    const at = new Date(doc.updatedAt || doc.attemptedAt || doc.createdAt || 0);
+    if (!best || at > best.watermark) best = { watermark: at, watermarkId: doc._id };
+  }
+  if (!best) return null;
+  if (cp && cp.watermark && new Date(cp.watermark) >= best.watermark) return null;
+  return best;
+}
+
 function createLogShipper(options = {}) {
   const dbHandle = () => options.getDb ? options.getDb() : (options.db || require('../mongodb').getDb());
   const writer = options.writer;
@@ -225,14 +241,14 @@ function createLogShipper(options = {}) {
           const changed = eligible.map((event) => ({ event, doc: byId.get(String(event.documentKey._id)) })).filter((entry) => entry.doc);
           if (changed.length) await sendChanged(name, changed);
           if (stopped) break;
-          const lastDoc = changed.length ? changed[changed.length - 1] : null;
+          const mark = forwardWatermark(cp, changed);
           await saveCheckpoint(name, {
             resumeToken: last._id,
             ...(last.clusterTime ? { operationTime: last.clusterTime } : {}),
-            ...(lastDoc ? { watermark: lastDoc.doc.updatedAt || lastDoc.doc.attemptedAt || lastDoc.doc.createdAt || now(), watermarkId: lastDoc.doc._id } : {}),
+            ...(mark || {}),
           });
           // Keep the watermark in memory too: a later expired token catches up from here, not from the start of time.
-          cp = { ...(cp || {}), resumeToken: last._id, ...(last.clusterTime ? { operationTime: last.clusterTime } : {}), ...(lastDoc ? { watermark: lastDoc.doc.updatedAt || lastDoc.doc.attemptedAt || lastDoc.doc.createdAt || now(), watermarkId: lastDoc.doc._id } : {}) };
+          cp = { ...(cp || {}), resumeToken: last._id, ...(last.clusterTime ? { operationTime: last.clusterTime } : {}), ...(mark || {}) };
           stats.lastError = null;
           backoffMs = pollIntervalMs;
         }
