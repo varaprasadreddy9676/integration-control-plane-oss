@@ -23,4 +23,10 @@ describe('data helpers', () => {
     expect(mapped).toMatchObject({ versionMode: 'latest', holdPaused: true });
     expect(mapIntegrationFromMongo({ _id: { toString: () => 'integration-2' }, orgId: 1, name: 'Old', isActive: true })).toMatchObject({ versionMode: null, holdPaused: false });
   });
+
+  it("keeps the integration's own wait between destinations (it was dropped, so the organization default always applied)", () => {
+    expect(mapIntegrationFromMongo({ _id: 'a', name: 'x', actionDelayMs: 3000 }).actionDelayMs).toBe(3000);
+    expect(mapIntegrationFromMongo({ _id: 'a', name: 'x', actionDelayMs: 0 }).actionDelayMs).toBe(0);
+    expect(mapIntegrationFromMongo({ _id: 'a', name: 'x' }).actionDelayMs).toBeNull();
+  });
 });
