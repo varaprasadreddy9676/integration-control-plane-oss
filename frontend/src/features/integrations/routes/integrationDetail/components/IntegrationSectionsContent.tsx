@@ -23,6 +23,9 @@ import { visibleDeliveryTabs } from '../utils/deliveryLayout';
 import { classicFromSteps } from '../utils/classicSteps';
 import type { DeliveryLayout } from '../utils/deliveryLayout';
 import { DeliveryTab } from '../../../../stages/components/delivery-tab/DeliveryTab';
+import { DeliveryStagesSection } from '../../../../stages/components/delivery-tab/DeliveryStagesSection';
+import type { StageHook } from '../../../../../services/stages-api';
+import type { MappingRow } from '../../../components/visual-mapper';
 import { Button } from '../../../../../components/common/LegacyButton';
 import { singleToDestinations, destinationToSingle } from '../utils/destinationConversion';
 import type { StepEditors } from '../../../../stages/canvas/stepEditors';
@@ -252,10 +255,27 @@ export const buildIntegrationSectionItems = ({
   );
 
   const renderTransformationSummary = () => (
-    <ConfigSection icon={<GatewayIcon name="CodeOutlined" />} title="Transformation">
+    <ConfigSection icon={<GatewayIcon name="CodeOutlined" />} title="Message">
       <Space direction="vertical" size="small" className="console-width-full">
         {!scriptValue && <Text type="secondary">No transformation: the event is sent as it is.</Text>}
-        {scriptValue && (
+        {scriptValue && mappingDefinition?.rows?.length ? (
+          // A visual mapping reads as the fields it sends, not as the code generated from it.
+          <Stack gap={1}>
+            <Text type="secondary">
+              {mappingDefinition.rows.length} field{mappingDefinition.rows.length === 1 ? '' : 's'} mapped
+            </Text>
+            {(mappingDefinition.rows as MappingRow[]).slice(0, 12).map((row: MappingRow, rowIndex: number) => (
+              <Text key={`${row.output}-${rowIndex}`} code>
+                {row.output} ← {row.source || JSON.stringify(row.fixed)}
+                {row.helper && row.helper !== 'None' ? ` (${row.helper})` : ''}
+              </Text>
+            ))}
+            {mappingDefinition.rows.length > 12 && (
+              <Text type="secondary">and {mappingDefinition.rows.length - 12} more</Text>
+            )}
+          </Stack>
+        ) : null}
+        {scriptValue && !mappingDefinition?.rows?.length && (
           <Stack gap={1}>
             <Text type="secondary">Script ({scriptValue.split('\n').length} lines):</Text>
             <Editor
@@ -312,6 +332,35 @@ export const buildIntegrationSectionItems = ({
     },
   ];
 
+  // Each destination card holds its own steps: "First, get" above the send, the rest after the message.
+  const stageContext = () => {
+    const current = form.getFieldsValue(true);
+    return { direction: current.direction || 'OUTBOUND', actions: current.actions || [], targetUrl: current.targetUrl };
+  };
+  const parsedSample = (() => {
+    try {
+      return samplePayload ? JSON.parse(samplePayload) : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  const destinationSteps = (index: number | null, hooks: StageHook[]) => {
+    const target = deliveriesOf(form.getFieldsValue(true))[index ?? 0];
+    if (!target) return null;
+    return (
+      <Form.Item name={[...target.namePath, 'stages']} noStyle>
+        <DeliveryStagesSection
+          form={form}
+          integrationId={integrationId}
+          target={target}
+          context={stageContext}
+          samplePayload={parsedSample}
+          hooks={hooks}
+        />
+      </Form.Item>
+    );
+  };
+
   const destinations = isMultiAction && !isReadOnly ? (
     <MultiActionList
       form={form}
@@ -328,10 +377,14 @@ export const buildIntegrationSectionItems = ({
       colors={colors}
       multiActionValidationErrors={multiActionValidationErrors}
       formatScriptForDisplay={formatScriptForDisplay}
+      renderSteps={(index, hooks) => destinationSteps(index, hooks)}
+      samplePayload={parsedSample}
     />
   ) : !isReadOnly ? (
     <ConfigSection icon={<GatewayIcon name="ApiOutlined" />} title="Destination 1">
       <Space direction="vertical" size="middle" className="console-width-full">
+        {destinationSteps(null, ['before_send'])}
+        <Text strong>Send to</Text>
         <Form.Item name="targetUrl" label="URL" rules={[{ required: true, message: 'Target URL is required' }]}>
           <Input placeholder="https://service.example/api" />
         </Form.Item>
@@ -349,6 +402,7 @@ export const buildIntegrationSectionItems = ({
         />
         <Text strong>Message</Text>
         {transformationEditor}
+        {destinationSteps(null, ['after_response', 'after_delivery', 'on_failure'])}
         <Button
           type="primary"
           onClick={() => {
@@ -652,6 +706,24 @@ export const buildIntegrationSectionItems = ({
                 </InlineHint>
               )}
               <Space direction="vertical" size="large" className="console-width-full">
+                <DeliveryTab
+                  form={form}
+                  integrationId={integrationId}
+                  samplePayload={samplePayload}
+                  readOnly={isReadOnly}
+                  stepsOnCards
+                  targets={deliveriesOf(form.getFieldsValue(true))}
+                  onOpenTab={onOpenTab}
+                  stepEditors={stepEditors}
+                  context={() => {
+                    const current = form.getFieldsValue(true);
+                    return {
+                      direction: current.direction || 'OUTBOUND',
+                      actions: current.actions || [],
+                      targetUrl: current.targetUrl,
+                    };
+                  }}
+                />
                 {destinations}
                 {isMultiAction && !isReadOnly && (
                   <Button
@@ -687,23 +759,6 @@ export const buildIntegrationSectionItems = ({
                     ))}
                   </Space>
                 )}
-                <DeliveryTab
-                  form={form}
-                  integrationId={integrationId}
-                  samplePayload={samplePayload}
-                  readOnly={isReadOnly}
-                  targets={deliveriesOf(form.getFieldsValue(true))}
-                  onOpenTab={onOpenTab}
-                  stepEditors={stepEditors}
-                  context={() => {
-                    const current = form.getFieldsValue(true);
-                    return {
-                      direction: current.direction || 'OUTBOUND',
-                      actions: current.actions || [],
-                      targetUrl: current.targetUrl,
-                    };
-                  }}
-                />
               </Space>
             </div>
           ),

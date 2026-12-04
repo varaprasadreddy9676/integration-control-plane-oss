@@ -27,6 +27,8 @@ interface DeliveryTabProps {
   /** What the diagram edits in place for the steps that are not stages (the page's own sections). */
   stepEditors?: StepEditors;
   samplePayload?: string;
+  /** Each destination card edits its own steps; the list here would repeat them, so only the diagram is offered. */
+  stepsOnCards?: boolean;
 }
 
 type View = 'workflow' | 'list';
@@ -52,6 +54,7 @@ export const DeliveryTab = ({
   onOpenTab,
   stepEditors,
   samplePayload,
+  stepsOnCards = false,
 }: DeliveryTabProps) => {
   const [picked, setPicked] = useState(0);
   const [view, setView] = useState<View>(savedView);
@@ -79,7 +82,7 @@ export const DeliveryTab = ({
           value={view}
           onChange={(next) => chooseView(next as View)}
           options={[
-            { value: 'list', label: 'List' },
+            { value: 'list', label: stepsOnCards && !readOnly ? 'Cards' : 'List' },
             { value: 'workflow', label: 'Diagram' },
           ]}
         />
@@ -121,7 +124,7 @@ export const DeliveryTab = ({
             stepEditors={stepEditors}
           />
         </div>
-      ) : (
+      ) : stepsOnCards && !readOnly ? null : (
         <>
           {targets.length > 1 && (
             <div>

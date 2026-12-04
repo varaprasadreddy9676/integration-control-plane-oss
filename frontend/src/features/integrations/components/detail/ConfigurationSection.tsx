@@ -127,7 +127,7 @@ export const ConfigurationSection = ({
             />
           </Form.Item>
           <Text type="supporting" size="sm" color="secondary">
-            Entity only applies to this entity. Include children applies to all child entities of the parent.
+            "This organization" uses events from this organization only. "This organization and its branches" also uses events from the organizations below it.
           </Text>
         </Col>
         <Col xs={24} sm={8}>

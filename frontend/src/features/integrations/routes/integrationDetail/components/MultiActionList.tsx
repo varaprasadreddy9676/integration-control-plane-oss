@@ -11,6 +11,10 @@ import { SectionCard } from './SectionCard';
 import { getLookupTypes } from '../../../../../services/api';
 import { Button } from '../../../../../components/common/LegacyButton';
 import { withBasePath } from '../../../../../utils/base-path';
+import { useState, type ReactNode } from 'react';
+import { VisualFieldMapper } from '../../../components/VisualFieldMapper';
+import type { MappingDefinition } from '../../../components/visual-mapper';
+import type { StageHook } from '../../../../../services/stages-api';
 
 interface MultiActionListProps {
   form: FormInstance;
@@ -27,6 +31,10 @@ interface MultiActionListProps {
   colors: any;
   multiActionValidationErrors: string[];
   formatScriptForDisplay: (script?: string) => string;
+  /** This destination's own steps, by where they run ("First, get" above the send, the rest after the message). */
+  renderSteps?: (index: number, hooks: StageHook[]) => ReactNode;
+  /** A sample event for the message mapper. */
+  samplePayload?: unknown;
 }
 
 /** New actions start by sending the event as it is, so they work before any code is written. */
@@ -47,7 +55,20 @@ export const MultiActionList = ({
   colors,
   multiActionValidationErrors,
   formatScriptForDisplay,
+  renderSteps,
+  samplePayload,
 }: MultiActionListProps) => {
+  // Destinations whose message the user chose to write as code.
+  const [codeFor, setCodeFor] = useState<Record<number, boolean>>({});
+  const mapperShownFor = (index: number, name: number) => {
+    const transformation = form.getFieldValue(['actions', name, 'transformation']) || {};
+    const script = String(transformation.script || '').trim();
+    return (
+      (isCreate || isEditMode) &&
+      !codeFor[index] &&
+      (Boolean(transformation.mappingDefinition) || !script || script === SEND_AS_IS)
+    );
+  };
   // Fetch lookup types for dropdown
   const { data: typesData } = useQuery({
     queryKey: ['lookup-types'],
@@ -160,6 +181,8 @@ export const MultiActionList = ({
                                   </Space>
                                 </div>
                               </Col>
+
+                              {renderSteps && <Col xs={24}>{renderSteps(index, ['before_send'])}</Col>}
 
                               <Col xs={24} md={12}>
                                 <Form.Item
@@ -478,6 +501,45 @@ export const MultiActionList = ({
                                   const scriptValue = form.getFieldValue(['actions', name, 'transformation', 'script']);
                                   const inViewMode = !isCreate && !isEditMode;
                                   const displayScript = formatScriptForDisplay(scriptValue);
+                                  const mappingDefinition = form.getFieldValue([
+                                    'actions',
+                                    name,
+                                    'transformation',
+                                    'mappingDefinition',
+                                  ]) as MappingDefinition | undefined;
+                                  // The visual mapper unless the message is hand-written code (or the user asked for code).
+                                  const useMapper = mapperShownFor(index, name);
+
+                                  if (useMapper) {
+                                    return (
+                                      <Col xs={24}>
+                                        <Text weight="semibold" display="block" className="console-margin-bottom-2">
+                                          Message
+                                        </Text>
+                                        <VisualFieldMapper
+                                          payload={samplePayload ?? selectedEventTypeData?.samplePayload ?? {}}
+                                          definition={mappingDefinition || { version: 1, rows: [] }}
+                                          onChange={(definition, script) => {
+                                            form.setFieldValue(['actions', name, 'transformationMode'], 'SCRIPT');
+                                            form.setFieldValue(['actions', name, 'transformation'], {
+                                              ...(form.getFieldValue(['actions', name, 'transformation']) || {}),
+                                              script: script || SEND_AS_IS,
+                                              mappingDefinition: definition.rows.length ? definition : undefined,
+                                            });
+                                          }}
+                                          onWriteCode={() => {
+                                            // Code from here on: drop the mapping so it cannot reopen over hand-written edits.
+                                            const current = form.getFieldValue(['actions', name, 'transformation']) || {};
+                                            form.setFieldValue(['actions', name, 'transformation'], {
+                                              ...current,
+                                              mappingDefinition: undefined,
+                                            });
+                                            setCodeFor((state) => ({ ...state, [index]: true }));
+                                          }}
+                                        />
+                                      </Col>
+                                    );
+                                  }
 
                                   return (
                                     <Col xs={24}>
@@ -552,15 +614,24 @@ providerID: lookup(payload.doctorId, 'PROVIDER_ID') || 'UNKNOWN'`}
                                 }}
                               </Form.Item>
 
-                              <Col xs={24}>
-                                <ActionTransformPreview
-                                  actionIndex={index}
-                                  form={form}
-                                  selectedEventTypeData={selectedEventTypeData}
-                                  spacing={spacing}
-                                  token={token}
-                                />
-                              </Col>
+                              <Form.Item noStyle shouldUpdate>
+                                {() =>
+                                  mapperShownFor(index, name) ? null : (
+                                    <Col xs={24}>
+                                      <ActionTransformPreview
+                                        actionIndex={index}
+                                        form={form}
+                                        selectedEventTypeData={selectedEventTypeData}
+                                        spacing={spacing}
+                                        token={token}
+                                      />
+                                    </Col>
+                                  )
+                                }
+                              </Form.Item>
+                              {renderSteps && (
+                                <Col xs={24}>{renderSteps(index, ['after_response', 'after_delivery', 'on_failure'])}</Col>
+                              )}
                             </Row>
                           </div>
                         ))}

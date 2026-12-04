@@ -33,6 +33,7 @@ import { eventDataChoices, SchemaForm, getPath, setPath } from '../features/stag
 import { StageRunView, buildStageCurl } from '../features/stages/components/StageRunView';
 import { buildStageTabItems, StageSummaryTags } from '../features/stages/components/DeliveryStageTabs';
 import { DeliveryTab } from '../features/stages/components/delivery-tab/DeliveryTab';
+import { DeliveryStagesSection } from '../features/stages/components/delivery-tab/DeliveryStagesSection';
 import { splitGetValueFields } from '../features/stages/components/delivery-tab/getValueMode';
 import { deliveriesOf, protocolOf, requestParts, stageCountOf } from '../features/stages/deliveryTargets';
 import { sampleScope } from '../features/stages/components/delivery-tab/StageTestPanel';
@@ -411,6 +412,33 @@ describe('the Delivery tab', () => {
     return (window as any).__values;
   };
 
+  it('a destination card shows only its own places: "First, get" above the send, the rest below', async () => {
+    const CardHarness = ({ hooks }: { hooks: any[] }) => {
+      const [form] = Form.useForm();
+      const target = deliveriesOf({ stages: existing } as any)[0];
+      return (
+        <ThemeProvider>
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <Form form={form} initialValues={{ stages: existing }}>
+              <Form.Item name="stages" noStyle>
+                <DeliveryStagesSection form={form} target={target} context={() => form.getFieldsValue(true)} hooks={hooks} />
+              </Form.Item>
+            </Form>
+          </QueryClientProvider>
+        </ThemeProvider>
+      );
+    };
+    const { unmount } = render(<CardHarness hooks={['before_send']} />);
+    expect(await screen.findByRole('button', { name: 'Add a step: First, get' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a step: If it fails' })).not.toBeInTheDocument();
+    unmount();
+    render(<CardHarness hooks={['after_response', 'after_delivery', 'on_failure']} />);
+    expect(await screen.findByRole('button', { name: 'Add a step: If it fails' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a step: First, get' })).not.toBeInTheDocument();
+    // No internal words on the card.
+    expect(document.body.textContent).not.toMatch(/\bstage\b|Before send|On failure/);
+  });
+
   it('groups stages by where they run, in their order, and reorders within a group', async () => {
     render(<Harness initial={{ stages: existing }} />);
     await screen.findByText('First gate');
@@ -450,7 +478,7 @@ describe('the Delivery tab', () => {
 
   it('adds a stage through the editor, checked by the server before it is kept', async () => {
     render(<Harness initial={{ stages: [] }} />);
-    const add = await screen.findByRole('button', { name: 'Add a step: Later (scheduled)' });
+    const add = await screen.findByRole('button', { name: 'Add a step: Later' });
     await waitFor(() => expect(add).not.toBeDisabled()); // once the runners are loaded
     fireEvent.click(add);
     fireEvent.click(await screen.findByText('HTTP request'));
@@ -512,7 +540,7 @@ describe('the Delivery tab', () => {
       },
     ]);
     render(<Harness initial={{ stages: [] }} />);
-    const add = await screen.findByRole('button', { name: 'Add a step: Later (scheduled)' });
+    const add = await screen.findByRole('button', { name: 'Add a step: Later' });
     await waitFor(() => expect(add).not.toBeDisabled());
     fireEvent.click(add);
     fireEvent.click(await screen.findByText('Wait', { exact: true }));
@@ -590,7 +618,7 @@ describe('the Delivery tab', () => {
     expect(values().actions[1].send).toEqual({ bindings: { fields: { to: '{{ event.email }}' } } });
     expect(values().actions[0].stages.map((s: StageConfig) => s.id)).toEqual(['first']);
 
-    const add = screen.getByRole('button', { name: 'Add a step: On failure' });
+    const add = screen.getByRole('button', { name: 'Add a step: If it fails' });
     await waitFor(() => expect(add).not.toBeDisabled());
     fireEvent.click(add);
     fireEvent.click(await screen.findByText('Script'));

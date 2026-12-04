@@ -549,8 +549,10 @@ return result;`);
         </div>
       )}
 
-      <Divider className="console-margin-y-3" />
-
+      {/* The mapper has its own live preview; the test panel is for hand-written code. */}
+      {codeMode && (
+        <>
+          <Divider className="console-margin-y-3" />
       <TestTransformationPanel
         sampleInput={sampleInput}
         onSampleInputChange={(val) => {
@@ -577,6 +579,8 @@ return result;`);
         onToggleAutoRun={setAutoRun}
         lastRunMeta={lastRunMeta}
       />
+        </>
+      )}
     </div>
   );
 };

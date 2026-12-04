@@ -113,6 +113,8 @@ interface DeliveryStagesSectionProps {
   value?: StageConfig[];
   onChange?: (value: StageConfig[]) => void;
   samplePayload?: unknown;
+  /** Show only these places (a destination card shows "First, get" above the send and the rest below). */
+  hooks?: StageHook[];
 }
 
 /**
@@ -127,7 +129,11 @@ export const DeliveryStagesSection = ({
   value,
   onChange,
   samplePayload,
+  hooks,
 }: DeliveryStagesSectionProps) => {
+  const groups = hooks ? HOOK_GROUPS.filter((group) => hooks.includes(group.hook)) : HOOK_GROUPS;
+  // Server warnings belong to the steps as a whole: show them once, with the first group.
+  const showWarnings = !hooks || hooks.includes('before_send');
   const stages = value || [];
   const [editing, setEditing] = useState<{ stage: StageConfig; index: number; tab: 'settings' | 'test' } | null>(null);
   const { runners, templates, runtime } = useStageLibrary(integrationId);
@@ -255,21 +261,21 @@ export const DeliveryStagesSection = ({
 
   return (
     <Space direction="vertical" size={20} className="console-width-full">
-      {runtime.data && !runtime.data.ready && stages.length > 0 && (
+      {showWarnings && runtime.data && !runtime.data.ready && stages.length > 0 && (
         <Banner
           status="warning"
           title="Steps do not run on this server yet"
           description={runtime.data.problems.join('. ')}
         />
       )}
-      {runtime.data && runtime.data.ready && !runtime.data.isolated && (
+      {showWarnings && runtime.data && runtime.data.ready && !runtime.data.isolated && (
         <Banner
           status="warning"
           title="Scripts are not isolated on this server"
           description="This runtime is suitable for development only. Do not rely on it as an operating-system security boundary."
         />
       )}
-      {migration && migration.state && migration.state !== 'ROLLED_BACK' && (
+      {showWarnings && migration && migration.state && migration.state !== 'ROLLED_BACK' && (
         <InlineHint>
           {migration.state === 'SWITCHED'
             ? 'Moved from the old configuration. These steps now follow the same rules.'
@@ -277,7 +283,7 @@ export const DeliveryStagesSection = ({
         </InlineHint>
       )}
 
-      {HOOK_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.hook}>
           <div
             className="ui-extracted-fa4608f9ff"
@@ -305,9 +311,9 @@ export const DeliveryStagesSection = ({
             <div style={{ ...rowStyle, display: 'block', marginTop: 'var(--spacing-4)', background: cssVar.bg.subtle }}>
               <Space className="console-margin-bottom-2">
                 <GatewayIcon name="SendOutlined" />
-                <Text strong>Send</Text>
+                <Text strong>Values for this send</Text>
                 <Text type="secondary">
-                  The delivery itself: target, authentication and retries are on their own tabs.
+                  Put values from the steps above into this send's headers, query or message fields.
                 </Text>
               </Space>
               <Form.Item name={[...target.namePath, 'send']} noStyle>

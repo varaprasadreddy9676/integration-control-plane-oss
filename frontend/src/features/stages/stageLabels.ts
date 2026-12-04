@@ -5,23 +5,23 @@ import { followUpStatusColor, followUpStatusLabel } from '../logs/components/fol
 export const HOOK_GROUPS: Array<{ hook: StageHook; title: string; description: string }> = [
   {
     hook: 'before_send',
-    title: 'Before send',
-    description: 'After the request is built, before the target is called. A gate can skip, fail or retry the delivery.',
+    title: 'First, get',
+    description: 'Runs before this send: fetch a token or a record and use its values in the message. A step here can also skip or stop the send.',
   },
   {
     hook: 'after_response',
-    title: 'After the response',
-    description: 'Right after the target answers. Outcomes are recorded with the delivery trace; a stage failure does not undo an accepted send.',
+    title: 'After it answers',
+    description: 'Runs right after the destination answers. If a step here fails, the delivery still counts as sent.',
   },
   {
     hook: 'after_delivery',
-    title: 'Later (scheduled)',
-    description: 'After an accepted send, on a schedule: asks a provider what became of it, notifies someone. Observes only.',
+    title: 'Later',
+    description: 'Runs on a schedule after a successful send: check what became of it, or notify someone.',
   },
   {
     hook: 'on_failure',
-    title: 'On failure',
-    description: 'Once the delivery has finally failed, including before any send. Observes only.',
+    title: 'If it fails',
+    description: 'Runs once every retry is used up, or when the send could not start.',
   },
 ];
 

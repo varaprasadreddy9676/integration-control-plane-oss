@@ -378,7 +378,7 @@ describe('the workflow canvas', () => {
     render(<Harness initial={integration} />);
     await screen.findAllByRole('button', { name: /Consent granted\?/ });
     fireEvent.click(screen.getByText('List'));
-    expect(await screen.findByText('Before send')).toBeInTheDocument();
+    expect(await screen.findByText('First, get')).toBeInTheDocument();
     expect(window.localStorage.getItem('stages-delivery-view')).toBe('list');
     fireEvent.click(screen.getByText('Diagram'));
     expect((await screen.findAllByRole('button', { name: /Consent granted\?/ })).length).toBeGreaterThan(0);

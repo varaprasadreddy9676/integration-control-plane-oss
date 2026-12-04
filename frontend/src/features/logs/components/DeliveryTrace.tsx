@@ -24,7 +24,7 @@ const HOOK_LABEL: Record<string, string> = {
   before_send: 'Before send',
   after_response: 'After response',
   after_delivery: 'Later',
-  on_failure: 'On failure',
+  on_failure: 'If it fails',
 };
 
 const HOOK_ORDER: Record<string, number> = {
