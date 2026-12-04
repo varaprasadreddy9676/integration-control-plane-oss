@@ -276,6 +276,8 @@ jobs:
         run: bash scripts/tests/test-easy-install.sh
       - name: Bind mounts stay readable after a umask 077 checkout
         run: bash scripts/tests/test-compose-mounts-readable.sh
+      - name: Updates apply ClickHouse settings changes
+        run: bash scripts/tests/test-clickhouse-refresh.sh
 
   demo-smoke:
     runs-on: ubuntu-latest
