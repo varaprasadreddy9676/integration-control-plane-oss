@@ -118,7 +118,7 @@ services:
   # 3.5 GiB RAM; plain local Compose stays unchanged and does not start it.
   clickhouse:
     profiles: ['clickhouse']
-    mem_limit: ${DEMO_CLICKHOUSE_MEMORY_LIMIT:-768m}
+    mem_limit: ${DEMO_CLICKHOUSE_MEMORY_LIMIT:-1024m}
     mem_reservation: 384m
     ulimits:
       nofile:

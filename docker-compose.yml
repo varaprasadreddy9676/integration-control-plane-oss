@@ -48,13 +48,14 @@ services:
       retries: 20
       start_period: 10s
 
-  # ClickHouse — optional analytics store for delivery logs (LOGS_STORE=clickhouse).
-  # Off unless you ask for it: `docker compose --profile clickhouse up -d`.
-  # MongoDB stays authoritative; this only answers the trace and health reads.
+  # ClickHouse: fast search and analytics over delivery logs. On by default; MongoDB stays the system of record
+  # and deliveries never wait for it. To run without it:
+  #   CLICKHOUSE_ENABLED=false docker compose up -d --scale clickhouse=0
   clickhouse:
     image: clickhouse/clickhouse-server:24.10-alpine
-    profiles: ['clickhouse']
     restart: unless-stopped
+    # Kept small for laptops (the same limits as the demo server).
+    mem_limit: ${CLICKHOUSE_MEMORY_LIMIT:-1024m}
     environment:
       CLICKHOUSE_DB: integration_gateway
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-integration_gateway}
@@ -69,6 +70,7 @@ services:
       - clickhouse_logs:/var/log/clickhouse-server
       - local_secrets:/run/icp-secrets:ro
       - ./scripts/docker-start-clickhouse.sh:/scripts/docker-start-clickhouse.sh:ro
+      - ./deploy/demo/clickhouse-server.xml:/etc/clickhouse-server/config.d/demo-limits.xml:ro
     entrypoint: ["/bin/sh", "/scripts/docker-start-clickhouse.sh"]
     depends_on:
       secrets-init:
@@ -126,6 +128,16 @@ services:
       OPS_AGENT_ENABLED: ${OPS_AGENT_ENABLED:-false}
       OPS_AGENT_URL: ${OPS_AGENT_URL:-http://ops-agent:8787}
       OPS_AGENT_SECRET: ${OPS_AGENT_SECRET:-}
+      # ClickHouse log copy (on by default). Reads stay on MongoDB until you switch LOGS_STORE; the backend
+      # does not wait for ClickHouse, so it starting late or failing never blocks deliveries.
+      CLICKHOUSE_ENABLED: ${CLICKHOUSE_ENABLED:-true}
+      LOGS_SHIPPER: ${LOGS_SHIPPER:-${CLICKHOUSE_ENABLED:-true}}
+      LOGS_SHIPPER_MODE: ${LOGS_SHIPPER_MODE:-auto}
+      LOGS_STORE: ${LOGS_STORE:-mongo}
+      CLICKHOUSE_URL: ${CLICKHOUSE_URL:-http://clickhouse:8123}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-integration_gateway}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-integration_gateway}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
     volumes:
       # Optional: Mount logs directory
       - backend_logs:/app/logs

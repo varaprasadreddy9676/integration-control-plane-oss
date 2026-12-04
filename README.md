@@ -31,6 +31,8 @@ docker compose up -d
 
 Open [http://localhost/setup](http://localhost/setup), finish the setup wizard, then open **Examples**, install **Simple Webhook**, and send its sample event. Confirm the result is **SUCCESS**. No `.env` file is needed.
 
+ClickHouse (fast log search and analytics) starts with everything else and uses up to 1 GB. To run without it: `CLICKHOUSE_ENABLED=false docker compose up -d --scale clickhouse=0`.
+
 ### VPS
 
 Choose a VPS with a public IPv4 address and ports 80 and 443 available. Paste this line into its provider web console or run it over SSH:

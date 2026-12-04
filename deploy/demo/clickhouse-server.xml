@@ -1,9 +1,13 @@
 <clickhouse>
-    <!-- 307 MiB is about 40% of the demo container's 768 MiB limit. -->
-    <max_server_memory_usage>322122547</max_server_memory_usage>
+    <!-- Small-server profile (laptop and demo): ClickHouse alone uses about 330 MiB of RSS when idle, so a fixed
+         ~300 MiB cap made every query fail with MEMORY_LIMIT_EXCEEDED. Allow 80% of the container (1 GiB by default)
+         and keep the caches small instead. -->
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
     <mark_cache_size>67108864</mark_cache_size>
-    <background_pool_size>1</background_pool_size>
-    <background_schedule_pool_size>1</background_schedule_pool_size>
+    <uncompressed_cache_size>33554432</uncompressed_cache_size>
+    <index_mark_cache_size>16777216</index_mark_cache_size>
+    <background_pool_size>2</background_pool_size>
+    <background_schedule_pool_size>2</background_schedule_pool_size>
     <merge_tree>
         <number_of_free_entries_in_pool_to_execute_mutation>1</number_of_free_entries_in_pool_to_execute_mutation>
         <number_of_free_entries_in_pool_to_lower_max_size_of_merge>1</number_of_free_entries_in_pool_to_lower_max_size_of_merge>

@@ -291,6 +291,10 @@ async function bootstrap() {
   logsStore = require('./log-store').initLogsStore();
   if (logsStore.shipperEnabled && config.logs.clickhouse.shipperEnabled !== false) {
     logsStore.startShipper().catch((error) => log('warn', 'ClickHouse log shipper failed to start', { error: error.message }));
+    // Logs written before the copy was on are copied once, in the background (never blocks start-up).
+    require('./log-store/initial-backfill')
+      .runInitialBackfillOnce({ db: mongodb.getDb(), backfill: require('../scripts/clickhouse-backfill').backfill, log })
+      .catch((error) => log('warn', 'ClickHouse initial copy could not start', { error: error.message }));
   }
 
   // Initialize communication adapters (email, SMS, WhatsApp, etc.)
