@@ -48,6 +48,11 @@ async function ensureDefaultUiConfig() {
   const result = await db
     .collection('ui_config')
     .updateOne({ _id: 'default' }, { $setOnInsert: defaults }, { upsert: true });
+  // Older installs stored a 10-second pause between destinations as the shipped default, while config and seed
+  // said 0. Move only that untouched value to 0; organization overrides are separate documents and stay as set.
+  await db
+    .collection('ui_config')
+    .updateOne({ _id: 'default', 'worker.multiActionDelayMs': 10000 }, { $set: { 'worker.multiActionDelayMs': 0 } });
   return result.upsertedCount > 0;
 }
 

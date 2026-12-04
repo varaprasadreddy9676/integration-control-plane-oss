@@ -2535,8 +2535,12 @@ export const LogsRoute = () => {
                     const resolved =
                       name || integrations.find((i: any) => i.id === record.integrationConfigId)?.name || null;
                     return resolved ? (
-                      <Button type="link" className="logs-open-delivery"
-                        onClick={() => void openDeliveryDetail(record)}>{resolved}</Button>
+                      <>
+                        <Button type="link" className="logs-open-delivery"
+                          onClick={() => void openDeliveryDetail(record)}>{resolved}</Button>
+                        {/* A console test send: kept for the record, not counted as a real failure. */}
+                        {record.triggerType === 'TEST' && <MetaTag size="small" variant="neutral">Test</MetaTag>}
+                      </>
                     ) : (
                       <Text size="base" color="secondary">
                         Unknown Integration

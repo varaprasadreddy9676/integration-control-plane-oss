@@ -461,15 +461,13 @@ export const StageEditor = ({
       {runner?.type === 'http' && (
         <Space direction="vertical" className="console-width-full">
           <Text strong className="console-display-block">
-            {getValueMode ? 'Get a value' : 'Sign-in'}
+            Sign-in
           </Text>
           <Text
             type="secondary"
             className="ui-extracted-e8bd2112ae"
           >
-            {getValueMode
-              ? 'Call a service and use values from its answer in later steps or this message.'
-              : 'How this step proves who you are to the service it calls.'}
+            How this step proves who you are to the service it calls.
           </Text>
           {signIn}
         </Space>

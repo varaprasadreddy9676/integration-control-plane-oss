@@ -343,9 +343,16 @@ export const DeliveryStagesSection = ({
           protocol={target.protocol}
           actionIndex={target.actionIndex}
           onClose={() => setEditing(null)}
-          onApply={(stage) => {
+          onApply={(applied) => {
             const next = [...stages];
-            if (editing && editing.index < next.length) next[editing.index] = stage;
+            const isNew = !(editing && editing.index < next.length);
+            // A new step takes its ID from the name the user gave it ("CRM token" -> crmToken), so later steps read
+            // {{ stages.crmToken.output.token }} instead of an ID from the default name. Saved steps keep their ID.
+            const stage =
+              isNew && editing && applied.id === editing.stage.id && applied.name.trim() && applied.name !== editing.stage.name
+                ? { ...applied, id: newStageId(applied.name, stages.map((existing) => existing.id)) }
+                : applied;
+            if (!isNew && editing) next[editing.index] = stage;
             else next.push(stage);
             write(next);
             setEditing(null);

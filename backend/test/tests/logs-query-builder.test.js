@@ -192,4 +192,10 @@ describe('buildLogsQuery', () => {
       },
     });
   });
+
+  it('leaves console test sends out when asked, and keeps an explicit trigger type filter', () => {
+    expect(buildLogsQuery(1, { excludeTests: true }).triggerType).toEqual({ $ne: 'TEST' });
+    expect(buildLogsQuery(1, { triggerType: 'TEST', excludeTests: true }).triggerType).toBe('TEST');
+    expect(buildLogsQuery(1, {}).triggerType).toBeUndefined();
+  });
 });

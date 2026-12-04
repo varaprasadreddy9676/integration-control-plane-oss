@@ -293,6 +293,10 @@ function buildLogsQuery(orgId, filters = {}, options = {}) {
       query.triggerType = { $in: triggerTypes };
     }
   }
+  else if (filters.excludeTests) {
+    // Console test sends are kept for the record but are not real traffic.
+    query.triggerType = { $ne: 'TEST' };
+  }
   const integrationFilterId =
     filters.integrationConfigId || filters[LEGACY_INTEGRATION_CONFIG_ID_FIELD] || filters.webhookId;
   if (integrationFilterId) {
@@ -849,7 +853,9 @@ function _buildStatsCacheKey(orgId, filters) {
 }
 
 async function getLogStatsSummary(orgId, filters = {}) {
-  const { status, ...filtersWithoutStatus } = filters;
+  const { status, ...rest } = filters;
+  // Counts describe real traffic: test sends from the console only count when asked for by trigger type.
+  const filtersWithoutStatus = rest.triggerType ? rest : { ...rest, excludeTests: true };
   const cacheKey = _buildStatsCacheKey(orgId, filtersWithoutStatus);
 
   const cached = _statsCache.get(cacheKey);

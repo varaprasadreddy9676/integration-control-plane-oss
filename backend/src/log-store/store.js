@@ -135,6 +135,8 @@ function createClickHouseStore({ client, table = 'delivery_logs', attemptsTable 
       const fields = { integrationConfigId: 'integration_id', eventType: 'event_type', direction: 'direction', triggerType: 'trigger_type', errorCategory: 'error_category' };
       Object.keys(fields).forEach((key) => { if (filters[key]) { const p = `f_${key}`; clauses.push(`${fields[key]} = {${p}:String}`); params[p] = String(filters[key]); } });
       if (typeof filters.clientIp === 'string' && filters.clientIp.trim()) { clauses.push('client_ip = {clientIp:String}'); params.clientIp = filters.clientIp.trim(); }
+      // Counts describe real traffic: console test sends only count when asked for by trigger type.
+      if (!filters.triggerType) clauses.push("trigger_type != 'TEST'");
       const ids = (values) => {
         const list = Array.from(new Set((values || []).map((value) => String(value)).filter(Boolean)));
         if (!list.length) return '0';

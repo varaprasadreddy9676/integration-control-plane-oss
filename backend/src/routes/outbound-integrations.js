@@ -1213,6 +1213,7 @@ router.post(
 
       // Record log
       await data.recordLog(req.orgId, {
+        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
         integrationConfigId: integration.id,
         integrationName: integration.name,
         eventType: integration.type,
@@ -1264,6 +1265,7 @@ router.post(
 
       // Record transformation failure
       await data.recordLog(req.orgId, {
+        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
         integrationConfigId: integration.id,
         integrationName: integration.name,
         eventType: integration.type,
@@ -1288,6 +1290,7 @@ router.post(
       const skipMessage = `Skipping delivery: ${skipReason}`;
 
       await data.recordLog(req.orgId, {
+        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
         integrationConfigId: integration.id,
         integrationName: integration.name,
         eventType: integration.type,
@@ -1366,6 +1369,7 @@ router.post(
 
       // Record the actual delivery result
       await data.recordLog(req.orgId, {
+        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
         integrationConfigId: integration.id,
         integrationName: integration.name,
         eventType: integration.type,
@@ -1401,6 +1405,7 @@ router.post(
       errorMessage = err.name === 'AbortError' ? `Request timeout after ${timeout}ms` : err.message;
 
       await data.recordLog(req.orgId, {
+        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
         integrationConfigId: integration.id,
         integrationName: integration.name,
         eventType: integration.type,

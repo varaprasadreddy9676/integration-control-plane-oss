@@ -23,7 +23,7 @@ describe('ensureDefaultUiConfig', () => {
   it('inserts the default document only when it is missing', async () => {
     await ensureDefaultUiConfig();
 
-    expect(mockCollection.updateOne).toHaveBeenCalledTimes(1);
+    expect(mockCollection.updateOne).toHaveBeenCalledTimes(2);
     const [filter, update, options] = mockCollection.updateOne.mock.calls[0];
     expect(filter).toEqual({ _id: 'default' });
     expect(options).toEqual({ upsert: true });
@@ -40,5 +40,14 @@ describe('ensureDefaultUiConfig', () => {
 
     mockCollection.updateOne.mockResolvedValueOnce({ upsertedCount: 0 });
     await expect(ensureDefaultUiConfig()).resolves.toBe(false);
+  });
+
+  it('moves only the old untouched 10-second destination pause to 0', async () => {
+    await ensureDefaultUiConfig();
+    const [filter, update, options] = mockCollection.updateOne.mock.calls[1];
+    expect(filter).toEqual({ _id: 'default', 'worker.multiActionDelayMs': 10000 });
+    expect(update).toEqual({ $set: { 'worker.multiActionDelayMs': 0 } });
+    expect(options).toBeUndefined();
+    expect(defaultUIConfig.worker.multiActionDelayMs).toBe(0);
   });
 });

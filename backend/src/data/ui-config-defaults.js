@@ -96,7 +96,8 @@ const defaultUIConfig = {
 
   // Worker configuration
   worker: {
-    multiActionDelayMs: 10000
+    // No pause between destinations unless an organization asks for one (Settings).
+    multiActionDelayMs: 0
   },
 
   // Notification settings

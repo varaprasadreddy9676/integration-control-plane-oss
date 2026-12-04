@@ -506,7 +506,8 @@ describe('the Delivery tab', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(values().stages).toHaveLength(1));
     expect(values().stages[0]).toMatchObject({
-      id: 'httpRequest1',
+      // A new step's ID follows the name the user gave it, so later steps read stages.askQikchat.
+      id: 'askQikchat',
       name: 'Ask Qikchat',
       hook: 'after_delivery',
       effect: 'observe',

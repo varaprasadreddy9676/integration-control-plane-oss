@@ -345,6 +345,7 @@ async function processFailureReports() {
   const entityRids = await dbClient.collection('execution_logs').distinct('orgId', {
     createdAt: { $gte: lookbackStart },
     status: { $in: failureStatuses },
+    triggerType: { $ne: 'TEST' }, // console test sends are not failures to report
   });
 
   if (!entityRids.length) {
@@ -373,6 +374,7 @@ async function processFailureReports() {
         orgId,
         createdAt: { $gte: windowStart, $lte: now },
         status: { $in: failureStatuses },
+        triggerType: { $ne: 'TEST' },
       };
 
       totalFailures = await dbClient.collection('execution_logs').countDocuments(match);
