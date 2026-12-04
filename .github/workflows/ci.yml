@@ -274,6 +274,8 @@ jobs:
           shellcheck -S error install.sh
       - name: Run installer output and shell regression guards
         run: bash scripts/tests/test-easy-install.sh
+      - name: Bind mounts stay readable after a umask 077 checkout
+        run: bash scripts/tests/test-compose-mounts-readable.sh
 
   demo-smoke:
     runs-on: ubuntu-latest

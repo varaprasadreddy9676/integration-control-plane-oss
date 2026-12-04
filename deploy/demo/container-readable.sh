@@ -16,3 +16,21 @@ ensure_container_readable() {
     return 1
   fi
 }
+
+# Every relative bind mount ("- ./file:/path" or "- ../dir:/path") in the stack's compose files,
+# resolved to an absolute path. Derived from the compose files so a new mount cannot be forgotten.
+compose_bind_mounts() {
+  local root=$1 file dir
+  for file in "$root/docker-compose.yml" "$root/deploy/demo/docker-compose.demo.yml" "$root/docker-compose.clickhouse.yml"; do
+    [[ -f $file ]] || continue
+    dir=$(dirname "$file")
+    sed -nE 's/^[[:space:]]+- (\.\.?\/[^:]+):.*/\1/p' "$file" | while read -r rel; do
+      printf '%s\n' "$(cd "$dir" && cd "$(dirname "$rel")" && pwd)/$(basename "$rel")"
+    done
+  done
+}
+
+ensure_compose_mounts_readable() {
+  local root=$1 path
+  while read -r path; do ensure_container_readable "$path" || return 1; done < <(compose_bind_mounts "$root")
+}

@@ -85,11 +85,7 @@ fi
 install -d -m 0700 "$APP_DIR/backups"
 # These are all host paths mounted into containers by the demo compose file.
 # Keep them readable for non-root container users even when umask is 077.
-ensure_container_readable "$APP_DIR/deploy/demo/mongo-init"
-ensure_container_readable "$APP_DIR/deploy/demo/Caddyfile"
-for mounted_script in docker-init-secrets.sh docker-start-mongo.sh docker-mongo-healthcheck.sh docker-start-clickhouse.sh; do
-  ensure_container_readable "$APP_DIR/scripts/$mounted_script"
-done
+ensure_compose_mounts_readable "$APP_DIR"
 
 if [[ ! -f "$APP_DIR/.env" ]]; then
   MONGO_ROOT_USERNAME="icp$(openssl rand -hex 5)"
