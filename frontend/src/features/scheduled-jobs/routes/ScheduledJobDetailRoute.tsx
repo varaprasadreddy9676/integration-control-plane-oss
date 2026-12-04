@@ -47,6 +47,7 @@ import { ModernTable } from '../../../components/common/ModernTable';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge, type StatusBadgeVariant } from '../../../components/common/StatusBadge';
 import { Banner } from '@astryxdesign/core/Banner';
+import { ScheduledGuidedCreateRoute } from './ScheduledGuidedCreateRoute';
 
 const { TextArea } = Input;
 const { Text } = Typography;
@@ -142,7 +143,7 @@ const JOB_CATEGORY_OPTIONS = [
   { value: 'OTHER', label: 'Other' },
 ];
 
-export const ScheduledJobDetailRoute = () => {
+const ScheduledJobFullForm = () => {
   const realtimeConnected = useRealtimeIsConnected();
   // The name the list passed along, shown until the record loads (title morph target).
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
@@ -1234,11 +1235,7 @@ export const ScheduledJobDetailRoute = () => {
 
                       {/* A category, not a raw enum: the Runtime control next to it
                           is the real model, so this is the grouping label only. */}
-                      <Form.Item
-                        label="Category"
-                        name="type"
-                        extra="Optional. Groups this job in lists; the Runtime below decides what runs."
-                      >
+                      <Form.Item label="Category" name="type" extra="Optional. Groups this job in lists.">
                         <Select
                           size="middle"
                           allowClear
@@ -1249,7 +1246,7 @@ export const ScheduledJobDetailRoute = () => {
                       </Form.Item>
 
                       <Form.Item
-                        label="Runtime"
+                        label="How it runs"
                         name="direction"
                         extra="Choose whether this job runs a configured pipeline or a full managed script"
                       >
@@ -1261,7 +1258,7 @@ export const ScheduledJobDetailRoute = () => {
                           }}
                           buttonStyle="solid"
                         >
-                          <Radio.Button value="SCHEDULED">Scheduled Pipeline</Radio.Button>
+                          <Radio.Button value="SCHEDULED">Scheduled job</Radio.Button>
                           <Radio.Button value="SCRIPT_JOB">Script Job</Radio.Button>
                         </Radio.Group>
                       </Form.Item>
@@ -2275,23 +2272,25 @@ export const ScheduledJobDetailRoute = () => {
             <Button size="middle" onClick={handleCancel} disabled={saveMutation.isPending}>
               Cancel
             </Button>
-            {!readOnly && <Button
-              type="primary"
-              size="middle"
-              icon={<GatewayIcon name="SaveOutlined" />}
-              onClick={() => form.submit()}
-              loading={saveMutation.isPending}
-              disabled={
-                !form.getFieldValue('name') ||
-                !form.getFieldValue('transformScript') ||
-                (jobMode !== 'SCRIPT_JOB' &&
-                  ((destinationType === 'HTTP_API' && !form.getFieldValue('targetUrl')) ||
-                    (destinationType === 'SQL_WRITE' && !form.getFieldValue('destSqlQuery')) ||
-                    (destinationType === 'MONGODB_WRITE' && !form.getFieldValue('destCollection'))))
-              }
-            >
-              {isCreate ? (jobMode === 'SCRIPT_JOB' ? 'Create Script Job' : 'Create Scheduled Job') : 'Save Changes'}
-            </Button>}
+            {!readOnly && (
+              <Button
+                type="primary"
+                size="middle"
+                icon={<GatewayIcon name="SaveOutlined" />}
+                onClick={() => form.submit()}
+                loading={saveMutation.isPending}
+                disabled={
+                  !form.getFieldValue('name') ||
+                  !form.getFieldValue('transformScript') ||
+                  (jobMode !== 'SCRIPT_JOB' &&
+                    ((destinationType === 'HTTP_API' && !form.getFieldValue('targetUrl')) ||
+                      (destinationType === 'SQL_WRITE' && !form.getFieldValue('destSqlQuery')) ||
+                      (destinationType === 'MONGODB_WRITE' && !form.getFieldValue('destCollection'))))
+                }
+              >
+                {isCreate ? (jobMode === 'SCRIPT_JOB' ? 'Create Script Job' : 'Create Scheduled Job') : 'Save Changes'}
+              </Button>
+            )}
           </Space>
         </div>
       </Form>
@@ -2543,4 +2542,11 @@ export const ScheduledJobDetailRoute = () => {
       </Modal>
     </PageTemplate>
   );
+};
+
+export const ScheduledJobDetailRoute = () => {
+  const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  if (id === 'new' && searchParams.get('fullForm') !== '1') return <ScheduledGuidedCreateRoute />;
+  return <ScheduledJobFullForm />;
 };

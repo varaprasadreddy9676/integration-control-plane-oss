@@ -93,7 +93,7 @@ describe('Create inbound integration', () => {
     render(
       <QueryClientProvider client={qc}>
         <App>
-          <MemoryRouter initialEntries={['/inbound-integrations/new']}>
+          <MemoryRouter initialEntries={['/inbound-integrations/new?fullForm=1']}>
             <Routes>
               <Route path="/inbound-integrations/:id" element={<InboundIntegrationDetailRoute />} />
             </Routes>
@@ -102,9 +102,10 @@ describe('Create inbound integration', () => {
       </QueryClientProvider>
     );
 
-    const name = await screen.findByPlaceholderText('e.g., CleverTap Real-time Sync');
+    const name = await screen.findByPlaceholderText('For example, Order updates');
     fireEvent.change(name, { target: { value: 'Customer lookup API' } });
-    fireEvent.change(screen.getByPlaceholderText('e.g., clevertap'), { target: { value: 'customer-lookup' } });
+    fireEvent.change(screen.getByPlaceholderText('order-updates'), { target: { value: 'customer-lookup' } });
+    fireEvent.click(screen.getByRole('tab', { name: /Target API/ }));
     fireEvent.change(screen.getByPlaceholderText('https://api.example.com/integration'), {
       target: { value: 'https://partner.example.com/customers' },
     });

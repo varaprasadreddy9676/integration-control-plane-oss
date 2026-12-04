@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { RevealCredentialsButton } from '../../../components/common/RevealCredentialsButton';
 import { IntegrationHistoryButton } from '../../integration-history';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { useTenant } from '../../../app/tenant-context';
 import { useUnsavedChangesWarning } from '../../../hooks/useUnsavedChangesWarning';
@@ -57,6 +57,7 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Banner } from '@astryxdesign/core/Banner';
 import { getAuthUser } from '../../../utils/auth-storage';
 import { canReadUiConfig } from '../../../utils/permissions';
+import { InboundGuidedCreateRoute } from './InboundGuidedCreateRoute';
 
 const { Text, Paragraph } = Typography;
 
@@ -145,7 +146,7 @@ function InboundIntegrationTabs({
   );
 }
 
-export const InboundIntegrationDetailRoute = () => {
+const InboundIntegrationFullForm = () => {
   // The name the list passed along, shown until the record loads (title morph target).
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
   const { id } = useParams();
@@ -1221,14 +1222,14 @@ return {
                         label="Integration Name"
                         rules={[{ required: true, message: 'Name is required' }]}
                       >
-                        <Input placeholder="e.g., CleverTap Real-time Sync" />
+                        <Input placeholder="For example, Order updates" />
                       </Form.Item>
 
                       <Form.Item
                         name="type"
                         label={
                           <Space size={6}>
-                            Integration Type
+                            Address
                             <Tooltip
                               title={
                                 <div>
@@ -1242,11 +1243,7 @@ return {
                             </Tooltip>
                           </Space>
                         }
-                        extra={
-                          <ConfigFieldHelp>
-                            Unique identifier for this integration type (e.g., 'clevertap', 'zoho-crm')
-                          </ConfigFieldHelp>
-                        }
+                        extra={<ConfigFieldHelp>The last part of the URL callers use.</ConfigFieldHelp>}
                         rules={[
                           { required: true, message: 'Type is required' },
                           ...(isCreate
@@ -1259,8 +1256,13 @@ return {
                             : []),
                         ]}
                       >
-                        <Input placeholder="e.g., clevertap" />
+                        <Input placeholder="order-updates" />
                       </Form.Item>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <ConfigFieldHelp>
+                          Callers will use this URL: <code>{runtimeUrlPreview}</code>
+                        </ConfigFieldHelp>
+                      </div>
                     </ConfigGrid>
 
                     <Form.Item
@@ -1277,13 +1279,13 @@ return {
                         <Radio.Button value="HTTP">
                           <Space>
                             <GatewayIcon name="ApiOutlined" />
-                            HTTP Proxy
+                            Forward to a service
                           </Space>
                         </Radio.Button>
                         <Radio.Button value="COMMUNICATION">
                           <Space>
                             <GatewayIcon name="MailOutlined" />
-                            Communication
+                            Send a message
                           </Space>
                         </Radio.Button>
                       </FormItemRadioGroup>
@@ -2025,7 +2027,7 @@ return {
                         </div>
                         <div className="console-flex-gap-2">
                           <Text type="secondary" className="console-label-min-width">
-                            Integration Type:
+                            Address:
                           </Text>
                           <Text strong>
                             <code>{form.getFieldValue('type') || <Text type="secondary">Not set</Text>}</code>
@@ -2274,13 +2276,36 @@ return {
         {/* Persistent sticky footer — always visible regardless of active tab */}
         <footer className="configuration-action-bar">
           {integration && (
-            <Dropdown placement="topLeft" trigger={['click']} menu={{ items: [
-              { key: 'curl', label: 'Copy curl', icon: <GatewayIcon name="CopyOutlined" />, onClick: handleCopyCurl },
-              actionType === 'COMMUNICATION' || integration.actions?.length
-                ? { key: 'email', label: 'Send Test Email', icon: <GatewayIcon name="MailOutlined" />, onClick: handleOpenTestEmailModal }
-                : { key: 'runtime', label: 'Test runtime', icon: <GatewayIcon name="ThunderboltOutlined" />, onClick: handleTestRuntime },
-            ] }}>
-              <Button size="small" icon={<GatewayIcon name="ThunderboltOutlined" />}>Test tools</Button>
+            <Dropdown
+              placement="topLeft"
+              trigger={['click']}
+              menu={{
+                items: [
+                  {
+                    key: 'curl',
+                    label: 'Copy curl',
+                    icon: <GatewayIcon name="CopyOutlined" />,
+                    onClick: handleCopyCurl,
+                  },
+                  actionType === 'COMMUNICATION' || integration.actions?.length
+                    ? {
+                        key: 'email',
+                        label: 'Send Test Email',
+                        icon: <GatewayIcon name="MailOutlined" />,
+                        onClick: handleOpenTestEmailModal,
+                      }
+                    : {
+                        key: 'runtime',
+                        label: 'Test runtime',
+                        icon: <GatewayIcon name="ThunderboltOutlined" />,
+                        onClick: handleTestRuntime,
+                      },
+                ],
+              }}
+            >
+              <Button size="small" icon={<GatewayIcon name="ThunderboltOutlined" />}>
+                Test tools
+              </Button>
             </Dropdown>
           )}
           <Space className="configuration-save-actions" size="small" wrap>
@@ -2426,4 +2451,11 @@ return {
       </Modal>
     </PageTemplate>
   );
+};
+
+export const InboundIntegrationDetailRoute = () => {
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  if ((!id || id === 'new') && searchParams.get('fullForm') !== '1') return <InboundGuidedCreateRoute />;
+  return <InboundIntegrationFullForm />;
 };
