@@ -6067,3 +6067,10 @@ body .ant-switch-inner-unchecked {
 .quick-setup-card__actions {
   margin-top: auto;
 }
+
+/* Phones: the user menu shows only the avatar, so the organization name has room instead of both truncating. */
+@media (max-width: 30rem) {
+  .global-user-menu-trigger > span > span > .astryx-text {
+    display: none;
+  }
+}
