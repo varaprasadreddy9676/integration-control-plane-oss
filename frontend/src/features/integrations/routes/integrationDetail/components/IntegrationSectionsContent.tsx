@@ -180,19 +180,19 @@ export const buildIntegrationSectionItems = ({
   const renderBasicInfoSummary = () => (
     <ConfigSection
       icon={<GatewayIcon name="ApiOutlined" />}
-      title="Basic Information"
+      title="Summary"
       className="integration-basic-summary-card"
     >
       <div className="integration-basic-summary">
         <div className="integration-basic-summary__row">
           <Text type="secondary" className="integration-basic-summary__label">
-            Rule Name:
+            Name
           </Text>
           <Text strong>{values.name || <Text type="secondary">Not set</Text>}</Text>
         </div>
         <div className="integration-basic-summary__row">
           <Text type="secondary" className="integration-basic-summary__label">
-            Event Type:
+            When this happens
           </Text>
           <Text strong>
             <code>{values.eventType || <Text type="secondary">Not set</Text>}</code>
@@ -200,24 +200,28 @@ export const buildIntegrationSectionItems = ({
         </div>
         <div className="integration-basic-summary__row">
           <Text type="secondary" className="integration-basic-summary__label">
-            Target URL:
+            Sends to
           </Text>
           <Text strong className="integration-basic-summary__url">
-            {values.targetUrl || <Text type="secondary">Not set</Text>}
+            {Array.isArray(values.actions) && values.actions.length > 1
+              ? `${values.actions.length} destinations`
+              : values.targetUrl || values.actions?.[0]?.targetUrl || <Text type="secondary">Not set</Text>}
           </Text>
         </div>
-        <div className="integration-basic-summary__row">
-          <Text type="secondary" className="integration-basic-summary__label">
-            HTTP Method:
-          </Text>
-          <Text className="font-mono">{values.httpMethod || 'POST'}</Text>
-        </div>
+        {!(Array.isArray(values.actions) && values.actions.length > 1) && (
+          <div className="integration-basic-summary__row">
+            <Text type="secondary" className="integration-basic-summary__label">
+              Method
+            </Text>
+            <Text>{values.httpMethod || 'POST'}</Text>
+          </div>
+        )}
         {values.scope && (
           <div className="integration-basic-summary__row">
             <Text type="secondary" className="integration-basic-summary__label">
-              Scope:
+              Uses events from
             </Text>
-            <Text>{values.scope === 'GLOBAL' ? 'All Tenants' : 'Current Tenant'}</Text>
+            <Text>{values.scope === 'INCLUDE_CHILDREN' ? 'This organization and its branches' : 'This organization'}</Text>
           </div>
         )}
       </div>

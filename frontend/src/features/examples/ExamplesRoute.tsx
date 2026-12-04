@@ -110,7 +110,7 @@ export function ExamplesRoute() {
       {!loading && examples.length === 0 ? <Text color="secondary">No examples are available right now.</Text> : null}
       <Grid columns={{ minWidth: 280 }} gap={4} width="100%">
         {examples.map((example) => (
-          <Card key={example.id} padding={4}>
+          <Card key={example.id} padding={4} className="examples-card">
             <VStack gap={3} minHeight="100%">
               <VStack gap={1}>
                 <Text type="label" color="accent">{example.tags.join(' · ')}</Text>
@@ -119,7 +119,8 @@ export function ExamplesRoute() {
               </VStack>
               <Text type="supporting" color="secondary">For: {example.audience}</Text>
               <Text type="supporting">{example.expectedOutcome}</Text>
-              <HStack gap={2} wrap="wrap">
+              {/* Actions sit on the card's bottom edge, so a row of cards has its buttons in one line. */}
+              <HStack gap={2} wrap="wrap" className="examples-card__actions">
                 <Button label="View details" variant="ghost" onClick={() => setSelected(example)} />
                 <Button
                   label={integrationIds[example.id] ? 'Added' : 'Add to workspace'}

@@ -33,9 +33,12 @@
   overflow-wrap: anywhere;
 }
 
+/* Dates, hosts and methods: the same font as the labels beside them, with even-width digits so values line up.
+   A code font here made the side cards look uneven next to everything else. */
 .icr-mono {
-  font-family: var(--font-mono);
-  font-size: var(--console-type-caption);
+  font-family: inherit;
+  font-size: var(--console-type-body);
+  font-variant-numeric: tabular-nums;
 }
 
 .icr-muted {

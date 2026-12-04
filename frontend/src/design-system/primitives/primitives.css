@@ -64,6 +64,13 @@
   min-width: 0;
   padding: var(--space-3) var(--space-4);
   border-left: 1px solid var(--color-border);
+  /* Metrics are often buttons, and a button centers its content vertically: cards whose note wraps to two
+     lines then start higher than their neighbours. Lay every card out from the top. */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  text-align: left;
 }
 
 .ds-metric:first-child {

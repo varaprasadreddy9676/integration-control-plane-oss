@@ -634,7 +634,7 @@ export const EventAuditRoute = () => {
                 render: (_: any, record: EventAuditRecord) => {
                   const reason = `${record.skipCategory ? `${record.skipCategory}: ` : ''}${record.skipReason || record.errorMessage || '—'}`;
                   return (
-                    <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>
+                    <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip className="event-audit-reason">
                       {reason}
                     </Text>
                   );

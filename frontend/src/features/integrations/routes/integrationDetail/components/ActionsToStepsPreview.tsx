@@ -29,7 +29,7 @@ export function ActionsToStepsPreview({ integrationId, enabled, isReadOnly = fal
     <Stack as="section" direction="horizontal" gap={1} aria-label="Actions to steps conversion">
       <Button
         label="Engine preview"
-        variant="secondary"
+        variant="ghost"
         isLoading={previewMutation.isPending}
         onClick={() => previewMutation.mutate()}
       />

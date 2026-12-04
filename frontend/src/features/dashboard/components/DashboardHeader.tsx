@@ -43,8 +43,8 @@ export const DashboardHeader = ({
             {title}
           </Heading>
           <Button type="link" size="small" className="dashboard-manage-link" onClick={onManage}>
-            {manageLabel}
-            <span className="console-type-caption">→</span>
+            <span>{manageLabel}</span>
+            <span className="console-type-caption" aria-hidden="true">→</span>
           </Button>
         </div>
         {subtitle && (

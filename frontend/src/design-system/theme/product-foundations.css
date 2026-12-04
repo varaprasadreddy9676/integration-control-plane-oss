@@ -3777,6 +3777,22 @@ html[data-theme="dark"] .dashboard-metric-tile {
   gap: var(--spacing-1);
 }
 
+/* The button's label wrapper is a block; lay out avatar, name and chevron in one centered row. */
+.global-user-menu-trigger > span > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+  height: 100%;
+}
+
+.global-user-menu-trigger > span > span > .astryx-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .product-top-nav .global-user-menu-trigger .gateway-icon {
   opacity: 0.72;
 }
@@ -4348,7 +4364,8 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .list-search-input {
-  flex: 0 1 240px;
+  /* The width a page asks for (style width) is the basis; it may still shrink when the bar is tight. */
+  flex: 0 1 auto;
   min-width: 180px;
 }
 
@@ -5961,4 +5978,67 @@ body .ant-switch-inner-unchecked {
   align-items: center;
   gap: var(--spacing-3);
   flex-wrap: wrap;
+}
+
+
+/* Legacy-compat buttons render their label in a block wrapper, so an icon or arrow placed beside the text sits
+   glued to it or wraps under it. When the label has more than one part, lay the parts out in a centered row. */
+.legacy-button-compat > span > span:has(> :nth-child(2)) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1-5);
+  min-width: 0;
+}
+
+/* Page headers: actions line up with the title row, not the middle of title + description. */
+.page-header-content[data-has-actions="true"][data-narrow="false"] {
+  align-items: start;
+}
+
+/* Dense page headers (detail pages): when the actions do not fit beside the title, they move to their own line
+   instead of squeezing the title and its summary into a narrow column. */
+.page-header-content[data-layout="dense"][data-narrow="false"] {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: var(--spacing-3);
+}
+
+.page-header-content[data-layout="dense"] > .console-flex-min-width-0 {
+  flex: 1 1 22rem !important;
+}
+
+.page-header-content[data-layout="dense"] > .page-header-actions {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+}
+
+
+/* Instance settings section menu: menu items read left-aligned, like every other side menu. */
+.instance-settings-nav-item {
+  width: 100%;
+  justify-content: flex-start !important;
+  text-align: left;
+}
+
+/* Examples gallery: equal-height cards with their actions on the bottom edge. */
+.examples-card {
+  height: 100%;
+}
+
+.examples-card__actions {
+  margin-top: auto;
+}
+
+/* Event audit: a long skip reason ends in an ellipsis (full text on hover) instead of widening the table
+   until its last columns scroll out of view. */
+.event-audit-reason {
+  display: block;
+  max-width: 9.5rem;
+}
+
+/* List toolbars mix the search box (32px) with selects (34px from the theme's control height): give the search
+   box the same height so the row reads as one line. */
+.list-search-input .astryx-text-input {
+  min-height: 34px;
+  height: 34px;
 }

@@ -7,6 +7,8 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Drawer } from '@astryxdesign/core/Drawer';
+import { Selector } from '@astryxdesign/core/Selector';
+import { useIsMobile } from '../../hooks/use-mobile';
 import { useAuth } from '../../app/auth-context';
 import {
   createInstanceBackup,
@@ -31,6 +33,7 @@ const pages = [
 ];
 
 export const InstanceSettingsRoute = () => {
+  const isMobile = useIsMobile();
   const { section = 'general' } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -153,8 +156,10 @@ export const InstanceSettingsRoute = () => {
       height="fill"
       contentWidth={1440}
       header={<LayoutHeader hasDivider><VStack gap={1}><Heading level={1}>Instance settings</Heading><Text type="supporting" color="secondary">Runtime configuration for this gateway instance.</Text></VStack></LayoutHeader>}
-      start={<LayoutPanel hasDivider={false} width={260} padding={2}><VStack gap={1}>{pages.map((page) => <Button key={page.id} label={page.label} variant={page.id === current.id ? 'primary' : 'ghost'} onClick={() => navigate(`/admin/instance/${page.id}`)} />)}</VStack></LayoutPanel>}
-      content={<LayoutContent role="main" padding={4}><VStack gap={4}>
+      start={isMobile ? undefined : <LayoutPanel hasDivider={false} width={240} padding={2}><VStack gap={1}>{pages.map((page) => <Button key={page.id} className="instance-settings-nav-item" label={page.label} variant={page.id === current.id ? 'primary' : 'ghost'} onClick={() => navigate(`/admin/instance/${page.id}`)} />)}</VStack></LayoutPanel>}
+      content={<LayoutContent role="main" padding={isMobile ? 2 : 4}><VStack gap={4}>
+        {/* Phones: a section picker instead of a side menu that would leave the settings a few letters wide. */}
+        {isMobile && <Selector label="Section" options={pages.map((page) => ({ value: page.id, label: page.label }))} value={current.id} onChange={(next) => next && navigate(`/admin/instance/${next}`)} />}
         <Heading level={2}>{current.label}</Heading>
         {notice && <Text type="supporting">{notice}</Text>}
         {visible.map((setting) => {

@@ -1222,7 +1222,10 @@ export const DashboardRoute = () => {
               <Text as="p" type="supporting">Informational delivery outcomes; gateway readiness uses dependencies and workers.</Text>
             </Stack>
             <Stack direction="horizontal" wrap="wrap" gap={3}>
-              <Text as="p" type="label">{deliveryHealth.status} · {deliveryHealth.metrics?.delivery?.successRate24h ?? 0}% success</Text>
+              <Text as="p" type="label">
+                {deliveryHealth.status ? `${deliveryHealth.status.charAt(0).toUpperCase()}${deliveryHealth.status.slice(1)} · ` : ''}
+                {deliveryHealth.metrics?.delivery?.successRate24h ?? 0}% success
+              </Text>
               <Text as="p" type="supporting">{deliveryHealth.metrics?.delivery?.failedCount24h ?? 0} failed of {deliveryHealth.metrics?.delivery?.total24h ?? 0} deliveries in 24 hours</Text>
             </Stack>
           </Stack>

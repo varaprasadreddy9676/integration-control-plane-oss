@@ -354,7 +354,10 @@ html[data-theme="dark"] .content-stack {
 
 .dashboard-header {
   display: flex;
-  align-items: center;
+  /* Actions line up with the title, not with the middle of title + description. */
+  align-items: flex-start;
+  /* Same breathing room under the page header as other pages. */
+  padding-bottom: var(--spacing-4);
   justify-content: space-between;
   gap: var(--space-4);
   flex-wrap: wrap;
