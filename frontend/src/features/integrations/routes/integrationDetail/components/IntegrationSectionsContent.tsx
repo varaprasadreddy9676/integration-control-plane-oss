@@ -24,13 +24,36 @@ import { classicFromSteps } from '../utils/classicSteps';
 import type { DeliveryLayout } from '../utils/deliveryLayout';
 import { DeliveryTab } from '../../../../stages/components/delivery-tab/DeliveryTab';
 import { DeliveryStagesSection } from '../../../../stages/components/delivery-tab/DeliveryStagesSection';
-import type { StageHook } from '../../../../../services/stages-api';
+import type { StageConfig, StageHook } from '../../../../../services/stages-api';
+import type { DeliveryTarget } from '../../../../stages/deliveryTargets';
 import type { MappingRow } from '../../../components/visual-mapper';
 import { Button } from '../../../../../components/common/LegacyButton';
 import { singleToDestinations, destinationToSingle } from '../utils/destinationConversion';
 import type { StepEditors } from '../../../../stages/canvas/stepEditors';
 import { deliveriesOf, stageCountOf } from '../../../../stages/deliveryTargets';
 import type { IntegrationSectionItem } from './IntegrationSections';
+
+/**
+ * One destination's steps, read and written by their absolute form path. A Form.Item would not do: inside the
+ * destinations list its name is relative to the list, so it would point at the wrong place.
+ */
+const DestinationStages = ({
+  form,
+  target,
+  ...rest
+}: { form: any; target: DeliveryTarget } & Omit<Parameters<typeof DeliveryStagesSection>[0], 'form' | 'target' | 'value' | 'onChange'>) => {
+  const path = [...target.namePath, 'stages'];
+  const stages = Form.useWatch(path, { form, preserve: true }) as StageConfig[] | undefined;
+  return (
+    <DeliveryStagesSection
+      form={form}
+      target={target}
+      value={stages || []}
+      onChange={(next) => form.setFieldValue(path, next)}
+      {...rest}
+    />
+  );
+};
 
 export interface IntegrationSectionsContentProps {
   form: any;
@@ -348,16 +371,14 @@ export const buildIntegrationSectionItems = ({
     const target = deliveriesOf(form.getFieldsValue(true))[index ?? 0];
     if (!target) return null;
     return (
-      <Form.Item name={[...target.namePath, 'stages']} noStyle>
-        <DeliveryStagesSection
-          form={form}
-          integrationId={integrationId}
-          target={target}
-          context={stageContext}
-          samplePayload={parsedSample}
-          hooks={hooks}
-        />
-      </Form.Item>
+      <DestinationStages
+        form={form}
+        integrationId={integrationId}
+        target={target}
+        context={stageContext}
+        samplePayload={parsedSample}
+        hooks={hooks}
+      />
     );
   };
 

@@ -316,9 +316,13 @@ export const DeliveryStagesSection = ({
                   Optional: put values from the event or the steps above into this send's headers, query or message fields.
                 </Text>
               </Space>
-              <Form.Item name={[...target.namePath, 'send']} noStyle>
-                <SendBindingsEditor available={beforeSendOutputs} parts={requestParts(target.protocol)} />
-              </Form.Item>
+              {/* Read and written by absolute path: this section can sit inside a destination list, where Form.Item names are relative. */}
+              <SendBindingsEditor
+                value={send}
+                onChange={(next) => form.setFieldValue([...target.namePath, 'send'], next)}
+                available={beforeSendOutputs}
+                parts={requestParts(target.protocol)}
+              />
             </div>
           )}
         </div>
