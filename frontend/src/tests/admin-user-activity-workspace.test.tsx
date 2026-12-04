@@ -67,4 +67,27 @@ describe('Admin user activity workspace', () => {
       expect(latest.page).toBe(1);
     });
   });
+
+  it('shows a page view without a success flag as Success and an explicit false as Failed', async () => {
+    mockApi.getUserActivities.mockResolvedValue({
+      activities: [
+        { _id: 'a1', event: 'page_view', page: '/dashboard', category: 'navigation', timestamp: '2026-12-04T10:00:00Z', userEmail: 'viewer@example.com' },
+        { _id: 'a2', event: 'login', category: 'authentication', success: false, timestamp: '2026-12-04T10:01:00Z', userEmail: 'viewer@example.com' },
+      ],
+      pagination: { total: 2 },
+    });
+    const { UserActivityRoute } = await import('../features/admin/UserActivityRoute');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/admin/user-activity']}>
+            <UserActivityRoute />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ThemeProvider>
+    );
+    expect(await screen.findByText('Success')).toBeInTheDocument();
+    expect(screen.getAllByText('Failed')).toHaveLength(1);
+  });
 });

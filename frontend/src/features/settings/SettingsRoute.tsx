@@ -500,13 +500,13 @@ export const SettingsRoute = () => {
 
                 {/* Multi-action delay */}
                 <div>
-                  <Text strong>Delay between integration actions</Text>
+                  <Text strong>Default wait between destinations</Text>
                   <Paragraph className="console-settings-helper console-settings-helper--section">
-                    For integrations with multiple sequential actions, add a pause between each step. 0 = no delay.
+                    Used when an integration sends to several destinations and does not set its own wait. Set it per integration under What happens. 0 = no wait.
                   </Paragraph>
                   <div className="console-settings-input-actions">
                     <InputNumber
-                      aria-label="Delay between integration actions in milliseconds"
+                      aria-label="Default wait between destinations in milliseconds"
                       min={0}
                       max={600000}
                       value={multiActionDelayMs}

@@ -199,7 +199,8 @@ export function UserActivityRoute() {
       dataIndex: 'success',
       key: 'success',
       width: 100,
-      render: (success: boolean) => <StatusBadge status={success ? 'SUCCESS' : 'FAILED'} label={success ? 'Success' : 'Failed'} size="small" />,
+      // Page views are stored without a flag; only an explicit false is a failure.
+      render: (success?: boolean) => <StatusBadge status={success === false ? 'FAILED' : 'SUCCESS'} label={success === false ? 'Failed' : 'Success'} size="small" />,
     },
     {
       title: 'Duration',
@@ -438,7 +439,7 @@ export function UserActivityRoute() {
                     {dayjs(selectedActivity.timestamp).format('MMM DD, YYYY HH:mm:ss')}
                   </Descriptions.Item>
                   <Descriptions.Item label="Status">
-                    <StatusBadge status={selectedActivity.success ? 'SUCCESS' : 'FAILED'} />
+                    <StatusBadge status={selectedActivity.success === false ? 'FAILED' : 'SUCCESS'} label={selectedActivity.success === false ? 'Failed' : 'Success'} />
                   </Descriptions.Item>
                   {selectedActivity.errorMessage && (
                     <Descriptions.Item label="Error">{selectedActivity.errorMessage}</Descriptions.Item>
