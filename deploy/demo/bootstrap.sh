@@ -8,6 +8,12 @@ APP_DIR=/opt/icp
 REPO_URL=${DEMO_REPO_URL:-https://github.com/varaprasadreddy9676/integration-control-plane-oss.git}
 GIT_REF=${DEMO_GIT_REF:-main}
 DOMAIN=${DEMO_DOMAIN:-localhost}
+DEMO_VIEWER_ENABLED=${DEMO_VIEWER_ENABLED:-true}
+if [[ $DEMO_VIEWER_ENABLED == true ]]; then
+  DEMO_VIEWER_EMAIL=${DEMO_VIEWER_EMAIL:-demo@$DOMAIN}
+else
+  DEMO_VIEWER_EMAIL=''
+fi
 SECRETS_FILE="$APP_DIR/credentials-once.txt"
 if [[ ! $DOMAIN =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; then echo 'DEMO_DOMAIN must be a valid DNS host name.' >&2; exit 2; fi
 
@@ -120,6 +126,8 @@ OPS_AGENT_ENABLED=${OPS_AGENT_ENABLED:-true}
 COMPOSE_PROJECT_NAME=icp-demo
 COMPOSE_PROFILES=ops-true$([[ ${DEMO_CLICKHOUSE_ENABLED:-false} == true ]] && echo ',clickhouse' || true)
 DEMO_GIT_REF=$GIT_REF
+DEMO_VIEWER_ENABLED=$DEMO_VIEWER_ENABLED
+DEMO_VIEWER_EMAIL=$DEMO_VIEWER_EMAIL
 EOF
   chmod 600 "$APP_DIR/.env"
   {
@@ -163,6 +171,14 @@ if grep -q '^DEMO_DOMAIN=' "$APP_DIR/.env"; then
 else
   printf 'DEMO_DOMAIN=%s\n' "$DOMAIN" >>"$APP_DIR/.env"
 fi
+for key in DEMO_VIEWER_ENABLED DEMO_VIEWER_EMAIL; do
+  value=${!key}
+  if grep -q "^$key=" "$APP_DIR/.env"; then
+    sed -i "s#^$key=.*#$key=$value#" "$APP_DIR/.env"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$APP_DIR/.env"
+  fi
+done
 ensure_container_readable "$APP_DIR/mongo-keyfile"
 chmod 0400 "$APP_DIR/mongo-keyfile"
 rm -f "$APP_DIR/ADMIN_PASSWORD"
@@ -221,6 +237,11 @@ printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | \
     exit 1
   }
 unset ADMIN_PASSWORD
+
+if [[ $DEMO_VIEWER_ENABLED == true ]]; then
+  docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T backend node src/scripts/seed-demo-org.js
+fi
+
 
 systemctl disable --now icp-demo-backup.timer 2>/dev/null || true
 echo "Nightly backup schedule is managed by ops-agent: $DEMO_BACKUPS_ENABLED."

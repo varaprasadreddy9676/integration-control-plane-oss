@@ -29,12 +29,15 @@ import { cssVar } from '../../../design-system/utils';
 import { createExportProgress } from '../../../utils/export-progress';
 import { celebrateActivation } from '../../../design-system/delight';
 import { Button } from '../../../components/common/LegacyButton';
+import { useAuth } from '../../../app/auth-context';
 
 export const LookupsRoute = () => {
   const navigate = useNavigateWithParams();
   const location = useLocation();
   const orgId = Number(new URLSearchParams(location.search).get('orgId') || 0);
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const readOnly = user?.role === 'VIEWER';
 
   const {
     data: lookupsData,
@@ -377,7 +380,7 @@ export const LookupsRoute = () => {
       title: 'Actions',
       key: 'actions',
       width: 64,
-      render: (_: any, record: Lookup) => (
+      render: (_: any, record: Lookup) => readOnly ? null : (
         <Dropdown
           menu={{
             items: [
@@ -417,23 +420,21 @@ export const LookupsRoute = () => {
           }
           actions={
             <Space wrap size={8}>
-              <Button
+              {!readOnly && <Button
                 icon={<GatewayIcon name="DownloadOutlined" />}
                 onClick={handleExport}
                 disabled={lookups.length === 0}
               >
                 Export
-              </Button>
-              <Button icon={<GatewayIcon name="UploadOutlined" />} onClick={handleImportClick}>
-                Import
-              </Button>
-              <Button
+              </Button>}
+              {!readOnly && <Button icon={<GatewayIcon name="UploadOutlined" />} onClick={handleImportClick}>Import</Button>}
+              {!readOnly && <Button
                 type="primary"
                 icon={<GatewayIcon name="PlusOutlined" />}
                 onClick={() => navigate('/lookups/new')}
               >
                 New mapping
-              </Button>
+              </Button>}
             </Space>
           }
         />

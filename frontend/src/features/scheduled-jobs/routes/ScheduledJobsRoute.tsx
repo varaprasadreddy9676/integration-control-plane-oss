@@ -16,6 +16,7 @@ import { formatDateTime, formatDuration } from '../../../utils/format';
 import { markMorphSource } from '../../../design-system/view-transition';
 import { prefetchDetailRoute } from '../../../app/route-prefetch';
 import { Button } from '../../../components/common/LegacyButton';
+import { useAuth } from '../../../app/auth-context';
 
 interface ScheduledJobsRouteProps {
   hideHeader?: boolean;
@@ -27,6 +28,8 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { spacing, token } = useDesignTokens();
+  const { user } = useAuth();
+  const readOnly = user?.role === 'VIEWER';
   const colors = cssVar.legacy;
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
@@ -274,7 +277,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
               onClick={() => navigate(`/scheduled-jobs/${record._id}`)}
             />
           </Tooltip>
-          <Tooltip title="Execute Now">
+          {!readOnly && <Tooltip title="Execute Now">
             <Button
               type="text"
               size="small"
@@ -284,8 +287,8 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
               loading={executeMutation.isPending && selectedJobId === record._id}
               disabled={!record.isActive}
             />
-          </Tooltip>
-          <Tooltip title="Delete">
+          </Tooltip>}
+          {!readOnly && <Tooltip title="Delete">
             <Button
               type="text"
               size="small"
@@ -298,7 +301,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
               }}
               loading={deleteMutation.isPending && selectedJobId === record._id}
             />
-          </Tooltip>
+          </Tooltip>}
         </Space>
       ),
     },
@@ -316,6 +319,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
             breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Scheduled Jobs' }]}
             compact
             actions={
+              readOnly ? undefined :
               <Button
                 type="primary"
                 size="middle"

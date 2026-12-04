@@ -2,11 +2,13 @@
 set -Eeuo pipefail
 if [[ ${EUID} -ne 0 ]]; then echo 'Run this script as root.' >&2; exit 1; fi
 cd /opt/icp
+# A ref passed by the caller (CI deploy, Components page) wins over the install-time ref saved in .env.
+requested_ref=${DEMO_GIT_REF:-}
 set -a
 # shellcheck disable=SC1091
 . ./.env
 set +a
-DEMO_GIT_REF=${DEMO_GIT_REF:-main}
+DEMO_GIT_REF=${requested_ref:-${DEMO_GIT_REF:-main}}
 git fetch --depth 1 origin "$DEMO_GIT_REF"
 previous=$(git rev-parse HEAD)
 target=$(git rev-parse FETCH_HEAD)
@@ -29,6 +31,10 @@ deploy_revision() {
 
 if deploy_revision "$target"; then
   echo "Updated to $target; health checks passed."
+  if [[ ${DEMO_VIEWER_ENABLED:-false} == true ]]; then
+    docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T backend node src/scripts/seed-demo-org.js --refresh-traffic \
+      || echo 'Warning: demo sample data refresh failed; the update itself succeeded.' >&2
+  fi
 else
   echo "Update to $target failed; restoring $previous." >&2
   deploy_revision "$previous" || { echo 'Rollback health check also failed; inspect the demo host.' >&2; exit 2; }

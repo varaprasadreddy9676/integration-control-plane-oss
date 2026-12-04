@@ -6,6 +6,7 @@ LOG_FILE=${ICP_INSTALL_LOG:-/var/log/icp-install.log}
 DOMAIN='' EMAIL='' REF=${ICP_INSTALL_REF:-main}
 NO_DNS_WAIT=false RESET=false UPDATE=false YES=false VERBOSE=false FORCE=false
 CLICKHOUSE_OVERRIDE='' NO_BACKUPS=false
+DEMO_VIEWER_ENABLED=true
 usage() { cat <<'EOF'
 Usage: install.sh [options]
   --domain HOST       Use a domain that points to this server (default: IP.sslip.io)
@@ -14,6 +15,8 @@ Usage: install.sh [options]
   --no-dns-wait       Skip custom domain DNS validation
   --reset             Delete installed data and secrets (requires --yes)
   --update            Fetch REF and rebuild an existing install
+  --demo-viewer       Enable one-click read-only demo login (default for this demo kit)
+  --no-demo-viewer    Disable one-click read-only demo login
   --yes               Confirm destructive reset and suppress prompts
   --verbose           Stream installer details
   --force             Continue on an unsupported operating system
@@ -32,6 +35,8 @@ while (($#)); do
     --no-dns-wait) NO_DNS_WAIT=true; shift ;;
     --reset) RESET=true; shift ;;
     --update) UPDATE=true; shift ;;
+    --demo-viewer) DEMO_VIEWER_ENABLED=true; shift ;;
+    --no-demo-viewer) DEMO_VIEWER_ENABLED=false; shift ;;
     --yes) YES=true; shift ;;
     --verbose) VERBOSE=true; shift ;;
     --force) FORCE=true; shift ;;
@@ -118,7 +123,7 @@ else
 fi
 [[ ${ICP_INSTALL_TEST:-0} != 1 ]] || { echo "Preflight OK for $DOMAIN ($REF)."; exit 0; }
 step 3 'Preparing packages, Docker, and host hardening'
-export DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_REPO_URL=https://github.com/varaprasadreddy9676/integration-control-plane-oss.git
+export DEMO_DOMAIN=$DOMAIN DEMO_GIT_REF=$REF DEMO_REPO_URL=https://github.com/varaprasadreddy9676/integration-control-plane-oss.git DEMO_VIEWER_ENABLED
 [[ -z $EMAIL ]] || export DEMO_ACME_EMAIL=$EMAIL
 if [[ $RESET == true && -d $APP_DIR ]]; then
   if [[ -s $APP_DIR/.env && -f $APP_DIR/deploy/demo/docker-compose.demo.yml ]]; then

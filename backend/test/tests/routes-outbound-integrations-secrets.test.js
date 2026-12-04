@@ -213,6 +213,14 @@ describe('outbound integration credentials over the API', () => {
     expect(res.status).toBe(403);
     expect(JSON.stringify(res.body)).not.toContain('real-password');
   });
+
+  it('GET /:id/credentials never reveals stored credentials to a VIEWER', async () => {
+    require('../../src/middleware/audit').auditIntegration.credentialsRevealed.mockClear();
+    const res = await request(buildApp('VIEWER')).get('/api/v1/outbound-integrations/int-1/credentials');
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).not.toContain('real-password');
+    expect(require('../../src/middleware/audit').auditIntegration.credentialsRevealed).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /outbound-integrations — one contract, defaults, idempotency', () => {

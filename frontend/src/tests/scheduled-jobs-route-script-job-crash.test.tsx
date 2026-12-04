@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { ThemeProvider } from '../app/theme-provider';
 
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }) }));
+
 // Regression test: the Scheduled Jobs list's "Data Source" and "Target" columns rendered
 // `dataSource.type` and `<Tooltip title={url}>` directly with no null-check. A SCRIPT_JOB
 // record (e.g. "Nova Daily Sync Report") has neither `dataSource` nor `targetUrl` — this

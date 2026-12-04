@@ -50,6 +50,12 @@ if "${COMPOSE[@]}" exec -T mongodb mongosh --quiet -u "$MONGO_APP_USERNAME" -p "
 else todo 'MongoDB app-user authentication failed; check the init directory and credentials. For a disposable install, use the installer --reset --yes.'; fi
 if "${COMPOSE[@]}" exec -T backend node src/scripts/stage-isolation-check.js --mode=sidecar --memory-mb="${DEMO_STAGE_MEMORY_MB:-128}" --socket=/run/stage-runner/runner.sock >/tmp/icp-stage-doctor.log 2>&1; then ok 'Stage runner isolation probe passes.'
 else todo "Stage runner isolation probe failed; inspect /tmp/icp-stage-doctor.log and raise DEMO_STAGE_MEMORY_MB in $ROOT/.env if memory is the limit."; fi
+if [[ ${DEMO_VIEWER_ENABLED:-false} == true ]]; then
+  if "${COMPOSE[@]}" exec -T backend node src/scripts/seed-demo-org.js --check >/tmp/icp-demo-viewer-doctor.log 2>&1; then ok 'Demo viewer is enabled and its seeded VIEWER account is ready.'
+  else todo 'Demo viewer is enabled but its seeded organization or VIEWER account is missing; inspect /tmp/icp-demo-viewer-doctor.log and run the seed script.'; fi
+else
+  ok 'Demo viewer is disabled.'
+fi
 disk=$(df -Pk "$ROOT" | awk 'NR==2 {print int($4/1024/1024)}')
 mem=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || true)
 if [[ -z $mem ]] && command -v sysctl >/dev/null 2>&1; then mem=$(sysctl -n hw.memsize 2>/dev/null | awk '{print int($1/1024/1024)}'); fi

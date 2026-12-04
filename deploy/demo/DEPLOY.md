@@ -43,6 +43,8 @@ Choose Ubuntu 22.04/24.04, 2–4 GB RAM, 1–2 vCPU, `arm64` or `amd64`, a publi
 
    The demo build enables the public landing page at `/`. Check that it shows **Replay sample delivery**, then use **Sign in** (or open `/login`) with the credentials from the root-only file. Change the generated password after first login. Realtime SSE is checked by `sudo /opt/icp/deploy/demo/healthcheck.sh`.
 
+The installer also seeds a read-only `Northwind Demo` organization for one-click access. Its account is controlled by `DEMO_VIEWER_ENABLED` and `DEMO_VIEWER_EMAIL`; operators maintaining an existing VM can enable it with `DEMO_VIEWER_ENABLED=true` and `DEMO_VIEWER_EMAIL=demo@demo.icplane.com` in `/opt/icp/.env`, then run `sudo /opt/icp/deploy/demo/update.sh`. See the [demo viewer guide](../../docs/guides/demo-viewer.md) for capabilities and security behavior.
+
 ## Operations
 
 - Status/logs: `cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml ps` and `logs --tail=100 backend mongodb caddy`.

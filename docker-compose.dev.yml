@@ -42,6 +42,15 @@ services:
       REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}
       DEBUG: "app:*"
       PORT: 3545
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5175}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_BUTTON_LABEL: ${OIDC_BUTTON_LABEL:-SSO}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid email profile}
+      OIDC_ALLOWED_DOMAINS: ${OIDC_ALLOWED_DOMAINS:-}
+      OIDC_AUTO_PROVISION_ROLE: ${OIDC_AUTO_PROVISION_ROLE:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:3545/api/v1/auth/sso/callback}
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/integration_gateway?replicaSet=rs0}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-integration_gateway}
       API_KEY: ${API_KEY:-}

@@ -159,6 +159,7 @@ export const ScheduledJobDetailRoute = () => {
   const hasUnsavedChanges = () => form.isFieldsTouched();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const readOnly = user?.role === 'VIEWER';
 
   const orgId = searchParams.get('orgId');
   const isCreate = id === 'new';
@@ -1155,6 +1156,7 @@ export const ScheduledJobDetailRoute = () => {
       <Form
         form={form}
         layout="vertical"
+        disabled={readOnly}
         onFinish={handleSubmit}
         // The form runs well past one screen; without this a failed required
         // field just turns red somewhere out of sight.
@@ -2236,7 +2238,7 @@ export const ScheduledJobDetailRoute = () => {
           }}
         >
           <Space direction="vertical" size={4}>
-            {!isCreate && (
+            {!isCreate && !readOnly && (
               <>
                 <Text type="secondary" className="console-type-caption">
                   Testing tools
@@ -2273,7 +2275,7 @@ export const ScheduledJobDetailRoute = () => {
             <Button size="middle" onClick={handleCancel} disabled={saveMutation.isPending}>
               Cancel
             </Button>
-            <Button
+            {!readOnly && <Button
               type="primary"
               size="middle"
               icon={<GatewayIcon name="SaveOutlined" />}
@@ -2289,7 +2291,7 @@ export const ScheduledJobDetailRoute = () => {
               }
             >
               {isCreate ? (jobMode === 'SCRIPT_JOB' ? 'Create Script Job' : 'Create Scheduled Job') : 'Save Changes'}
-            </Button>
+            </Button>}
           </Space>
         </div>
       </Form>

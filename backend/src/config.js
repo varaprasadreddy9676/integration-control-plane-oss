@@ -107,6 +107,19 @@ const defaultConfig = {
     viaIntegrationOrgId: Number(process.env.MAIL_VIA_INTEGRATION_ORG_ID) || null,
   },
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5174',
+  oidc: {
+    issuerUrl: process.env.OIDC_ISSUER_URL || '',
+    clientId: process.env.OIDC_CLIENT_ID || '',
+    clientSecret: process.env.OIDC_CLIENT_SECRET || '',
+    buttonLabel: process.env.OIDC_BUTTON_LABEL || 'SSO',
+    scopes: process.env.OIDC_SCOPES || 'openid email profile',
+    allowedDomains: String(process.env.OIDC_ALLOWED_DOMAINS || '')
+      .split(',')
+      .map((domain) => domain.trim().toLowerCase())
+      .filter(Boolean),
+    autoProvisionRole: process.env.OIDC_AUTO_PROVISION_ROLE || '',
+    redirectUri: process.env.OIDC_REDIRECT_URI || '',
+  },
   db: {
     host: '',
     port: 3306,

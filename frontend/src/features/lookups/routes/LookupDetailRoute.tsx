@@ -14,6 +14,7 @@ import { ConfigSection } from '../../../components/common/ConfigSection';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { FormItemSelect } from '../../../shared/forms/FormItemControls';
 import { Button } from '../../../components/common/LegacyButton';
+import { useAuth } from '../../../app/auth-context';
 
 export const LookupDetailRoute = () => {
   const { id } = useParams<{ id: string }>();
@@ -22,6 +23,8 @@ export const LookupDetailRoute = () => {
   const queryClient = useQueryClient();
   const { message: msgApi } = App.useApp();
   const { tenant, orgId } = useTenant();
+  const { user } = useAuth();
+  const readOnly = user?.role === 'VIEWER';
   const [form] = Form.useForm();
   const [isSaving, setIsSaving] = useState(false);
 
@@ -111,7 +114,7 @@ export const LookupDetailRoute = () => {
           actions={
             <Space size={8}>
               <Button onClick={() => navigate('/lookups')}>Cancel</Button>
-              <Button
+              {!readOnly && <Button
                 type="primary"
                 htmlType="submit"
                 form="lookup-editor-form"
@@ -120,7 +123,7 @@ export const LookupDetailRoute = () => {
                 disabled={isEditMode && (!lookup || isLoading || isError)}
               >
                 {isEditMode ? 'Save changes' : 'Create mapping'}
-              </Button>
+              </Button>}
             </Space>
           }
           compact
@@ -158,7 +161,7 @@ export const LookupDetailRoute = () => {
           form={form}
           layout="vertical"
           onFinish={onFinish}
-          disabled={isSaving || (isEditMode && isLoading)}
+          disabled={readOnly || isSaving || (isEditMode && isLoading)}
           requiredMark="optional"
         >
           <ConfigSection title="Mapping type" description="Group related codes under a reusable category.">

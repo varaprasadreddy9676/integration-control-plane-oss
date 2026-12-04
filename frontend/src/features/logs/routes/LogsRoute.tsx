@@ -366,7 +366,7 @@ export const LogsRoute = () => {
   };
   const colors = cssVar.legacy;
   const { user } = useAuth();
-  const isPortalSession = !!(user as any)?.isPortalSession;
+  const isPortalSession = !!(user as any)?.isPortalSession || user?.role === 'VIEWER';
   const { message: msgApi, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
   const [topNavHeight, setTopNavHeight] = useState(64);
@@ -2094,7 +2094,7 @@ export const LogsRoute = () => {
           {logsUpdatedAt > 0 && ` · Updated ${formatDateTimeWithSeconds(new Date(logsUpdatedAt).toISOString())}`}
         </>
       }
-      actions={
+      actions={user?.role === 'VIEWER' ? undefined : (
         <Dropdown
           disabled={exportLoading}
           menu={{
@@ -2140,7 +2140,7 @@ export const LogsRoute = () => {
             {exportLabel}
           </Button>
         </Dropdown>
-      }
+      )}
     >
       {(isInitialLogsLoading || stats) && (
         <div className="logs-summary-strip">
@@ -2487,7 +2487,7 @@ export const LogsRoute = () => {
             <ModernTable<DeliveryLog>
               dataSource={filtered}
               rowKey="id"
-              rowSelection={rowSelection}
+              rowSelection={user?.role === 'VIEWER' ? undefined : rowSelection}
               size="small"
               enableResize={true}
               stickyHeader={true}

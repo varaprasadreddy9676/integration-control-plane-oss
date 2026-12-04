@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useBranding } from '../../app/branding-provider';
 import { Form, Input } from "@/components/common/LegacyAntdControls";
 import { Heading } from '@astryxdesign/core/Heading';
@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
 import { Button } from '../../components/common/LegacyButton';
 import { InlineNotice as Notice } from '../../components/common';
+import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
 
 import './login.css';
 
@@ -84,10 +85,56 @@ const HeroPanel = () => {
 
 export const LoginRoute = () => {
   const { branding } = useBranding();
-  const { login } = useAuth();
+  const { login, loginWithToken } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [sso, setSso] = useState<{ enabled: boolean; label: string }>({ enabled: false, label: 'SSO' });
+
+  useEffect(() => {
+    getSsoConfig().then(setSso);
+  }, []);
+
+  const ssoErrorCode = new URLSearchParams(window.location.search).get('sso_error');
+  const ssoErrorMessages: Record<string, string> = {
+    user_not_found: "This account isn't set up here yet. Ask your administrator to add you.",
+    user_inactive: 'This account is inactive. Ask your administrator for help.',
+    domain_not_allowed: 'Your email domain is not allowed for this sign-in.',
+    email_unverified: 'Your identity provider did not confirm your email address.',
+    state_invalid: 'This sign-in link expired or was already used. Please try again.',
+    provider_denied: 'Sign-in was cancelled. You can try again.',
+    provider_unavailable: 'Sign-in is temporarily unavailable. Please try again later.',
+    redirect_invalid: 'The requested destination is not available.',
+    login_failed: 'Sign-in could not be completed. Please try again or contact your administrator.',
+  };
+
+  const startSso = () => {
+    const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
+    window.location.assign(getSsoStartUrl(redirect));
+  };
+
+  const [demoEnabled, setDemoEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getDemoLoginEnabled().then((enabled) => { if (active) setDemoEnabled(enabled); }).catch(() => { if (active) setDemoEnabled(false); });
+    return () => { active = false; };
+  }, []);
+
+  const handleDemoLogin = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      localStorage.removeItem('integration_gateway_entity_rid');
+      sessionStorage.removeItem('integration_gateway_entity_rid');
+      loginWithToken(await demoLogin());
+      navigate('/dashboard', { replace: true });
+    } catch (err: any) {
+      setError(err?.message || 'Demo sign-in failed');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (values: { email: string; password: string }) => {
     setError(null);
@@ -126,6 +173,21 @@ export const LoginRoute = () => {
           </header>
 
           {error && <Notice type="error" message={error} className="console-margin-bottom-4" />}
+          {ssoErrorCode && (
+            <Notice
+              type="error"
+              message={ssoErrorMessages[ssoErrorCode] || 'Sign-in could not be completed. Please try again or contact your administrator.'}
+              className="console-margin-bottom-4"
+            />
+          )}
+
+          {demoEnabled && (
+            <div className="console-margin-bottom-4">
+              <Button type="primary" block loading={loading} onClick={handleDemoLogin}>Explore the demo</Button>
+              <Text className="console-margin-top-2">Read-only, sample data. No sign-up.</Text>
+              <div className="pl-login-divider"><span>or sign in</span></div>
+            </div>
+          )}
 
           <Form className="login-form" layout="vertical" onFinish={handleSubmit} requiredMark={false}>
             <Form.Item
@@ -152,10 +214,19 @@ export const LoginRoute = () => {
               />
             </Form.Item>
 
-            <Button type="primary" htmlType="submit" loading={loading} block className="login-submit">
+            <Button type={demoEnabled ? 'default' : 'primary'} htmlType="submit" loading={loading} block className="login-submit">
               Sign in
             </Button>
           </Form>
+
+          {sso.enabled && (
+            <div className="login-sso">
+              <div className="login-sso-divider"><span>or</span></div>
+              <Button type="default" block onClick={startSso} className="login-sso-button">
+                Continue with {sso.label}
+              </Button>
+            </div>
+          )}
 
           <Text className="login-access-note">Need access? Contact your system administrator.</Text>
         </section>

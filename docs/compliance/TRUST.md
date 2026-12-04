@@ -10,6 +10,7 @@
 - **Centralized Router Authorization (`CTRL-05`):** 22 core Express routers enforce permission checks via `authorizeRouter`, backed by an automated route-matrix test (`security-route-matrix.test.js`). `ORG_ADMIN` privilege escalation on user creation/permissions and `?includeSensitive=true` credential exports are blocked.
 - **Tenant (`orgId`) Scoping (`CTRL-06`):** API middleware rejects cross-org `?orgId=` requests, `tenantId` overrides, and duplicate `orgId` array parameters; cleanup jobs, event imports, gateway secrets, and portal tag scopes enforce organization boundaries.
 - **Personal Access Tokens & Scoped Portals (`CTRL-01`):** Scoped PATs (`icp_pat_*`) hash tokens with SHA-256 and support revocation; shared static `API_KEY` defaults to disabled and supports `API_KEY_ORG_IDS` restriction.
+- **Optional OIDC SSO (`CTRL-02`):** A server-side authorization-code flow with PKCE, `state`, `nonce`, provider discovery, and ID-token verification is available when configured. It only signs in active, already-provisioned users; domain allowlisting is optional. Native MFA is not implemented. An administrator can require MFA through the identity provider's policy, but this application does not enforce or verify the MFA method.
 
 ### 2. Application & Network Hardening
 - **Strict CORS Allowlist (`CTRL-25`):** Credentialed API requests are restricted to configured `FRONTEND_URL` and `CORS_ALLOWED_ORIGINS` origins.
@@ -33,7 +34,7 @@
 
 Customers evaluating Integration Control Plane for regulated workloads should review `docs/compliance/controls.yaml` and `docs/compliance/records/shared-responsibility.md`. As of this checkout, the following capabilities are **incomplete or absent** in product software:
 
-1. **Authentication & Sessions (`CTRL-02`, `CTRL-03`, `CTRL-04`):** Single sign-on (SSO), native MFA/2FA, strong password/lockout enforcement, server-side JWT revocation (`/auth/logout` / `tokenVersion`), idle timeout, and `httpOnly` cookie token storage are not yet implemented.
+1. **Authentication & Sessions (`CTRL-02`, `CTRL-03`, `CTRL-04`):** Native MFA/2FA, strong password/lockout enforcement, server-side JWT revocation (`/auth/logout` / `tokenVersion`), idle timeout, and `httpOnly` cookie token storage are not yet implemented. OIDC SSO is optional and does not replace those missing controls; identity-provider MFA policies remain administrator-managed.
 2. **Encryption in Transit Defaults (`CTRL-09`):** HTTP ingress relies on an external TLS-terminating proxy/ALB (`enforceHttps` defaults `false`), and internal Docker/database connections do not require TLS by default.
 3. **Primary PHI Retention, Erasure & Backups (`CTRL-12`, `CTRL-13`, `CTRL-14`):** `execution_logs` and `event_audit` do not enforce per-org automated TTLs, automated data-subject erasure/portability across MongoDB and ClickHouse is absent, and automated backup and tested restore workflows remain unimplemented.
 4. **Runtime & Dependencies (`CTRL-18`):** Production runs in Node 26 containers and CI blocks high/critical production dependency advisories. Image scanning and SBOM generation remain open gaps.

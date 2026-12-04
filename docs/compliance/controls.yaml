@@ -56,21 +56,27 @@ controls:
       gdpr: ["Art. 32"]
       dpdp: ["Sec. 8(5)"]
       asvs: ["V2.8"]
-    status: missing
+    status: partial
     summary: >
-      Login issues a JWT immediately after bcrypt password verification. No
-      TOTP, WebAuthn/FIDO2, or out-of-band second factor exists for interactive
-      or privileged accounts.
+      Optional OIDC single sign-on is implemented with authorization code and
+      PKCE, state and nonce checks, ID-token signature and claim validation,
+      existing-user matching, and one-time server-side code exchange. Native
+      MFA is not implemented. Identity-provider MFA can be required by an
+      administrator's policy but is not enforced or verified by this product.
     gaps:
-      - "No MFA enrollment, verification challenge, or role-based MFA enforcement in backend or frontend."
-      - "SUPER_ADMIN and ORG_ADMIN accounts authenticate with password only."
+      - "No native MFA enrollment, verification challenge, or role-based MFA enforcement in backend or frontend."
+      - "The application does not inspect an MFA method claim; provider-side MFA configuration is outside product enforcement."
+      - "SSO is optional and off unless OIDC issuer, client ID, and secret are configured."
     evidence:
       files:
         - backend/src/routes/auth.js
+        - backend/src/middleware/audit.js
+        - backend/src/config.js
+        - docs/guides/sso.md
         - SECURITY.md
       tests:
-        - file: backend/test/tests/auth.test.js
-          name: Webhook Authentication
+        - file: backend/test/tests/routes-auth-sso.test.js
+          name: optional OIDC SSO routes
     policy: docs/compliance/policies/authentication-and-session.md
     evidenceCommandId: live-api
     owner: Engineering Lead
