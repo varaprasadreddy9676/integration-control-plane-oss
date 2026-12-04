@@ -104,4 +104,12 @@ describe('outbound integration form save payload', () => {
       expect(build(null)).toBeNull();
     });
   });
+
+  it('sends the wait between destinations set on the integration, and leaves it alone when not loaded', () => {
+    const build = (actionDelayMs: unknown) =>
+      buildIntegrationSavePayload({ values: { actionDelayMs }, lifecycleRules: [], transformationMode: 'SCRIPT' }).actionDelayMs;
+    expect(build(5000)).toBe(5000);
+    expect(build(null)).toBeNull(); // cleared: back to no wait / organization default
+    expect(build(undefined)).toBeUndefined();
+  });
 });

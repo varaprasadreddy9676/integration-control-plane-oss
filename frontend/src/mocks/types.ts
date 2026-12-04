@@ -180,6 +180,8 @@ export interface IntegrationConfig {
   stages?: import('../services/stages-api').StageConfig[];
   send?: import('../services/stages-api').SendBindings | null;
   stagesPaused?: boolean;
+  /** Pause between destinations, in milliseconds; null uses the organization default. */
+  actionDelayMs?: number | null;
   stageBudgetMs?: number | null;
   stageMigration?: { state: 'SHADOW' | 'SWITCHED' | 'ROLLING_BACK' | 'ROLLED_BACK'; sources?: string[] } | null;
   isActive: boolean;

@@ -77,6 +77,8 @@ export const buildIntegrationSavePayload = ({
   stages: values.stages,
   send: values.send,
   stagesPaused: values.stagesPaused,
+  // Pause between destinations for this integration; empty uses the organization default.
+  actionDelayMs: values.actionDelayMs,
   deliveryMode: values.deliveryMode,
   schedulingConfig: values.schedulingConfig,
   resourceType: values.resourceType || null,

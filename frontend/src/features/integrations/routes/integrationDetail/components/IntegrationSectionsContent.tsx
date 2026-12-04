@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { editorFontSize } from '../../../../../design-system/utils';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Form, Input, Select, Space, Divider, Switch } from '@/components/common/LegacyAntdControls';
+import { Form, Input, InputNumber, Select, Space, Divider, Switch } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { Stack } from '@astryxdesign/core/Stack';
 import Editor from '@monaco-editor/react';
@@ -754,6 +754,18 @@ export const buildIntegrationSectionItems = ({
                   }}
                 />
                 {destinations}
+                {isMultiAction && !isReadOnly && (
+                  // The pause belongs to this integration, so it is set here, not in organization settings.
+                  <Form.Item
+                    name="actionDelayMs"
+                    label="Wait between destinations"
+                    tooltip="Some services need a moment before the next call. Leave empty to send to each destination right after the previous one."
+                    getValueProps={(ms) => ({ value: typeof ms === 'number' ? ms / 1000 : undefined })}
+                    normalize={(seconds) => (seconds === null || seconds === undefined || seconds === '' ? null : Math.round(Number(seconds) * 1000))}
+                  >
+                    <InputNumber min={0} max={60} step={1} addonAfter="seconds" placeholder="No wait" />
+                  </Form.Item>
+                )}
                 {isMultiAction && !isReadOnly && (
                   <Button
                     danger
