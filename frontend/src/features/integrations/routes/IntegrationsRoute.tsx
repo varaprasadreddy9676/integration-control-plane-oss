@@ -149,7 +149,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       onOk: async () => {
         try {
           await deleteIntegration(record.id);
-          msgApi.success('Event rule deleted');
+          msgApi.success('Integration deleted');
           refetch();
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : 'Failed to delete integration';
@@ -182,7 +182,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
         onOk: async () => {
           try {
             await updateIntegration(record.id, { ...record, isActive: false });
-            msgApi.success('Event rule disabled');
+            msgApi.success('Integration disabled');
             refetch();
           } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Failed to update integration';
@@ -196,7 +196,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     try {
       await updateIntegration(record.id, { ...record, isActive: checked });
       celebrateActivation(origin ?? undefined);
-      msgApi.success('Event rule enabled');
+      msgApi.success('Integration enabled');
       refetch();
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to update integration';
@@ -211,7 +211,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       const proceedWithDuplicate = async () => {
         try {
           const newIntegration = await duplicateIntegration(record.id);
-          msgApi.success('Event rule duplicated successfully');
+          msgApi.success('Integration duplicated successfully');
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
           navigate(`/integrations/${newIntegration.id}`);
         } catch (error) {
@@ -636,7 +636,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             rowSelection={rowSelection}
             pagination={{
               ...getPaginationConfig(filtered.length),
-              showTotal: (total) => `${total} event ${total === 1 ? 'rule' : 'rules'}`,
+              showTotal: (total) => `${total} ${total === 1 ? 'integration' : 'integrations'}`,
             }}
             columns={[
               {

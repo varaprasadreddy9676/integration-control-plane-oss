@@ -571,7 +571,8 @@ export const EventAuditRoute = () => {
                 width: 96,
                 render: (value: string) => (
                   <StatusBadge
-                    label={value || '—'}
+                    // Same casing as delivery logs: "Delivered", not "DELIVERED".
+                    label={value ? `${value.charAt(0)}${value.slice(1).toLowerCase()}` : '—'}
                     variant={
                       value === 'DELIVERED'
                         ? 'success'

@@ -31,7 +31,7 @@ export const useIntegrationImportExport = ({
     const proceedWithDuplicate = async () => {
       try {
         const newIntegration = await duplicateIntegration(existingIntegration.id);
-        messageApi.success('Event rule duplicated successfully');
+        messageApi.success('Integration duplicated successfully');
         if (queryClient) {
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
         }
@@ -81,7 +81,7 @@ export const useIntegrationImportExport = ({
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      messageApi.success('Event rule configuration exported');
+      messageApi.success('Integration configuration exported');
     } catch (error) {
       messageApi.error('Failed to export integration configuration');
       console.error('Export error:', error);
@@ -108,7 +108,7 @@ export const useIntegrationImportExport = ({
           }
 
           form.setFieldsValue(importedData);
-          messageApi.success('Event rule configuration imported');
+          messageApi.success('Integration configuration imported');
         } catch (error) {
           messageApi.error('Failed to parse JSON file - please check the file format');
           console.error('Import parse error:', error);

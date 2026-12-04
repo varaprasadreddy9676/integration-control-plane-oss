@@ -66,7 +66,7 @@ const ReadOnlyDestinationCard = ({ title, destination }: { title: string; destin
       ? 'The event as it is'
       : 'Custom code';
   return (
-    <ConfigSection icon={<GatewayIcon name="ApiOutlined" />} title={title}>
+    <ConfigSection icon={<GatewayIcon name="ApiOutlined" />} title={title} className="integration-basic-summary-card">
       <div className="integration-basic-summary">
         <div className="integration-basic-summary__row">
           <Text type="secondary" className="integration-basic-summary__label">Send to</Text>

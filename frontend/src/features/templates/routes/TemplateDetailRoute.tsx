@@ -185,7 +185,7 @@ export const TemplateDetailRoute = () => {
         <PageHeader
           title={isCreate ? 'Create Template' : template?.name || passedTitle || 'Edit Template'}
           morphTitle={!isCreate}
-          description="Define a reusable event rule template for common integrations"
+          description="Define a reusable integration template for common integrations"
           breadcrumb={[{ label: 'Templates', path: '/templates' }, { label: isCreate ? 'Create' : 'Edit' }]}
           compact
           actions={

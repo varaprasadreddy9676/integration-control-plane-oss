@@ -162,12 +162,12 @@ export const QuickSetupSection = () => {
         className="ui-extracted-2d8d511c2c"
       >
         {(catalogQuery.data || []).map((template) => (
-          <Card key={template.id} size="small" style={{ borderColor: cssVar.border.default }}>
-            <Space align="start" size={12} className="console-width-full">
+          <Card key={template.id} size="small" className="quick-setup-card" style={{ borderColor: cssVar.border.default }}>
+            <Space align="start" size={12} className="console-width-full quick-setup-card__row">
               <span style={{ fontSize: 'var(--console-type-title)', color: cssVar.accent.text }}>
                 {CATEGORY_ICON[template.category] || <GatewayIcon name="ApiOutlined" aria-hidden />}
               </span>
-              <div className="console-min-width-0">
+              <div className="console-min-width-0 quick-setup-card__body">
                 <Text weight="semibold">{template.name}</Text>
                 <Text
                   as="p"
@@ -179,7 +179,7 @@ export const QuickSetupSection = () => {
                 >
                   {template.description}
                 </Text>
-                <Space size={6} wrap>
+                <Space size={6} wrap className="quick-setup-card__actions">
                   <StatusBadge
                     label={template.direction === 'INBOUND' ? 'Inbound' : 'Outbound'}
                     variant="info"

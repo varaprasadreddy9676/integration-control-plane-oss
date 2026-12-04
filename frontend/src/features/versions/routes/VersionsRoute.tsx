@@ -430,7 +430,7 @@ export const VersionsRoute = () => {
       header={
         <PageHeader
           title={`Version Management: ${integrationName}`}
-          description={`Manage event rule versions and compatibility. ${versions.length.toLocaleString()} ${versions.length === 1 ? 'version' : 'versions'}, ${versions.filter((v) => v.isActive).length} active, ${versions.filter((v) => v.isPrerelease).length} pre-release.`}
+          description={`Manage integration versions and compatibility. ${versions.length.toLocaleString()} ${versions.length === 1 ? 'version' : 'versions'}, ${versions.filter((v) => v.isActive).length} active, ${versions.filter((v) => v.isPrerelease).length} pre-release.`}
           compact
           actions={
             <Space>
@@ -779,8 +779,8 @@ export const VersionsRoute = () => {
       >
         <Space direction="vertical" size="middle" className="console-width-full">
           <Notice
-            message="Warning: This will rollback the event rule configuration"
-            description="Rolling back will change the active event rule version. This may affect downstream systems if they are not compatible with the selected version."
+            message="Warning: This will rollback the integration configuration"
+            description="Rolling back will change the active integration version. This may affect downstream systems if they are not compatible with the selected version."
             type="warning"
             className="console-margin-bottom-4"
           />

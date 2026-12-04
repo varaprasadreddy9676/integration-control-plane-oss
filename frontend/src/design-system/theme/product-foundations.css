@@ -6042,3 +6042,26 @@ body .ant-switch-inner-unchecked {
   min-height: 34px;
   height: 34px;
 }
+
+/* Templates quick setup: equal-height cards with the direction tag and Set up button on the bottom edge. */
+.quick-setup-card,
+.quick-setup-card > div,
+.quick-setup-card__row {
+  height: 100%;
+}
+
+.quick-setup-card__row > .ant-space-item:last-child,
+.quick-setup-card__row > :last-child {
+  height: 100%;
+  flex: 1;
+}
+
+.quick-setup-card__body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.quick-setup-card__actions {
+  margin-top: auto;
+}

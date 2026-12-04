@@ -214,7 +214,7 @@ export const TemplatesRoute = () => {
       navigate(`/integrations/${integration.id}`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-      msgApi.error(`Failed to create event rule: ${errorMessage}`);
+      msgApi.error(`Failed to create integration: ${errorMessage}`);
     } finally {
       setCreateLoading(false);
     }
@@ -550,7 +550,7 @@ export const TemplatesRoute = () => {
                   <Input
                     value={overrides.name}
                     onChange={(e) => setOverrides((prev) => ({ ...prev, name: e.target.value }))}
-                    placeholder="Enter event rule name"
+                    placeholder="Enter integration name"
                   />
                 </div>
 
