@@ -30,6 +30,7 @@ const { headersObject, withQuery } = require('../stages/send-helpers');
 const { deliveryResponse } = require('../stages/delivery-shape');
 const { preDeliveryDecision } = require('../stages/migration/legacy-decisions');
 const { scheduledIdempotencyKey } = require('../utils/scheduled-idempotency-key');
+const mongodb = require('../mongodb');
 const { applyTransform } = transformer;
 const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
@@ -238,6 +239,18 @@ function startSchedulerWorker() {
 
   let running = false;
   let pollCount = 0;
+  let dueTimer = null;
+
+  const armDueTimer = async () => {
+    if (dueTimer) clearTimeout(dueTimer);
+    dueTimer = null;
+    const db = await mongodb.getDbSafe();
+    const next = await db.collection('scheduled_integrations').find({ status: { $in: ['PENDING', 'OVERDUE'] } })
+      .sort({ scheduledFor: 1 }).limit(1).next();
+    if (!next?.scheduledFor) return;
+    dueTimer = setTimeout(() => { dueTimer = null; void runCycle(); }, Math.max(0, new Date(next.scheduledFor).getTime() - Date.now()));
+    dueTimer.unref?.();
+  };
 
   setWorkerState('schedulerWorker', {
     enabled: true,
@@ -635,10 +648,10 @@ function startSchedulerWorker() {
       });
     } finally {
       running = false;
+      armDueTimer().catch((error) => log('warn', 'Could not arm scheduled delivery timer', { error: error.message }));
     }
   };
 
-  const timer = setInterval(runCycle, intervalMs);
   const wakeup = createMongoChangeWakeup({
     collection: 'scheduled_integrations',
     checkpointId: 'scheduler-worker',
@@ -651,7 +664,7 @@ function startSchedulerWorker() {
 
   log('info', `Scheduler worker started (interval ${intervalMs}ms, batch ${batchSize})`);
   return async () => {
-    clearInterval(timer);
+    if (dueTimer) clearTimeout(dueTimer);
     await wakeup.stop();
     stopWorker('schedulerWorker');
   };
