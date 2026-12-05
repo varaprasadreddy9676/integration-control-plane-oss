@@ -11,6 +11,7 @@ import { InlineNotice as Notice } from '../../components/common';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
 
 import { resolveApiBase } from '../../utils/api-base';
+import { ProviderMark } from './ProviderMark';
 import './login.css';
 
 const CHIPS = ['Multi-tenant', 'DLQ + Retries', 'Rate Limits', 'Execution Traces', 'OAuth2 / HMAC'];
@@ -90,7 +91,7 @@ export const LoginRoute = () => {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [sso, setSso] = useState<{ enabled: boolean; label: string }>({ enabled: false, label: 'SSO' });
+  const [sso, setSso] = useState<{ providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }> }>({ providers: [] });
 
   useEffect(() => {
     getSsoConfig().then(setSso);
@@ -112,9 +113,9 @@ export const LoginRoute = () => {
 
   const ssoErrorCode = new URLSearchParams(window.location.search).get('sso_error');
   const ssoErrorMessages: Record<string, string> = {
-    user_not_found: "This account isn't set up here yet. Ask your administrator to add you.",
+    user_not_found: 'No account for this email. Ask an administrator to add you.',
     user_inactive: 'This account is inactive. Ask your administrator for help.',
-    domain_not_allowed: 'Your email domain is not allowed for this sign-in.',
+    domain_not_allowed: 'This email domain is not allowed.',
     email_unverified: 'Your identity provider did not confirm your email address.',
     state_invalid: 'This sign-in link expired or was already used. Please try again.',
     provider_denied: 'Sign-in was cancelled. You can try again.',
@@ -123,9 +124,9 @@ export const LoginRoute = () => {
     login_failed: 'Sign-in could not be completed. Please try again or contact your administrator.',
   };
 
-  const startSso = () => {
+  const startSso = (providerId: string) => {
     const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
-    window.location.assign(getSsoStartUrl(redirect));
+    window.location.assign(getSsoStartUrl(providerId, redirect));
   };
 
   const [demoEnabled, setDemoEnabled] = useState(false);
@@ -234,12 +235,13 @@ export const LoginRoute = () => {
             </Button>
           </Form>
 
-          {sso.enabled && (
+          {sso.providers.length > 0 && (
             <div className="login-sso">
               <div className="login-sso-divider"><span>or</span></div>
-              <Button type="default" block onClick={startSso} className="login-sso-button">
-                Continue with {sso.label}
-              </Button>
+              {sso.providers.map((provider) => <Button key={provider.id} type="default" block onClick={() => startSso(provider.id)} className="login-sso-button">
+                <ProviderMark type={provider.type} />{' '}
+                Continue with {provider.label.replace(/^Continue with\s+/i, '')}
+              </Button>)}
             </div>
           )}
 

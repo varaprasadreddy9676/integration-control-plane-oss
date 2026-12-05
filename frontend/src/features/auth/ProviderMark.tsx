@@ -1,0 +1,8 @@
+import { Icon as GatewayIcon } from '../../components/common/Icon';
+
+export function ProviderMark({ type }: { type: 'google' | 'microsoft' | 'github' | 'oidc' }) {
+  if (type === 'google') return <svg aria-hidden="true" viewBox="0 0 48 48" width="18" height="18"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.7c3.9-3.6 6-8.8 6-15Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.7-5.1c-1.8 1.2-4 1.9-6.8 1.9-5.2 0-9.6-3.5-11.2-8.2H5.9v5.2A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.8 27.7a12 12 0 0 1 0-7.4v-5.2H5.9a20 20 0 0 0 0 17.8l6.9-5.2Z"/><path fill="#EA4335" d="M24 12.1c3 0 5.7 1 7.8 3.1l5.9-5.9C34.1 6.1 29.5 4 24 4A20 20 0 0 0 5.9 15.1l6.9 5.2c1.6-4.7 6-8.2 11.2-8.2Z"/></svg>;
+  if (type === 'microsoft') return <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="#f25022" d="M1 1h10v10H1z"/><path fill="#7fba00" d="M13 1h10v10H13z"/><path fill="#00a4ef" d="M1 13h10v10H1z"/><path fill="#ffb900" d="M13 13h10v10H13z"/></svg>;
+  if (type === 'github') return <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 .1.75.56 2.86.55-.87-.67-1.39-1.55-1.39-2.76 0-.66.24-1.2.63-1.63-.06-.16-.27-.78.06-1.62 0 0 .52-.17 1.7.65a5.9 5.9 0 0 1 3.1 0c1.18-.82 1.7-.65 1.7-.65.33.84.12 1.46.06 1.62.4.43.63.97.63 1.63 0 1.22-.52 2.1-1.4 2.77 1.1.1 2.27.55 2.27 2.48v3.57c0 .3.2.64.78.54A11.2 11.2 0 0 0 12 .8Z"/></svg>;
+  return <GatewayIcon name="KeyOutlined" aria-hidden="true" />;
+}

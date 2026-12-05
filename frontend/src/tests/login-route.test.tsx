@@ -8,7 +8,7 @@ const { loginMock, navigateMock, ssoConfigMock, ssoStartUrlMock } = vi.hoisted((
   loginMock: vi.fn(),
   navigateMock: vi.fn(),
   ssoConfigMock: vi.fn(),
-  ssoStartUrlMock: vi.fn((redirect: string) => `/api/v1/auth/sso/start?redirect=${encodeURIComponent(redirect)}`),
+  ssoStartUrlMock: vi.fn((provider: string, redirect: string) => `/api/v1/auth/sso/start?provider=${provider}&redirect=${encodeURIComponent(redirect)}`),
 }));
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ login: loginMock }) }));
@@ -28,7 +28,7 @@ describe('LoginRoute', () => {
     vi.clearAllMocks();
     localStorage.clear();
     sessionStorage.clear();
-    ssoConfigMock.mockResolvedValue({ enabled: false, label: 'SSO' });
+    ssoConfigMock.mockResolvedValue({ providers: [] });
   });
 
   it('shows authentication failures in the sign-in form', async () => {
@@ -62,22 +62,26 @@ describe('LoginRoute', () => {
     expect(sessionStorage.getItem('auth_redirect')).toBeNull();
   });
 
-  it('hides the SSO button when the backend reports it disabled', async () => {
+  it('hides SSO buttons when the backend reports no enabled providers', async () => {
     render(<ThemeProvider><LoginRoute /></ThemeProvider>);
     await waitFor(() => expect(ssoConfigMock).toHaveBeenCalledOnce());
     expect(screen.queryByRole('button', { name: 'Continue with SSO' })).not.toBeInTheDocument();
   });
 
-  it('shows the configured SSO label when enabled', async () => {
-    ssoConfigMock.mockResolvedValue({ enabled: true, label: 'Company login' });
+  it('shows one button per enabled provider in order', async () => {
+    ssoConfigMock.mockResolvedValue({ providers: [
+      { id: 'google-id', type: 'google', label: 'Continue with Google' },
+      { id: 'github-id', type: 'github', label: 'Continue with GitHub' },
+    ] });
     render(<ThemeProvider><LoginRoute /></ThemeProvider>);
-    expect(await screen.findByRole('button', { name: 'Continue with Company login' })).toBeInTheDocument();
+    const buttons = await screen.findAllByRole('button', { name: /Continue with/ });
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Continue with Google', 'Continue with GitHub']);
   });
 
   it('shows a plain message for a known SSO failure code', async () => {
     window.history.replaceState({}, '', '/login?sso_error=user_not_found');
     render(<ThemeProvider><LoginRoute /></ThemeProvider>);
-    expect(screen.getByText("This account isn't set up here yet. Ask your administrator to add you.")).toBeInTheDocument();
+    expect(screen.getByText('No account for this email. Ask an administrator to add you.')).toBeInTheDocument();
     await waitFor(() => expect(ssoConfigMock).toHaveBeenCalledOnce());
   });
 

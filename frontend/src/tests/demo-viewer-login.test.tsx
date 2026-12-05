@@ -17,7 +17,7 @@ vi.mock('../app/auth-context', () => ({
 vi.mock('../services/auth-api', () => ({
   demoLogin,
   getDemoLoginEnabled,
-  getSsoConfig: () => Promise.resolve({ enabled: false, label: 'SSO' }),
+  getSsoConfig: () => Promise.resolve({ providers: [] }),
   getSsoStartUrl: () => '',
 }));
 

@@ -4,33 +4,36 @@ import { resolveApiBase } from '../utils/api-base';
 const API_BASE_URL = resolveApiBase(import.meta.env.VITE_API_BASE_URL);
 
 export interface SsoConfig {
-  enabled: boolean;
-  label: string;
+  providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }>;
 }
 
 let ssoConfigRequest: Promise<SsoConfig> | null = null;
+const ssoExchangeRequests = new Map<string, Promise<LoginResponse>>();
 
 export function getSsoConfig(): Promise<SsoConfig> {
   if (!ssoConfigRequest) {
     ssoConfigRequest = fetch(`${API_BASE_URL}/auth/sso/config`)
       .then((response) => handleResponse(response, 'Could not load sign-in options'))
-      .then((result) => ({ enabled: result.enabled === true, label: typeof result.label === 'string' ? result.label : 'SSO' }))
-      .catch(() => ({ enabled: false, label: 'SSO' }));
+      .then((result) => ({ providers: Array.isArray(result.providers) ? result.providers : [] }))
+      .catch(() => ({ providers: [] }));
   }
   return ssoConfigRequest;
 }
 
 export async function exchangeSsoCode(code: string): Promise<LoginResponse> {
-  const response = await fetch(`${API_BASE_URL}/auth/sso/exchange`, {
+  const existing = ssoExchangeRequests.get(code);
+  if (existing) return existing;
+  const pending = fetch(`${API_BASE_URL}/auth/sso/exchange`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code }),
-  });
-  return handleResponse(response, 'SSO sign-in failed');
+  }).then((response) => handleResponse(response, 'SSO sign-in failed'));
+  ssoExchangeRequests.set(code, pending);
+  return pending;
 }
 
-export function getSsoStartUrl(redirect: string): string {
-  return `${API_BASE_URL}/auth/sso/start?redirect=${encodeURIComponent(redirect)}`;
+export function getSsoStartUrl(providerId: string, redirect: string): string {
+  return `${API_BASE_URL}/auth/sso/start?provider=${encodeURIComponent(providerId)}&redirect=${encodeURIComponent(redirect)}`;
 }
 
 export interface LoginResponse {

@@ -20,11 +20,16 @@ import {
   restoreInstanceBackup,
   updateInstanceSetting,
   type InstanceSetting,
+  getSignInProviders,
+  saveSignInProvider,
+  deleteSignInProvider,
+  type SignInProvider,
 } from '../../services/api';
 
 const pages = [
   { id: 'general', label: 'General', keys: ['frontendUrl', 'logLevel'] },
   { id: 'security', label: 'Security & access', keys: ['rateLimitEnabled', 'rateLimitMaxRequests', 'rateLimitWindowSeconds', 'corsAllowedOrigins', 'internalNetworkAllowlist'] },
+  { id: 'sign-in', label: 'Sign-in', keys: [] },
   { id: 'email', label: 'Email', keys: ['smtpHost', 'smtpPort', 'smtpUser', 'smtpPassword'] },
   { id: 'retention', label: 'Data & retention', keys: ['errorLogRetentionDays'] },
   { id: 'performance', label: 'Performance limits', keys: ['memoryHeapThresholdMB', 'stagePoolSize', 'stageMemoryMb', 'realtimeEnabled', 'realtimeMaxConnections', 'realtimeMaxConnectionsPerOrg', 'traceTruncationChars', 'jsonBodyLimitMb', 'clickhouseEnabled', 'clickhouseUrl'] },
@@ -50,6 +55,9 @@ export const InstanceSettingsRoute = () => {
   const [backupOutput, setBackupOutput] = useState('');
   const [restoreReady, setRestoreReady] = useState(false);
   const [restoreSummary, setRestoreSummary] = useState<Record<string, unknown> | null>(null);
+  const [providerRows, setProviderRows] = useState<SignInProvider[]>([]);
+  const [callbackUrl, setCallbackUrl] = useState('');
+  const [providerDraft, setProviderDraft] = useState<Partial<SignInProvider> | null>(null);
   const current = pages.find((page) => page.id === section) || pages[0];
 
   const loadSettings = async () => {
@@ -66,6 +74,10 @@ export const InstanceSettingsRoute = () => {
   useEffect(() => {
     if (section === 'updates') void getInstanceVersion().then(setVersion).catch(() => setVersion(null));
   }, [section]);
+  useEffect(() => {
+    if (section !== 'sign-in' || user?.role !== 'SUPER_ADMIN') return;
+    void getSignInProviders().then((result) => { setProviderRows(result.providers); setCallbackUrl(result.callbackUrl); }).catch(() => setNotice('Sign-in providers could not be loaded.'));
+  }, [section, user?.role]);
 
   const visible = useMemo(() => settings.filter((setting) => current.keys.includes(setting.key)), [settings, current]);
   if (user?.role !== 'SUPER_ADMIN') return <Text>Instance settings are available to super admins only.</Text>;
@@ -177,6 +189,35 @@ export const InstanceSettingsRoute = () => {
           </VStack>;
         })}
         {section === 'updates' && <VStack gap={3}><Text>Running version: {version?.version || 'Checking…'}</Text><Text>Commit: {version?.commit || 'Not supplied by this build'}</Text><Text>Latest release: {version?.latest || (version?.updateCheck === 'unavailable' ? 'Could not check for updates' : 'Not checked')}</Text>{version?.updateAvailable !== null && version?.updateAvailable !== undefined && <Text>{version.updateAvailable ? 'A newer release is available. Updates are never installed automatically.' : 'This instance is up to date. Updates are never installed automatically.'}</Text>}<Button label="Check for updates" variant="secondary" onClick={() => void getInstanceVersion().then(setVersion).catch(() => setNotice('Update check is unavailable without internet access.'))} /></VStack>}
+        {section === 'sign-in' && <VStack gap={3}>
+          <Text>Set up providers with the callback URL registered in each provider console.</Text>
+          <HStack gap={2}><TextInput label="Callback URL" value={callbackUrl} onChange={() => undefined} /><Button label="Copy callback URL" variant="secondary" onClick={() => void navigator.clipboard.writeText(callbackUrl).then(() => setNotice('Callback URL copied.'))} /></HStack>
+          {providerRows.map((provider) => <VStack key={provider.id} gap={1}>
+            <HStack vAlign="center" gap={2}><Heading level={3} accessibilityLevel={3}>{provider.label}</Heading><Badge label={provider.readOnly ? 'Set by server environment' : provider.enabled ? 'Enabled' : 'Disabled'} variant={provider.enabled ? 'success' : 'warning'} /></HStack>
+            <Text>{provider.type === 'google' ? <><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Google Cloud Console</a>: register the callback URL as an authorized redirect URI.</> : provider.type === 'microsoft' ? <><a href="https://entra.microsoft.com/" target="_blank" rel="noreferrer">Microsoft Entra admin center</a>: register a Web redirect URI and enter the tenant ID.</> : provider.type === 'github' ? <><a href="https://github.com/settings/developers" target="_blank" rel="noreferrer">GitHub Developer settings</a>: register the callback URL as the authorization callback.</> : <>Use your <a href="https://openid.net/developers/how-connect-works/" target="_blank" rel="noreferrer">OIDC provider console</a> to register the callback URL for this client.</>}</Text>
+            {!provider.readOnly && <HStack gap={2}><Button label="Edit" variant="secondary" onClick={() => setProviderDraft({ ...provider })} /><Button label={provider.enabled ? 'Disable' : 'Enable'} variant="secondary" onClick={() => void saveSignInProvider({ ...provider, enabled: !provider.enabled }).then(() => getSignInProviders()).then((result) => setProviderRows(result.providers)).catch((error) => setNotice(error.message))} /><Button label="Remove" variant="ghost" onClick={() => void deleteSignInProvider(provider.id).then(() => getSignInProviders()).then((result) => setProviderRows(result.providers)).catch((error) => setNotice(error.message))} /></HStack>}
+          </VStack>)}
+          {providerDraft && <VStack gap={2}>
+            <Heading level={3} accessibilityLevel={3}>{providerDraft.id ? 'Edit sign-in provider' : 'Add sign-in provider'}</Heading>
+            <label>Provider type <select value={providerDraft.type || 'google'} disabled={Boolean(providerDraft.id)} onChange={(event) => setProviderDraft({ ...providerDraft, type: event.target.value as SignInProvider['type'] })}><option value="google">Google</option><option value="microsoft">Microsoft</option><option value="github">GitHub</option><option value="oidc">Generic OIDC</option></select></label>
+            <TextInput label="Button label" value={providerDraft.label || ''} onChange={(label) => setProviderDraft({ ...providerDraft, label })} />
+            {providerDraft.type === 'microsoft' ? <TextInput label="Tenant ID" value={providerDraft.tenantId || ''} onChange={(tenantId) => setProviderDraft({ ...providerDraft, tenantId })} /> : providerDraft.type === 'oidc' ? <TextInput label="Issuer URL" value={providerDraft.issuerUrl || ''} onChange={(issuerUrl) => setProviderDraft({ ...providerDraft, issuerUrl })} /> : null}
+            <TextInput label="Client ID" value={providerDraft.clientId || ''} onChange={(clientId) => setProviderDraft({ ...providerDraft, clientId })} />
+            <TextInput label="Client secret" type="password" value={providerDraft.clientSecret || ''} onChange={(clientSecret) => setProviderDraft({ ...providerDraft, clientSecret })} description="Secrets are encrypted at rest. Keep the masked value to retain the current secret." />
+            <TextInput label="Allowed email domains" value={(providerDraft.allowedDomains || []).join(', ')} onChange={(value) => setProviderDraft({ ...providerDraft, allowedDomains: value.split(',').map((item) => item.trim()).filter(Boolean) })} description="Leave blank to allow any domain." />
+            <TextInput label="Button order" value={String(providerDraft.order ?? 0)} onChange={(value) => setProviderDraft({ ...providerDraft, order: Number(value) })} />
+            <CheckboxInput label="Enable this provider" value={providerDraft.enabled !== false} onChange={(enabled) => setProviderDraft({ ...providerDraft, enabled })} />
+            <Heading level={4} accessibilityLevel={4}>First-time join rules</Heading>
+            {(providerDraft.autoJoinRules || []).map((rule, index) => <HStack key={rule.id || index} gap={2}>
+              <TextInput label="Email domain" value={rule.domain} onChange={(domain) => setProviderDraft({ ...providerDraft, autoJoinRules: (providerDraft.autoJoinRules || []).map((item, i) => i === index ? { ...item, domain } : item) })} />
+              <TextInput label="Organization ID" value={String(rule.orgId)} onChange={(value) => setProviderDraft({ ...providerDraft, autoJoinRules: (providerDraft.autoJoinRules || []).map((item, i) => i === index ? { ...item, orgId: Number(value) } : item) })} />
+              <label>Role <select value={rule.role} onChange={(event) => setProviderDraft({ ...providerDraft, autoJoinRules: (providerDraft.autoJoinRules || []).map((item, i) => i === index ? { ...item, role: event.target.value } : item) })}>{['ADMIN', 'ORG_ADMIN', 'ORG_USER', 'INTEGRATION_EDITOR', 'VIEWER'].map((role) => <option key={role}>{role}</option>)}</select></label>
+              <Button label="Remove rule" variant="ghost" onClick={() => setProviderDraft({ ...providerDraft, autoJoinRules: (providerDraft.autoJoinRules || []).filter((_, i) => i !== index) })} />
+            </HStack>)}
+            <HStack gap={2}><Button label="Add join rule" variant="secondary" onClick={() => setProviderDraft({ ...providerDraft, autoJoinRules: [...(providerDraft.autoJoinRules || []), { domain: '', orgId: 0, role: 'ORG_USER' }] })} /><Button label="Save provider" variant="primary" isLoading={busy === 'provider'} onClick={() => { const invalidRule = (providerDraft.autoJoinRules || []).some((rule) => !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(rule.domain.replace(/^@/, '')) || !Number.isInteger(rule.orgId) || rule.orgId < 1 || !['ADMIN', 'ORG_ADMIN', 'ORG_USER', 'INTEGRATION_EDITOR', 'VIEWER'].includes(rule.role)); if (invalidRule) { setNotice('Each join rule needs a valid email domain, organization ID, and non-super-admin role.'); return; } setBusy('provider'); void saveSignInProvider(providerDraft).then(() => getSignInProviders()).then((result) => { setProviderRows(result.providers); setProviderDraft(null); setNotice('Sign-in provider saved.'); }).catch((error) => setNotice(error instanceof Error ? error.message : 'Provider could not be saved.')).finally(() => setBusy(null)); }} /><Button label="Cancel" variant="ghost" onClick={() => setProviderDraft(null)} /></HStack>
+          </VStack>}
+          <Button label="Add provider" variant="primary" onClick={() => setProviderDraft({ type: 'google', label: 'Continue with Google', clientId: '', clientSecret: '', allowedDomains: [], enabled: true, order: providerRows.length, autoJoinRules: [] })} />
+        </VStack>}
         {section === 'backup' && <VStack gap={3}><Text>Backups include instance settings and organization integration definitions. The file is encrypted with your passphrase using scrypt and AES-GCM. Large logs and deliveries are not included. MongoDB backups require mongodump.</Text><TextInput label="Backup passphrase" type="password" value={passphrase} onChange={setPassphrase} description="Use at least 12 characters. Keep this passphrase safe; it is needed to open the backup." /><Button label="Download encrypted backup" variant="primary" isLoading={busy === 'backup'} onClick={() => void exportBackup()} />{backupOutput && <Text>Encrypted backup is ready for download.</Text>}<TextInput label="Paste encrypted backup JSON to preview restore" value={backupText} onChange={(next) => { setBackupText(next); setRestoreReady(false); }} /><Button label="Preview restore" variant="secondary" isLoading={busy === 'restore'} onClick={() => void importPreview()} />{restoreReady && <Button label="Restore after reviewing preview" variant="destructive" isLoading={busy === 'restore'} onClick={() => void restoreBackup()} />}</VStack>}
       </VStack></LayoutContent>}
     />

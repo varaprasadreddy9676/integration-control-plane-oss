@@ -4531,6 +4531,15 @@ export interface InstanceSetting {
 
 export const getInstanceSettings = async (): Promise<{ settings: InstanceSetting[] }> =>
   request('/admin/instance-settings');
+export interface SignInProvider {
+  id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string; issuerUrl?: string; tenantId?: string;
+  clientId: string; clientSecret: string; allowedDomains: string[]; enabled: boolean; order: number;
+  autoJoinRules: Array<{ id?: string; domain: string; orgId: number; role: string }>; readOnly?: boolean;
+}
+export const getSignInProviders = async (): Promise<{ providers: SignInProvider[]; callbackUrl: string }> => request('/admin/instance-settings/providers');
+export const saveSignInProvider = async (provider: Partial<SignInProvider>): Promise<{ provider: SignInProvider }> =>
+  request(`/admin/instance-settings/providers${provider.id ? `/${encodeURIComponent(provider.id)}` : ''}`, { method: provider.id ? 'PUT' : 'POST', body: JSON.stringify(provider) });
+export const deleteSignInProvider = async (id: string): Promise<void> => request(`/admin/instance-settings/providers/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const updateInstanceSetting = async (key: string, value: unknown): Promise<{ setting: InstanceSetting }> =>
   request(`/admin/instance-settings/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ value }) });
 export const resetInstanceSetting = async (key: string): Promise<{ setting: InstanceSetting }> =>

@@ -6,7 +6,7 @@ const { loginMock, navigateMock, ssoConfigMock, ssoStartUrlMock } = vi.hoisted((
   loginMock: vi.fn(),
   navigateMock: vi.fn(),
   ssoConfigMock: vi.fn(),
-  ssoStartUrlMock: vi.fn((redirect: string) => `/api/v1/auth/sso/start?redirect=${encodeURIComponent(redirect)}`),
+  ssoStartUrlMock: vi.fn((provider: string, redirect: string) => `/api/v1/auth/sso/start?provider=${provider}&redirect=${encodeURIComponent(redirect)}`),
 }));
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ login: loginMock }) }));
@@ -25,7 +25,7 @@ describe('landing login modal SSO button', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
-    ssoConfigMock.mockResolvedValue({ enabled: false, label: 'SSO' });
+    ssoConfigMock.mockResolvedValue({ providers: [] });
   });
 
   it('hides the SSO button when disabled', async () => {
@@ -35,7 +35,7 @@ describe('landing login modal SSO button', () => {
   });
 
   it('shows the configured SSO label when enabled', async () => {
-    ssoConfigMock.mockResolvedValue({ enabled: true, label: 'Work account' });
+    ssoConfigMock.mockResolvedValue({ providers: [{ id: 'work', type: 'oidc', label: 'Work account' }] });
     render(<LoginModal open onClose={vi.fn()} />);
     expect(await screen.findByRole('button', { name: 'Continue with Work account' })).toBeInTheDocument();
   });

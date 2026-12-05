@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { useAuth } from '../../app/auth-context';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
+import { ProviderMark } from '../auth/ProviderMark';
 
 interface LoginModalProps {
   open: boolean;
@@ -19,7 +20,7 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [sso, setSso] = useState<{ enabled: boolean; label: string }>({ enabled: false, label: 'SSO' });
+  const [sso, setSso] = useState<{ providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }> }>({ providers: [] });
   const [demoEnabled, setDemoEnabled] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
 
@@ -64,9 +65,9 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
 
   if (!open) return null;
 
-  const startSso = () => {
+  const startSso = (providerId: string) => {
     const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
-    window.location.assign(getSsoStartUrl(redirect));
+    window.location.assign(getSsoStartUrl(providerId, redirect));
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -140,12 +141,13 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-        {sso.enabled && (
+        {sso.providers.length > 0 && (
           <div className="pl-login-sso">
             <div className="pl-login-sso-divider"><span>or</span></div>
-            <button type="button" className="pl-secondary pl-login-sso-button" onClick={startSso}>
-              Continue with {sso.label}
-            </button>
+            {sso.providers.map((provider) => <button key={provider.id} type="button" className="pl-secondary pl-login-sso-button" onClick={() => startSso(provider.id)}>
+              <ProviderMark type={provider.type} />{' '}
+              Continue with {provider.label.replace(/^Continue with\s+/i, '')}
+            </button>)}
           </div>
         )}
       </section>
