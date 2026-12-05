@@ -156,11 +156,13 @@ async function connect(retries = 3) {
       db = client.db(mongoConfig.database);
 
       const topology = await client.db('admin').command({ isMaster: 1 });
-      if (!topology.setName) {
+      try {
+        assertReplicaSet(topology);
+      } catch (error) {
         await client.close();
         client = null;
         db = null;
-        throw new Error('MongoDB replica set required for change streams. Configure a single-node replica set (for example: mongod --replSet rs0, then run rs.initiate()) and set the MongoDB URI replicaSet=rs0.');
+        throw error;
       }
 
       log('info', 'Connected to MongoDB', {
@@ -195,6 +197,13 @@ async function connect(retries = 3) {
       }
     }
   }
+}
+
+function assertReplicaSet(topology) {
+  if (!topology?.setName) {
+    throw new Error('MongoDB replica set required for change streams. Configure a single-node replica set (for example: mongod --replSet rs0, then run rs.initiate()) and set the MongoDB URI replicaSet=rs0.');
+  }
+  return true;
 }
 
 async function ensureIndexes() {
@@ -936,6 +945,7 @@ function toObjectId(id) {
 }
 
 module.exports = {
+  assertReplicaSet,
   connect,
   ensureIndexes,
   safeCreateIndexes,

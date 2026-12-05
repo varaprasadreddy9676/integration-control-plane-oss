@@ -40,6 +40,7 @@ describe('mongodb execution_logs index migration', () => {
 
     mockDb = {
       collection: jest.fn((name) => (name === 'execution_logs' ? mockExecutionLogsCollection : genericCollection)),
+      command: jest.fn().mockResolvedValue({ setName: 'rs0' }),
     };
 
     const mockClient = {
@@ -133,5 +134,9 @@ describe('mongodb execution_logs index migration', () => {
     expect(connectMock).toHaveBeenCalled();
     expect(mockExecutionLogsCollection.createIndexes).not.toHaveBeenCalled();
     expect(mockExecutionLogsCollection.createIndex).not.toHaveBeenCalled();
+  });
+
+  it('refuses standalone MongoDB with a single-node replica-set instruction', () => {
+    expect(() => mongodb.assertReplicaSet({ ismaster: true })).toThrow(/single-node replica set.*rs\.initiate\(\)/i);
   });
 });
