@@ -16,6 +16,10 @@ function cursor(rows) {
 }
 
 describe('ClickHouse shipper change stream reads', () => {
+  it('rejects the removed polling mode', () => {
+    expect(() => createLogShipper({ mode: 'poll' })).toThrow(/LOGS_SHIPPER_MODE=poll was removed/);
+  });
+
   it('replays the first change after a ClickHouse failure before any resume token exists', async () => {
     const operationTime = { t: 10, i: 1 };
     const sourceDoc = { _id: 'first-after-outage', id: 'first-after-outage', orgId: 42, status: 'SUCCESS', createdAt: new Date(), updatedAt: new Date() };

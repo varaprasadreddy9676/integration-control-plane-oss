@@ -278,8 +278,7 @@ const defaultConfig = {
       // Bounded so a ClickHouse outage costs memory, never deliveries.
       maxPending: parsePositiveNumber(process.env.CLICKHOUSE_MAX_PENDING, 5000),
       shipperEnabled: parseBoolean(process.env.LOGS_SHIPPER, true),
-      shipperMode: process.env.LOGS_SHIPPER_MODE || 'auto',
-      shipperIntervalMs: parsePositiveNumber(process.env.LOGS_SHIPPER_INTERVAL_MS, 2000),
+      shipperRetryBackoffMs: parsePositiveNumber(process.env.LOGS_SHIPPER_RETRY_BACKOFF_MS, 2000),
       shipperLeaseMs: parsePositiveNumber(process.env.LOGS_SHIPPER_LEASE_MS, 15000),
       enabled: parseBoolean(process.env.CLICKHOUSE_ENABLED, false),
     },
@@ -344,6 +343,9 @@ const merged = {
 
 // ── Startup validation: log resolved FRONTEND_URL so ops can confirm it is correct ──
 const resolvedFrontendUrl = merged.frontendUrl;
+if (String(process.env.LOGS_SHIPPER_MODE || '').toLowerCase() === 'poll') {
+  throw new Error('LOGS_SHIPPER_MODE=poll was removed. Run MongoDB as a single-node replica set (mongod --replSet rs0, then rs.initiate()) to use change streams.');
+}
 const isDefaultFrontendUrl = resolvedFrontendUrl === 'http://localhost:5174';
 if (isDefaultFrontendUrl && process.env.NODE_ENV === 'production') {
   console.warn(
