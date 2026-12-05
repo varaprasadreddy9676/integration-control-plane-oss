@@ -345,10 +345,7 @@ async function bootstrap() {
   await senderProfileData.ensureIndexes().catch((err) => {
     log('warn', 'Failed to ensure communication_sender_profiles indexes', { error: err.message });
   });
-  const eventAuditData = require('./data/event-audit');
-  await eventAuditData.ensureIndexes().catch((err) => {
-    log('warn', 'Failed to ensure event_audit indexes', { error: err.message });
-  });
+  // event_audit indexes are created with the others in mongodb.ensureIndexes.
   const credentialData = require('./data/credentials');
   await credentialData.ensureIndexes().catch((err) => {
     log('warn', 'Failed to ensure credential_placeholders indexes', { error: err.message });

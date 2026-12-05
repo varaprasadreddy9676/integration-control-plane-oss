@@ -873,18 +873,7 @@ async function getEventTypeSamplePayload(eventType, orgId) {
   }
 }
 
-async function ensureIndexes() {
-  const db = await mongodb.getDbSafe();
-  await db.collection('event_audit').createIndexes([
-    { key: { orgId: 1, receivedAt: -1 }, name: 'parent_received_idx', background: true },
-    { key: { orgId: 1, status: 1, receivedAt: -1 }, name: 'org_status_received_idx', background: true },
-    { key: { orgId: 1, eventType: 1, receivedAt: -1 }, name: 'org_type_received_idx', background: true },
-    { key: { eventId: 1 }, name: 'event_id_idx', background: true, sparse: true },
-  ]);
-}
-
 module.exports = {
-  ensureIndexes,
   buildEventAuditQuery,
   saveProcessedEvent,
   isEventAlreadyProcessed,
