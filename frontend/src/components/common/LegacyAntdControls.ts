@@ -13,7 +13,6 @@ export {
   ConfigProvider,
   DatePicker,
   Descriptions,
-  Divider,
   Drawer,
   Dropdown,
   Flex,
@@ -47,6 +46,7 @@ export {
   theme,
 } from 'antd';
 
+export { LegacyDivider as Divider } from './adapters/Divider';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {
