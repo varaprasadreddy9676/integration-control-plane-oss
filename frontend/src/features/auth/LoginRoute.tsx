@@ -238,10 +238,11 @@ export const LoginRoute = () => {
           {sso.providers.length > 0 && (
             <div className="login-sso">
               <div className="login-sso-divider"><span>or</span></div>
-              {sso.providers.map((provider) => <Button key={provider.id} type="default" block onClick={() => startSso(provider.id)} className="login-sso-button">
-                <ProviderMark type={provider.type} />{' '}
-                Continue with {provider.label.replace(/^Continue with\s+/i, '')}
-              </Button>)}
+              <div className="login-sso-buttons">
+                {sso.providers.map((provider) => <Button key={provider.id} type="default" block icon={<ProviderMark type={provider.type} />} onClick={() => startSso(provider.id)} className="login-sso-button">
+                  Continue with {provider.label.replace(/^Continue with\s+/i, '')}
+                </Button>)}
+              </div>
             </div>
           )}
 
