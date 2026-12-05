@@ -17,7 +17,6 @@ export {
   Flex,
   Form,
   Grid,
-  Input,
   List,
   message,
   Modal,
@@ -47,6 +46,7 @@ export { LegacySwitch as Switch } from './adapters/Switch';
 export { LegacyCheckbox as Checkbox } from './adapters/Checkbox';
 export { LegacyRadio as Radio } from './adapters/Radio';
 export { LegacyInputNumber as InputNumber } from './adapters/InputNumber';
+export { LegacyInput as Input } from './adapters/Input';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {

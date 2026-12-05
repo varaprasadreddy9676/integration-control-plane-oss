@@ -63,3 +63,18 @@ The requested `CLAUDE.md` is not present in this checkout. Astryx CLI component 
 **Ant Design fallback:** All calls remain on Ant Design until Astryx publishes a numeric control with the required number parsing and interaction contract. The adapter intentionally retains the named export and forwards all existing props unchanged.
 
 **Tests:** `adapters/InputNumber.test.tsx`: 6 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 198 files and 807 tests passed.
+
+## Input
+
+**Call-site audit:** 222 `Input`, 37 `Input.TextArea`, 32 `Input.Password`, and 4 `Input.Search` uses across 61 source files.
+
+- `Input`: `placeholder` (206), `value` (95), `onChange` (91), `size` (47), `aria-label` (25), `className` (19), `allowClear` (14), `disabled` (11), `prefix` (9), `maxLength` (7), `autoComplete` (4), `style` (3), `suffix` (3), `addonBefore`/`addonAfter` (2 each), `readOnly` (4), `type` (15; includes 13 numeric and 2 email), `min` (3), `max` (2), `status` (5), `autoFocus` (2), `inputMode` (2), `onKeyDown` (2), and `onBlur` (1).
+- `Input.TextArea`: `rows` (26), `value` (24), `onChange` (18), `className` (14), `aria-label` (10), `style` (7), `readOnly` (6), `disabled` (6), `size` (4), `maxLength` (3), `showCount` (2), `autoSize` (11), `autoFocus` (1), `spellCheck` (1), `id` (1).
+- `Input.Password`: 32 calls; `placeholder` (29), `autoComplete` (5), `value`/`onChange` (3 each), `size` (3), and one each of `prefix`, `iconRender`, and `visibilityToggle`.
+- `Input.Search`: 4 calls with `placeholder`, `allowClear`, `className`, `value`, and `onChange` (4 each), `size` (2), and `onSearch` (2).
+
+**Now:** Astryx TextInput for controlled text/email/search fields with supported props, and Astryx TextArea for controlled multiline fields. allowClear, focus, read-only, size, textarea maxlength/count, and Form.Item error status are mapped. All four named static exports remain available.
+
+**Ant Design fallback:** Input number type and min/max, `maxLength` on TextInput (not a documented Astryx prop), `className`/`style` because existing styles target the native control, `prefix`/`suffix`/addons, uncontrolled or default-valued inputs, TextArea `autoSize`, clearable TextArea, Search `onSearch`/button/loading, and every Password call. The Astryx 0.7.17 TextInput has no password reveal toggle, so Password retains Ant Design's visibility behavior.
+
+**Tests:** `adapters/Input.test.tsx`: 17 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 199 files and 824 tests passed. The first full run caught three regressions in two existing tests: duplicate field labels and loss of native textarea class/style; the adapter now falls back for those semantics, and all affected tests pass.
