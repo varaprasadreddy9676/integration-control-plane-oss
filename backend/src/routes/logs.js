@@ -1000,9 +1000,11 @@ router.get(
     // projection is the same code, so the answer cannot drift.
     const store = require('../log-store').getLogsStore();
     const safeLogEntry = redactSecrets(logEntry, { authHeaders: authHeaderNames(integration) });
+    // ClickHouse receives each log a moment after MongoDB; until the copy arrives, build the trace from the
+    // MongoDB row already read above (the source of truth) instead of answering "Log not found".
     const trace =
       store.kind === 'clickhouse'
-        ? await store.trace(req.params.id, req.orgId)
+        ? (await store.trace(req.params.id, req.orgId)) || buildDeliveryTrace(safeLogEntry)
         : buildDeliveryTrace(safeLogEntry);
     if (!trace) {
       return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
