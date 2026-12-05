@@ -39,6 +39,8 @@ jest.mock('../../src/data/event-sources', () => ({
   listActiveConfigs: jest.fn(async () => []),
 }));
 
+jest.mock('../../src/mongodb', () => ({ getDbSafe: jest.fn() }));
+
 jest.mock('../../src/utils/mysql-safety', () => ({
   sanitizePoolConfig: jest.fn((cfg) => cfg),
   sanitizeMysqlSourceConfig: jest.fn((cfg) => cfg),
@@ -46,6 +48,7 @@ jest.mock('../../src/utils/mysql-safety', () => ({
 
 const { DeliveryWorkerManager } = require('../../src/processor/delivery-worker-manager');
 const config = require('../../src/config');
+const mongodb = require('../../src/mongodb');
 
 describe('DeliveryWorkerManager demo outbound restrictions', () => {
   it('rejects raw TCP/database event sources in demo mode', () => {
@@ -57,6 +60,27 @@ describe('DeliveryWorkerManager demo outbound restrictions', () => {
     } finally {
       config.security.demoMode = false;
     }
+  });
+});
+
+describe('DeliveryWorkerManager config change stream', () => {
+  it('syncs adapters when an integration source config changes without a refresh timer', async () => {
+    const manager = new DeliveryWorkerManager();
+    const stream = {
+      async *[Symbol.asyncIterator]() { yield { operationType: 'update' }; },
+      close: jest.fn(async () => undefined),
+    };
+    const watch = jest.fn(() => stream);
+    mongodb.getDbSafe.mockResolvedValue({ watch });
+    manager._syncAdapters = jest.fn(async () => { if (manager._syncAdapters.mock.calls.length === 2) manager.stopping = true; });
+
+    await manager._watchConfigChanges();
+
+    expect(watch).toHaveBeenCalledWith([
+      { $match: { 'ns.coll': { $in: ['event_source_configs', 'organizations'] } } },
+    ], { fullDocument: 'updateLookup' });
+    expect(manager._syncAdapters).toHaveBeenCalledTimes(2);
+    expect(stream.close).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -8,8 +8,8 @@
  * For orgs with no explicit config, a global default can be applied
  * only when config.eventSource.applyGlobalDefaultToAllOrgs === true.
  *
- * Refresh cycle: every refreshIntervalMs the manager checks for new orgs
- * or config changes and starts/stops adapters accordingly.
+ * A MongoDB change stream keeps adapters aligned with organization and source
+ * configuration changes.
  */
 
 const config = require('../config');
@@ -22,11 +22,10 @@ const { KafkaEventSource } = require('../adapters/KafkaEventSource');
 const { HttpPushAdapter } = require('../adapters/HttpPushAdapter');
 const { Hl7MllpEventSource } = require('../adapters/Hl7MllpEventSource');
 const eventSourceData = require('../data/event-sources');
+const mongodb = require('../mongodb');
 const { raiseAlert } = require('../services/notifications/raise-alert');
 const { createEventSourceHealthWatcher } = require('../services/event-source-health');
 const { sanitizePoolConfig, sanitizeMysqlSourceConfig } = require('../utils/mysql-safety');
-
-const REFRESH_INTERVAL_MS = 2 * 60 * 1000; // check for new orgs/config changes every 2 min
 
 class DeliveryWorkerManager {
   constructor() {
@@ -34,7 +33,11 @@ class DeliveryWorkerManager {
     this.adapters = new Map();
     this.desiredState = new Map();
     this.adapterErrors = new Map();
-    this.refreshTimer = null;
+    this.configStream = null;
+    this.configReconnectTimer = null;
+    this.configReconnectResolve = null;
+    this.stopping = false;
+    this.configWatchTask = null;
     this.globalSourceType = config.eventSource?.type || null;
     this.applyGlobalDefaultToAllOrgs = config.eventSource?.applyGlobalDefaultToAllOrgs === true;
     this.lastSyncStartedAt = null;
@@ -54,15 +57,8 @@ class DeliveryWorkerManager {
     });
 
     await this._syncAdapters();
-
-    // Periodically sync to pick up new orgs or config changes
-    this.refreshTimer = setInterval(async () => {
-      try {
-        await this._syncAdapters();
-      } catch (err) {
-        logError(err, { scope: 'DeliveryWorkerManager.refresh' });
-      }
-    }, REFRESH_INTERVAL_MS);
+    this.stopping = false;
+    this.configWatchTask = this._watchConfigChanges();
 
     // Alert when a source keeps failing (org 783 failed silently for 19 days).
     this.healthWatcher = createEventSourceHealthWatcher({
@@ -79,10 +75,15 @@ class DeliveryWorkerManager {
   async stop() {
     log('info', 'DeliveryWorkerManager stopping...');
 
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
+    this.stopping = true;
+    if (this.configReconnectTimer) clearTimeout(this.configReconnectTimer);
+    this.configReconnectTimer = null;
+    this.configReconnectResolve?.();
+    this.configReconnectResolve = null;
+    if (this.configStream) await this.configStream.close().catch(() => {});
+    this.configStream = null;
+    await this.configWatchTask?.catch(() => {});
+    this.configWatchTask = null;
     if (this.healthWatcher) {
       this.healthWatcher.stop();
       this.healthWatcher = null;
@@ -95,6 +96,39 @@ class DeliveryWorkerManager {
     this.adapters.clear();
 
     log('info', 'DeliveryWorkerManager stopped');
+  }
+
+  async _watchConfigChanges() {
+    let delay = 1_000;
+    while (!this.stopping) {
+      try {
+        const mongo = await mongodb.getDbSafe();
+        this.configStream = mongo.watch([
+          { $match: { 'ns.coll': { $in: ['event_source_configs', 'organizations'] } } },
+        ], { fullDocument: 'updateLookup' });
+        delay = 1_000;
+        // Catch up on configuration changes between startup sync and stream open,
+        // and after any stream interruption.
+        await this._syncAdapters();
+        for await (const _change of this.configStream) {
+          if (this.stopping) break;
+          await this._syncAdapters();
+        }
+      } catch (err) {
+        if (!this.stopping) logError(err, { scope: 'DeliveryWorkerManager.configWatch' });
+      } finally {
+        if (this.configStream) await this.configStream.close().catch(() => {});
+        this.configStream = null;
+      }
+      if (this.stopping) break;
+      await new Promise((resolve) => {
+        this.configReconnectResolve = resolve;
+        this.configReconnectTimer = setTimeout(resolve, delay);
+      });
+      this.configReconnectTimer = null;
+      this.configReconnectResolve = null;
+      delay = Math.min(30_000, delay * 2);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -196,6 +230,7 @@ class DeliveryWorkerManager {
 
     this.lastSyncFinishedAt = new Date();
     this.lastSyncErrorMessage = null;
+    if (this.healthWatcher) await this.healthWatcher.check();
   }
 
   // ---------------------------------------------------------------------------
@@ -377,7 +412,6 @@ class DeliveryWorkerManager {
 
     return {
       count: this.adapters.size,
-      refreshIntervalMs: REFRESH_INTERVAL_MS,
       lastSyncStartedAt: this.lastSyncStartedAt ? this.lastSyncStartedAt.toISOString() : null,
       lastSyncFinishedAt: this.lastSyncFinishedAt ? this.lastSyncFinishedAt.toISOString() : null,
       lastSyncErrorAt: this.lastSyncErrorAt ? this.lastSyncErrorAt.toISOString() : null,

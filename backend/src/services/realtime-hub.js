@@ -7,7 +7,7 @@ const DEFAULT_COALESCE_MS = 1_000;
 const DEFAULT_REPLAY_LIMIT = 2_000;
 const DEFAULT_MAX_CONNECTIONS = 1_000;
 const DEFAULT_MAX_CONNECTIONS_PER_ORG = 100;
-const SUPER_ADMIN_COLLECTIONS = new Set(['users', 'roles', 'api_keys', 'organizations', 'org_units', 'audit_logs', 'admin_audit', 'user_activities', 'instance_settings', 'instance_settings_history']);
+const SUPER_ADMIN_COLLECTIONS = new Set(['users', 'roles', 'api_keys', 'organizations', 'org_units', 'audit_logs', 'admin_audit', 'admin_audit_export_jobs', 'system_log_export_jobs', 'user_activities', 'instance_settings', 'instance_settings_history']);
 
 function positiveInteger(value, fallback) {
   const number = Number(value);

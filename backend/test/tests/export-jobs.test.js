@@ -56,14 +56,14 @@ describe('creating and reading a job', () => {
     expect(mockCollection.createIndex).toHaveBeenCalledWith({ orgId: 1, createdAt: -1 });
   });
 
-  it('an org-scoped job is visible to its own org only; an unscoped one has no org', async () => {
+  it('keeps org-scoped reads isolated and retains optional routing org metadata on unscoped jobs', async () => {
     const jobs = store();
     const job = await jobs.create({ orgId: 7, format: 'json', fileStem: 'x' });
     expect(await jobs.get(job.jobId, 7)).toMatchObject({ jobId: job.jobId });
     expect(await jobs.get(job.jobId, 8)).toBeNull();
     const open = store({ orgScoped: false });
     const mine = await open.create({ orgId: 7, format: 'json', fileStem: 'x' });
-    expect(mine).not.toHaveProperty('orgId');
+    expect(mine).toHaveProperty('orgId', 7);
     expect(await open.get(mine.jobId)).toMatchObject({ jobId: mine.jobId });
   });
 

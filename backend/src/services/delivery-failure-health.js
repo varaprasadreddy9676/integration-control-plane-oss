@@ -18,7 +18,6 @@
 const { formatDuration } = require('../utils/format-duration');
 
 const FAILING_ALERT_AFTER_MS = 60 * 60 * 1000; // longer than the source watcher's 30 min: a single bad delivery batch is normal, sustained failure across circuit-breaker retries is not.
-const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * @param {{
@@ -130,21 +129,11 @@ function createDeliveryFailureHealthWatcher({
     }
   }
 
-  let timer = null;
   return {
     check,
-    start(intervalMs = CHECK_INTERVAL_MS) {
-      if (timer) return;
-      timer = setInterval(() => {
-        check().catch((error) => log('error', 'Delivery failure health check failed', { error: error.message }));
-      }, intervalMs);
-      if (typeof timer.unref === 'function') timer.unref();
-    },
-    stop() {
-      if (timer) clearInterval(timer);
-      timer = null;
-    },
+    start() { return check(); },
+    stop() {},
   };
 }
 
-module.exports = { createDeliveryFailureHealthWatcher, FAILING_ALERT_AFTER_MS, CHECK_INTERVAL_MS };
+module.exports = { createDeliveryFailureHealthWatcher, FAILING_ALERT_AFTER_MS };

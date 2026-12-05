@@ -282,9 +282,9 @@ const writeAdminAuditExport = async ({ job, openStream, progress }) => {
   return { processedRecords: count };
 };
 
-const startAdminAuditExportJob = async ({ format, exportType = 'audit-logs', query = {}, totalRecords = 0, fileNamePrefix = 'admin-audit-logs', trendDays = null }) =>
+const startAdminAuditExportJob = async ({ orgId, format, exportType = 'audit-logs', query = {}, totalRecords = 0, fileNamePrefix = 'admin-audit-logs', trendDays = null }) =>
   adminAuditExports.start(
-    await adminAuditExports.create({ format, fileStem: fileNamePrefix, totalRecords, fields: { exportType, query, trendDays } }),
+    await adminAuditExports.create({ orgId, format, fileStem: fileNamePrefix, totalRecords, fields: { exportType, query, trendDays } }),
     writeAdminAuditExport
   );
 
@@ -1556,6 +1556,7 @@ router.get(
 
     if (useAsyncExport) {
       const job = await startAdminAuditExportJob({
+        orgId: req.orgId,
         format: 'csv',
         exportType: 'audit-logs',
         query,
@@ -1613,6 +1614,7 @@ router.get(
 
     if (useAsyncExport) {
       const job = await startAdminAuditExportJob({
+        orgId: req.orgId,
         format: 'csv',
         exportType: 'trend',
         query: trendQuery,
@@ -1951,8 +1953,10 @@ router.get(
   '/memory-stats',
   asyncHandler(async (_req, res) => {
     const memoryMonitor = new MemoryMonitor();
+    memoryMonitor.checkMemory();
     const stats = memoryMonitor.getMemoryStats();
     const report = memoryMonitor.getMemoryReport();
+    memoryMonitor.stop();
 
     res.json({
       stats,

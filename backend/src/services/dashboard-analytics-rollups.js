@@ -726,12 +726,10 @@ function startDashboardAnalyticsRollupWorker({ mongodb, config, logger = log } =
     };
   }
 
-  const intervalMs = getConfigNumber(process.env.DASHBOARD_ANALYTICS_ROLLUP_INTERVAL_MS, 5 * 60 * 1000);
   const lookbackDays = getConfigNumber(process.env.DASHBOARD_ANALYTICS_ROLLUP_LOOKBACK_DAYS, 100);
   const refreshHours = getConfigNumber(process.env.DASHBOARD_ANALYTICS_ROLLUP_REFRESH_HOURS, 48);
   let stopped = false;
   let running = false;
-  let timer = null;
 
   async function runCycle() {
     if (stopped || running) return;
@@ -785,19 +783,12 @@ function startDashboardAnalyticsRollupWorker({ mongodb, config, logger = log } =
     }
   }
 
-  timer = setTimeout(() => {
-    runCycle();
-    timer = setInterval(runCycle, intervalMs);
-  }, 15000);
-
-  return () => {
+  const stop = () => {
     stopped = true;
-    if (timer) {
-      clearTimeout(timer);
-      clearInterval(timer);
-      timer = null;
-    }
   };
+  stop.refresh = runCycle;
+  void runCycle();
+  return stop;
 }
 
 module.exports = {

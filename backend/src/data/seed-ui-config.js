@@ -35,9 +35,6 @@ const defaultUiConfig = {
   worker: {
     multiActionDelayMs: 0, // Optional delay between multi-action steps
   },
-  dashboard: {
-    autoRefreshSeconds: 30, // Auto-refresh interval for dashboard data
-  },
   limits: {
     maxIntegrationsPerEntity: 100, // Maximum integrations per entity
     maxActionsPerIntegration: 10, // Maximum actions per integration
