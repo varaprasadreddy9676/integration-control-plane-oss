@@ -53,3 +53,13 @@ The requested `CLAUDE.md` is not present in this checkout. Astryx CLI component 
 **Ant Design fallback:** All Radio.Button/buttonStyle/optionType groups, groups with custom class/style or nested child composition, uncontrolled groups, and Form.Item groups without explicit aria-label. Radio.Button styling and custom nested layouts do not match the documented Astryx RadioList API.
 
 **Tests:** `adapters/Radio.test.tsx`: 7 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 197 files and 801 tests passed.
+
+## InputNumber
+
+**Call-site audit:** 73 uses in 22 source files. Props: `min` (66), `max` (38), `value` (21), `onChange` (21), `step` (17), `addonAfter` (15), `aria-label` (12), `className` (62), `placeholder` (36), `precision` (1), `size` (2), `controls` (1), `id` (1), and `disabled` (1).
+
+**Now:** Ant Design InputNumber pass-through. The Astryx 0.7.17 CLI has no `InputNumber` component; the nearest documented text input is not a numeric field and cannot preserve parsing, precision, bounds, step controls, or addons.
+
+**Ant Design fallback:** All calls remain on Ant Design until Astryx publishes a numeric control with the required number parsing and interaction contract. The adapter intentionally retains the named export and forwards all existing props unchanged.
+
+**Tests:** `adapters/InputNumber.test.tsx`: 6 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 198 files and 807 tests passed.

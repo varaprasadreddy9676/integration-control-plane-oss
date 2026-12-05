@@ -18,7 +18,6 @@ export {
   Form,
   Grid,
   Input,
-  InputNumber,
   List,
   message,
   Modal,
@@ -47,6 +46,7 @@ export { LegacyTooltip as Tooltip } from './adapters/Tooltip';
 export { LegacySwitch as Switch } from './adapters/Switch';
 export { LegacyCheckbox as Checkbox } from './adapters/Checkbox';
 export { LegacyRadio as Radio } from './adapters/Radio';
+export { LegacyInputNumber as InputNumber } from './adapters/InputNumber';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {
