@@ -117,6 +117,12 @@ a:hover {
   outline-offset: 2px;
 }
 
+/* Astryx text fields draw focus on their own border; a second ring on the inner input looked doubled. */
+.astryx-text-input input:focus-visible,
+.astryx-field textarea:focus-visible {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

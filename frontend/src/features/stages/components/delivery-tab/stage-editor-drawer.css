@@ -7,13 +7,14 @@
   display: flex;
 }
 
-.schema-form__control > .ant-space-item:has(> .ant-input, > .ant-input-textarea, > textarea, > .astryx-stack) {
+.schema-form__control > .ant-space-item:has(> .ant-input, > .ant-input-textarea, > textarea, > .astryx-stack, > .astryx-field) {
   flex: 1 1 auto;
   min-width: 0;
 }
 
 .schema-form__control > .ant-space-item > .ant-input,
 .schema-form__control > .ant-space-item > .ant-input-textarea,
-.schema-form__control > .ant-space-item > textarea {
+.schema-form__control > .ant-space-item > textarea,
+.schema-form__control > .ant-space-item > .astryx-field {
   width: 100%;
 }
