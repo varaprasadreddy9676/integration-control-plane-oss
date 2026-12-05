@@ -7,20 +7,16 @@ export {
   Badge,
   Breadcrumb,
   Card,
-  Checkbox,
   Col,
   Collapse,
   ConfigProvider,
   DatePicker,
   Descriptions,
-  Divider,
   Drawer,
   Dropdown,
   Flex,
   Form,
   Grid,
-  Input,
-  InputNumber,
   List,
   message,
   Modal,
@@ -29,24 +25,28 @@ export {
   Popconfirm,
   Popover,
   Progress,
-  Radio,
   Result,
   Row,
   Segmented,
-  Select,
   Skeleton,
   Spin,
   Statistic,
   Steps,
-  Switch,
   Table,
   TimePicker,
   Timeline,
-  Tooltip,
   Upload,
   theme,
 } from 'antd';
 
+export { LegacyDivider as Divider } from './adapters/Divider';
+export { LegacyTooltip as Tooltip } from './adapters/Tooltip';
+export { LegacySwitch as Switch } from './adapters/Switch';
+export { LegacyCheckbox as Checkbox } from './adapters/Checkbox';
+export { LegacyRadio as Radio } from './adapters/Radio';
+export { LegacyInputNumber as InputNumber } from './adapters/InputNumber';
+export { LegacyInput as Input } from './adapters/Input';
+export { LegacySelect as Select } from './adapters/Select';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {

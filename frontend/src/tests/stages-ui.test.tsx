@@ -546,7 +546,7 @@ describe('the Delivery tab', () => {
     fireEvent.click(add);
     fireEvent.click(await screen.findByText('Wait', { exact: true }));
     const drawer = await screen.findByRole('dialog');
-    expect(within(drawer).getByText('Fixed delay')).toBeInTheDocument();
+    expect(within(drawer).getAllByText('Fixed delay').length).toBeGreaterThan(0);
     expect(within(drawer).getByLabelText('Wait seconds')).toHaveValue('60');
     expect(within(drawer).queryByLabelText('Time from data')).not.toBeInTheDocument();
     expect(within(drawer).queryByText('When it runs')).not.toBeInTheDocument();

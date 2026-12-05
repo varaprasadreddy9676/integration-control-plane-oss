@@ -100,9 +100,7 @@ describe('Delivery Logs list — QUEUED status filter', () => {
   it('offers the sentence-case queued status in the top Status filter dropdown', async () => {
     await renderRoute();
 
-    const statusSelect = await screen.findByText('Status');
-    const selector = statusSelect.closest('.ant-select-selector') as HTMLElement;
-    fireEvent.mouseDown(selector);
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Delivery status' }));
 
     expect(await screen.findByRole('option', { name: 'Pending (queued)' })).toBeInTheDocument();
   });

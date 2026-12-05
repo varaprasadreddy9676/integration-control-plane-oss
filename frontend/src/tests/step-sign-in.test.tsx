@@ -29,8 +29,8 @@ const Harness = ({ initial, url = 'https://api.example.com/v1/messages', onAuth,
 
 const choose = async (name: RegExp) => fireEvent.click(await screen.findByRole('radio', { name }));
 const pick = async (label: string, option: RegExp | string) => {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
-  fireEvent.click(await screen.findByText(option, { selector: '.ant-select-item-option-content, .ant-select-item-option-content *' }));
+  fireEvent.click(screen.getByRole('combobox', { name: label }));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
 };
 
 describe('a step\'s sign-in', () => {
@@ -86,7 +86,7 @@ describe('a step\'s sign-in', () => {
   it('shows a credential set up another way as custom headers, and keeps them', () => {
     const initial: Auth = { credentialRef: 'cred_1', headers: { Authorization: 'Token {{ credential.apiKey }}', 'X-Tenant': '{{ credential.apiKey }}' }, allowedOrigins: ['https://api.example.com'] };
     render(<Harness initial={initial} />);
-    expect(screen.getByText('Custom')).toBeInTheDocument();
+    expect(screen.getAllByText('Custom').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Credential header name 1')).toBeInTheDocument();
   });
 
