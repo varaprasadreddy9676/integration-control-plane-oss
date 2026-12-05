@@ -88,7 +88,6 @@ router.patch('/ui/entity', async (req, res) => {
     const input = req.body?.override || {};
     const report = input?.notifications?.failureEmailReports || {};
     const worker = input?.worker || {};
-    const dashboard = input?.dashboard || {};
     const override = {};
 
     if (Object.keys(report).length > 0) {
@@ -106,11 +105,7 @@ router.patch('/ui/entity', async (req, res) => {
       override.worker = { multiActionDelayMs: Number(worker.multiActionDelayMs) };
     }
 
-    if (Number.isFinite(dashboard.autoRefreshSeconds)) {
-      override.dashboard = { autoRefreshSeconds: Number(dashboard.autoRefreshSeconds) };
-    }
-
-    if (!override.notifications && !override.worker && !override.dashboard) {
+    if (!override.notifications && !override.worker) {
       return res.status(400).json({
         error: 'No supported override fields provided',
         code: 'VALIDATION_ERROR',

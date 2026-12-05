@@ -118,12 +118,10 @@ interface QueuedActivity extends ActivityPayload {
 class ActivityTrackerService {
   private queue: QueuedActivity[] = [];
   private sessionId: string;
-  private flushInterval: NodeJS.Timeout | null = null;
   private pageLoadTime: number = Date.now();
   private currentPage: string = '';
   private isEnabled: boolean = canUseBackgroundTransport();
   private readonly BATCH_SIZE = 10;
-  private readonly FLUSH_INTERVAL_MS = 5000; // Send batch every 5 seconds
   private readonly MAX_QUEUE_SIZE = 100;
 
   constructor() {
@@ -136,9 +134,6 @@ class ActivityTrackerService {
    */
   private init() {
     if (!this.isEnabled) return;
-
-    // Start auto-flush interval
-    this.startAutoFlush();
 
     // Track page unload
     if (typeof window !== 'undefined') {
@@ -163,21 +158,6 @@ class ActivityTrackerService {
    */
   private generateSessionId(): string {
     return `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-  }
-
-  /**
-   * Start automatic flush interval
-   */
-  private startAutoFlush() {
-    if (this.flushInterval) {
-      clearInterval(this.flushInterval);
-    }
-
-    this.flushInterval = setInterval(() => {
-      if (this.queue.length > 0) {
-        this.flush();
-      }
-    }, this.FLUSH_INTERVAL_MS);
   }
 
   /**
@@ -408,7 +388,6 @@ class ActivityTrackerService {
    */
   enable() {
     this.isEnabled = true;
-    this.startAutoFlush();
   }
 
   /**
@@ -416,10 +395,6 @@ class ActivityTrackerService {
    */
   disable() {
     this.isEnabled = false;
-    if (this.flushInterval) {
-      clearInterval(this.flushInterval);
-      this.flushInterval = null;
-    }
   }
 
   /**

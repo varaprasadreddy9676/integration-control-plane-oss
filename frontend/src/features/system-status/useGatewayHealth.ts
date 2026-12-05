@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRealtimeInterval } from '../../hooks/useRealtimeInvalidation';
 import { getGatewayHealth } from '../../services/api';
 import { getAuthToken } from '../../utils/auth-storage';
 
@@ -12,7 +11,5 @@ export function useGatewayHealth(role?: string) {
     queryFn: () => getGatewayHealth(includeDetails),
     enabled: Boolean(getAuthToken()),
     staleTime: 30_000,
-    refetchInterval: useRealtimeInterval(300_000),
-    refetchIntervalInBackground: false,
   });
 }

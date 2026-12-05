@@ -12,35 +12,44 @@ const {
 } = require('../worker-heartbeat');
 
 let workerTimer = null;
-let streamActive = false;
 let workerRunning = false;
-const SAFETY_POLL_MS = 30_000;
-const FALLBACK_POLL_MS = 5_000;
-let fallbackPollMs = FALLBACK_POLL_MS;
+let wakePending = false;
+const BATCH_SIZE = 10;
 const wakeup = createMongoChangeWakeup({
   collection: 'pending_deliveries',
   checkpointId: 'pending-deliveries-worker',
   pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PENDING' } }],
   onChange: async () => schedule(0),
-  onState: (active) => { streamActive = active; schedule(0); },
+  onState: (active) => {
+    if (active) schedule(0);
+  },
 });
 
 function schedule(delayMs) {
   if (workerTimer) clearTimeout(workerTimer);
   workerTimer = setTimeout(async () => {
     workerTimer = null;
-    if (workerRunning) return schedule(streamActive ? SAFETY_POLL_MS : fallbackPollMs);
+    if (workerRunning) {
+      wakePending = true;
+      return;
+    }
     workerRunning = true;
+    let processedCount = 0;
     try {
       markWorkerRunStart('pendingDeliveriesWorker');
-      const processedCount = await processPendingDeliveries();
+      processedCount = await processPendingDeliveries();
       markWorkerRunSuccess('pendingDeliveriesWorker', { meta: { lastProcessedCount: processedCount } });
     } catch (error) {
       markWorkerRunError('pendingDeliveriesWorker', error);
       log('error', 'Pending deliveries worker error', { error: error.message });
     } finally {
       workerRunning = false;
-      schedule(streamActive ? SAFETY_POLL_MS : fallbackPollMs);
+      // Drain another batch only when the previous batch was full. New writes
+      // and retry state changes wake this worker through the change stream.
+      if (processedCount >= BATCH_SIZE || wakePending) {
+        wakePending = false;
+        schedule(0);
+      }
     }
   }, delayMs);
   if (workerTimer.unref) workerTimer.unref();
@@ -53,7 +62,7 @@ function schedule(delayMs) {
 async function processPendingDeliveries() {
   try {
     const db = await mongodb.getDbSafe();
-    const batchSize = 10;
+    const batchSize = BATCH_SIZE;
     let processedCount = 0;
 
     // Process jobs one at a time with atomic claiming to avoid race conditions
@@ -266,12 +275,10 @@ async function processPendingDeliveries() {
 }
 
 /**
- * Start polling for pending INBOUND COMMUNICATION jobs
+ * Start the change-stream driven INBOUND COMMUNICATION queue worker.
  */
 function startPendingDeliveriesWorker() {
   const enabled = config.worker?.enabled ?? true;
-  const intervalMs = config.worker?.inboundJobsIntervalMs || FALLBACK_POLL_MS;
-  fallbackPollMs = intervalMs;
 
   if (!enabled) {
     log('info', 'Pending deliveries worker disabled via config');
@@ -283,7 +290,7 @@ function startPendingDeliveriesWorker() {
     return;
   }
 
-  log('info', `Starting pending deliveries worker (interval: ${intervalMs}ms)`);
+  log('info', 'Starting pending deliveries worker');
 
   if (workerTimer) {
     clearTimeout(workerTimer);
@@ -294,7 +301,7 @@ function startPendingDeliveriesWorker() {
     enabled: true,
     running: true,
     startedAt: new Date(),
-    intervalMs,
+    intervalMs: null,
     meta: {
       batchSize: 10,
     },

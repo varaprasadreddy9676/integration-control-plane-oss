@@ -13,7 +13,6 @@
 const { formatDuration } = require('../utils/format-duration');
 
 const FAILING_ALERT_AFTER_MS = 30 * 60 * 1000;
-const CHECK_INTERVAL_MS = 60 * 1000;
 
 /** Flatten manager status into { orgId, name, failing, lastSuccessAt, message }. */
 function readSources(status) {
@@ -128,21 +127,11 @@ function createEventSourceHealthWatcher({
     }
   }
 
-  let timer = null;
   return {
     check,
-    start(intervalMs = CHECK_INTERVAL_MS) {
-      if (timer) return;
-      timer = setInterval(() => {
-        check().catch((error) => log('error', 'Event source health check failed', { error: error.message }));
-      }, intervalMs);
-      if (typeof timer.unref === 'function') timer.unref();
-    },
-    stop() {
-      if (timer) clearInterval(timer);
-      timer = null;
-    },
+    start() { return check(); },
+    stop() {},
   };
 }
 
-module.exports = { createEventSourceHealthWatcher, FAILING_ALERT_AFTER_MS, CHECK_INTERVAL_MS };
+module.exports = { createEventSourceHealthWatcher, FAILING_ALERT_AFTER_MS };

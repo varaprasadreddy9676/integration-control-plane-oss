@@ -25,7 +25,7 @@ function initLogsStore({ config = require('../config'), reset = false, deps = {}
     client = deps.client || createClickHouseClient(clickhouse);
     clickhouseStore = deps.clickhouseStore || createClickHouseStore({ client, table: clickhouse.table });
     writer = deps.writer || createDeliveryLogWriter({ client, table: clickhouse.table, batchSize: clickhouse.batchSize, flushIntervalMs: clickhouse.flushIntervalMs, onEvent: logEvent });
-    shipper = deps.shipper || createLogShipper({ db: deps.db, client, writer, table: clickhouse.table, batchSize: clickhouse.batchSize, pollIntervalMs: clickhouse.shipperIntervalMs, leaseMs: clickhouse.shipperLeaseMs, mode: clickhouse.shipperMode, log: (level, message, detail) => logEvent(level === 'warn' ? 'failed' : 'queued', { message, ...detail }) });
+    shipper = deps.shipper || createLogShipper({ db: deps.db, client, writer, table: clickhouse.table, batchSize: clickhouse.batchSize, retryBackoffMs: clickhouse.shipperRetryBackoffMs, leaseMs: clickhouse.shipperLeaseMs, log: (level, message, detail) => logEvent(level === 'warn' ? 'failed' : 'queued', { message, ...detail }) });
   }
   const active = wantsClickHouse && clickhouseStore ? clickhouseStore : mongo;
   async function readStore() {
@@ -53,7 +53,7 @@ function initLogsStore({ config = require('../config'), reset = false, deps = {}
     },
     shipperEnabled,
     ready: async () => (await readStore()).ready(),
-    status: async () => shipper ? shipper.status() : { queued: 0, written: 0, failed: 0, lagSeconds: null, mode: 'disabled', leaseOwner: null, lastError: null },
+    status: async () => shipper ? shipper.refreshStatus() : { queued: 0, written: 0, failed: 0, lagSeconds: null, mode: 'disabled', leaseOwner: null, lastError: null },
     async shutdown() { if (shipper) await shipper.stop(); if (writer) await writer.stop(); },
     _writer: writer, _shipper: shipper, _client: client, _mongo: mongo, _clickhouse: clickhouseStore,
   };

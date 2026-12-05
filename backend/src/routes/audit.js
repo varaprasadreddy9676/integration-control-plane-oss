@@ -31,7 +31,6 @@ const AUDIT_EXPORT_TMP_DIR = path.join(os.tmpdir(), 'integration-control-plane-a
 const AUDIT_EXPORT_TTL_MS = Math.max(5 * 60 * 1000, Number(process.env.AUDIT_EXPORT_TTL_MS) || 6 * 60 * 60 * 1000);
 const AUDIT_EXPORT_PROGRESS_INTERVAL = 100;
 const AUDIT_EXPORT_STALE_PROCESSING_MS = Math.max(5 * 60 * 1000, Number(process.env.AUDIT_EXPORT_STALE_PROCESSING_MS) || 30 * 60 * 1000);
-const EXPORT_FILE_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 let auditExportIndexesEnsured = false;
 
 const AUDIT_EXPORT_HEADERS = [
@@ -194,10 +193,6 @@ setImmediate(() => {
   recoverAuditExportJobs().catch((error) => log('warn', 'Failed to recover pending audit export jobs', { error: error.message }));
   cleanupExpiredAuditExportFiles();
 });
-const auditExportCleanupTimer = setInterval(() => {
-  cleanupExpiredAuditExportFiles();
-}, EXPORT_FILE_CLEANUP_INTERVAL_MS);
-auditExportCleanupTimer.unref?.();
 
 async function ensureActivityRateLimitIndexes() {
   if (activityRateLimitIndexesEnsured) return;
@@ -467,6 +462,10 @@ router.get('/export/jobs/:jobId/download', asyncHandler(async (req, res) => {
   });
   if (!job) return res.status(404).json({ error: 'Export job not found', code: 'NOT_FOUND' });
   if (job.status !== 'COMPLETED') return res.status(409).json({ error: 'Export job is not ready', code: 'EXPORT_NOT_READY' });
+  if (job.expiresAt && new Date(job.expiresAt) <= new Date()) {
+    await fsp.rm(job.filePath, { force: true }).catch(() => {});
+    return res.status(410).json({ error: 'Export file expired', code: 'EXPORT_FILE_EXPIRED' });
+  }
   try { await fsp.access(job.filePath, fs.constants.R_OK); } catch (_error) {
     return res.status(410).json({ error: 'Export file expired', code: 'EXPORT_FILE_EXPIRED' });
   }

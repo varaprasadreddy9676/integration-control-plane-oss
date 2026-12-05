@@ -15,6 +15,7 @@ import type {
 } from '../mocks/types';
 import { getAuthToken, clearAuthStorage } from '../utils/auth-storage';
 import { resolveApiBase } from '../utils/api-base';
+import { isRealtimeConnected, subscribeRealtimeEvents, waitForRealtimeConnection } from './realtime-events';
 
 const _resolveApiBaseUrl = (): string => {
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
@@ -161,6 +162,10 @@ const DEFAULT_RETRY_CONFIG: RetryConfig = {
  * Sleep for specified milliseconds
  */
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const waitForApiRetry = async (ms: number) => {
+  await sleep(ms);
+  if (getAuthToken() && !isRealtimeConnected()) await waitForRealtimeConnection();
+};
 
 /**
  * Check if error is retryable
@@ -378,7 +383,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
               error: message,
             }
           );
-          await sleep(delay);
+          await waitForApiRetry(delay);
           continue;
         }
 
@@ -437,7 +442,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
               error: error.message,
             }
           );
-          await sleep(delay);
+          await waitForApiRetry(delay);
           continue;
         }
         throw error;
@@ -456,7 +461,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
               error: error.message,
             }
           );
-          await sleep(delay);
+          await waitForApiRetry(delay);
           continue;
         }
 
@@ -473,7 +478,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
             error: error.message,
           }
         );
-        await sleep(delay);
+        await waitForApiRetry(delay);
         continue;
       }
 
@@ -2050,40 +2055,43 @@ const buildLogExportJobUrl = (jobId: string, suffix: '' | '/download' = ''): str
   return `${API_BASE_URL}/logs/export/jobs/${encodeURIComponent(jobId)}${suffix}${query ? `?${query}` : ''}`;
 };
 
-const waitForExportJobCompletion = async (
+const waitForExportJobCompletion = (
   statusUrl: string,
   options?: LogExportOptions
-): Promise<LogExportJobResponse> => {
-  const timeoutMs = 30 * 60 * 1000; // 30 minutes
-  const pollEveryMs = 1500;
-  const startedAt = Date.now();
-
-  while (true) {
-    const response = await fetch(statusUrl, {
-      headers: buildAuthHeaders(),
-    });
-    if (!response.ok) {
-      throw new Error(`Export job status check failed: ${response.statusText}`);
+): Promise<LogExportJobResponse> => new Promise((resolve, reject) => {
+  const timeout = setTimeout(() => finish(new Error('Export job timed out')), 30 * 60 * 1000);
+  let requestActive = false;
+  let finished = false;
+  const finish = (error?: Error, job?: LogExportJobResponse) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timeout);
+    unsubscribe();
+    if (error) reject(error);
+    else resolve(job as LogExportJobResponse);
+  };
+  const readProgress = async () => {
+    if (!isRealtimeConnected() || requestActive || finished) return;
+    requestActive = true;
+    try {
+      const response = await fetch(statusUrl, { headers: buildAuthHeaders() });
+      if (!response.ok) throw new Error(`Export job status check failed: ${response.statusText}`);
+      const job = (await safeParseResponse(response)) as LogExportJobResponse;
+      options?.onProgress?.({ status: job.status, processedRecords: job.processedRecords, totalRecords: job.totalRecords, fileSizeBytes: job.fileSizeBytes });
+      if (job.status === 'COMPLETED') finish(undefined, job);
+      else if (job.status === 'FAILED') finish(new Error(job.errorMessage || 'Export job failed'));
+    } catch (error) {
+      finish(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      requestActive = false;
     }
-    const job = (await safeParseResponse(response)) as LogExportJobResponse;
-    options?.onProgress?.({
-      status: job.status,
-      processedRecords: job.processedRecords,
-      totalRecords: job.totalRecords,
-      fileSizeBytes: job.fileSizeBytes,
-    });
-    if (job.status === 'COMPLETED') {
-      return job;
-    }
-    if (job.status === 'FAILED') {
-      throw new Error(job.errorMessage || 'Export job failed');
-    }
-    if (Date.now() - startedAt > timeoutMs) {
-      throw new Error('Export job timed out');
-    }
-    await sleep(pollEveryMs);
-  }
-};
+  };
+  const unsubscribe = subscribeRealtimeEvents((event) => {
+    if (!event.connected) return;
+    if (event.view === 'all' || event.collection?.endsWith('_export_jobs')) void readProgress();
+  });
+  if (isRealtimeConnected()) void readProgress();
+});
 
 const handleLogExportResponse = async (
   response: Response,
@@ -2521,9 +2529,6 @@ export interface UIConfig {
   };
   worker?: {
     multiActionDelayMs?: number;
-  };
-  dashboard?: {
-    autoRefreshSeconds?: number;
   };
 }
 
@@ -4830,7 +4835,6 @@ export interface SystemStatusResponse {
   eventSources: {
     manager: {
       adapterCount: number;
-      refreshIntervalMs: number;
       lastSyncStartedAt: string | null;
       lastSyncFinishedAt: string | null;
       lastSyncErrorAt: string | null;

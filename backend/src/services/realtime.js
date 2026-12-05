@@ -3,7 +3,8 @@
 const { createRealtimeHub } = require('./realtime-hub');
 const auth = require('../middleware/auth');
 
-let enabled = process.env.REALTIME_SSE === 'true' || process.env.REALTIME_SSE === '1';
+let enabled = !['false', '0'].includes(String(process.env.REALTIME_SSE || '').toLowerCase());
+let mode = 'starting';
 const hub = createRealtimeHub({
   ticketTtlMs: Number(process.env.REALTIME_TICKET_TTL_MS) || 30_000,
   coalesceMs: 1_000,
@@ -11,7 +12,7 @@ const hub = createRealtimeHub({
   maxConnectionsPerOrg: Number(process.env.REALTIME_MAX_CONNECTIONS_PER_ORG) || 100,
 });
 function configureInstanceSettings(settings = {}) {
-  enabled = settings.realtimeEnabled === true;
+  enabled = settings.realtimeEnabled !== false;
   hub.setLimits({ maxConnections: settings.realtimeMaxConnections, maxConnectionsPerOrg: settings.realtimeMaxConnectionsPerOrg });
   const publisher = require('./realtime-change-publisher').realtimeChangePublisher;
   if (enabled) publisher.start()?.catch((error) => require('../logger').log('warn', 'Realtime change publisher failed to start', { error: error.message }));
@@ -22,8 +23,9 @@ function configureInstanceSettings(settings = {}) {
 }
 let streamReady = false;
 
-function setStreamReady(value) {
+function setStreamReady(value, nextMode) {
   streamReady = Boolean(value);
+  if (nextMode) mode = nextMode;
   if (!streamReady) hub.closeAll();
 }
 
@@ -49,7 +51,7 @@ function createRealtimeRouter({ authMiddleware = auth } = {}) {
     if (!streamReady) return res.status(503).json({ error: 'Realtime stream is unavailable' });
     const orgId = requestOrgId(req);
     if (!orgId || !req.user?.id) return res.status(403).json({ error: 'An organization session is required' });
-    const ticket = hub.issueTicket({ userId: req.user.id, orgId, sessionExpiresAt: req.user.tokenExpiresAt });
+    const ticket = hub.issueTicket({ userId: req.user.id, orgId, superAdmin: req.user.role === 'SUPER_ADMIN', sessionExpiresAt: req.user.tokenExpiresAt });
     return res.json({ ticket, expiresInMs: Number(process.env.REALTIME_TICKET_TTL_MS) || 30_000 });
   });
 
@@ -62,10 +64,11 @@ function createRealtimeRouter({ authMiddleware = auth } = {}) {
     try {
       connection = hub.openConnection({
         orgId: claims.orgId,
+        superAdmin: claims.superAdmin,
         lastEventId: req.get('Last-Event-ID') || req.query.lastEventId,
         onEvent: (event) => {
           if (res.writableEnded) return;
-          res.write(`id: ${event.id}\nevent: invalidate\ndata: ${JSON.stringify({ view: event.view, count: event.count })}\n\n`);
+          res.write(`id: ${event.id}\nevent: invalidate\ndata: ${JSON.stringify({ view: event.view, collection: event.collection, count: event.count })}\n\n`);
         },
         onClose: () => { if (!res.writableEnded) res.end(); },
       });
@@ -82,7 +85,7 @@ function createRealtimeRouter({ authMiddleware = auth } = {}) {
     });
     res.flushHeaders?.();
     for (const event of connection.replay) {
-      res.write(`id: ${event.id}\nevent: invalidate\ndata: ${JSON.stringify({ view: event.view, count: event.count })}\n\n`);
+      res.write(`id: ${event.id}\nevent: invalidate\ndata: ${JSON.stringify({ view: event.view, collection: event.collection, count: event.count })}\n\n`);
     }
     res.write(': connected\n\n');
 
@@ -100,4 +103,4 @@ function createRealtimeRouter({ authMiddleware = auth } = {}) {
   return router;
 }
 
-module.exports = { get enabled() { return enabled; }, hub, setStreamReady, configureInstanceSettings, createRealtimeRouter, requestOrgId };
+module.exports = { get enabled() { return enabled; }, get mode() { return mode; }, hub, setStreamReady, configureInstanceSettings, createRealtimeRouter, requestOrgId };

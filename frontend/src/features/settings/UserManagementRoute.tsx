@@ -36,13 +36,7 @@ export const UserManagementRoute = () => {
   const [adminUserForm] = Form.useForm();
   const [adminResetForm] = Form.useForm();
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchDraft.trim());
-      setPage(1);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [searchDraft]);
+
 
   const filterPayload = useMemo(
     () => ({
@@ -222,7 +216,7 @@ export const UserManagementRoute = () => {
                   placeholder="Email address"
                   allowClear
                   value={searchDraft}
-                  onChange={(event) => setSearchDraft(event.target.value)}
+                  onChange={(event) => { const value = event.target.value; setSearchDraft(value); setDebouncedSearch(value.trim()); setPage(1); }}
                 />
               </label>
               <label className="user-management-filter-field">

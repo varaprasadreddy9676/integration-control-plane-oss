@@ -112,7 +112,7 @@ describe('DashboardRoute query gating', () => {
     vi.clearAllMocks();
     tenantState.orgId = 33;
 
-    mockApi.getUIConfig.mockResolvedValue({ dashboard: { autoRefreshSeconds: 0 } });
+    mockApi.getUIConfig.mockResolvedValue({});
     mockApi.getUIConfigOverride.mockResolvedValue({});
     // One outbound rule: an org with none at all gets the setup checklist instead of tabs.
     mockApi.getAllIntegrations.mockResolvedValue([{ id: 'out-1', name: 'Outbound Rule', direction: 'OUTBOUND' }]);

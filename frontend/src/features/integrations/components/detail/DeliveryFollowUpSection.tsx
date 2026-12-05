@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { Collapse, Form, Input, InputNumber, Select, Space, Switch } from "@/components/common/LegacyAntdControls";
 import { Banner } from '@astryxdesign/core/Banner';
@@ -215,15 +215,11 @@ export const DeliveryFollowUpSection = ({ form, integrationId }: DeliveryFollowU
   const configured = Form.useWatch('deliveryFollowUp', form);
   const targetUrl: string | undefined = Form.useWatch('targetUrl', form);
 
-  // The provider's template, once the URL has settled (not on every keystroke).
-  const [settledUrl, setSettledUrl] = useState('');
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setSettledUrl(/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(targetUrl || '') ? (targetUrl as string) : ''),
-      500
-    );
-    return () => clearTimeout(timer);
-  }, [targetUrl]);
+  // The query key is the provider origin, so path edits reuse the cached preset.
+  const settledUrl = useMemo(
+    () => (/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(targetUrl || '') ? (targetUrl as string) : ''),
+    [targetUrl],
+  );
   const presetQuery = useQuery({
     queryKey: ['follow-up-preset', settledUrl.replace(/^(https?:\/\/[^/]+).*$/i, '$1')],
     queryFn: () => getFollowUpPreset(settledUrl),

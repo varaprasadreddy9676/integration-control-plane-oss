@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
-import { useRealtimeInterval } from '../../../hooks/useRealtimeInvalidation';
 import {
   App,
   Card,
@@ -409,12 +408,8 @@ export const LogsRoute = () => {
   const [search, setSearch] = useState('');
   const updateSearch = (value: string) => {
     setSearchInput(value);
-    if (!value.trim()) setSearch('');
+    setSearch(value.trim());
   };
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
   const [expandedLogDetails, setExpandedLogDetails] = useState<Record<string, DeliveryLog>>({});
   // What each delivery's pipeline stages did (runs with their requests), fetched with the details.
   const [stageDetails, setStageDetails] = useState<Record<string, { states: StageState[]; runs: StageRun[] }>>({});
@@ -479,7 +474,7 @@ export const LogsRoute = () => {
 
   // Sync state → URL only (one-way). Uses ref to read current URL params
   // without subscribing to changes, breaking the circular dependency that
-  // caused filter resets during auto-refresh.
+  // caused filter resets during data refresh.
   useEffect(() => {
     const current = searchParamsRef.current;
     const nextParams = new URLSearchParams(current);
@@ -578,29 +573,7 @@ export const LogsRoute = () => {
     syncWithUrl: true, // Enable URL params for bookmarkable pages
   });
 
-  const canReadUi = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || Boolean((user as any)?.permissions?.includes?.('system:config'));
-  const { data: uiConfig } = useQuery({
-    queryKey: ['uiConfig', user?.role ?? null],
-    queryFn: getUIConfig,
-    enabled: canReadUi && !isPortalSession,
-    staleTime: 5 * 60 * 1000,
-  });
-  const { data: uiOverride } = useQuery({
-    queryKey: ['uiConfigOverride', user?.role ?? null],
-    queryFn: getUIConfigOverride,
-    enabled: canReadUi && !isPortalSession,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const refreshSeconds = Number(
-    uiOverride?.dashboard?.autoRefreshSeconds ?? uiConfig?.dashboard?.autoRefreshSeconds ?? 30
-  );
-  // A background refetch that lands while the date panel is open re-renders the
-  // filter row and discards a half-picked range, so hold refreshes until the
-  // picker closes.
-  const refreshInterval = refreshSeconds > 0 && !datePickerOpen ? refreshSeconds * 1000 : false;
-  const realtimeInterval = useRealtimeInterval(refreshInterval);
-  const logsQueryStaleTime = refreshInterval || 30_000;
+  const logsQueryStaleTime = 30_000;
 
   const resolvedDirection =
     flowFilter === 'INBOUND'
@@ -664,7 +637,6 @@ export const LogsRoute = () => {
         limit: pageSize,
         groupBy: 'message',
       }),
-    refetchInterval: realtimeInterval,
     staleTime: logsQueryStaleTime,
   });
 
@@ -703,7 +675,6 @@ export const LogsRoute = () => {
         dateRange: resolvedDateRange,
         groupBy: 'message',
       }),
-    refetchInterval: realtimeInterval,
     staleTime: logsQueryStaleTime,
   });
 
@@ -716,7 +687,6 @@ export const LogsRoute = () => {
         integrationId: integrationFilter,
         dateRange: resolvedDateRange,
       }),
-    refetchInterval: realtimeInterval,
     staleTime: logsQueryStaleTime,
   });
 
@@ -1014,32 +984,6 @@ export const LogsRoute = () => {
     setRevealedConfig(null);
   }, [detailRecord?.id]);
 
-  // A running script job shows its output as it appears: follow it until it finishes.
-  const followedLog = detailRecord ? expandedLogDetails[detailRecord.id] || detailRecord : null;
-  const followingLiveRun = isLiveScriptRun(followedLog);
-  useEffect(() => {
-    if (!detailRecord || !followingLiveRun) return undefined;
-    const id = detailRecord.id;
-    let cancelled = false;
-    const timer = window.setInterval(async () => {
-      try {
-        const latest = await getLogById(id);
-        if (cancelled || !latest) return;
-        setExpandedLogDetails((prev) => ({ ...prev, [id]: latest }));
-        if (!isLiveScriptRun(latest)) {
-          setDetailRecord((prev) => (prev && prev.id === id ? { ...prev, status: latest.status } : prev));
-          void refetchLogs();
-        }
-      } catch {
-        // A missed poll is harmless: the next one catches up.
-      }
-    }, LIVE_OUTPUT_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [detailRecord?.id, followingLiveRun]);
-
   const openDeliveryDetail = async (record: DeliveryLog) => {
     if (!detailRecord) openerRef.current = document.activeElement as HTMLElement | null;
     setDetailRecord(record);
@@ -1119,10 +1063,6 @@ export const LogsRoute = () => {
           ? 'Force retry initiated. Circuit breaker bypassed for this replay.'
           : 'Delivery retry initiated. The integration will be retried shortly.'
       );
-      // Refetch logs after a short delay to show the updated status
-      setTimeout(() => {
-        refetchLogs();
-      }, 1000);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to retry delivery';
       msgApi.error(errorMessage);
@@ -1141,9 +1081,6 @@ export const LogsRoute = () => {
       msgApi.success(
         options.force ? 'Force replay initiated with edited payload.' : 'Replay initiated with edited payload.'
       );
-      setTimeout(() => {
-        refetchLogs();
-      }, 1000);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to replay delivery';
       msgApi.error(errorMessage);
@@ -1189,9 +1126,6 @@ export const LogsRoute = () => {
             msgApi.info(`${selectedRowKeys.length - result.retriedCount} log(s) were skipped (not in FAILED status)`);
           }
           setSelectedRowKeys([]);
-          setTimeout(() => {
-            refetchLogs();
-          }, 1000);
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : 'Failed to retry logs';
           msgApi.error(errorMessage);
@@ -1233,9 +1167,6 @@ export const LogsRoute = () => {
             msgApi.warning(`${failureCount} log(s) were skipped or failed (not in FAILED status or error occurred)`);
           }
           setSelectedRowKeys([]);
-          setTimeout(() => {
-            refetchLogs();
-          }, 1000);
         } finally {
           const resetRetrying = logIds.reduce<Record<string, boolean>>((acc, id) => {
             acc[id] = false;

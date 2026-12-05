@@ -9,7 +9,6 @@
  */
 
 const DEFAULT_THRESHOLD = Number(process.env.DLQ_ALERT_THRESHOLD) || 100;
-const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 function createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType, raise, log, threshold = DEFAULT_THRESHOLD }) {
   /** orgId -> true while an alert is open */
@@ -55,20 +54,10 @@ function createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType, raise, log,
     }
   }
 
-  let timer = null;
   return {
     check,
-    start(intervalMs = CHECK_INTERVAL_MS) {
-      if (timer) return;
-      timer = setInterval(() => {
-        check().catch((error) => log('error', 'Dead-letter queue backlog check failed', { error: error.message }));
-      }, intervalMs);
-      if (typeof timer.unref === 'function') timer.unref();
-    },
-    stop() {
-      if (timer) clearInterval(timer);
-      timer = null;
-    },
+    start() { return check(); },
+    stop() {},
   };
 }
 

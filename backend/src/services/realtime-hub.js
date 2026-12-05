@@ -7,6 +7,7 @@ const DEFAULT_COALESCE_MS = 1_000;
 const DEFAULT_REPLAY_LIMIT = 2_000;
 const DEFAULT_MAX_CONNECTIONS = 1_000;
 const DEFAULT_MAX_CONNECTIONS_PER_ORG = 100;
+const SUPER_ADMIN_COLLECTIONS = new Set(['users', 'roles', 'api_keys', 'organizations', 'org_units', 'audit_logs', 'admin_audit', 'admin_audit_export_jobs', 'system_log_export_jobs', 'user_activities', 'instance_settings', 'instance_settings_history']);
 
 function positiveInteger(value, fallback) {
   const number = Number(value);
@@ -27,13 +28,13 @@ function createRealtimeHub(options = {}) {
   const pending = new Map();
   let nextEventId = 1;
 
-  function issueTicket({ userId, orgId, sessionExpiresAt = null }) {
+  function issueTicket({ userId, orgId, sessionExpiresAt = null, superAdmin = false }) {
     if (!userId || !Number.isInteger(Number(orgId)) || Number(orgId) <= 0) {
       throw new TypeError('userId and a positive orgId are required');
     }
     for (const [token, claims] of tickets) if (claims.expiresAt <= now()) tickets.delete(token);
     const ticket = crypto.randomBytes(32).toString('base64url');
-    tickets.set(ticket, { userId: String(userId), orgId: Number(orgId), sessionExpiresAt: Number(sessionExpiresAt) || null, expiresAt: now() + ticketTtlMs });
+    tickets.set(ticket, { userId: String(userId), orgId: Number(orgId), superAdmin: superAdmin === true, sessionExpiresAt: Number(sessionExpiresAt) || null, expiresAt: now() + ticketTtlMs });
     return ticket;
   }
 
@@ -43,7 +44,7 @@ function createRealtimeHub(options = {}) {
     tickets.delete(ticket);
     if (!claims || claims.expiresAt <= now()) return null;
     if (identity && (claims.userId !== String(identity.userId) || claims.orgId !== Number(identity.orgId))) return null;
-    return { userId: claims.userId, orgId: claims.orgId, sessionExpiresAt: claims.sessionExpiresAt };
+    return { userId: claims.userId, orgId: claims.orgId, superAdmin: claims.superAdmin, sessionExpiresAt: claims.sessionExpiresAt };
   }
 
   function remember(event) {
@@ -54,17 +55,19 @@ function createRealtimeHub(options = {}) {
   function deliver(event) {
     remember(event);
     for (const connection of connections) {
-      if (connection.orgId === event.orgId && !connection.closed) {
+      if (connection.orgId === event.orgId && !connection.closed
+        && (!SUPER_ADMIN_COLLECTIONS.has(event.collection) || connection.superAdmin)) {
         try { connection.onEvent(event); } catch (_error) { /* a disconnected client cannot block other sessions */ }
       }
     }
   }
 
-  function publish({ orgId, view = 'all' }) {
+  function publish({ orgId, view = 'all', collection = null }) {
     const scopedOrgId = Number(orgId);
     if (!Number.isInteger(scopedOrgId) || scopedOrgId <= 0) return false;
     const scopedView = String(view || 'all').slice(0, 80);
-    const key = `${scopedOrgId}:${scopedView}`;
+    const scopedCollection = collection ? String(collection).slice(0, 100) : null;
+    const key = `${scopedOrgId}:${scopedView}:${scopedCollection || ''}`;
     const existing = pending.get(key);
     if (existing) {
       existing.count += 1;
@@ -77,6 +80,7 @@ function createRealtimeHub(options = {}) {
         id: String(nextEventId++),
         orgId: scopedOrgId,
         view: scopedView,
+        collection: scopedCollection,
         count: entry.count,
         createdAt: now(),
       });
@@ -86,7 +90,7 @@ function createRealtimeHub(options = {}) {
     return true;
   }
 
-  function openConnection({ orgId, lastEventId, onEvent, onClose }) {
+  function openConnection({ orgId, lastEventId, onEvent, onClose, superAdmin = false }) {
     const scopedOrgId = Number(orgId);
     if (!Number.isInteger(scopedOrgId) || scopedOrgId <= 0 || typeof onEvent !== 'function') {
       throw new TypeError('orgId and onEvent are required');
@@ -95,7 +99,8 @@ function createRealtimeHub(options = {}) {
       throw new Error('connection limit reached');
     }
     const lastId = Number(lastEventId);
-    const scopedReplay = replay.filter((event) => event.orgId === scopedOrgId);
+    const scopedReplay = replay.filter((event) => event.orgId === scopedOrgId
+      && (!SUPER_ADMIN_COLLECTIONS.has(event.collection) || superAdmin));
     const oldestRetainedId = replay.length ? Number(replay[0].id) : null;
     const latestEventId = nextEventId - 1;
     const gap = Number.isFinite(lastId) && lastId > 0 && (
@@ -103,9 +108,9 @@ function createRealtimeHub(options = {}) {
       || (oldestRetainedId === null && lastId < latestEventId)
     );
     const replayEvents = !Number.isFinite(lastId) ? [] : gap
-      ? [{ id: String(latestEventId), orgId: scopedOrgId, view: 'all', count: 1, createdAt: now() }]
+      ? [{ id: String(latestEventId), orgId: scopedOrgId, view: 'all', collection: null, count: 1, createdAt: now() }]
       : scopedReplay.filter((event) => Number(event.id) > lastId);
-    const connection = { orgId: scopedOrgId, onEvent, onClose, closed: false };
+    const connection = { orgId: scopedOrgId, onEvent, onClose, superAdmin: superAdmin === true, closed: false };
     connections.add(connection);
     connectionsByOrg.set(scopedOrgId, (connectionsByOrg.get(scopedOrgId) || 0) + 1);
     return {

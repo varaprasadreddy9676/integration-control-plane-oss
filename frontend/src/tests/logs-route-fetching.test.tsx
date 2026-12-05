@@ -135,7 +135,7 @@ describe('LogsRoute fetching', () => {
       refreshedAt: '2026-04-10T00:00:00.000Z',
     });
     mockApi.getEventTypes.mockResolvedValue([]);
-    mockApi.getUIConfig.mockResolvedValue({ dashboard: { autoRefreshSeconds: 0 } });
+    mockApi.getUIConfig.mockResolvedValue({});
     mockApi.getUIConfigOverride.mockResolvedValue({});
   });
 

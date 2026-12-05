@@ -108,6 +108,8 @@ let dailyCleanupTimer = null;
 let stageJobWorker = null;
 let logsStore = null;
 let stopRealtimePublisher = async () => {};
+let stopComputedViewChanges = () => {};
+let dashboardRollupRefreshTimer = null;
 
 let shutdownState = {
   draining: false,
@@ -166,6 +168,7 @@ const healthRouter = createHealthRouter({
       mysql: mysql.report,
       logShipper: queue,
       logsStore: { kind: activeLogsStore.kind },
+      checks: { ...result.checks, realtime: { mode: require('./services/realtime').mode } },
       metrics: { system: { ...healthMonitor.getMemoryStats(), uptime: healthMonitor.getUptimeStats() } },
     };
   },
@@ -234,6 +237,7 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
     Promise.resolve().then(() => stageJobWorker && stageJobWorker.stop()),
     Promise.resolve().then(() => stopStageRuntime()),
     Promise.resolve().then(() => stopDashboardAnalyticsRollupWorker()),
+    Promise.resolve().then(() => stopComputedViewChanges()),
     Promise.resolve().then(() => stopRecoveryJobsWorker()),
     Promise.resolve().then(() => holdReleaseJobs.stop()),
     Promise.resolve().then(() => getScheduledJobWorker().stop()),
@@ -472,7 +476,6 @@ async function bootstrap() {
     // Initialize memory monitor for production stability
     memoryMonitor = new MemoryMonitor({
       heapThresholdMB: config.memory?.heapThresholdMB || undefined, // Auto-detect if not configured
-      checkIntervalMs: config.memory?.checkIntervalMs || 60000, // Check every minute
       gracefulShutdown: config.memory?.gracefulShutdown !== false, // Default true
     });
     memoryMonitor.start();
@@ -562,6 +565,30 @@ async function bootstrap() {
     config,
     logger: log,
   });
+
+  const { realtimeChangePublisher: publisher } = require('./services/realtime-change-publisher');
+  const unsubscribeComputedViews = publisher.onChange(({ collection }) => {
+    if (['failed_deliveries', 'pending_deliveries', 'execution_logs'].includes(collection)) {
+      void dlqBacklogWatcher.check();
+      void deliveryFailureWatcher.check();
+    }
+    if (['event_source_configs', 'integration_configs', 'execution_logs'].includes(collection)) {
+      void deliveryFailureWatcher.check();
+    }
+    if (collection === 'execution_logs' && stopDashboardAnalyticsRollupWorker.refresh) {
+      if (dashboardRollupRefreshTimer) clearTimeout(dashboardRollupRefreshTimer);
+      dashboardRollupRefreshTimer = setTimeout(() => {
+        dashboardRollupRefreshTimer = null;
+        void stopDashboardAnalyticsRollupWorker.refresh();
+      }, 500);
+      dashboardRollupRefreshTimer.unref?.();
+    }
+  });
+  stopComputedViewChanges = () => {
+    unsubscribeComputedViews();
+    if (dashboardRollupRefreshTimer) clearTimeout(dashboardRollupRefreshTimer);
+    dashboardRollupRefreshTimer = null;
+  };
 
   // Initialize email service for daily reports
   emailService.initialize();

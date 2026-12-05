@@ -646,6 +646,8 @@ router.get('/', assertViewAllowed('system_status'), async (req, res) => {
     const db = await mongodb.getDbSafe();
     const memoryMonitor = new MemoryMonitor();
     const deliveryWorkerManager = getDeliveryWorkerManager();
+    await deliveryWorkerManager.healthWatcher?.check();
+    memoryMonitor.checkMemory();
 
     const [appLog, accessLog, adapterStatus, processState, abruptRestart] = await Promise.all([
       readLatestLogFile('app'),
@@ -725,7 +727,6 @@ router.get('/', assertViewAllowed('system_status'), async (req, res) => {
             eventSources: {
               manager: {
                 adapterCount: adapterStatus.count,
-                refreshIntervalMs: adapterStatus.refreshIntervalMs,
                 lastSyncStartedAt: adapterStatus.lastSyncStartedAt,
                 lastSyncFinishedAt: adapterStatus.lastSyncFinishedAt,
                 lastSyncErrorAt: adapterStatus.lastSyncErrorAt,
@@ -854,7 +855,6 @@ router.get('/', assertViewAllowed('system_status'), async (req, res) => {
             eventSources: {
               manager: {
                 adapterCount: adapterStatus.count,
-                refreshIntervalMs: adapterStatus.refreshIntervalMs,
                 lastSyncStartedAt: adapterStatus.lastSyncStartedAt,
                 lastSyncFinishedAt: adapterStatus.lastSyncFinishedAt,
                 lastSyncErrorAt: adapterStatus.lastSyncErrorAt,

@@ -191,7 +191,7 @@ function createExportJobStore({ collection, idPrefix, basePath, tmpDirName, ttlM
     const jobId = `${idPrefix}_${Date.now()}_${uuidv4().replace(/-/g, '').slice(0, 8)}`;
     const doc = {
       jobId,
-      ...(orgScoped ? { orgId } : {}),
+      ...(Number.isInteger(Number(orgId)) && Number(orgId) > 0 ? { orgId: Number(orgId) } : {}),
       format,
       ...fields,
       status: 'QUEUED',

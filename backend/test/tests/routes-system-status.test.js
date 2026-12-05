@@ -43,6 +43,7 @@ jest.mock('../../src/services/health-monitor', () => ({
 
 jest.mock('../../src/services/memory-monitor', () => ({
   MemoryMonitor: jest.fn().mockImplementation(() => ({
+    checkMemory: jest.fn(),
     getMemoryStats: jest.fn(() => ({
       heapUsedMB: 120,
       heapTotalMB: 256,

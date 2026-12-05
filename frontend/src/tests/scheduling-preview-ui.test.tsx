@@ -1,5 +1,5 @@
 import { App } from 'antd';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../app/theme-provider';
 import { SchedulingPreview } from '../features/integrations/components/detail/SchedulingPreview';
@@ -30,6 +30,8 @@ describe('SchedulingPreview presentation', () => {
       samplePayload: { appointmentId: 'sample-1' },
     });
     const { container } = renderPreview();
+    expect(mockApi.testSchedulingScript).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
 
     expect(await screen.findByText('Sample event data')).toBeInTheDocument();
     expect(container.querySelectorAll('.ant-tag')).toHaveLength(0);
@@ -40,6 +42,7 @@ describe('SchedulingPreview presentation', () => {
   it('uses an error banner when the schedule script cannot run', async () => {
     mockApi.testSchedulingScript.mockRejectedValue(new Error('Invalid appointment date'));
     const { container } = renderPreview();
+    fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
 
     expect(await screen.findByText('Scheduling script execution failed')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Invalid appointment date')).toBeInTheDocument());

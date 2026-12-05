@@ -29,7 +29,6 @@ export function BulkRecoveryPanel({ orgId, logIds, isReadOnly = false }: { orgId
     queryKey: ['bulk-recovery-job', jobId],
     queryFn: () => getBulkRecoveryJob(String(jobId)),
     enabled: Boolean(jobId),
-    refetchInterval: (query) => isActive(query.state.data?.data.status) ? 1500 : false,
   });
   const job = jobQuery.data?.data;
 

@@ -10,7 +10,7 @@ import { ThemeProvider } from '../app/theme-provider';
 
 vi.mock('../hooks/useRealtimeInvalidation', () => ({
   useRealtimeInvalidation: () => undefined,
-  useRealtimeInterval: () => undefined,
+  useRealtimeIsConnected: () => true,
 }));
 vi.mock('../hooks/useActivityTracker', () => ({ usePageViewTracking: () => undefined }));
 

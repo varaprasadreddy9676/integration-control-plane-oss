@@ -35,7 +35,7 @@ function setup({ startWatermark, docs, events }) {
   };
   const shipper = createLogShipper({
     db: { collection: (name) => collections[name] },
-    mode: 'change-stream', batchSize: 8, owner: 'wm', leaseMs: 5000, pollIntervalMs: 250,
+    mode: 'change-stream', batchSize: 8, owner: 'wm', leaseMs: 5000, retryBackoffMs: 250,
     writer: { writeBatch: async (rows) => written.push(...rows), flush: async () => {} },
     log: () => {},
   });

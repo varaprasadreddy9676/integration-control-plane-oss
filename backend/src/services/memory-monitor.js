@@ -15,10 +15,8 @@ class MemoryMonitor {
     const defaultThreshold = Math.round((heapStats.heap_size_limit / 1024 / 1024) * 0.85);
 
     this.heapThresholdMB = options.heapThresholdMB || defaultThreshold;
-    this.checkIntervalMs = options.checkIntervalMs || 60000; // Every minute
     this.gracefulShutdown = options.gracefulShutdown !== false; // Default true
     this.warningThresholdMB = Math.round(this.heapThresholdMB * 0.9); // Warning at 90% of threshold
-    this.intervalHandle = null;
     this.lastGCStats = null;
     monitors.add(this);
   }
@@ -30,26 +28,14 @@ class MemoryMonitor {
     log('info', 'Memory monitor started', {
       heapThresholdMB: this.heapThresholdMB,
       warningThresholdMB: this.warningThresholdMB,
-      checkIntervalMs: this.checkIntervalMs,
     });
-
-    this.intervalHandle = setInterval(() => {
-      this.checkMemory();
-    }, this.checkIntervalMs);
-
-    // Log initial memory stats
-    this.logMemoryStats();
   }
 
   /**
    * Stop monitoring
    */
   stop() {
-    if (this.intervalHandle) {
-      clearInterval(this.intervalHandle);
-      this.intervalHandle = null;
-      log('info', 'Memory monitor stopped');
-    }
+    log('info', 'Memory monitor stopped');
     monitors.delete(this);
   }
 

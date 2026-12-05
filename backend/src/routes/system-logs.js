@@ -581,8 +581,8 @@ const writeExport = async ({ job, filePath }) => {
   return { processedRecords: logs.length };
 };
 
-const startExportJob = async (format, filters, totalRecords) =>
-  exportJobs.start(await exportJobs.create({ format, fileStem: systemLogsStem(filters), totalRecords, fields: { filters } }), writeExport);
+const startExportJob = async (req, format, filters, totalRecords) =>
+  exportJobs.start(await exportJobs.create({ orgId: req.orgId, format, fileStem: systemLogsStem(filters), totalRecords, fields: { filters } }), writeExport);
 
 router.get('/', async (req, res) => {
   try {
@@ -619,7 +619,7 @@ router.get('/export/json', async (req, res) => {
   const useAsyncExport =
     parseBooleanQuery(req.query.async) || (filters.limit && filters.limit >= SYSTEM_LOG_EXPORT_ASYNC_THRESHOLD);
   if (useAsyncExport) {
-    const job = await startExportJob('json', filters, filters.limit || 0);
+    const job = await startExportJob(req, 'json', filters, filters.limit || 0);
     return res.status(202).json({
       ...exportJobs.toResponse(job),
       message: 'System log export queued.',
@@ -642,7 +642,7 @@ router.get('/export/csv', async (req, res) => {
   const useAsyncExport =
     parseBooleanQuery(req.query.async) || (filters.limit && filters.limit >= SYSTEM_LOG_EXPORT_ASYNC_THRESHOLD);
   if (useAsyncExport) {
-    const job = await startExportJob('csv', filters, filters.limit || 0);
+    const job = await startExportJob(req, 'csv', filters, filters.limit || 0);
     return res.status(202).json({
       ...exportJobs.toResponse(job),
       message: 'System log export queued.',

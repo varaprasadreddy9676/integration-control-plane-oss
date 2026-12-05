@@ -31,7 +31,7 @@ interface SchedulingPreviewProps {
  * - DELAYED: Shows single scheduled time
  * - RECURRING: Shows first occurrence, interval, and total occurrences
  *
- * Auto-refreshes when script changes (debounced 800ms)
+ * Preview runs only when the user requests it.
  */
 export const SchedulingPreview = ({
   integrationId,
@@ -53,65 +53,36 @@ export const SchedulingPreview = ({
   const [showNextRuns, setShowNextRuns] = useState(false);
 
   useEffect(() => {
-    if (deliveryMode !== 'RECURRING') {
-      setShowNextRuns(false);
-    }
+    if (deliveryMode !== 'RECURRING') setShowNextRuns(false);
   }, [deliveryMode]);
 
-  useEffect(() => {
-    // Only fetch preview for DELAYED or RECURRING modes with script
-    if (deliveryMode === 'IMMEDIATE' || !script || script.trim().length === 0) {
+  const fetchPreview = async () => {
+    if (deliveryMode === 'IMMEDIATE' || !script?.trim()) {
       setPreview(null);
       setError(null);
       setLoading(false);
       onPreviewChange?.({ preview: null, error: null, loading: false });
       return;
     }
-
-    let isActive = true;
-    const fetchPreview = async () => {
-      setLoading(true);
-      onPreviewChange?.({ preview: null, error: null, loading: true });
-      setError(null);
-      try {
-        // Use 'new' as integration ID for create mode, otherwise use actual ID
-        const id = integrationId || 'new';
-
-        // Send current script, deliveryMode, and eventType from form (unsaved changes)
-        // Use custom payload if user has edited it, otherwise backend will use event-specific sample
-        const result = await testSchedulingScript(id, {
-          script,
-          deliveryMode,
-          eventType, // Send event type so backend can use event-specific sample payload
-          payload: customPayload, // Send custom payload if available (overrides event-specific sample)
-        });
-        if (!isActive) return;
-        setPreview(result);
-        // Store sample payload if available
-        if ((result as any).samplePayload) {
-          setSamplePayload((result as any).samplePayload);
-        }
-        onPreviewChange?.({ preview: result, error: null, loading: false });
-      } catch (err: any) {
-        if (!isActive) return;
-        const message = err.message || 'Failed to generate preview';
-        setError(message);
-        setPreview(null);
-        onPreviewChange?.({ preview: null, error: message, loading: false });
-      } finally {
-        if (isActive) {
-          setLoading(false);
-        }
-      }
-    };
-
-    // Debounce to avoid too many API calls while user is typing
-    const timer = setTimeout(fetchPreview, 800);
-    return () => {
-      isActive = false;
-      clearTimeout(timer);
-    };
-  }, [script, deliveryMode, eventType, integrationId, customPayload, onPreviewChange]);
+    setLoading(true);
+    onPreviewChange?.({ preview: null, error: null, loading: true });
+    setError(null);
+    try {
+      const result = await testSchedulingScript(integrationId || 'new', {
+        script, deliveryMode, eventType, payload: customPayload,
+      });
+      setPreview(result);
+      if ((result as any).samplePayload) setSamplePayload((result as any).samplePayload);
+      onPreviewChange?.({ preview: result, error: null, loading: false });
+    } catch (err: any) {
+      const message = err.message || 'Failed to generate preview';
+      setError(message);
+      setPreview(null);
+      onPreviewChange?.({ preview: null, error: message, loading: false });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleEditSampleData = () => {
     // Use current sample payload or custom payload as starting point
@@ -350,7 +321,16 @@ export const SchedulingPreview = ({
 
   // No preview data
   if (!preview) {
-    return null;
+    return (
+      <Card size="small" title="Schedule Preview (Test Mode)" className="schedule-preview-panel schedule-preview-panel--info">
+        <Space direction="vertical" size={8}>
+          <Text type="secondary">Run a preview when you are ready to check the current script.</Text>
+          <Button size="small" onClick={() => void fetchPreview()} loading={loading} disabled={!script?.trim()}>
+            Run preview
+          </Button>
+        </Space>
+      </Card>
+    );
   }
 
   // DELAYED mode preview
@@ -371,6 +351,7 @@ export const SchedulingPreview = ({
           <Space>
             <GatewayIcon name="CalendarOutlined" className="console-text-info" />
             <span>Schedule Preview (Test Mode)</span>
+            <Button size="small" onClick={() => void fetchPreview()} loading={loading} disabled={!script?.trim()}>Run preview</Button>
           </Space>
         }
         extra={

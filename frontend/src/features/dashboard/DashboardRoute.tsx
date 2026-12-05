@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { useRealtimeInterval } from '../../hooks/useRealtimeInvalidation';
 import { Checkbox, Input, Modal, Space, message } from "@/components/common/LegacyAntdControls";
 import type { MenuProps } from "@/components/common/LegacyAntdControls";
 import { Text } from '@astryxdesign/core/Text';
@@ -128,19 +127,6 @@ export const DashboardRoute = () => {
   const [performanceChartLayout, setPerformanceChartLayout] = useState<'horizontal' | 'vertical'>('horizontal');
   const [hiddenLegends, setHiddenLegends] = useState<Set<string>>(new Set());
 
-  const allowUiConfig = canReadUiConfig(getAuthUser());
-  const { data: uiConfig } = useQuery({
-    queryKey: ['uiConfig', orgId],
-    queryFn: getUIConfig,
-    enabled: allowUiConfig,
-    staleTime: 5 * 60 * 1000,
-  });
-  const { data: uiOverride } = useQuery({
-    queryKey: ['uiConfigOverride', orgId],
-    queryFn: getUIConfigOverride,
-    enabled: allowUiConfig,
-    staleTime: 5 * 60 * 1000,
-  });
 
   const {
     data: integrationOptions,
@@ -267,11 +253,6 @@ export const DashboardRoute = () => {
     return configuredScopeCounts[effectiveScope] > 0;
   }, [configuredScopeCounts, effectiveScope, filteredIntegrationOptions.length, integrationDirectionMap, integrationId, providerFilter]);
 
-  const refreshSeconds = Number(
-    uiOverride?.dashboard?.autoRefreshSeconds ?? uiConfig?.dashboard?.autoRefreshSeconds ?? 30
-  );
-  const refreshInterval = refreshSeconds > 0 ? refreshSeconds * 1000 : false;
-  const realtimeInterval = useRealtimeInterval(refreshInterval);
 
   // Send email function
   const handleSendEmail = async () => {
@@ -343,13 +324,12 @@ export const DashboardRoute = () => {
   const needsEventAuditStats =
     detailsTab === 'deliveries' && effectiveScope !== 'SCHEDULED' && hasConfiguredEntitiesInScope;
   const needsRecentLogs = detailsTab === 'logs';
-  const dashboardQueryStaleTime = refreshInterval || 30_000;
+  const dashboardQueryStaleTime = 30_000;
 
   const { data: deliveryHealth } = useQuery({
     queryKey: ['dashboard-delivery-health', orgId],
     queryFn: () => getDeliveryHealthSummary(orgId),
     enabled: Number.isInteger(orgId) && orgId > 0,
-    refetchInterval: refreshInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -396,7 +376,6 @@ export const DashboardRoute = () => {
     queryFn: () =>
       getAnalyticsOverview(days, analyticsDirection, analyticsTriggerType, integrationId, analyticsDateRange, providerFilter),
     enabled: hasConfiguredEntitiesInScope,
-    refetchInterval: realtimeInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -420,7 +399,6 @@ export const DashboardRoute = () => {
     queryFn: () =>
       getAnalyticsTimeseries(days, 'day', analyticsDirection, analyticsTriggerType, integrationId, analyticsDateRange, providerFilter),
     enabled: hasConfiguredEntitiesInScope,
-    refetchInterval: realtimeInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -444,7 +422,6 @@ export const DashboardRoute = () => {
     queryFn: () =>
       getAnalyticsTimeseries(days, 'hour', analyticsDirection, analyticsTriggerType, integrationId, analyticsDateRange, providerFilter),
     enabled: needsHourlyTimeseries && hasConfiguredEntitiesInScope,
-    refetchInterval: realtimeInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -469,7 +446,6 @@ export const DashboardRoute = () => {
     queryFn: () =>
       getAnalyticsErrors(days, integrationId, analyticsDirection, analyticsTriggerType, analyticsDateRange, providerFilter),
     enabled: needsErrorAnalytics && hasConfiguredEntitiesInScope,
-    refetchInterval: realtimeInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -493,7 +469,6 @@ export const DashboardRoute = () => {
     queryFn: () =>
       getAnalyticsPerformance(days, integrationId, analyticsDirection, analyticsTriggerType, analyticsDateRange, providerFilter),
     enabled: needsPerformanceAnalytics && hasConfiguredEntitiesInScope,
-    refetchInterval: realtimeInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -507,7 +482,6 @@ export const DashboardRoute = () => {
     queryKey: ['event-audit-stats', orgId, hoursBack],
     queryFn: () => getEventAuditStats({ hoursBack }),
     enabled: needsEventAuditStats,
-    refetchInterval: realtimeInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -572,7 +546,6 @@ export const DashboardRoute = () => {
         .slice(0, 200);
     },
     enabled: detailsTab === 'performance' && effectiveScope === 'SCHEDULED' && scheduledJobIds.length > 0,
-    refetchInterval: realtimeInterval,
   });
 
   const scheduledJobLogs = useMemo(() => scheduledLogsResponse || [], [scheduledLogsResponse]);
@@ -595,7 +568,6 @@ export const DashboardRoute = () => {
         limit: 50,
       }),
     enabled: needsRecentLogs && hasConfiguredEntitiesInScope,
-    refetchInterval: realtimeInterval,
     staleTime: dashboardQueryStaleTime,
   });
 
@@ -1145,8 +1117,6 @@ export const DashboardRoute = () => {
       onViewLogs={() => navigateWithFilters('/logs')}
       onRefresh={onRefresh}
       refreshing={isRefreshing}
-      refreshSeconds={refreshSeconds}
-      lastRefreshedAt={lastRefreshedAt}
       exportMenuItems={exportMenuItems}
       isExporting={isExporting}
     />

@@ -26,7 +26,7 @@ const registry = {
   smtpPort: { label: 'SMTP port', path: 'instanceEmail.port', type: 'integer', min: 1, max: 65535, applies: 'live', default: 587 },
   smtpUser: { label: 'SMTP user', path: 'instanceEmail.user', type: 'string', applies: 'live', default: '' },
   smtpPassword: { label: 'SMTP password', path: 'instanceEmail.password', type: 'secret', applies: 'live', default: '' },
-  realtimeEnabled: { label: 'Realtime updates enabled', path: 'realtime.enabled', type: 'boolean', applies: 'live', default: ['true', '1'].includes(String(process.env.REALTIME_SSE || '').toLowerCase()) },
+  realtimeEnabled: { label: 'Realtime updates enabled', path: 'realtime.enabled', type: 'boolean', applies: 'live', default: !['false', '0'].includes(String(process.env.REALTIME_SSE || '').toLowerCase()) },
   realtimeMaxConnections: { label: 'Realtime connection cap', path: 'realtime.maxConnections', type: 'integer', min: 1, max: 100000, applies: 'live', default: Number(process.env.REALTIME_MAX_CONNECTIONS) || 1000 },
   realtimeMaxConnectionsPerOrg: { label: 'Realtime connections per organization', path: 'realtime.maxConnectionsPerOrg', type: 'integer', min: 1, max: 10000, applies: 'live', default: Number(process.env.REALTIME_MAX_CONNECTIONS_PER_ORG) || 100 },
 };

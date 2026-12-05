@@ -16,11 +16,15 @@ function cursor(rows) {
 }
 
 describe('ClickHouse shipper change stream reads', () => {
+  it('rejects the removed polling mode', () => {
+    expect(() => createLogShipper({ mode: 'poll' })).toThrow(/LOGS_SHIPPER_MODE=poll was removed/);
+  });
+
   it('replays the first change after a ClickHouse failure before any resume token exists', async () => {
     const operationTime = { t: 10, i: 1 };
     const sourceDoc = { _id: 'first-after-outage', id: 'first-after-outage', orgId: 42, status: 'SUCCESS', createdAt: new Date(), updatedAt: new Date() };
     const event = { _id: { token: 1 }, operationType: 'insert', documentKey: { _id: sourceDoc._id }, clusterTime: { t: 11, i: 1 } };
-    const checkpoints = new Map(); const watchOptions = []; let writes = 0;
+    const checkpoints = new Map([['execution_logs', { watermark: new Date(Date.now() + 10_000) }]]); const watchOptions = []; let writes = 0;
     const stream = () => {
       let delivered = false; let waiting;
       return {
@@ -38,7 +42,10 @@ describe('ClickHouse shipper change stream reads', () => {
       return { next: () => new Promise((resolve) => { waiting = resolve; }), tryNext: async () => null, close: async () => { if (waiting) waiting(null); } };
     };
     const collections = {
-      execution_logs: { watch: (_pipeline, options) => { watchOptions.push(options); return stream(); }, find: () => cursorFor([sourceDoc]) },
+      execution_logs: {
+        watch: (_pipeline, options) => { watchOptions.push(options); return stream(); },
+        find: (query) => cursorFor(query._id?.$in ? [sourceDoc] : query.updatedAt ? [] : query.$or ? [] : [sourceDoc]),
+      },
       delivery_attempts: { watch: idleStream, find: () => cursorFor([]) },
       log_store_lease: { findOneAndUpdate: async () => ({ value: { owner: 'first-outage' } }), updateOne: async () => ({ matchedCount: 1 }) },
       log_store_checkpoint: {
@@ -49,7 +56,7 @@ describe('ClickHouse shipper change stream reads', () => {
     const written = [];
     const shipper = createLogShipper({
       db: { collection: (name) => collections[name], command: async () => ({ operationTime }) },
-      mode: 'change-stream', batchSize: 1, owner: 'first-outage', leaseMs: 5000, pollIntervalMs: 250,
+      mode: 'change-stream', batchSize: 1, owner: 'first-outage', leaseMs: 5000, retryBackoffMs: 250,
       writer: { writeBatch: async (rows) => { writes += 1; if (writes === 1) throw new Error('ClickHouse unavailable'); written.push(...rows); }, flush: async () => {} },
     });
 
@@ -106,11 +113,11 @@ describe('ClickHouse shipper change stream reads', () => {
 
     expect(written).toHaveLength(1);
     expect(execution.find).toHaveBeenCalledWith({ _id: { $in: ['row-1'] } });
-    expect(calls[0].pipeline).toEqual([
+    expect(calls.find((call) => call.pipeline).pipeline).toEqual([
       { $match: { operationType: { $in: ['insert', 'update', 'replace'] } } },
       { $project: { _id: 1, operationType: 1, ns: 1, documentKey: 1 } },
     ]);
-    expect(calls[0].options).not.toHaveProperty('fullDocument');
+    expect(calls.find((call) => call.pipeline).options).not.toHaveProperty('fullDocument');
   });
 
   it('recovers from an oversized getMore with a watermark scan and ships later rows', async () => {

@@ -3,10 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../app/auth-context';
 import { useTenant } from '../app/tenant-context';
 import { createRealtimeTicket, getRealtimeStreamUrl } from '../services/api';
+import { publishRealtimeEvent } from '../services/realtime-events';
 
 let source: EventSource | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let connected = false;
+let hasConnected = false;
 let lastEventId = '';
 let attempt = 0;
 let runId = 0;
@@ -20,6 +22,7 @@ const getSnapshot = () => connected;
 const setConnected = (value: boolean) => {
   if (connected === value) return;
   connected = value;
+  publishRealtimeEvent({ view: 'all', connected: value });
   listeners.forEach((listener) => listener());
 };
 
@@ -31,20 +34,71 @@ function closeCurrent() {
   setConnected(false);
 }
 
-function invalidateViews(queryClient: ReturnType<typeof useQueryClient>, view: string) {
-  const prefixes: Record<string, string[][]> = {
-    dashboard: [
-      ['analytics-overview'], ['analytics-timeseries'], ['analytics-errors'], ['analytics-performance'],
-      ['event-audit-stats'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs'], ['dashboard-recent-logs'],
-    ],
-    logs: [['logs'], ['logs-stats-summary'], ['logs-follow-up-stats'], ['headerFailedStats']],
-    'scheduled-jobs': [['scheduled-job'], ['scheduled-jobs'], ['scheduled-job-logs'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs']],
-    'system-status': [['systemStatus']],
-    storage: [['adminStorageStats']],
-  };
-  const keys = prefixes[view] || Object.values(prefixes).flat();
+const QUERY_KEYS_BY_VIEW: Record<string, string[][]> = {
+  dashboard: [['analytics-overview'], ['analytics-timeseries'], ['analytics-errors'], ['analytics-performance'], ['event-audit-stats'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs'], ['dashboard-recent-logs'], ['dashboard-integrations'], ['dashboard-delivery-health']],
+  logs: [['logs'], ['log'], ['logs-stats-summary'], ['logs-follow-up-stats'], ['headerFailedStats'], ['delivery-stages'], ['delivery-trace'], ['execution-log-timeline'], ['bulk-recovery-job']],
+  'scheduled-jobs': [['scheduled-job'], ['scheduled-jobs'], ['scheduled-job-logs'], ['scheduled-integrations'], ['scheduled-integrations-stats'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs']],
+  integrations: [['integrations'], ['integration'], ['integration-health'], ['integration-history'], ['integration-history-diff'], ['integration-compatibility'], ['integration-versions'], ['integration-stage-sample'], ['flowbuilder-integration'], ['follow-up-preset'], ['inbound-integrations'], ['inbound-integration'], ['inbound-integrations-for-alerts'], ['eventSourceConfig'], ['eventSourceColumns'], ['outboundEventTypes'], ['eventSourceConfigs'], ['integration-context-runs'], ['providers']],
+  'event-catalog': [['eventTypeCatalog'], ['eventTypes'], ['event-types'], ['eventType'], ['eventSourceConfig'], ['easy-create-recent-events'], ['receivedSample']],
+  lookups: [['lookups'], ['lookup'], ['lookup-types'], ['lookup-stats']],
+  templates: [['templates'], ['template'], ['template-catalog'], ['galleryExamples']],
+  dlq: [['failed-deliveries'], ['dlq'], ['logs'], ['delivery-health'], ['headerFailedStats']],
+  alerts: [['alert-center'], ['alert-center-status'], ['alert-center-stats'], ['alert-channels'], ['alert-channel-plugins']],
+  audit: [['audit-logs'], ['audit-stats'], ['event-audit'], ['event-audit-detail'], ['receivedEventTypes'], ['adminAuditLogs'], ['admin-audit-action-types'], ['admin-audit-resource-types']],
+  'user-activity': [['activity-events'], ['activity-categories'], ['user-activity-stats'], ['user-activities']],
+  admin: [['adminUsers'], ['roles'], ['api-keys'], ['adminOrgsSummary'], ['adminOrgUnits'], ['adminRateLimits'], ['admin-rate-limits']],
+  settings: [['uiConfig'], ['uiConfigOverride'], ['ui-config'], ['tenant'], ['tenant-info'], ['ui-branding'], ['adminUiConfig'], ['adminSystemConfig'], ['workerCheckpoint'], ['senderProfiles']],
+  'system-logs': [['system-logs'], ['admin-system-logs']],
+  'system-status': [['systemStatus'], ['gatewayHealth'], ['service-status']],
+  storage: [['adminStorageStats']],
+  stages: [['stage-outcomes'], ['save-impact'], ['stage-issues'], ['canvas-delivery'], ['canvas-delivery-stages'], ['delivery-flow-integration'], ['similar-failures'], ['stage-credentials'], ['stage-runners'], ['stage-runtime'], ['stage-templates']],
+};
+
+/** Single client crosswalk: every watched collection maps its view and query prefixes. */
+export const REALTIME_DATA_TABLE: Record<string, { views: string[]; queryKeys: string[][] }> = {};
+function mapCollections(collections: string[], view: string) {
+  collections.forEach((collection) => {
+    const row = REALTIME_DATA_TABLE[collection] || { views: [], queryKeys: [] };
+    row.views = [...new Set([...row.views, view])];
+    row.queryKeys = [...new Map([...row.queryKeys, ...(QUERY_KEYS_BY_VIEW[view] || [])].map((key) => [JSON.stringify(key), key])).values()];
+    REALTIME_DATA_TABLE[collection] = row;
+  });
+}
+mapCollections(['execution_logs', 'pending_events', 'pending_deliveries', 'delivery_follow_ups'], 'logs');
+mapCollections(['execution_logs', 'pending_events', 'pending_deliveries', 'delivery_follow_ups'], 'dashboard');
+mapCollections(['scheduled_jobs', 'stage_jobs', 'scheduled_integrations', 'scheduled_job_logs'], 'scheduled-jobs');
+mapCollections(['integration_configs', 'event_source_configs', 'inbound_integrations', 'integration_revisions'], 'integrations');
+mapCollections(['event_types'], 'event-catalog');
+mapCollections(['lookups', 'lookup_types'], 'lookups');
+mapCollections(['integration_templates'], 'templates');
+mapCollections(['failed_deliveries', 'delivery_failure_health', 'dlq_backlog_health'], 'dlq');
+mapCollections(['alert_center_logs', 'alert_channels'], 'alerts');
+mapCollections(['audit_logs', 'admin_audit', 'event_audit'], 'audit');
+mapCollections(['user_activities'], 'user-activity');
+mapCollections(['users', 'roles', 'api_keys', 'organizations', 'org_units'], 'admin');
+mapCollections(['ui_config', 'instance_settings', 'instance_settings_history', 'sender_profiles'], 'settings');
+mapCollections(['error_logs'], 'system-logs');
+mapCollections(['dashboard_analytics_rollups', 'dashboard_analytics_rollup_meta'], 'dashboard');
+mapCollections(['stage_jobs'], 'stages');
+mapCollections(['log_export_jobs'], 'logs');
+mapCollections(['event_audit_export_jobs', 'admin_audit_export_jobs'], 'audit');
+mapCollections(['alert_center_export_jobs'], 'alerts');
+mapCollections(['system_log_export_jobs'], 'system-logs');
+mapCollections(['ops_recovery_jobs'], 'logs');
+mapCollections(['execution_logs', 'pending_events', 'pending_deliveries', 'scheduled_jobs', 'stage_jobs', 'event_source_configs', 'integration_configs', 'failed_deliveries', 'ops_recovery_jobs'], 'system-status');
+
+// Derived exports keep callers/tests declarative while the crosswalk above remains authoritative.
+export const REALTIME_QUERY_KEYS = QUERY_KEYS_BY_VIEW;
+export const REALTIME_COLLECTION_VIEWS = Object.fromEntries(Object.entries(REALTIME_DATA_TABLE).map(([collection, row]) => [collection, row.views]));
+
+function invalidateViews(queryClient: ReturnType<typeof useQueryClient>, view: string, collection?: string) {
+  const mappedKeys = collection
+    ? (REALTIME_DATA_TABLE[collection]?.queryKeys || QUERY_KEYS_BY_VIEW[view] || [])
+    : view === 'all' || view === 'unknown'
+      ? Object.values(QUERY_KEYS_BY_VIEW).flat()
+      : QUERY_KEYS_BY_VIEW[view] || [];
+  const keys = [...new Map(mappedKeys.map((key) => [JSON.stringify(key), key])).values()];
   keys.forEach((queryKey) => { void queryClient.invalidateQueries({ queryKey }); });
-  void queryClient.invalidateQueries({ queryKey: ['gatewayHealth'] });
 }
 
 async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun: number) {
@@ -56,18 +110,22 @@ async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun
     next.onopen = () => {
       if (activeRun !== runId) return next.close();
       attempt = 0;
+      const isReopen = hasConnected;
+      hasConnected = true;
+      setConnected(true);
       // Catch up after reconnects, including when the server restarted and its
       // in-memory SSE replay IDs were reset while this browser was offline.
-      invalidateViews(queryClient, 'all');
-      setConnected(true);
+      if (isReopen) invalidateViews(queryClient, 'all');
     };
     next.addEventListener('invalidate', (rawEvent) => {
       if (activeRun !== runId) return;
       const event = rawEvent as MessageEvent<string>;
       if (event.lastEventId) lastEventId = event.lastEventId;
       let view = 'all';
-      try { view = JSON.parse(event.data).view || 'all'; } catch { /* invalidate all on an unknown frame */ }
-      invalidateViews(queryClient, view);
+      let collection: string | undefined;
+      try { const payload = JSON.parse(event.data); view = payload.view || 'all'; collection = payload.collection; } catch { /* invalidate all on an unknown frame */ }
+      invalidateViews(queryClient, view, collection);
+      publishRealtimeEvent({ view, collection, connected: true });
     });
     next.onerror = () => {
       if (activeRun !== runId) return next.close();
@@ -90,34 +148,26 @@ export function useRealtimeInvalidation() {
   const { token, isAuthenticated } = useAuth();
   const { orgId } = useTenant();
   const queryClient = useQueryClient();
+  const requiresRealtime = isAuthenticated && Boolean(token) && orgId > 0 && typeof EventSource !== 'undefined';
+  // No polling while the stream is down: nothing refetches in the background (no intervals, no refetch on focus or
+  // network reconnect). Pages still load when someone opens them and saves still go through, so a blocked or
+  // switched-off stream makes the console stop being live, never empty.
 
   useEffect(() => {
     runId += 1;
     const currentRun = runId;
     closeCurrent();
     attempt = 0;
+    hasConnected = false;
     lastEventId = '';
-    if (isAuthenticated && token && orgId > 0 && typeof EventSource !== 'undefined') {
+    if (requiresRealtime) {
       void connect(queryClient, currentRun);
     }
     return () => {
       runId += 1;
       closeCurrent();
     };
-  }, [isAuthenticated, token, orgId, queryClient]);
-}
-
-const SAFETY_POLL_MS = 300_000;
-
-/**
- * Keep the established polling cadence until SSE has opened successfully. While
- * the stream is healthy, polling drops to a slow safety pass so a silently
- * stalled stream cannot leave a view stale. A disabled poll stays disabled.
- */
-export function useRealtimeInterval<T>(fallback: T): T | number {
-  const isConnected = useSyncExternalStore(subscribe, getSnapshot, () => false);
-  if (!isConnected) return fallback;
-  return fallback === false || fallback === 0 || fallback === undefined || fallback === null ? false as unknown as T : SAFETY_POLL_MS;
+  }, [isAuthenticated, token, orgId, queryClient, requiresRealtime]);
 }
 
 export function useRealtimeIsConnected() {

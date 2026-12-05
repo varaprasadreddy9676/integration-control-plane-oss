@@ -28,15 +28,15 @@ function createLogShipper(options = {}) {
   const writer = options.writer;
   const client = options.client;
   const batchSize = Math.max(1, Number(options.batchSize) || 200);
-  const pollIntervalMs = Math.max(250, Number(options.pollIntervalMs) || 2000);
+  const retryBackoffMs = Math.max(250, Number(options.retryBackoffMs) || 2000);
   const leaseMs = Math.max(5000, Number(options.leaseMs) || 15000);
   const owner = options.owner || `${process.pid}-${Math.random().toString(36).slice(2)}`;
-  const modeOption = options.mode || 'auto';
+  if (options.mode === 'poll') throw new Error('LOGS_SHIPPER_MODE=poll was removed; MongoDB must run as a replica set for change streams.');
   const log = options.log || (() => {});
   const now = options.now || (() => new Date());
   const leaseCollection = () => dbHandle().collection('log_store_lease');
   const checkpointCollection = () => dbHandle().collection('log_store_checkpoint');
-  const stats = { queued: 0, written: 0, failed: 0, skipped: 0, oversizedEvents: 0, lagSeconds: null, mode: modeOption, leaseOwner: null, lastError: null };
+  const stats = { queued: 0, written: 0, failed: 0, skipped: 0, oversizedEvents: 0, lagSeconds: null, mode: 'change-stream', leaseOwner: null, lastError: null };
   let stopped = false;
   let running = false;
   const sleepers = new Set();
@@ -50,9 +50,8 @@ function createLogShipper(options = {}) {
   });
   const wakeSleepers = () => { for (const entry of Array.from(sleepers)) entry.resolve(); };
   let renewal = null;
-  let lagTimer = null;
   let streamHandles = [];
-  let backoffMs = pollIntervalMs;
+  let backoffMs = retryBackoffMs;
 
   async function acquireLease() {
     let result;
@@ -176,14 +175,6 @@ function createLogShipper(options = {}) {
     return last;
   }
 
-  async function pollLoop(name) {
-    stats.mode = 'poll';
-    while (!stopped) {
-      try { await catchUp(name, await checkpoint(name)); stats.lastError = null; backoffMs = pollIntervalMs; await sleep(pollIntervalMs); }
-      catch (error) { stats.failed += 1; stats.lastError = error.message; log('warn', 'ClickHouse log shipper poll failed', { collection: name, error: error.message }); await sleep(backoffMs); backoffMs = Math.min(60000, backoffMs * 2); }
-    }
-  }
-
   async function streamLoop(name) {
     stats.mode = 'change-stream';
     let cp = null;
@@ -209,6 +200,10 @@ function createLogShipper(options = {}) {
             }
           }
         }
+        // Copy durable rows on startup and every stream reopen. The token and
+        // watermark overlap deliberately, making this replay idempotent while
+        // closing the oplog gap between stream failure and reconnection.
+        cp = { ...(cp || {}), ...(await catchUp(name, cp)) };
         const watchOptions = {};
         if (cp && cp.resumeToken) watchOptions.resumeAfter = cp.resumeToken;
         else if (cp && cp.operationTime) watchOptions.startAtOperationTime = cp.operationTime;
@@ -250,7 +245,7 @@ function createLogShipper(options = {}) {
           // Keep the watermark in memory too: a later expired token catches up from here, not from the start of time.
           cp = { ...(cp || {}), resumeToken: last._id, ...(last.clusterTime ? { operationTime: last.clusterTime } : {}), ...(mark || {}) };
           stats.lastError = null;
-          backoffMs = pollIntervalMs;
+          backoffMs = retryBackoffMs;
         }
       } catch (error) {
         if (stopped) break;
@@ -274,7 +269,7 @@ function createLogShipper(options = {}) {
               { $set: { ...cp, savedAt: now() }, $unset: { resumeToken: '' } },
               { upsert: true }
             );
-            backoffMs = pollIntervalMs;
+            backoffMs = retryBackoffMs;
             continue;
           } catch (catchError) {
             stats.lastError = catchError.message;
@@ -288,13 +283,11 @@ function createLogShipper(options = {}) {
             delete cp.resumeToken;
             await checkpointCollection().updateOne({ _id: name }, { $unset: { resumeToken: '' } });
             emitGap(name, error);
-            backoffMs = pollIntervalMs;
+            backoffMs = retryBackoffMs;
             continue;
           } catch (catchError) {
             stats.lastError = catchError.message;
           }
-        } else if (/replica set|not supported|change stream/i.test(error.message || '')) {
-          return pollLoop(name);
         }
         await sleep(backoffMs);
         backoffMs = Math.min(60000, backoffMs * 2);
@@ -342,8 +335,7 @@ function createLogShipper(options = {}) {
     renewal = setInterval(() => { renewLease().catch((error) => { stats.lastError = error.message; stopped = true; }); }, Math.floor(leaseMs / 3));
     if (renewal.unref) renewal.unref();
     const names = ['execution_logs', 'delivery_attempts'];
-    const mode = modeOption === 'poll' ? 'poll' : 'change-stream';
-    const tasks = names.map((name) => mode === 'poll' ? pollLoop(name) : streamLoop(name));
+    const tasks = names.map((name) => streamLoop(name));
     api.done = Promise.all(tasks)
       .catch((error) => { stats.failed += 1; stats.lastError = error.message; })
       .then(() => {
@@ -371,15 +363,11 @@ function createLogShipper(options = {}) {
     if (running) return api;
     running = true; shuttingDown = false;
     if (!(await begin())) watchForLease();
-    lagTimer = setInterval(() => { refreshLag(); }, Math.max(1000, Math.min(5000, pollIntervalMs)));
-    if (lagTimer.unref) lagTimer.unref();
-    refreshLag();
     return api;
   }
 
   async function stop() {
     shuttingDown = true;
-    if (lagTimer) { clearInterval(lagTimer); lagTimer = null; }
     if (standbyTimer) { clearInterval(standbyTimer); standbyTimer = null; }
     stopped = true;
     wakeSleepers();
@@ -389,7 +377,7 @@ function createLogShipper(options = {}) {
     await releaseLease(); running = false;
   }
 
-  const api = { start, stop, status: () => ({ ...stats }), get done() { return null; }, set done(value) { api._done = value; }, get _done() { return api.__done; }, set _done(value) { api.__done = value; } };
+  const api = { start, stop, status: () => ({ ...stats }), refreshStatus: async () => { await refreshLag(); return { ...stats }; }, get done() { return null; }, set done(value) { api._done = value; }, get _done() { return api.__done; }, set _done(value) { api.__done = value; } };
   Object.defineProperty(api, 'done', { get: () => api.__done, set: (value) => { api.__done = value; } });
   return api;
 }

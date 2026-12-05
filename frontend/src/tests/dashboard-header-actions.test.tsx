@@ -13,8 +13,6 @@ describe('DashboardHeader actions', () => {
         onViewLogs={vi.fn()}
         onRefresh={vi.fn()}
         refreshing={false}
-        refreshSeconds={60}
-        lastRefreshedAt={Date.now()}
         exportMenuItems={[]}
         isExporting={false}
       />
