@@ -43,3 +43,13 @@ The requested `CLAUDE.md` is not present in this checkout. Astryx CLI component 
 **Ant Design fallback:** Every Checkbox.Group call: the current options/children and layout patterns do not match Astryx CheckboxList's required CheckboxListItem composition. Rich ReactNode labels, uncontrolled `defaultChecked`, indeterminate state, or group-managed `value` on an individual Checkbox also delegate to Ant Design.
 
 **Tests:** `adapters/Checkbox.test.tsx`: 9 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 196 files and 794 tests passed.
+
+## Radio
+
+**Call-site audit:** 21 `Radio.Group`, 31 `Radio.Button`, and 10 standalone `Radio` JSX tags in 13 source files. Props: `value` (57), `onChange` (16), `buttonStyle` (13; solid), `className` (12), `optionType` (4; button), `style` (1), `aria-label` (1), `disabled` (1), and `size` (3; small/middle). Group children include plain Radio options, Radio.Button groups, and custom nested layouts.
+
+**Now:** Astryx RadioList for controlled groups whose children are simple Radio options, values can be round-tripped as strings, and no Ant Design styling/layout props are present. Values map back to the Ant Design event shape (`event.target.value`). `small` maps to `sm`; group disabled state and Form.Item validation status are carried through. When a Form.Item-generated id has no explicit group aria-label, it delegates to Ant Design to preserve the label association.
+
+**Ant Design fallback:** All Radio.Button/buttonStyle/optionType groups, groups with custom class/style or nested child composition, uncontrolled groups, and Form.Item groups without explicit aria-label. Radio.Button styling and custom nested layouts do not match the documented Astryx RadioList API.
+
+**Tests:** `adapters/Radio.test.tsx`: 7 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 197 files and 801 tests passed.

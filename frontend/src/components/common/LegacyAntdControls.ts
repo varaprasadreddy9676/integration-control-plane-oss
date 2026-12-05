@@ -27,7 +27,6 @@ export {
   Popconfirm,
   Popover,
   Progress,
-  Radio,
   Result,
   Row,
   Segmented,
@@ -47,6 +46,7 @@ export { LegacyDivider as Divider } from './adapters/Divider';
 export { LegacyTooltip as Tooltip } from './adapters/Tooltip';
 export { LegacySwitch as Switch } from './adapters/Switch';
 export { LegacyCheckbox as Checkbox } from './adapters/Checkbox';
+export { LegacyRadio as Radio } from './adapters/Radio';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {
