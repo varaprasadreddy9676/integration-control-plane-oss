@@ -994,18 +994,12 @@ router.get(
     }
     assertLogInScope(req, logEntry.integrationConfigId, integration);
 
-    // The trace is built from the same masked log the detail read returns, so a
-    // credential can never reach a curl, a body or a log line. With
-    // LOGS_STORE=clickhouse the row comes from the analytics table instead; the
-    // projection is the same code, so the answer cannot drift.
-    const store = require('../log-store').getLogsStore();
+    // The trace is built from the same masked log the detail read returns, so a credential can never reach a
+    // curl, a body or a log line. It always comes from MongoDB, the source of truth already read above: ClickHouse
+    // gets each change about a second later, so reading one delivery from it showed an older status (or none).
+    // ClickHouse serves the large list and search reads, where that lag does not matter.
     const safeLogEntry = redactSecrets(logEntry, { authHeaders: authHeaderNames(integration) });
-    // ClickHouse receives each log a moment after MongoDB; until the copy arrives, build the trace from the
-    // MongoDB row already read above (the source of truth) instead of answering "Log not found".
-    const trace =
-      store.kind === 'clickhouse'
-        ? (await store.trace(req.params.id, req.orgId)) || buildDeliveryTrace(safeLogEntry)
-        : buildDeliveryTrace(safeLogEntry);
+    const trace = buildDeliveryTrace(safeLogEntry);
     if (!trace) {
       return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
     }

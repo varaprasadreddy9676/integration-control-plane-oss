@@ -41,8 +41,9 @@ jest.mock('../../src/mongodb', () => ({
 }));
 jest.mock('../../src/logger', () => ({ log: jest.fn(), logError: jest.fn() }));
 
+const mockClickHouseTrace = jest.fn(async () => null);
 jest.mock('../../src/log-store', () => ({
-  getLogsStore: () => ({ kind: 'clickhouse', trace: jest.fn(async () => null) }),
+  getLogsStore: () => ({ kind: 'clickhouse', trace: mockClickHouseTrace }),
 }));
 
 const data = require('../../src/data');
@@ -73,4 +74,14 @@ test('still 404s when the log does not exist at all', async () => {
   data.getLogById.mockResolvedValue(undefined);
   const res = await request(buildApp()).get('/api/v1/logs/missing/trace');
   expect(res.status).toBe(404);
+});
+
+test('shows the current status, not an older copy ClickHouse has not updated yet', async () => {
+  // ClickHouse still holds the RETRYING version; MongoDB already says SUCCESS.
+  mockClickHouseTrace.mockResolvedValueOnce({ delivery: { id: 'log-7', status: 'RETRYING' } });
+  data.getLogById.mockResolvedValue({ id: 'log-7', traceId: 'trc-7', status: 'SUCCESS', integrationConfigId: 'int-7', direction: 'OUTBOUND', eventType: 'order.created' });
+  data.getIntegrationById.mockResolvedValue({ id: 'int-7', orgId: 33 });
+  const res = await request(buildApp()).get('/api/v1/logs/log-7/trace');
+  expect(res.status).toBe(200);
+  expect(res.body.data.delivery.status).toBe('SUCCESS');
 });
