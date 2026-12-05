@@ -1,69 +1,45 @@
-# Optional OIDC single sign-on
+# Sign-in providers
 
-Integration Control Plane supports an optional OpenID Connect (OIDC) sign-in using the authorization-code flow with PKCE (S256), `state`, and `nonce`. SSO is off unless `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` are all configured. The backend uses the maintained `openid-client` v6 library for discovery, token exchange, and ID-token validation. It is dynamically imported from the CommonJS backend because v6 is ESM; the backend's Node minimum (`20.19`) supports this runtime, and Jest tests mock the library boundary so they make no provider network calls. The library verifies the token's issuer, audience, expiry, nonce, and signature against the provider's published keys.
+Super admins manage sign-in providers in **Instance settings → Sign-in**. Google, Microsoft Entra, GitHub, and generic OIDC can be enabled together. The login page lists enabled providers in the configured order. Provider secrets are encrypted at rest with the existing `GATEWAY_SECRET_KEY` mechanism and returned to the settings screen as `********`; saving that mask keeps the saved secret.
 
-The random `state` and PKCE verifier are stored in MongoDB with a roughly 10-minute TTL. State is also bound to a short-lived HttpOnly, `SameSite=Lax` cookie in the initiating browser, and the callback consumes the MongoDB record once. This prevents another browser from replaying an otherwise valid state.
+## Provider setup
 
-The provider email must match an existing account (case-insensitive). That account must be active and, except for `SUPER_ADMIN`, have an organization assignment. SSO does not create accounts. `OIDC_AUTO_PROVISION_ROLE` is passed through for configuration compatibility, but auto-provisioning is not supported because the product has no safe rule for selecting an organization.
-
-The `email` claim is required. `email_verified` must be `true`, except when it is absent and the configured issuer is a tenant-specific Microsoft Entra commercial-cloud issuer (`https://login.microsoftonline.com/{tenant-id}/v2.0`); in that case the tenant-specific issuer is accepted as the verification boundary. A `false` value is always rejected. Generic Entra issuers such as `common` and `organizations` do not get this exception. Google and other providers must return `email_verified: true`.
-
-MFA is not implemented by this application. Administrators can require MFA in their identity provider's access policy; the application trusts the completed OIDC sign-in and does not inspect or enforce an MFA method claim.
-
-## Environment variables
-
-Set these values on the backend. The frontend asks `/auth/sso/config` whether to show the button and which label to display.
-
-| Variable | Meaning |
-| --- | --- |
-| `OIDC_ISSUER_URL` | Provider issuer URL. Discovery reads the provider's `/.well-known/openid-configuration` metadata. For Entra, use the tenant-specific issuer URL, not `common` or `organizations`. |
-| `OIDC_CLIENT_ID` | Client/application ID from the provider. |
-| `OIDC_CLIENT_SECRET` | Client secret. Keep it in the backend environment only. |
-| `OIDC_BUTTON_LABEL` | Text shown in “Continue with …”; defaults to `SSO`. |
-| `OIDC_SCOPES` | Space-separated scopes; defaults to `openid email profile`. Keep `openid` and `email`. |
-| `OIDC_ALLOWED_DOMAINS` | Optional comma-separated email-domain allowlist. Compared case-insensitively and applied to every SSO sign-in. |
-| `OIDC_AUTO_PROVISION_ROLE` | Reserved, not supported. Users must already exist and have an org assignment. |
-| `OIDC_REDIRECT_URI` | Optional exact callback URI override. When unset, the callback is `${FRONTEND_URL}/api/v1/auth/sso/callback`. |
-
-No environment enables SSO by default. Root and demo Compose pass these variables through as empty defaults.
-
-### Callback URLs to register
-
-Register the exact URI sent to the provider; the scheme, host, port, path, and trailing slash must match. In root and demo Compose, Caddy/Nginx serve `/api/*` on the same host as the frontend, so the default callback works:
+The Sign-in page shows the callback URL for this instance and a copy button. Register that exact URL with each provider, including its scheme, host, port, path, and trailing slash. The default shared callback is:
 
 ```text
 https://<console-host>/api/v1/auth/sso/callback
 ```
 
-For the demo, this is `https://${DEMO_DOMAIN}/api/v1/auth/sso/callback`. For the local laptop Compose stack, the frontend is on port `5175` and the API is directly exposed on port `3545`; set:
+On the local laptop stack it is typically `http://localhost:5175/api/v1/auth/sso/callback` when the frontend proxies `/api` to the backend. If `OIDC_REDIRECT_URI` is configured, the settings page displays that override.
 
-```text
-FRONTEND_URL=http://localhost:5175
-OIDC_REDIRECT_URI=http://localhost:3545/api/v1/auth/sso/callback
-```
+- **Google:** create a Web application OAuth client in [Google Cloud Console](https://console.cloud.google.com/auth/clients), add the callback as an authorized redirect URI, then enter its client ID and secret. The issuer is fixed to `https://accounts.google.com`.
+- **Microsoft:** create an app registration in [Microsoft Entra admin center](https://entra.microsoft.com/), add a Web redirect URI, then enter its client ID, secret, and tenant ID. The issuer uses that tenant's v2 endpoint. A missing `email_verified` claim is accepted only for a tenant-specific Entra issuer; an explicit `false` is always rejected.
+- **GitHub:** create an OAuth App in [GitHub Developer settings](https://github.com/settings/developers), set its authorization callback URL, then enter its client ID and secret. Sign-in uses the OAuth authorization-code flow with state and PKCE. The app requests the user's primary email and accepts it only when GitHub marks it verified.
+- **Generic OIDC:** enter an HTTPS issuer URL, client ID, client secret, and the button label. The issuer's discovery document supplies the authorization and token endpoints. For local Keycloak testing, the private Docker service hostname `keycloak` is also accepted over HTTP.
 
-Then register `http://localhost:3545/api/v1/auth/sso/callback`. The API callback redirects the browser back to `http://localhost:5175/login/sso` after it validates the provider response.
+All providers share `/api/v1/auth/sso/callback`. The provider ID is kept in the one-time server-side state record, so the callback does not trust a provider ID from the browser. OIDC providers use authorization-code flow with PKCE S256, `state`, and `nonce`. GitHub uses authorization-code flow with `state` and PKCE. Every provider also uses a short-lived HttpOnly, `SameSite=Lax` browser-bound state cookie.
 
-## Google Cloud setup
+## Account access and first-time join
 
-1. In Google Cloud Console, select or create a project and open Google Auth Platform. Configure the app branding and audience/consent settings required for your organization.
-2. Under **Clients**, create an OAuth client with application type **Web application**.
-3. Add the callback URI from the section above under **Authorized redirect URIs**. Redirect URIs must match exactly. No JavaScript origin is needed for this backend authorization-code flow.
-4. Save the client ID and secret as `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Set `OIDC_ISSUER_URL=https://accounts.google.com`.
-5. If an allowlist is configured, include the exact email domains of the existing accounts. Test with an account that Google marks `email_verified: true`.
+Provider email addresses must be verified. Existing users are matched by email without case sensitivity. Deactivated users are refused, and users need an organization assignment unless they are `SUPER_ADMIN`. An optional per-provider allowed-domain list is checked before account lookup.
 
-Google's official guides: [Create an OAuth client ID](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) and [OAuth 2.0 for web server applications](https://developers.google.com/identity/protocols/oauth2/web-server).
+First-time join rules are optional and off by default. Each rule assigns email addresses ending in a domain to an organization and a non-super-admin role. A matching rule creates an active account without a password, then records an audit event with method `sso`, provider ID, and rule ID. Password sign-in remains unavailable until an administrator sets a password. If no rule matches, the login is refused and an administrator must add the account. `SUPER_ADMIN` cannot be granted by a join rule.
 
-## Microsoft Entra setup
+## Environment compatibility
 
-1. In Microsoft Entra admin center, open **Entra ID → App registrations → New registration**. Choose the intended supported account type and tenant.
-2. Under **Authentication**, add a **Web** platform redirect URI using the exact callback URI above.
-3. Under **Certificates & secrets**, create a client secret and store its value as `OIDC_CLIENT_SECRET`. Set `OIDC_CLIENT_ID` to the Application (client) ID.
-4. Set `OIDC_ISSUER_URL` to the tenant-specific issuer, for example `https://login.microsoftonline.com/<tenant-id>/v2.0`. Do not use `/common` or `/organizations` when relying on the missing-`email_verified` Entra exception.
-5. Keep the default `openid email profile` scopes and ensure users have an email address available in the ID token. Entra may omit the `email` claim when it is unavailable; this implementation rejects a missing email. If the tenant emits `email_verified: false`, sign-in is rejected even for a tenant-specific issuer.
-6. Use Entra Conditional Access or another identity-provider policy to require MFA if needed. That policy is managed by the identity provider; this product has no native MFA enrollment or enforcement.
+An existing `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` configuration continues to work. When all three are configured, it appears in Instance settings as a read-only **Set by server environment** provider. It cannot be changed or removed in the UI. Client secrets and tokens are never included in `/auth/sso/config`; that public endpoint returns only enabled provider IDs, types, and labels.
 
-Microsoft's official guides: [Register an application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) and [Add a redirect URI](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-redirect-uri).
+| Variable | Meaning |
+| --- | --- |
+| `OIDC_ISSUER_URL` | Existing OIDC issuer; discovery reads its `/.well-known/openid-configuration`. |
+| `OIDC_CLIENT_ID` | Existing provider client ID. |
+| `OIDC_CLIENT_SECRET` | Existing provider client secret. |
+| `OIDC_BUTTON_LABEL` | Existing environment-provider label; defaults to `SSO`. |
+| `OIDC_SCOPES` | Existing scopes; defaults to `openid email profile`. Keep `openid` and `email`. |
+| `OIDC_ALLOWED_DOMAINS` | Existing comma-separated environment-provider email-domain allowlist. |
+| `OIDC_REDIRECT_URI` | Optional exact shared callback override; shown in Instance settings. |
+
+`OIDC_AUTO_PROVISION_ROLE` remains unused. For account creation, configure explicit organization-and-role join rules in the Sign-in settings.
 
 ## Troubleshooting
 
@@ -71,14 +47,18 @@ Failures return to `/login` with a short `sso_error` code. Provider error detail
 
 | Code | Message / next step |
 | --- | --- |
-| `user_not_found` | The email is not an existing account. Ask an administrator to create and assign the account. |
+| `user_not_found` | No account for this email. Add an appropriate join rule or ask an administrator to add the account. |
 | `user_inactive` | The account is disabled. Ask an administrator to reactivate it. |
-| `domain_not_allowed` | Add the user's domain to `OIDC_ALLOWED_DOMAINS` if it should be accepted. |
-| `email_unverified` | Configure the provider to return a verified email. The app rejects false or missing verification except for a missing claim from a tenant-specific Entra issuer. |
-| `state_invalid` | The sign-in was expired, had no state, or state was already used. Restart from the sign-in button. |
+| `domain_not_allowed` | This email domain is not allowed. Add the domain to the provider's allowlist if it should be accepted. |
+| `email_unverified` | Configure the provider to return a verified email. Only a missing claim from tenant-specific Entra is excepted. |
+| `state_invalid` | The sign-in expired, had no state, or was already used. Restart from the sign-in button in the same browser. |
 | `provider_denied` | The provider cancelled or denied sign-in. Check application consent and provider access policy. |
-| `provider_unavailable` | Discovery or sign-in setup failed. Check the issuer URL and backend network access to the provider. |
+| `provider_unavailable` | Discovery or sign-in setup failed, or the provider was disabled during the flow. Check issuer and backend access. |
 | `redirect_invalid` | The requested post-login destination was not a local path. Restart from the application sign-in page. |
-| `login_failed` | The provider response did not pass validation or the user account is missing required organization scope. Check issuer, audience, secret, callback registration, and backend audit logs. |
+| `login_failed` | The provider response or account scope was invalid. Check the issuer, client, callback registration, and backend audit log. |
 
-The callback state record expires after about 10 minutes. The exchange code is stored as a SHA-256 hash, expires after about 60 seconds, and can be used once. Both collections have MongoDB TTL indexes; TTL cleanup is asynchronous, and each request also checks the explicit expiry timestamp.
+State records expire after about 10 minutes. Exchange codes are stored as SHA-256 hashes, expire after about 60 seconds, and are single-use. MongoDB TTL cleanup is asynchronous, and each request checks the explicit expiry time.
+
+## Local Keycloak end-to-end run
+
+The isolated test setup lives in `tools/sso/`. It uses Compose project `icpsso1`, Keycloak on host port `7801`, and the application frontend on `7800`. It does not publish MongoDB. See `tools/sso/e2e/README.md` for the browser run and teardown commands.
