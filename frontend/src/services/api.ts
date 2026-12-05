@@ -761,6 +761,13 @@ export const testIntegration = async (id: string, payload?: unknown) =>
     body: JSON.stringify(payload || {}),
   });
 
+/** Sends one test delivery with unsaved settings; nothing is stored (no integration, log or audit entry). */
+export const testDraftIntegration = async (integration: Record<string, unknown>, payload: unknown) =>
+  request('/outbound-integrations/test-draft', {
+    method: 'POST',
+    body: JSON.stringify({ integration, payload }),
+  });
+
 export const createOutboundIntegrationRaw = async (payload: any): Promise<any> =>
   request('/outbound-integrations', {
     method: 'POST',

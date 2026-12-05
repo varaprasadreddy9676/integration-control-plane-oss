@@ -9,6 +9,7 @@ import { useAuth } from '../../app/auth-context';
 import { useGatewayHealth } from '../system-status/useGatewayHealth';
 import type { ComponentAction, ComponentsAvailability } from '../../services/api';
 import { downloadComponentBackup, getComponentsAvailability, runComponentAction } from '../../services/api';
+import { confirmAction } from '../../utils/confirm-action';
 
 type Backup = { name: string; sizeBytes: number; modifiedAt: string };
 type AgentService = { Service?: string; State?: string; Health?: string };
@@ -82,8 +83,8 @@ export function ComponentsRoute() {
   const perform = async (action: ComponentAction, title: string, risk: string, params?: Record<string, string>) => {
     if (!availability?.enabled) { setNotice(`Actions are turned off on this install. Manual command: ${manual[action]}`); return; }
     if (action === 'reset-demo-data') {
-      if (window.prompt(`${title}\n\n${risk}\n\nType RESET to continue.`) !== 'RESET') return;
-    } else if (!window.confirm(`${title}\n\n${risk}\n\nContinue?`)) return;
+      if (!(await confirmAction({ title, content: risk, okText: 'Reset', isDanger: true, requireText: 'RESET' }))) return;
+    } else if (!(await confirmAction({ title, content: risk }))) return;
     setBusy(action); setNotice(''); setError('');
     try {
       const result = await runComponentAction<ActionResult>(action, action === 'reset-demo-data' ? 'RESET' : undefined, params);
@@ -96,7 +97,7 @@ export function ComponentsRoute() {
   };
 
   const download = async (backup: Backup) => {
-    if (!window.confirm(`Download backup ${backup.name}? It contains a MongoDB database archive. Store it securely.`)) return;
+    if (!(await confirmAction({ title: `Download backup ${backup.name}?`, content: 'It contains a MongoDB database archive. Store it securely.', okText: 'Download' }))) return;
     setBusy('backups.download'); setError('');
     try {
       const blob = await downloadComponentBackup(backup.name);

@@ -18,6 +18,7 @@ import {
 } from '../../services/api';
 import { ProviderMark } from '../auth/ProviderMark';
 import './sign-in-providers.css';
+import { confirmAction } from '../../utils/confirm-action';
 
 type ProviderType = SignInProvider['type'];
 
@@ -182,7 +183,7 @@ export function SignInProvidersSection({ onNotice }: { onNotice: (message: strin
                   <HStack gap={1}>
                     <Button label="Edit" variant="secondary" onClick={() => setDraft({ ...provider })} />
                     <Button label={provider.enabled ? 'Turn off' : 'Turn on'} variant="ghost" isLoading={busy === `toggle-${provider.id}`} onClick={() => void run(`toggle-${provider.id}`, () => saveSignInProvider({ ...provider, enabled: !provider.enabled }))} />
-                    <Button label="Remove" variant="ghost" isLoading={busy === `remove-${provider.id}`} onClick={() => { if (window.confirm(`Remove “${provider.label}”? People will no longer see this button.`)) void run(`remove-${provider.id}`, () => deleteSignInProvider(provider.id), 'Provider removed.'); }} />
+                    <Button label="Remove" variant="ghost" isLoading={busy === `remove-${provider.id}`} onClick={() => { void confirmAction({ title: `Remove “${provider.label}”?`, content: 'People will no longer see this sign-in button.', okText: 'Remove', isDanger: true }).then((confirmed) => { if (confirmed) void run(`remove-${provider.id}`, () => deleteSignInProvider(provider.id), 'Provider removed.'); }); }} />
                   </HStack>
                 )}
               </HStack>

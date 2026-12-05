@@ -13,8 +13,7 @@ import {
   getTemplates,
   createIntegration,
   createEventType,
-  testIntegration,
-  deleteIntegration,
+  testDraftIntegration,
   getEventAudit,
 } from '../../../services/api';
 import type { EventType, GalleryExample } from '../../../services/api';
@@ -25,6 +24,7 @@ import { mappingToScript, type MappingDefinition } from '../components/visual-ma
 import { fetchReceivedSample } from '../../events/received-event-types';
 import { MonacoEditorInput } from '../components/MonacoEditorInput';
 import './easy-create.css';
+import { confirmAction } from '../../../utils/confirm-action';
 
 /** One plain line for a test delivery: what happened, the answer code and how long it took. */
 export const summarizeTestResult = (raw: string): string => {
@@ -146,12 +146,8 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
       return { error: cause instanceof Error ? cause.message : 'The script could not run.' };
     }
   }, [codeMode, scriptValue, sample, eventType, customEventType]);
-  const switchToCode = () => {
-    if (
-      !window.confirm(
-        'Writing code switches to the code editor. The visual mapping will be removed when you save. Continue?'
-      )
-    )
+  const switchToCode = async () => {
+    if (!(await confirmAction({ title: 'Switch to code?', content: 'The visual mapping will be removed when you save.', okText: 'Write code' })))
       return;
     setScriptValue(mappingDefinition?.rows.length ? mappingToScript(mappingDefinition.rows) : 'return payload;');
     setMappingDefinition(null);
@@ -221,7 +217,6 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
     setError('');
     setTestResult('');
     setTesting(true);
-    let temporaryId = '';
     try {
       const selectedEvent = eventType === 'new' ? customEventType.trim() : eventType.trim();
       if (!selectedEvent || !/^https?:\/\//i.test(targetUrl))
@@ -235,7 +230,7 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
         : mappingDefinition?.rows.length
           ? mappingToScript(mappingDefinition.rows)
           : '';
-      const temporary = await createIntegration({
+      const response = await testDraftIntegration({
         name: `Test draft ${selectedEvent}`,
         eventType: selectedEvent,
         targetUrl,
@@ -258,21 +253,11 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
           ? ({ script, ...(!codeMode && mappingDefinition ? { mappingDefinition } : {}) } as any)
           : {},
         deliveryMode: 'IMMEDIATE',
-      } as any);
-      temporaryId = String((temporary as any).id || (temporary as any)._id || '');
-      if (!temporaryId) throw new Error('The temporary test integration could not be identified.');
-      const response = await testIntegration(temporaryId, { payload: sample });
+      }, sample);
       setTestResult(JSON.stringify(response, null, 2));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The test could not be sent.');
     } finally {
-      if (temporaryId) {
-        try {
-          await deleteIntegration(temporaryId);
-        } catch {
-          setError('The test finished, but its temporary integration could not be removed.');
-        }
-      }
       setTesting(false);
     }
   };

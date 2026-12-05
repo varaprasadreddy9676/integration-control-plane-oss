@@ -22,6 +22,7 @@ import {
   updateInstanceSetting,
   type InstanceSetting,
 } from '../../services/api';
+import { confirmAction } from '../../utils/confirm-action';
 
 const pages = [
   { id: 'general', label: 'General', keys: ['frontendUrl', 'logLevel'] },
@@ -79,12 +80,12 @@ export const InstanceSettingsRoute = () => {
       if (setting.key === 'corsAllowedOrigins') {
         if (typeof value === 'string') value = value.split(',').map((item) => item.trim()).filter(Boolean);
         const before = Array.isArray(setting.value) ? setting.value : [];
-        if ((value as string[]).some((origin) => !before.includes(origin)) && !window.confirm('Adding a CORS origin allows browser requests with credentials from that website to this API. Continue?')) return;
+        if ((value as string[]).some((origin) => !before.includes(origin)) && !(await confirmAction({ title: 'Add a CORS origin?', content: 'Browser requests with credentials from that website will be allowed to reach this API.', okText: 'Save' }))) return;
       }
-      if (setting.key === 'rateLimitEnabled' && value === false && setting.value !== false && !window.confirm('Disabling the global request cap removes a broad per-IP safeguard across the API. Continue?')) return;
-      if (setting.key === 'clickhouseEnabled' && value === true && setting.value !== true && !window.confirm('Enabling ClickHouse changes the log read path after backend restart. Confirm its endpoint and data are ready. Continue?')) return;
+      if (setting.key === 'rateLimitEnabled' && value === false && setting.value !== false && !(await confirmAction({ title: 'Turn off the global request cap?', content: 'This removes a broad per-IP safeguard across the API.', okText: 'Turn off', isDanger: true }))) return;
+      if (setting.key === 'clickhouseEnabled' && value === true && setting.value !== true && !(await confirmAction({ title: 'Turn on ClickHouse?', content: 'After the backend restarts, log lists and searches are read from ClickHouse. Check that its endpoint and data are ready.', okText: 'Turn on' }))) return;
       if (setting.key === 'internalNetworkAllowlist' && typeof value === 'string') {
-        if (!window.confirm('Allowing private network hosts can expose internal services to outbound integration requests. Only add hosts you trust. Continue?')) return;
+        if (!(await confirmAction({ title: 'Allow private network hosts?', content: 'Outbound integrations will be able to reach these internal services. Only add hosts you trust.', okText: 'Save', isDanger: true }))) return;
         value = value.split(',').map((item) => item.trim()).filter(Boolean);
       }
       await updateInstanceSetting(setting.key, value);
@@ -140,7 +141,7 @@ export const InstanceSettingsRoute = () => {
   };
 
   const restoreBackup = async () => {
-    if (!window.confirm(`Restore will overwrite organizations and integration definitions with matching backup IDs across this instance. Credentials in the backup can affect live connections. Preview: ${JSON.stringify(restoreSummary)}. Continue?`)) return;
+    if (!(await confirmAction({ title: 'Restore this backup?', content: `Organizations and integration definitions with matching IDs will be overwritten across this instance, and credentials in the backup can affect live connections. Preview: ${JSON.stringify(restoreSummary)}`, okText: 'Restore', isDanger: true }))) return;
     setBusy('restore');
     try {
       const result = await restoreInstanceBackup(passphrase, JSON.parse(backupText));

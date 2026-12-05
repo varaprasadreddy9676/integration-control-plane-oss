@@ -1089,6 +1089,365 @@ router.post(
   })
 );
 
+/**
+ * Sends one test delivery for an integration and answers the request with the result.
+ * recordLog receives each delivery-log entry; a draft test passes a no-op so nothing is stored.
+ */
+async function runIntegrationTest(req, res, integration, recordLog) {
+  const incomingPayload = req.body?.payload || {
+    sample: true,
+    testMode: true,
+    timestamp: new Date().toISOString(),
+  };
+
+  const start = Date.now();
+  const isMultiAction = integration.actions && Array.isArray(integration.actions) && integration.actions.length > 0;
+
+  // Handle multi-action integrations
+  if (isMultiAction) {
+    const actionResults = [];
+
+    for (const action of integration.actions) {
+      const actionStart = Date.now();
+      let actionStatus = 'FAILED';
+      let actionResponseStatus = 500;
+      let actionResponseBody = null;
+      let actionError = null;
+      let transformed = incomingPayload;
+
+      try {
+        // Validate action target URL
+        const targetUrl = action.targetUrl || integration.targetUrl;
+        if (!targetUrl) {
+          throw new Error('No target URL specified for action');
+        }
+
+        const urlCheck = await validateTargetUrlForOrg(targetUrl, req.orgId);
+        if (!urlCheck.valid) {
+          throw new Error(urlCheck.reason);
+        }
+
+        // Apply action transformation (infer mode for legacy actions that omitted transformationMode)
+        const hasActionTransformation = action.transformation && typeof action.transformation === 'object';
+        const hasActionScript =
+          typeof action.transformation?.script === 'string' && action.transformation.script.trim().length > 0;
+        const actionTransformationMode =
+          action.transformationMode || (hasActionTransformation ? (hasActionScript ? 'SCRIPT' : usesFieldMappings(action.transformation) ? 'SIMPLE' : 'NONE') : null);
+
+        if (hasActionTransformation || actionTransformationMode) {
+          const actionIntegration = {
+            ...integration,
+            transformation: hasActionTransformation ? action.transformation : integration.transformation,
+            transformationMode: actionTransformationMode || integration.transformationMode,
+          };
+          transformed = await applyTransform(actionIntegration, incomingPayload, {
+            eventType: integration.type,
+            orgId: integration.orgId,
+          });
+        }
+
+        // Execute action
+        const controller = new AbortController();
+        const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
+        const timer = setTimeout(() => controller.abort(), timeout);
+
+        const httpMethod = action.httpMethod || integration.httpMethod || 'POST';
+        const headers = await buildAuthHeaders(integration, httpMethod, targetUrl);
+        headers['Content-Type'] = 'application/json';
+
+        if (integration.enableSigning && integration.signingSecrets && integration.signingSecrets.length > 0) {
+          const messageId = `test_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          const timestamp = Math.floor(Date.now() / 1000);
+          Object.assign(
+            headers,
+            generateSignatureHeaders(integration.signingSecrets, messageId, timestamp, JSON.stringify(transformed))
+          );
+        }
+
+        const resp = await requestFetchForOrg(targetUrl, {
+          method: httpMethod,
+          headers,
+          body: JSON.stringify(transformed),
+          signal: controller.signal,
+        }, integration.orgId || req.orgId);
+
+        clearTimeout(timer);
+        actionResponseStatus = resp.status;
+
+        try {
+          const text = await resp.text();
+          actionResponseBody = text.slice(0, 5000);
+        } catch (err) {
+          actionResponseBody = `Unable to read response: ${err.message}`;
+        }
+
+        if (resp.status >= 200 && resp.status < 300) {
+          actionStatus = 'SUCCESS';
+        } else if (resp.status >= 400 && resp.status < 500) {
+          actionStatus = 'FAILED';
+          actionError = `Client error: ${resp.status}`;
+        } else {
+          actionStatus = 'FAILED';
+          actionError = `Server error: ${resp.status}`;
+        }
+      } catch (err) {
+        actionError = err.message;
+        actionStatus = 'FAILED';
+      }
+
+      actionResults.push({
+        action: action.name,
+        status: actionStatus,
+        responseStatus: actionResponseStatus,
+        responseBody: actionResponseBody,
+        responseTimeMs: Date.now() - actionStart,
+        errorMessage: actionError,
+      });
+    }
+
+    const totalResponseTimeMs = Date.now() - start;
+    const overallStatus = actionResults.every((r) => r.status === 'SUCCESS') ? 'SUCCESS' : 'FAILED';
+
+    // Record log
+    await recordLog({
+      triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
+      integrationConfigId: integration.id,
+      integrationName: integration.name,
+      eventType: integration.type,
+      status: overallStatus,
+      responseStatus: actionResults[0]?.responseStatus || 500,
+      responseTimeMs: totalResponseTimeMs,
+      attemptCount: 1,
+      requestPayload: incomingPayload,
+      actionResults,
+    });
+
+    return res.json({
+      id: integration.id,
+      status: overallStatus.toLowerCase(),
+      deliveredAt: new Date().toISOString(),
+      responseTimeMs: totalResponseTimeMs,
+      actionResults,
+    });
+  }
+
+  // Handle traditional single-action integrations
+  // Validate target URL
+  const urlCheck = await validateTargetUrlForOrg(integration.targetUrl, req.orgId);
+  if (!urlCheck.valid) {
+    return res.status(400).json({
+      error: urlCheck.reason,
+      code: 'TARGET_URL_INVALID',
+    });
+  }
+
+  let transformed = incomingPayload;
+  let errorMessage = null;
+  let deliveryStatus = 'FAILED';
+  let responseStatus = 500;
+  let responseBody = null;
+
+  // Step 1: Apply transformation
+  try {
+    transformed = await applyTransform(integration, incomingPayload, {
+      eventType: integration.type,
+      orgId: integration.orgId,
+    });
+  } catch (err) {
+    errorMessage = `Transformation failed: ${err.message}`;
+    log('warn', 'Test integration transformation failed', {
+      id: integration.id,
+      error: err.message,
+    });
+
+    // Record transformation failure
+    await recordLog({
+      triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
+      integrationConfigId: integration.id,
+      integrationName: integration.name,
+      eventType: integration.type,
+      status: 'FAILED',
+      responseStatus: 500,
+      responseTimeMs: Date.now() - start,
+      attemptCount: 1,
+      requestPayload: incomingPayload,
+      errorMessage,
+    });
+
+    return res.status(400).json({
+      id: integration.id,
+      status: 'failed',
+      error: errorMessage,
+      responseStatus: 500,
+    });
+  }
+
+  if (transformed === null || isTransformationSkipped(transformed)) {
+    const skipReason = getTransformationSkipReason(transformed) || 'transformation returned null';
+    const skipMessage = `Skipping delivery: ${skipReason}`;
+
+    await recordLog({
+      triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
+      integrationConfigId: integration.id,
+      integrationName: integration.name,
+      eventType: integration.type,
+      status: 'SKIPPED',
+      responseStatus: 204,
+      responseTimeMs: Date.now() - start,
+      attemptCount: 1,
+      requestPayload: null,
+      errorMessage: skipMessage,
+    });
+
+    return res.json({
+      id: integration.id,
+      status: 'skipped',
+      error: skipMessage,
+      responseStatus: 204,
+    });
+  }
+
+  // Step 2: Actually deliver the integration (like worker.js does)
+  // Declared outside the try: the catch below names it in the timeout message.
+  const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+
+    // Build headers with authentication
+    const httpMethod = integration.httpMethod || 'POST';
+    const headers = await buildAuthHeaders(integration, httpMethod, integration.targetUrl);
+    headers['Content-Type'] = 'application/json';
+
+    if (integration.enableSigning && integration.signingSecrets && integration.signingSecrets.length > 0) {
+      const messageId = `test_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      const timestamp = Math.floor(Date.now() / 1000);
+      Object.assign(
+        headers,
+        generateSignatureHeaders(integration.signingSecrets, messageId, timestamp, JSON.stringify(transformed))
+      );
+    }
+
+    // Make the actual HTTP request
+    const resp = await requestFetchForOrg(integration.targetUrl, {
+      method: httpMethod,
+      headers,
+      body: JSON.stringify(transformed),
+      signal: controller.signal,
+    }, integration.orgId || req.orgId);
+
+    clearTimeout(timer);
+    const responseTimeMs = Date.now() - start;
+    const statusOk = resp.status >= 200 && resp.status < 300;
+
+    // Read response body (limit to 5000 chars)
+    try {
+      const text = await resp.text();
+      responseBody = text.slice(0, 5000);
+    } catch (err) {
+      responseBody = `Unable to read response: ${err.message}`;
+    }
+
+    // Determine status using same logic as worker
+    if (statusOk) {
+      deliveryStatus = 'SUCCESS';
+      errorMessage = null;
+    } else if (resp.status >= 500) {
+      deliveryStatus = 'FAILED'; // For tests, don't retry
+      errorMessage = `Server error: ${resp.status}`;
+    } else if (resp.status === 429) {
+      deliveryStatus = 'FAILED'; // For tests, don't retry
+      errorMessage = 'Rate limited';
+    } else if (resp.status >= 400 && resp.status < 500) {
+      deliveryStatus = 'FAILED';
+      errorMessage = `Client error: ${resp.status}`;
+    }
+
+    responseStatus = resp.status;
+
+    // Record the actual delivery result
+    await recordLog({
+      triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
+      integrationConfigId: integration.id,
+      integrationName: integration.name,
+      eventType: integration.type,
+      status: deliveryStatus,
+      responseStatus,
+      responseBody,
+      responseTimeMs,
+      attemptCount: 1,
+      requestPayload: transformed,
+      errorMessage,
+    });
+
+    log('info', 'Test integration delivered', {
+      id: integration.id,
+      orgId: req.orgId,
+      status: deliveryStatus,
+      responseStatus,
+      responseTimeMs,
+    });
+
+    return res.json({
+      id: integration.id,
+      status: deliveryStatus.toLowerCase(),
+      deliveredAt: new Date().toISOString(),
+      responseStatus,
+      responseBody,
+      responseTimeMs,
+      errorMessage,
+    });
+  } catch (err) {
+    // Handle network errors, timeouts, etc.
+    const responseTimeMs = Date.now() - start;
+    errorMessage = err.name === 'AbortError' ? `Request timeout after ${timeout}ms` : err.message;
+
+    await recordLog({
+      triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
+      integrationConfigId: integration.id,
+      integrationName: integration.name,
+      eventType: integration.type,
+      status: 'FAILED',
+      responseStatus: 500,
+      responseTimeMs,
+      attemptCount: 1,
+      requestPayload: transformed,
+      errorMessage,
+    });
+
+    log('error', 'Test integration delivery failed', {
+      id: integration.id,
+      error: err.message,
+    });
+
+    // A destination the security policy blocks is the user's to fix, not a server fault: answer at once,
+    // in plain words, with the switch for test installs.
+    if (/^Destination not allowed/.test(String(err.message || ''))) {
+      let blockedHost = '';
+      try {
+        blockedHost = new URL(String(integration.targetUrl || '')).hostname;
+      } catch (_error) {
+        blockedHost = '';
+      }
+      return res.status(400).json({
+        id: integration.id,
+        status: 'failed',
+        code: 'DESTINATION_NOT_ALLOWED',
+        error: `${errorMessage}. Private and internal addresses are blocked to protect your network. If this service is yours, add its host${blockedHost ? ` (${blockedHost})` : ''} to the internal network allowlist in Instance settings → Security & access, or use a public URL.`,
+        responseTimeMs,
+      });
+    }
+
+    return res.status(500).json({
+      id: integration.id,
+      status: 'failed',
+      error: errorMessage,
+      responseStatus: 500,
+      responseTimeMs,
+    });
+  }
+}
+
 router.post(
   '/:id/test',
   asyncHandler(async (req, res) => {
@@ -1096,358 +1455,29 @@ router.post(
     if (!integration || integration.orgId !== req.orgId) {
       return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
     }
+    return runIntegrationTest(req, res, integration, (entry) => data.recordLog(req.orgId, entry));
+  })
+);
 
-    const incomingPayload = req.body?.payload || {
-      sample: true,
-      testMode: true,
-      timestamp: new Date().toISOString(),
-    };
-
-    const start = Date.now();
-    const isMultiAction = integration.actions && Array.isArray(integration.actions) && integration.actions.length > 0;
-
-    // Handle multi-action integrations
-    if (isMultiAction) {
-      const actionResults = [];
-
-      for (const action of integration.actions) {
-        const actionStart = Date.now();
-        let actionStatus = 'FAILED';
-        let actionResponseStatus = 500;
-        let actionResponseBody = null;
-        let actionError = null;
-        let transformed = incomingPayload;
-
-        try {
-          // Validate action target URL
-          const targetUrl = action.targetUrl || integration.targetUrl;
-          if (!targetUrl) {
-            throw new Error('No target URL specified for action');
-          }
-
-          const urlCheck = await validateTargetUrlForOrg(targetUrl, req.orgId);
-          if (!urlCheck.valid) {
-            throw new Error(urlCheck.reason);
-          }
-
-          // Apply action transformation (infer mode for legacy actions that omitted transformationMode)
-          const hasActionTransformation = action.transformation && typeof action.transformation === 'object';
-          const hasActionScript =
-            typeof action.transformation?.script === 'string' && action.transformation.script.trim().length > 0;
-          const actionTransformationMode =
-            action.transformationMode || (hasActionTransformation ? (hasActionScript ? 'SCRIPT' : usesFieldMappings(action.transformation) ? 'SIMPLE' : 'NONE') : null);
-
-          if (hasActionTransformation || actionTransformationMode) {
-            const actionIntegration = {
-              ...integration,
-              transformation: hasActionTransformation ? action.transformation : integration.transformation,
-              transformationMode: actionTransformationMode || integration.transformationMode,
-            };
-            transformed = await applyTransform(actionIntegration, incomingPayload, {
-              eventType: integration.type,
-              orgId: integration.orgId,
-            });
-          }
-
-          // Execute action
-          const controller = new AbortController();
-          const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
-          const timer = setTimeout(() => controller.abort(), timeout);
-
-          const httpMethod = action.httpMethod || integration.httpMethod || 'POST';
-          const headers = await buildAuthHeaders(integration, httpMethod, targetUrl);
-          headers['Content-Type'] = 'application/json';
-
-          if (integration.enableSigning && integration.signingSecrets && integration.signingSecrets.length > 0) {
-            const messageId = `test_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-            const timestamp = Math.floor(Date.now() / 1000);
-            Object.assign(
-              headers,
-              generateSignatureHeaders(integration.signingSecrets, messageId, timestamp, JSON.stringify(transformed))
-            );
-          }
-
-          const resp = await requestFetchForOrg(targetUrl, {
-            method: httpMethod,
-            headers,
-            body: JSON.stringify(transformed),
-            signal: controller.signal,
-          }, integration.orgId || req.orgId);
-
-          clearTimeout(timer);
-          actionResponseStatus = resp.status;
-
-          try {
-            const text = await resp.text();
-            actionResponseBody = text.slice(0, 5000);
-          } catch (err) {
-            actionResponseBody = `Unable to read response: ${err.message}`;
-          }
-
-          if (resp.status >= 200 && resp.status < 300) {
-            actionStatus = 'SUCCESS';
-          } else if (resp.status >= 400 && resp.status < 500) {
-            actionStatus = 'FAILED';
-            actionError = `Client error: ${resp.status}`;
-          } else {
-            actionStatus = 'FAILED';
-            actionError = `Server error: ${resp.status}`;
-          }
-        } catch (err) {
-          actionError = err.message;
-          actionStatus = 'FAILED';
-        }
-
-        actionResults.push({
-          action: action.name,
-          status: actionStatus,
-          responseStatus: actionResponseStatus,
-          responseBody: actionResponseBody,
-          responseTimeMs: Date.now() - actionStart,
-          errorMessage: actionError,
-        });
-      }
-
-      const totalResponseTimeMs = Date.now() - start;
-      const overallStatus = actionResults.every((r) => r.status === 'SUCCESS') ? 'SUCCESS' : 'FAILED';
-
-      // Record log
-      await data.recordLog(req.orgId, {
-        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
-        integrationConfigId: integration.id,
-        integrationName: integration.name,
-        eventType: integration.type,
-        status: overallStatus,
-        responseStatus: actionResults[0]?.responseStatus || 500,
-        responseTimeMs: totalResponseTimeMs,
-        attemptCount: 1,
-        requestPayload: incomingPayload,
-        actionResults,
-      });
-
-      return res.json({
-        id: integration.id,
-        status: overallStatus.toLowerCase(),
-        deliveredAt: new Date().toISOString(),
-        responseTimeMs: totalResponseTimeMs,
-        actionResults,
-      });
+// Test unsaved settings (the guided create screen's "Send a test"). Nothing is stored: no integration,
+// no delivery log, no audit entry.
+router.post(
+  '/test-draft',
+  assertPortalNotReadOnly,
+  asyncHandler(async (req, res) => {
+    const draft = { ...(req.body?.integration || {}) };
+    if (draft.type && !draft.eventType) draft.eventType = draft.type;
+    else if (draft.eventType && !draft.type) draft.type = draft.eventType;
+    const contract = normalizeCreatePayload(draft);
+    if (!contract.ok) {
+      return res.status(400).json({ error: contract.error, code: contract.code, fields: contract.fields });
     }
-
-    // Handle traditional single-action integrations
-    // Validate target URL
-    const urlCheck = await validateTargetUrlForOrg(integration.targetUrl, req.orgId);
-    if (!urlCheck.valid) {
-      return res.status(400).json({
-        error: urlCheck.reason,
-        code: 'TARGET_URL_INVALID',
-      });
+    const settings = contract.legacy;
+    if (settings.transformationMode === 'SCRIPT' && settings.transformation?.script && !validateScript(settings.transformation.script)) {
+      return res.status(400).json({ error: 'Invalid transformation script', code: 'SCRIPT_INVALID' });
     }
-
-    let transformed = incomingPayload;
-    let errorMessage = null;
-    let deliveryStatus = 'FAILED';
-    let responseStatus = 500;
-    let responseBody = null;
-
-    // Step 1: Apply transformation
-    try {
-      transformed = await applyTransform(integration, incomingPayload, {
-        eventType: integration.type,
-        orgId: integration.orgId,
-      });
-    } catch (err) {
-      errorMessage = `Transformation failed: ${err.message}`;
-      log('warn', 'Test integration transformation failed', {
-        id: integration.id,
-        error: err.message,
-      });
-
-      // Record transformation failure
-      await data.recordLog(req.orgId, {
-        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
-        integrationConfigId: integration.id,
-        integrationName: integration.name,
-        eventType: integration.type,
-        status: 'FAILED',
-        responseStatus: 500,
-        responseTimeMs: Date.now() - start,
-        attemptCount: 1,
-        requestPayload: incomingPayload,
-        errorMessage,
-      });
-
-      return res.status(400).json({
-        id: integration.id,
-        status: 'failed',
-        error: errorMessage,
-        responseStatus: 500,
-      });
-    }
-
-    if (transformed === null || isTransformationSkipped(transformed)) {
-      const skipReason = getTransformationSkipReason(transformed) || 'transformation returned null';
-      const skipMessage = `Skipping delivery: ${skipReason}`;
-
-      await data.recordLog(req.orgId, {
-        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
-        integrationConfigId: integration.id,
-        integrationName: integration.name,
-        eventType: integration.type,
-        status: 'SKIPPED',
-        responseStatus: 204,
-        responseTimeMs: Date.now() - start,
-        attemptCount: 1,
-        requestPayload: null,
-        errorMessage: skipMessage,
-      });
-
-      return res.json({
-        id: integration.id,
-        status: 'skipped',
-        error: skipMessage,
-        responseStatus: 204,
-      });
-    }
-
-    // Step 2: Actually deliver the integration (like worker.js does)
-    try {
-      const controller = new AbortController();
-      const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
-      const timer = setTimeout(() => controller.abort(), timeout);
-
-      // Build headers with authentication
-      const httpMethod = integration.httpMethod || 'POST';
-      const headers = await buildAuthHeaders(integration, httpMethod, integration.targetUrl);
-      headers['Content-Type'] = 'application/json';
-
-      if (integration.enableSigning && integration.signingSecrets && integration.signingSecrets.length > 0) {
-        const messageId = `test_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-        const timestamp = Math.floor(Date.now() / 1000);
-        Object.assign(
-          headers,
-          generateSignatureHeaders(integration.signingSecrets, messageId, timestamp, JSON.stringify(transformed))
-        );
-      }
-
-      // Make the actual HTTP request
-      const resp = await requestFetchForOrg(integration.targetUrl, {
-        method: httpMethod,
-        headers,
-        body: JSON.stringify(transformed),
-        signal: controller.signal,
-      }, integration.orgId || req.orgId);
-
-      clearTimeout(timer);
-      const responseTimeMs = Date.now() - start;
-      const statusOk = resp.status >= 200 && resp.status < 300;
-
-      // Read response body (limit to 5000 chars)
-      try {
-        const text = await resp.text();
-        responseBody = text.slice(0, 5000);
-      } catch (err) {
-        responseBody = `Unable to read response: ${err.message}`;
-      }
-
-      // Determine status using same logic as worker
-      if (statusOk) {
-        deliveryStatus = 'SUCCESS';
-        errorMessage = null;
-      } else if (resp.status >= 500) {
-        deliveryStatus = 'FAILED'; // For tests, don't retry
-        errorMessage = `Server error: ${resp.status}`;
-      } else if (resp.status === 429) {
-        deliveryStatus = 'FAILED'; // For tests, don't retry
-        errorMessage = 'Rate limited';
-      } else if (resp.status >= 400 && resp.status < 500) {
-        deliveryStatus = 'FAILED';
-        errorMessage = `Client error: ${resp.status}`;
-      }
-
-      responseStatus = resp.status;
-
-      // Record the actual delivery result
-      await data.recordLog(req.orgId, {
-        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
-        integrationConfigId: integration.id,
-        integrationName: integration.name,
-        eventType: integration.type,
-        status: deliveryStatus,
-        responseStatus,
-        responseBody,
-        responseTimeMs,
-        attemptCount: 1,
-        requestPayload: transformed,
-        errorMessage,
-      });
-
-      log('info', 'Test integration delivered', {
-        id: integration.id,
-        orgId: req.orgId,
-        status: deliveryStatus,
-        responseStatus,
-        responseTimeMs,
-      });
-
-      return res.json({
-        id: integration.id,
-        status: deliveryStatus.toLowerCase(),
-        deliveredAt: new Date().toISOString(),
-        responseStatus,
-        responseBody,
-        responseTimeMs,
-        errorMessage,
-      });
-    } catch (err) {
-      // Handle network errors, timeouts, etc.
-      const responseTimeMs = Date.now() - start;
-      errorMessage = err.name === 'AbortError' ? `Request timeout after ${timeout}ms` : err.message;
-
-      await data.recordLog(req.orgId, {
-        triggerType: 'TEST', // a console test: shown in logs, not counted as a real failure
-        integrationConfigId: integration.id,
-        integrationName: integration.name,
-        eventType: integration.type,
-        status: 'FAILED',
-        responseStatus: 500,
-        responseTimeMs,
-        attemptCount: 1,
-        requestPayload: transformed,
-        errorMessage,
-      });
-
-      log('error', 'Test integration delivery failed', {
-        id: integration.id,
-        error: err.message,
-      });
-
-      // A destination the security policy blocks is the user's to fix, not a server fault: answer at once,
-      // in plain words, with the switch for test installs.
-      if (/^Destination not allowed/.test(String(err.message || ''))) {
-        let blockedHost = '';
-        try {
-          blockedHost = new URL(String(integration.targetUrl || '')).hostname;
-        } catch (_error) {
-          blockedHost = '';
-        }
-        return res.status(400).json({
-          id: integration.id,
-          status: 'failed',
-          code: 'DESTINATION_NOT_ALLOWED',
-          error: `${errorMessage}. Private and internal addresses are blocked to protect your network. If this service is yours, add its host${blockedHost ? ` (${blockedHost})` : ''} to the internal network allowlist in Instance settings → Security & access, or use a public URL.`,
-          responseTimeMs,
-        });
-      }
-
-      return res.status(500).json({
-        id: integration.id,
-        status: 'failed',
-        error: errorMessage,
-        responseStatus: 500,
-        responseTimeMs,
-      });
-    }
+    const integration = { ...settings, id: null, orgId: req.orgId, type: settings.type || settings.eventType, enableSigning: false };
+    return runIntegrationTest(req, res, integration, async () => {});
   })
 );
 

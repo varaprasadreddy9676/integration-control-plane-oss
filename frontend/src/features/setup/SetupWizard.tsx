@@ -157,7 +157,6 @@ export function SetupWizard() {
               <Text>Example request</Text><pre>{curl}</pre><Button label={copied === 'curl' ? 'Request copied' : 'Copy request'} onClick={() => void copy('curl', curl)} />
             </VStack>}
             {choice === 'example' && <Button label="Browse examples" variant="secondary" href={EXAMPLES_PATH} as={Link} />}
-            <Button label="Open System check" variant="secondary" href="/status/system" as={Link} />
           </VStack>}
           {error && <Text role="alert" color="secondary">{error}</Text>}
         </LayoutContent>}

@@ -20,7 +20,7 @@ curl http://localhost:3545/health
 
 Open:
 
-- UI: `http://localhost/setup`. Complete the setup wizard, open **Examples**, install **Simple Webhook**, and send its sample event. Confirm the delivery is **SUCCESS**.
+- UI: `http://localhost/setup`. Complete the setup wizard, open **Examples**, install **Simple Webhook**, and send its sample event. Confirm the delivery shows **Delivered** with HTTP 200.
 - API base: `http://localhost:3545/api/v1` (also served by the UI at `/api/v1`)
 
 Health semantics:

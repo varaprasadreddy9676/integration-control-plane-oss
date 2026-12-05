@@ -6,13 +6,12 @@ import { EasyCreateRoute } from '../features/integrations/routes/EasyCreateRoute
 import {
   createEventType,
   createIntegration,
-  deleteIntegration,
   getAllEventTypes,
   getEventAudit,
   getGalleryExamples,
   getIntegrations,
   getTemplates,
-  testIntegration,
+  testDraftIntegration,
 } from '../services/api';
 
 const { authState } = vi.hoisted(() => ({ authState: { role: 'ADMIN' } }));
@@ -20,13 +19,12 @@ vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: authState }) }))
 vi.mock('../services/api', () => ({
   createEventType: vi.fn(),
   createIntegration: vi.fn(),
-  deleteIntegration: vi.fn(),
   getAllEventTypes: vi.fn(),
   getEventAudit: vi.fn(),
   getGalleryExamples: vi.fn(),
   getIntegrations: vi.fn(),
   getTemplates: vi.fn(),
-  testIntegration: vi.fn(),
+  testDraftIntegration: vi.fn(),
 }));
 
 const sample = {
@@ -83,16 +81,13 @@ describe('EasyCreateRoute', () => {
         targetUrl: 'https://template.example.test',
       },
     ]);
-    vi.mocked(createIntegration).mockImplementation(
-      async (payload: any) => ({ ...payload, id: payload.name.startsWith('Test draft') ? 'temp-id' : 'new-id' }) as any
-    );
-    vi.mocked(testIntegration).mockResolvedValue({
+    vi.mocked(createIntegration).mockImplementation(async (payload: any) => ({ ...payload, id: 'new-id' }) as any);
+    vi.mocked(testDraftIntegration).mockResolvedValue({
       status: 'success',
       responseStatus: 200,
       responseTimeMs: 17,
       responseBody: 'ok',
     } as any);
-    vi.mocked(deleteIntegration).mockResolvedValue(undefined);
     vi.mocked(createEventType).mockResolvedValue({ success: true, eventType: 'new.event', message: 'created' });
   });
 
@@ -165,9 +160,13 @@ describe('EasyCreateRoute', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send a test' }));
     expect(await screen.findByRole('heading', { name: 'Test result' })).toBeInTheDocument();
     await waitFor(() =>
-      expect(testIntegration).toHaveBeenCalledWith('temp-id', { payload: sample.sampleEvent.payload })
+      expect(testDraftIntegration).toHaveBeenCalledWith(
+        expect.objectContaining({ eventType: 'orders.created', targetUrl: 'https://receiver.example.test' }),
+        sample.sampleEvent.payload
+      )
     );
-    expect(deleteIntegration).toHaveBeenCalledWith('temp-id');
+    // The test saves nothing: the only integration created is the one from "Create" below.
+    expect(createIntegration).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await screen.findByRole('heading', { name: 'Integration created' });
     const saved = vi.mocked(createIntegration).mock.calls.at(-1)?.[0] as any;

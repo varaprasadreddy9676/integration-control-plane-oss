@@ -24,6 +24,7 @@ import { InlineNotice as Notice } from '../../../components/common';
 import { withBasePath } from '../../../utils/base-path';
 import { VisualFieldMapper } from './VisualFieldMapper';
 import type { MappingDefinition } from './visual-mapper';
+import { confirmAction } from '../../../utils/confirm-action';
 
 // Default source fields will be dynamically loaded from the API based on selected event type
 // No hardcoded values here - everything comes from the event_types collection in MongoDB
@@ -525,14 +526,11 @@ return result;`);
             onScriptChange(script);
           }}
           onWriteCode={() => {
-            if (
-              window.confirm(
-                'Writing code switches to the code editor. The visual mapping will be removed when you save. Continue?'
-              )
-            ) {
+            void confirmAction({ title: 'Switch to code?', content: 'The visual mapping will be removed when you save.', okText: 'Write code' }).then((confirmed) => {
+              if (!confirmed) return;
               onMappingDefinitionChange?.(null);
               setCodeMode(true);
-            }
+            });
           }}
         />
       ) : (

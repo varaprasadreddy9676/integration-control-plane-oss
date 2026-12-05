@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Modal } from 'antd';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ComponentsRoute } from '../features/admin/ComponentsRoute';
 
 const api = vi.hoisted(() => ({
@@ -25,10 +26,9 @@ describe('ComponentsRoute', () => {
       ? { result: { services: [{ Service: 'backend', Health: 'healthy' }, { Service: 'stage-runner', State: 'running' }, { Service: 'mongodb', Health: 'healthy' }] } }
       : action === 'backups.list' ? { result: { backups: [{ name: 'mongo-20261201T000000Z.archive.gz', sizeBytes: 2048, modifiedAt: '2026-12-01T00:00:00Z' }] } }
         : { result: { output: 'operation completed' } });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  afterEach(() => { Modal.destroyAll(); cleanup(); vi.restoreAllMocks(); });
 
   it('renders each component card with live degraded and enabled states', async () => {
     render(<ComponentsRoute />);
@@ -54,17 +54,26 @@ describe('ComponentsRoute', () => {
   it('confirms an action and shows the real action result', async () => {
     render(<ComponentsRoute />);
     fireEvent.click(await screen.findByRole('button', { name: 'Disable ClickHouse' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Switch log reads to MongoDB');
+    expect(api.run).not.toHaveBeenCalledWith('clickhouse.disable', undefined, undefined);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('clickhouse.disable', undefined, undefined));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Switch log reads to MongoDB'));
     expect(await screen.findByText('operation completed')).toBeInTheDocument();
   });
 
   it('requires typing RESET before resetting demo data', async () => {
-    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('RESET');
     render(<ComponentsRoute />);
     fireEvent.click(await screen.findByRole('button', { name: 'Reset demo data' }));
+    const dialog = await screen.findByRole('dialog');
+    const reset = within(dialog).getByRole('button', { name: 'Reset' });
+    expect(reset).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Type RESET to continue'), { target: { value: 'reset' } });
+    expect(reset).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Type RESET to continue'), { target: { value: 'RESET' } });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
     await waitFor(() => expect(api.run).toHaveBeenCalledWith('reset-demo-data', 'RESET', undefined));
-    expect(prompt).toHaveBeenCalledWith(expect.stringContaining('Type RESET to continue.'));
   });
 
   it('shows the operation error and a concrete repair command', async () => {
@@ -74,6 +83,7 @@ describe('ComponentsRoute', () => {
     });
     render(<ComponentsRoute />);
     fireEvent.click(await screen.findByRole('button', { name: 'Disable ClickHouse' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('ClickHouse could not be restarted. Check the suggested command or run sudo /opt/icp/deploy/demo/doctor.sh.');
   });
 });

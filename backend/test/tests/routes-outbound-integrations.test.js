@@ -412,6 +412,70 @@ describe('Outbound Integrations Routes', () => {
     });
   });
 
+  describe('POST /api/v1/outbound-integrations/test-draft', () => {
+    const draft = {
+      name: 'Test draft ORDER_PLACED',
+      eventType: 'ORDER_PLACED',
+      targetUrl: 'https://example.com/draft-hook',
+      httpMethod: 'POST',
+      scope: 'ENTITY_ONLY',
+      outgoingAuthType: 'NONE',
+      outgoingAuthConfig: {},
+      isActive: false,
+      timeoutMs: 3000,
+      retryCount: 0,
+      transformationMode: 'NONE',
+      transformation: {},
+      deliveryMode: 'IMMEDIATE',
+    };
+
+    it('sends the unsaved settings and stores nothing: no integration, delivery log or audit entry', async () => {
+      const data = require('../../src/data');
+      const { auditIntegration } = require('../../src/middleware/audit');
+      const recordLog = jest.spyOn(data, 'recordLog');
+      applyTransform.mockResolvedValueOnce({ orderId: 'o-1' });
+      fetch.mockResolvedValueOnce({ status: 200, text: async () => 'ok' });
+
+      const res = await request(app)
+        .post('/api/v1/outbound-integrations/test-draft')
+        .send({ integration: draft, payload: { orderId: 'o-1' } });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('success');
+      expect(res.body.responseStatus).toBe(200);
+      expect(fetch).toHaveBeenCalledWith('https://example.com/draft-hook', expect.objectContaining({ method: 'POST' }));
+      expect(recordLog).not.toHaveBeenCalled();
+      expect(mockCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockCollection.updateOne).not.toHaveBeenCalled();
+      expect(mockCollection.deleteOne).not.toHaveBeenCalled();
+      expect(auditIntegration.created).not.toHaveBeenCalled();
+      expect(auditIntegration.deleted).not.toHaveBeenCalled();
+      recordLog.mockRestore();
+    });
+
+    it('rejects a draft without a target URL before sending anything', async () => {
+      const { targetUrl: _omit, ...withoutUrl } = draft;
+      const res = await request(app)
+        .post('/api/v1/outbound-integrations/test-draft')
+        .send({ integration: withoutUrl, payload: {} });
+
+      expect(res.status).toBe(400);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('reports a timed-out test in plain words instead of failing on an undefined variable', async () => {
+      applyTransform.mockResolvedValueOnce({ orderId: 'o-1' });
+      fetch.mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+
+      const res = await request(app)
+        .post('/api/v1/outbound-integrations/test-draft')
+        .send({ integration: draft, payload: { orderId: 'o-1' } });
+
+      expect(res.status).toBe(500);
+      expect(res.body.error).toBe('Request timeout after 3000ms');
+    });
+  });
+
   describe('POST /api/v1/outbound-integrations/preview-subject', () => {
     it('returns extracted generic subject keys from path-based config', async () => {
       const res = await request(app)
