@@ -200,6 +200,10 @@ function createLogShipper(options = {}) {
             }
           }
         }
+        // Copy durable rows on startup and every stream reopen. The token and
+        // watermark overlap deliberately, making this replay idempotent while
+        // closing the oplog gap between stream failure and reconnection.
+        cp = { ...(cp || {}), ...(await catchUp(name, cp)) };
         const watchOptions = {};
         if (cp && cp.resumeToken) watchOptions.resumeAfter = cp.resumeToken;
         else if (cp && cp.operationTime) watchOptions.startAtOperationTime = cp.operationTime;

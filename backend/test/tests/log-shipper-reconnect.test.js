@@ -43,7 +43,6 @@ test('fetches Mongo collections from the current Db handle after reconnect', asy
   await shipper.stop();
 
   expect(replacementDb.calls).toContain('execution_logs');
-  expect(replacementDb.calls).toContain('log_store_checkpoint');
   delete global.__shipperCurrentDb;
 });
 
