@@ -53,6 +53,7 @@ export function ComponentsRoute() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [showManual, setShowManual] = useState(false);
 
   const refresh = useCallback(async () => {
     const next = await getComponentsAvailability();
@@ -107,7 +108,7 @@ export function ComponentsRoute() {
   };
 
   const stateBadge = (status: string) => <Badge label={status} variant={status === 'healthy' || status === 'running' ? 'success' : status === 'warning' || status === 'degraded' ? 'warning' : status === 'critical' ? 'error' : 'neutral'} />;
-  const actionButton = (action: ComponentAction, label: string, risk: string, variant: 'primary' | 'secondary' | 'destructive' = 'secondary') => <Stack gap={1} hAlign="start"><Button label={label} variant={variant} isLoading={busy === action} onClick={() => void perform(action, label, risk)} />{availability && !availability.enabled && <Text type="supporting">Manual command: {manual[action]}</Text>}</Stack>;
+  const actionButton = (action: ComponentAction, label: string, risk: string, variant: 'primary' | 'secondary' | 'destructive' = 'secondary') => <Stack gap={1} hAlign="start"><Button label={label} variant={variant} isLoading={busy === action} onClick={() => void perform(action, label, risk)} />{availability && !availability.enabled && showManual && <Text type="supporting">Manual command: {manual[action]}</Text>}</Stack>;
   const statusFor = (service: string) => {
     const found = services.find((item) => item.Service === service);
     return found?.Health || found?.State || (service === 'clickhouse' && clickhouse === 'disabled' ? 'disabled' : 'unknown');
@@ -120,7 +121,7 @@ export function ComponentsRoute() {
         <Heading level={1}>Components</Heading>
         <Text type="supporting" color="secondary">Check services, backups, updates, and recovery actions for this install.</Text>
       </Stack>
-      {availability && !availability.enabled && <Card padding={3} variant="default"><Text>Actions are turned off on this install. Use the manual command shown under each component.</Text></Card>}
+      {availability && !availability.enabled && <Card padding={3} variant="default"><Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}><Text>Actions are turned off on this install. Each action has a command you can run on the server instead.</Text><Button label={showManual ? 'Hide the manual commands' : 'Show the manual commands'} variant="ghost" onClick={() => setShowManual((value) => !value)} /></Stack></Card>}
       {notice && <Text role="status" aria-live="polite">{notice}</Text>}
       {error && <Text role="alert">{error}</Text>}
 
@@ -143,7 +144,7 @@ export function ComponentsRoute() {
           {actionButton('backups.list', 'Refresh backup list', 'Read the available backup names and sizes.')}
         </Stack>
         {backups.length ? <ul aria-label="Recent backups">{backups.map((backup) => <li key={backup.name}><Text>{backup.name} · {formatBytes(backup.sizeBytes)} · {new Date(backup.modifiedAt).toLocaleString()}</Text><Button label={`Download ${backup.name}`} variant="ghost" isLoading={busy === 'backups.download'} onClick={() => void download(backup)} /></li>)}</ul> : <Text>No recent backups are listed.</Text>}
-        {!availability?.enabled && <Text type="supporting">Manual download: ls -lh /opt/icp/backups && sudo cp /opt/icp/backups/&lt;backup-file&gt; .</Text>}
+        {!availability?.enabled && showManual && <Text type="supporting">Manual download: ls -lh /opt/icp/backups && sudo cp /opt/icp/backups/&lt;backup-file&gt; .</Text>}
       </Stack></Card>
 
       <Card padding={4} variant="default"><Stack gap={3}>

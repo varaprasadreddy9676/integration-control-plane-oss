@@ -285,9 +285,16 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
             OUTBOUND INTEGRATION
           </Text>
           <Heading level={1}>How would you like to start?</Heading>
-          <Text color="secondary">Choose a working example, a template, or a guided setup.</Text>
+          <Text color="secondary">Follow a short guide, or start from a working example or a template.</Text>
         </VStack>
-        <HStack gap={4} wrap="wrap">
+        <HStack gap={4} wrap="wrap" className="easy-create__choices">
+          <Card padding={4}>
+            <VStack gap={3}>
+              <Heading level={3}>Start with a guide</Heading>
+              <Text color="secondary">Answer a few short questions to get started.</Text>
+              <Button label="Guided setup" variant="primary" onClick={() => navigate('/integrations/new?guided=1')} />
+            </VStack>
+          </Card>
           <Card padding={4}>
             <VStack gap={3}>
               <Heading level={3}>Start from an example</Heading>
@@ -320,13 +327,6 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
                   <Link to="/templates">Templates</Link>.
                 </Text>
               )}
-            </VStack>
-          </Card>
-          <Card padding={4}>
-            <VStack gap={3}>
-              <Heading level={3}>Start blank</Heading>
-              <Text color="secondary">Answer a few short questions to get started.</Text>
-              <Button label="Guided setup" variant="primary" onClick={() => navigate('/integrations/new?guided=1')} />
             </VStack>
           </Card>
         </HStack>

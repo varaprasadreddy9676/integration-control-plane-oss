@@ -1218,8 +1218,8 @@ export const DashboardRoute = () => {
         <Card padding={3} variant="muted">
           <Stack as="section" direction="horizontal" wrap="wrap" gap={3} hAlign="between" aria-label="Organization delivery health">
             <Stack gap={0.5}>
-              <Text as="p" type="label" weight="semibold">Organization delivery health</Text>
-              <Text as="p" type="supporting">Delivery results over the last 24 hours.</Text>
+              <Text as="p" type="label" weight="semibold">Delivery health · last 24 hours</Text>
+              <Text as="p" type="supporting">All integrations in this organization; the filters below do not change it.</Text>
             </Stack>
             <Stack direction="horizontal" wrap="wrap" gap={3}>
               <Text as="p" type="label">
@@ -1236,10 +1236,13 @@ export const DashboardRoute = () => {
         <div className="dashboard-empty-range-notice">
           <div className="dashboard-empty-range-notice__body">
             <Text as="p" display="block" weight="semibold">
-              No deliveries in this period
+              {days === 1 ? 'No deliveries today yet' : 'No deliveries in this period'}
             </Text>
             <Text as="p" display="block" type="supporting">
-              Widen the date range to see recent delivery activity.
+              {/* The health summary above counts a rolling 24 hours, "today" starts at midnight: say so when they differ. */}
+              {days === 1 && (deliveryHealth?.metrics?.delivery?.total24h ?? 0) > 0
+                ? `Today starts at midnight. The last 24 hours had ${deliveryHealth?.metrics?.delivery?.total24h} deliveries; widen the range to see them.`
+                : 'Widen the date range to see recent delivery activity.'}
             </Text>
           </div>
           <Space wrap className="dashboard-empty-range-notice__actions">

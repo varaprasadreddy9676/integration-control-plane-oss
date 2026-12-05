@@ -23,6 +23,7 @@ export const getAntdTheme = (
   const text = token('--color-text-primary');
   const secondaryText = token('--color-text-secondary');
   const sidebar = token('--color-background-sidebar');
+  const inputBorder = token('--color-border-emphasized') || border;
   const pixels = (name: string) => Number.parseFloat(token(name));
 
   return {
@@ -54,9 +55,11 @@ export const getAntdTheme = (
       fontFamily: token('--font-family-body'),
       fontSize: pixels('--font-size-control'),
       lineHeight: 1.5,
-      borderRadius: 4,
+      // Same measurements as the Astryx controls (32px high, 8px corners) so old and new forms look alike.
+      controlHeight: 32,
+      borderRadius: 8,
       borderRadiusLG: 8,
-      borderRadiusSM: 4,
+      borderRadiusSM: 6,
       padding: pixels('--space-4'),
       paddingLG: pixels('--space-6'),
       paddingSM: pixels('--space-2'),
@@ -73,7 +76,12 @@ export const getAntdTheme = (
         itemSelectedColor: text,
         trackBg: token('--color-background-muted'),
       },
-      Button: { controlHeight: 36, primaryShadow: 'none', borderRadius: 4 },
+      Button: { controlHeight: 32, primaryShadow: 'none', borderRadius: 8 },
+      // Input borders use the Astryx field border, a step stronger than card and table borders.
+      Input: { colorBorder: inputBorder },
+      InputNumber: { colorBorder: inputBorder },
+      Select: { colorBorder: inputBorder },
+      DatePicker: { colorBorder: inputBorder },
       // Match the Panel anatomy so a Card and a Panel read as the same surface:
       // 16px body, 44px header, 14px header title, transparent header.
       Card: {

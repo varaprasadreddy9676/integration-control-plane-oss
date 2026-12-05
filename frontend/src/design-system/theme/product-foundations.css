@@ -4321,8 +4321,22 @@ html[data-theme="dark"] .dashboard-metric-tile {
     justify-content: flex-start;
   }
 
+  /* Phones: the main actions (Test, Edit) come first; the tools follow on the next lines. */
   .integration-page-header-primary-actions {
+    flex: 0 1 auto;
+    order: -2;
+  }
+
+  .integration-page-header-actions > [aria-label="More integration actions"] {
+    order: -1;
+  }
+
+  .integration-page-header-secondary-actions {
     flex: 1 1 100%;
+  }
+
+  .integration-page-header-secondary-actions .ant-space {
+    column-gap: 0 !important;
   }
 
   .integration-page-header-secondary-actions .ant-space {
@@ -5026,14 +5040,15 @@ html[data-theme="dark"] .dashboard-metric-tile {
 .ant-select-selector,
 .ant-picker,
 .ant-input-number-input {
-  border-radius: 4px !important;
+  /* Same corners as the Astryx fields. */
+  border-radius: var(--radius-element) !important;
 }
 
 .ant-input-affix-wrapper,
 .ant-input-number,
 .ant-picker,
 .ant-select-single .ant-select-selector {
-  min-height: 34px;
+  min-height: 32px;
 }
 
 .ant-input:focus,
@@ -6047,12 +6062,6 @@ body .ant-switch-inner-unchecked {
   max-width: 9.5rem;
 }
 
-/* List toolbars mix the search box (32px) with selects (34px from the theme's control height): give the search
-   box the same height so the row reads as one line. */
-.list-search-input .astryx-text-input {
-  min-height: 34px;
-  height: 34px;
-}
 
 /* Templates quick setup: equal-height cards with the direction tag and Set up button on the bottom edge. */
 .quick-setup-card,

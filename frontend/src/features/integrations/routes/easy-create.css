@@ -83,3 +83,10 @@
     margin-inline-start: calc(-1 * var(--space-3));
   }
 }
+
+/* Start choices: three even columns, tops aligned, so an empty template card does not stretch into a tall blank box. */
+.easy-create__choices.easy-create__choices {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  align-items: start;
+}

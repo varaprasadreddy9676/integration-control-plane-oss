@@ -45,7 +45,9 @@ describe('ComponentsRoute', () => {
   it('shows manual commands when the agent is off', async () => {
     api.availability = { enabled: false, backupsEnabled: true, clickhouseEnabled: false };
     render(<ComponentsRoute />);
-    expect(await screen.findByText('Actions are turned off on this install. Use the manual command shown under each component.')).toBeInTheDocument();
+    expect(await screen.findByText('Actions are turned off on this install. Each action has a command you can run on the server instead.')).toBeInTheDocument();
+    expect(screen.queryByText(/docker compose --env-file \.env .*docker-compose\.demo\.yml up -d clickhouse/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the manual commands' }));
     expect(screen.getByText(/docker compose --env-file \.env .*docker-compose\.demo\.yml up -d clickhouse/)).toBeInTheDocument();
   });
 

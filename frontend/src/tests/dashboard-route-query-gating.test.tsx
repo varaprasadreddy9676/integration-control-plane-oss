@@ -23,6 +23,7 @@ const mockApi = {
   getAllScheduledJobs: vi.fn(),
   getLogs: vi.fn(),
   getScheduledJobLogs: vi.fn(),
+  getDeliveryHealthSummary: vi.fn(),
 };
 
 vi.mock('../services/api', () => mockApi);
@@ -273,7 +274,7 @@ describe('DashboardRoute query gating', () => {
   it('shows an informational empty-range banner with working wider-range actions', async () => {
     await renderRoute();
 
-    expect(await screen.findByText('No deliveries in this period')).toBeInTheDocument();
+    expect(await screen.findByText('No deliveries today yet')).toBeInTheDocument();
     expect(screen.getByText('Widen the date range to see recent delivery activity.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Last 30 days' }));
 
@@ -287,7 +288,23 @@ describe('DashboardRoute query gating', () => {
         undefined
       );
     });
-    expect(screen.queryByText('No deliveries in this period')).not.toBeInTheDocument();
+    expect(screen.queryByText('No deliveries today yet')).not.toBeInTheDocument();
+  });
+
+  it('explains that today starts at midnight when the last 24 hours had deliveries', async () => {
+    mockApi.getDeliveryHealthSummary.mockResolvedValue({
+      status: 'critical',
+      metrics: { delivery: { successRate24h: 66.7, failedCount24h: 5, total24h: 15 } },
+    });
+    await renderRoute();
+
+    expect(await screen.findByText('No deliveries today yet')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Today starts at midnight. The last 24 hours had 15 deliveries; widen the range to see them.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText('Delivery health · last 24 hours')).toBeInTheDocument();
   });
 
   it('scopes dashboard analytics to the active tab when integrations exist', async () => {

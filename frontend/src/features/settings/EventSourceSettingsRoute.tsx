@@ -472,42 +472,57 @@ function HttpPushFields() {
         HTTP Push — external systems send events via <Text code>POST /api/v1/events/push</Text> with your org's API key.
         Accepted events are queued durably and retried automatically when processing fails.
       </InlineHint>
-      <Row gutter={16}>
-        <Col span={12}>
-          <Form.Item
-            name="pollIntervalMs"
-            label="Poll Interval (ms)"
-            tooltip="How often the gateway checks for queued events"
-          >
-            <InputNumber min={100} step={100} className="console-width-full" placeholder="1000" />
-          </Form.Item>
-        </Col>
-        <Col span={12}>
-          <Form.Item name="batchSize" label="Batch Size" tooltip="Maximum events claimed in one poll">
-            <InputNumber min={1} max={100} className="console-width-full" placeholder="10" />
-          </Form.Item>
-        </Col>
-      </Row>
-      <Row gutter={16}>
-        <Col span={12}>
-          <Form.Item
-            name="maxAttempts"
-            label="Maximum Attempts"
-            tooltip="Event is marked failed after this many attempts"
-          >
-            <InputNumber min={1} max={100} className="console-width-full" placeholder="5" />
-          </Form.Item>
-        </Col>
-        <Col span={12}>
-          <Form.Item
-            name="staleAfterMs"
-            label="Stale Claim Timeout (ms)"
-            tooltip="Processing claims older than this are recovered after a restart"
-          >
-            <InputNumber min={1000} step={1000} className="console-width-full" placeholder="300000" />
-          </Form.Item>
-        </Col>
-      </Row>
+      {/* Queue tuning has working defaults; most installs never change it. */}
+      <Collapse
+        size="small"
+        items={[
+          {
+            key: 'queue',
+            label: 'Advanced queue settings',
+            forceRender: true,
+            children: (
+              <>
+                <Row gutter={16}>
+                  <Col span={12}>
+                    <Form.Item
+                      name="pollIntervalMs"
+                      label="Poll Interval (ms)"
+                      tooltip="How often the gateway checks for queued events"
+                    >
+                      <InputNumber min={100} step={100} className="console-width-full" placeholder="1000" />
+                    </Form.Item>
+                  </Col>
+                  <Col span={12}>
+                    <Form.Item name="batchSize" label="Batch Size" tooltip="Maximum events claimed in one poll">
+                      <InputNumber min={1} max={100} className="console-width-full" placeholder="10" />
+                    </Form.Item>
+                  </Col>
+                </Row>
+                <Row gutter={16}>
+                  <Col span={12}>
+                    <Form.Item
+                      name="maxAttempts"
+                      label="Maximum Attempts"
+                      tooltip="Event is marked failed after this many attempts"
+                    >
+                      <InputNumber min={1} max={100} className="console-width-full" placeholder="5" />
+                    </Form.Item>
+                  </Col>
+                  <Col span={12}>
+                    <Form.Item
+                      name="staleAfterMs"
+                      label="Stale Claim Timeout (ms)"
+                      tooltip="Processing claims older than this are recovered after a restart"
+                    >
+                      <InputNumber min={1000} step={1000} className="console-width-full" placeholder="300000" />
+                    </Form.Item>
+                  </Col>
+                </Row>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }
@@ -1088,7 +1103,7 @@ export const EventSourceSettingsRoute = () => {
         header={
           <PageHeader
             title="Event Source"
-            description="Configure how this organization's events are ingested — MySQL polling, Kafka consumer, HTTP Push, or HL7 MLLP."
+            description="Choose how this organization's events reach the gateway."
             breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]}
             compact
             actions={statusBadge}
