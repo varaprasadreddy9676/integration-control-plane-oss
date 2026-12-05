@@ -1,4 +1,5 @@
-const cron = require('node-cron');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
+const mongodb = require('../mongodb');
 const { requestAxiosForOrg } = require('../services/destination-http-client');
 const { requestFetchForOrg } = require('../services/destination-http-client');
 const { AbortController } = require('../utils/runtime');
@@ -513,6 +514,8 @@ async function retryInboundDirectRuntime(dlqEntry, integration) {
  */
 
 let workerTask = null;
+let dueTimer = null;
+let dlqWakeup = null;
 let isProcessing = false;
 
 /**
@@ -1066,14 +1069,28 @@ function startDLQWorker() {
   });
 
   // Run every 1 minute
-  workerTask = cron.schedule('*/1 * * * *', async () => {
+  const armDueTimer = async () => {
+    if (dueTimer) clearTimeout(dueTimer);
+    dueTimer = null;
+    const db = await mongodb.getDbSafe();
+    const next = await db.collection('failed_deliveries').find({ status: 'pending', nextRetryAt: { $exists: true } })
+      .sort({ nextRetryAt: 1 }).limit(1).next();
+    if (!next?.nextRetryAt) return;
+    dueTimer = setTimeout(() => { dueTimer = null; void run(); }, Math.max(0, new Date(next.nextRetryAt).getTime() - Date.now()));
+    dueTimer.unref?.();
+  };
+  const run = async () => {
     await processDLQRetries();
+    await armDueTimer();
+  };
+  dlqWakeup = createMongoChangeWakeup({
+    collection: 'failed_deliveries', checkpointId: 'dlq-retry-worker',
+    pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'pending' } }],
+    onChange: run,
   });
-
-  log('info', 'DLQ worker started (runs every 1 minute)');
-
-  // Run immediately on startup
-  setTimeout(() => processDLQRetries(), 5000); // Wait 5s after startup
+  workerTask = dlqWakeup;
+  dlqWakeup.start();
+  log('info', 'DLQ worker started (change-stream driven)');
 }
 
 /**
@@ -1081,7 +1098,10 @@ function startDLQWorker() {
  */
 function stopDLQWorker() {
   if (workerTask) {
-    workerTask.stop();
+    if (dueTimer) clearTimeout(dueTimer);
+    dueTimer = null;
+    void workerTask.stop();
+    dlqWakeup = null;
     workerTask = null;
     stopWorker('dlqWorker');
     log('info', 'DLQ worker stopped');

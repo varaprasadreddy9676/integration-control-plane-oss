@@ -1,7 +1,7 @@
 /**
  * HTTP Push Adapter
  *
- * Polls the MongoDB pending_events queue populated by POST /api/v1/events/push.
+ * Processes the MongoDB pending_events queue populated by POST /api/v1/events/push.
  * Claims are atomic, failures are retried with a delay, and stale claims are
  * recovered at startup so accepted events are not stranded after a crash.
  */
@@ -14,7 +14,6 @@ const { updateHeartbeat } = require('../worker-heartbeat');
 const timers = require('timers');
 const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 
-const DEFAULT_POLL_INTERVAL_MS = 1000;
 const DEFAULT_BATCH_SIZE = 10;
 const DEFAULT_MAX_ATTEMPTS = 5;
 // A two-minute claim lease bounds crash recovery while allowing normal handlers
@@ -22,8 +21,6 @@ const DEFAULT_MAX_ATTEMPTS = 5;
 // Keep queue claims alive beyond the base execution-log lease. Heartbeats
 // renew this independently while a handler is active.
 const DEFAULT_STALE_AFTER_MS = 5 * 60 * 1000;
-const DEFAULT_RECOVERY_INTERVAL_MS = 30 * 1000;
-const DEFAULT_SAFETY_POLL_INTERVAL_MS = 30 * 1000;
 const DEFAULT_RETRY_DELAY_MS = 60 * 1000;
 
 function positiveInteger(value, fallback) {
@@ -39,12 +36,9 @@ class HttpPushAdapter extends EventSourceAdapter {
     this.orgId = config.orgId;
     this.queueData = config.queueData || eventSourceData;
     this.executionLogs = config.executionLogs || executionLogs;
-    this.pollIntervalMs = positiveInteger(config.pollIntervalMs, DEFAULT_POLL_INTERVAL_MS);
     this.batchSize = positiveInteger(config.batchSize, DEFAULT_BATCH_SIZE);
     this.maxAttempts = positiveInteger(config.maxAttempts, DEFAULT_MAX_ATTEMPTS);
     this.staleAfterMs = positiveInteger(config.staleAfterMs, DEFAULT_STALE_AFTER_MS);
-    this.recoveryIntervalMs = positiveInteger(config.recoveryIntervalMs, DEFAULT_RECOVERY_INTERVAL_MS);
-    this.safetyPollIntervalMs = positiveInteger(config.safetyPollIntervalMs, DEFAULT_SAFETY_POLL_INTERVAL_MS);
     this.claimHeartbeatMs = positiveInteger(config.claimHeartbeatMs, 30 * 1000);
     this.timer = null;
     this.recoveryTimer = null;
@@ -90,17 +84,11 @@ class HttpPushAdapter extends EventSourceAdapter {
     this.stopped = false;
     await this.queueData.resetStalePendingEvents(this.staleAfterMs, this.orgId);
     this.wakeup.start();
-    this.recoveryTimer = setInterval(() => {
-      this.queueData.resetStalePendingEvents(this.staleAfterMs, this.orgId)
-        .catch((error) => logError(error, { scope: `HttpPushAdapter[${this.orgId}].staleRecovery` }));
-    }, this.recoveryIntervalMs);
-    if (this.recoveryTimer.unref) this.recoveryTimer.unref();
     log('info', `[HttpPush:${this.orgId}] Starting`, {
-      pollIntervalMs: this.pollIntervalMs,
       batchSize: this.batchSize,
       maxAttempts: this.maxAttempts,
     });
-    this._schedulePoll(0);
+    this._wakeNow();
   }
 
   async stop() {
@@ -111,7 +99,6 @@ class HttpPushAdapter extends EventSourceAdapter {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (this.recoveryTimer) { clearInterval(this.recoveryTimer); this.recoveryTimer = null; }
     if (this.currentPoll) await this.currentPoll;
     this.handler = null;
     log('info', `[HttpPush:${this.orgId}] Stopped`);
@@ -126,7 +113,7 @@ class HttpPushAdapter extends EventSourceAdapter {
         .catch((error) => logError(error, { scope: `HttpPushAdapter[${this.orgId}].poll` }))
         .finally(() => {
           this.currentPoll = null;
-          this._schedulePoll(this.streamActive ? this.safetyPollIntervalMs : this.pollIntervalMs);
+          this._armNextDueTimer().catch((error) => logError(error, { scope: `HttpPushAdapter[${this.orgId}].nextDue` }));
         });
     }, delayMs);
     if (typeof this.timer.unref === 'function') this.timer.unref();
@@ -141,6 +128,13 @@ class HttpPushAdapter extends EventSourceAdapter {
     this._schedulePoll(0);
   }
 
+  async _armNextDueTimer() {
+    if (this.stopped) return;
+    const dueAt = await this.queueData.getNextPendingEventWakeAt?.(this.orgId, this.staleAfterMs);
+    if (!dueAt) return;
+    this._schedulePoll(Math.max(0, new Date(dueAt).getTime() - Date.now()));
+  }
+
   async _runPoll() {
     if (this.polling || this.stopped) return;
     this.polling = true;
@@ -148,6 +142,7 @@ class HttpPushAdapter extends EventSourceAdapter {
     this.lastPollStartedAt = new Date();
     updateHeartbeat('deliveryWorker');
     try {
+      await this.queueData.resetStalePendingEvents(this.staleAfterMs, this.orgId);
       await this._pollOnce(this.handler);
       this.lastSuccessAt = new Date();
       this.lastErrorMessage = null;

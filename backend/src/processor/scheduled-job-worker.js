@@ -24,6 +24,7 @@ const getTransformationSkipReason = transformer.getTransformationSkipReason || (
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
 const { runScriptJob } = require('../services/script-job-runner');
 const { runNodeScriptJob } = require('../services/node-script-runner');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 
 /**
  * Scheduled Job Worker
@@ -37,6 +38,7 @@ class ScheduledJobWorker {
     this.runningJobs = new Set(); // jobId -> in-process overlap guard
     this.isRunning = false;
     this.heartbeatTimer = null;
+    this.configWakeup = null;
   }
 
   /**
@@ -63,6 +65,21 @@ class ScheduledJobWorker {
 
     try {
       await this.loadActiveJobs();
+      this.configWakeup = createMongoChangeWakeup({
+        collection: 'integration_configs', checkpointId: 'scheduled-job-discovery',
+        pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace', 'delete'] }, $or: [
+          { 'fullDocument.direction': { $in: ['SCHEDULED', 'SCRIPT_JOB'] } },
+          { operationType: 'delete' },
+        ] } }],
+        onChange: async (change) => {
+          if (!change) return this.loadActiveJobs();
+          const id = String(change.documentKey?._id || change.fullDocument?._id || '');
+          if (!id) return;
+          if (change.operationType === 'delete' || !change.fullDocument?.isActive) return this.unscheduleJob(id);
+          if (['SCHEDULED', 'SCRIPT_JOB'].includes(change.fullDocument.direction)) this.scheduleJob(change.fullDocument);
+        },
+      });
+      this.configWakeup.start();
       log('info', 'Scheduled job worker started successfully');
     } catch (error) {
       log('error', 'Failed to start scheduled job worker', { error: error.message });
@@ -1190,6 +1207,7 @@ class ScheduledJobWorker {
     }
 
     this.isRunning = false;
+    if (this.configWakeup) { void this.configWakeup.stop(); this.configWakeup = null; }
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;

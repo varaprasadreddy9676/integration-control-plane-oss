@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const mongodb = require('../mongodb');
 const { replayEvent } = require('../processor/retry-handler');
 const { log } = require('../logger');
+const { createMongoChangeWakeup } = require('./mongo-change-wakeup');
 
 const COLLECTION = 'ops_recovery_jobs';
 const LEASE_MS = 60 * 1000;
@@ -22,6 +23,7 @@ function publicJob(job) {
 function createRecoveryJobs({ collection, claimsCollection, replay = replayEvent, wait = sleep, clock = now } = {}) {
   const getCollection = async () => collection || (await mongodb.getDbSafe()).collection(COLLECTION);
   let timer = null;
+  let wakeup = null;
   let processing = false;
 
   async function create({ orgId, candidateIds, reason = 'Bulk recovery request', ratePerSecond = DEFAULT_RATE, integrationId = null }) {
@@ -131,15 +133,15 @@ function createRecoveryJobs({ collection, claimsCollection, replay = replayEvent
 
   return {
     create, get, cancel, process, tick,
-    start(intervalMs = 1000) {
+    start() {
       if (!timer) {
         getCollection().then((col) => col.createIndex?.({ status: 1, leaseUntil: 1 }, { name: 'ops_recovery_claim_idx' })).catch((error) => log('warn', 'Could not index bulk recovery jobs', { error: error.message }));
-        timer = setInterval(tick, intervalMs);
-        timer.unref?.();
-        tick();
+        wakeup = createMongoChangeWakeup({ collection: COLLECTION, checkpointId: 'ops-recovery-jobs', pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': { $in: ['QUEUED', 'RUNNING'] } } }], onChange: tick });
+        timer = wakeup;
+        wakeup.start();
       }
     },
-    stop() { if (timer) clearInterval(timer); timer = null; },
+    stop() { if (wakeup) void wakeup.stop(); wakeup = null; timer = null; },
   };
 }
 
