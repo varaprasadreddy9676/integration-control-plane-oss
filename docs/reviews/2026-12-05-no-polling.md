@@ -44,3 +44,16 @@
 | Integration proof | Run local compose project `icprt1` only on ports at least 7600; verify two browser contexts, two idle minutes, 50 events, retries, and scheduled delivery timing |
 
 `MysqlEventSource` polling remains unchanged per the owner decision and is the documented remaining source polling component after the migration is complete.
+
+## Part B
+
+**Status: incomplete.** This pass completed only the `pending_events` / `HttpPushAdapter` queue. Do not treat this section as closure evidence.
+
+| Queue | Previous discovery | Change in this pass |
+| --- | --- | --- |
+| `pending_events` | Claim polling plus periodic stale-claim recovery | Startup stale-claim recovery remains; queue processing wakes on change-stream events and catch-up. The next one-shot timer is armed to the earliest pending retry or stale-claim deadline. Claim heartbeats remain. |
+
+- Focused verification: `backend/test/tests/http-push-adapter.test.js` — **10 passed**.
+- Commit: `9ebc600 refactor(queue): schedule pending event recovery by due time`.
+- Not completed: retries, DLQ, scheduled deliveries/jobs, stage jobs, hold releases, ops recovery, the backend no-polling guard, replica-set chaos tests, full backend Jest, local compose delivery/timing checks, and idle Mongo profiler evidence.
+- `MysqlEventSource` remains the documented owner-approved polling exception.
