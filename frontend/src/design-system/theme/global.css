@@ -645,6 +645,12 @@ html[data-theme="dark"] .dashboard-section-title {
   min-width: 0;
 }
 
+/* The tab strip gets the row's remaining width, so tabs that do not fit move into its "More" menu on phones. */
+.dashboard-details-tab-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .dashboard-details-tab-list .astryx-tab[aria-selected='true'] {
   color: var(--color-accent-text);
   background: color-mix(in srgb, var(--color-primary-500) 12%, transparent);

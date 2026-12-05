@@ -20,3 +20,12 @@ export function classifyTenantError(
   if (status === 500) return 'server-error';
   return 'offline';
 }
+
+/**
+ * Whether to load the workspace again after a failure. When the gateway answered (any status), it is reachable and the
+ * answer will not change in a second, so show it now; when it could not be reached, try once more.
+ */
+export function retryTenantLoad(failureCount: number, error: Error): boolean {
+  if (typeof (error as { statusCode?: number } | null)?.statusCode === 'number') return false;
+  return failureCount < 1;
+}

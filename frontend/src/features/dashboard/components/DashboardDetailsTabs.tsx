@@ -36,7 +36,6 @@ export const DashboardDetailsTabs = ({
           className="dashboard-details-tab-list"
           hasDivider={false}
           onChange={onChange}
-          overflow="scroll"
           role="tablist"
           size="sm"
           value={activeKey}

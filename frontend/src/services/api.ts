@@ -286,6 +286,8 @@ interface RequestOptions extends RequestInit {
    * listed (revoke, deactivate, clear).
    */
   removes?: string | number | Array<string | number>;
+  /** Retries after the first attempt (default 3). Lower it where someone is waiting on a blocking screen. */
+  retries?: number;
 }
 
 /** Ids actually removed: a bulk delete can partly fail, and failed rows stay. */
@@ -310,7 +312,8 @@ export const setRemovalEffect = (effect: RemovalEffect | null): void => {
 };
 
 async function request<T>(path: string, requestOptions: RequestOptions = {}): Promise<T> {
-  const { removes, ...options } = requestOptions;
+  const { removes, retries, ...options } = requestOptions;
+  const maxRetries = retries ?? DEFAULT_RETRY_CONFIG.maxRetries;
   // Build the URL with orgId automatically appended if available
   let url = `${API_BASE_URL}${path}`;
 
@@ -331,7 +334,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
   let lastError: Error | null = null;
 
   // Retry loop with exponential backoff
-  for (let attempt = 0; attempt <= DEFAULT_RETRY_CONFIG.maxRetries; attempt++) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       const response = await fetchWithTimeout(url, { ...options, headers });
 
@@ -365,10 +368,10 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
         const error = new APIError(message, response.status, errorBody?.code, errorBody);
 
         // Check if we should retry
-        if (attempt < DEFAULT_RETRY_CONFIG.maxRetries && isRetryable(error, response.status, options.method)) {
+        if (attempt < maxRetries && isRetryable(error, response.status, options.method)) {
           const delay = DEFAULT_RETRY_CONFIG.retryDelay * Math.pow(DEFAULT_RETRY_CONFIG.backoffMultiplier, attempt);
           console.warn(
-            `API request failed (attempt ${attempt + 1}/${DEFAULT_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms...`,
+            `API request failed (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms...`,
             {
               url,
               status: response.status,
@@ -425,10 +428,10 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
 
       // If it's already an APIError, just rethrow
       if (error instanceof APIError || error instanceof TimeoutError) {
-        if (attempt < DEFAULT_RETRY_CONFIG.maxRetries && isRetryable(error, undefined, options.method)) {
+        if (attempt < maxRetries && isRetryable(error, undefined, options.method)) {
           const delay = DEFAULT_RETRY_CONFIG.retryDelay * Math.pow(DEFAULT_RETRY_CONFIG.backoffMultiplier, attempt);
           console.warn(
-            `Request failed (attempt ${attempt + 1}/${DEFAULT_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms...`,
+            `Request failed (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms...`,
             {
               url,
               error: error.message,
@@ -444,10 +447,10 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
       if (error instanceof TypeError || error.message.includes('fetch') || error.message.includes('network')) {
         const networkError = new NetworkError('Network error - please check your internet connection', error);
 
-        if (attempt < DEFAULT_RETRY_CONFIG.maxRetries) {
+        if (attempt < maxRetries) {
           const delay = DEFAULT_RETRY_CONFIG.retryDelay * Math.pow(DEFAULT_RETRY_CONFIG.backoffMultiplier, attempt);
           console.warn(
-            `Network error (attempt ${attempt + 1}/${DEFAULT_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms...`,
+            `Network error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms...`,
             {
               url,
               error: error.message,
@@ -461,10 +464,10 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
       }
 
       // Unknown errors
-      if (attempt < DEFAULT_RETRY_CONFIG.maxRetries) {
+      if (attempt < maxRetries) {
         const delay = DEFAULT_RETRY_CONFIG.retryDelay * Math.pow(DEFAULT_RETRY_CONFIG.backoffMultiplier, attempt);
         console.warn(
-          `Unexpected error (attempt ${attempt + 1}/${DEFAULT_RETRY_CONFIG.maxRetries + 1}), retrying in ${delay}ms...`,
+          `Unexpected error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms...`,
           {
             url,
             error: error.message,
@@ -627,7 +630,8 @@ export const serializeIntegrationInput = (input: IntegrationConfig) => ({
   actionDelayMs: input.actionDelayMs,
 });
 
-export const getTenantInfo = async (): Promise<TenantInfo> => request('/tenant');
+// One quick retry only: this call holds the whole console on a loading screen.
+export const getTenantInfo = async (): Promise<TenantInfo> => request('/tenant', { retries: 1 });
 
 export const getDashboardSummary = async (): Promise<DashboardSummary> => request('/dashboard');
 

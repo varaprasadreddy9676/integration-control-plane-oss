@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { getTenantInfo, setCurrentOrgId } from '../services/api';
 import type { TenantInfo } from '../mocks/types';
 import { useAuth } from './auth-context';
+import { retryTenantLoad } from '../utils/tenant-error';
 
 interface TenantContextValue {
   tenant?: TenantInfo;
@@ -196,7 +197,7 @@ export const TenantProvider = ({ children }: { children: ReactNode }) => {
     queryKey: ['tenant', orgId],
     queryFn: () => getTenantInfo(),
     enabled: shouldFetchTenant,
-    retry: 1, // Don't retry indefinitely if the server is offline
+    retry: retryTenantLoad,
     refetchOnWindowFocus: false,
     staleTime: 5 * 60 * 1000,
   });

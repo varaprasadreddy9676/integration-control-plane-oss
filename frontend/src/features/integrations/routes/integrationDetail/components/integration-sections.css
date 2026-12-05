@@ -78,7 +78,8 @@
   .integration-sections__nav {
     position: static;
     flex-direction: row;
-    overflow-x: auto;
+    /* Wrap onto a second line on phones: every section stays visible, nothing hides off the edge. */
+    flex-wrap: wrap;
     gap: var(--space-1);
     padding: 0 0 var(--space-2);
     border-right: 0;
