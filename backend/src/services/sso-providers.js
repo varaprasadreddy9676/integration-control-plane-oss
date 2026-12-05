@@ -18,9 +18,9 @@ function normalize(doc) {
   let issuerUrl = '';
   if (type === 'google') issuerUrl = 'https://accounts.google.com';
   if (type === 'microsoft') {
-    const tenantId = String(doc.tenantId || '').trim();
-    if (!/^[a-f\d-]{36}$/i.test(tenantId)) throw Object.assign(new Error('Enter a valid Microsoft tenant ID'), { statusCode: 400 });
-    issuerUrl = `https://login.microsoftonline.com/${tenantId}/v2.0`;
+    const directoryId = String(doc.directoryId || '').trim();
+    if (!/^[a-f\d-]{36}$/i.test(directoryId)) throw Object.assign(new Error('Enter a valid Microsoft directory (tenant) ID'), { statusCode: 400 });
+    issuerUrl = `https://login.microsoftonline.com/${directoryId}/v2.0`;
   }
   if (type === 'oidc') {
     try {
@@ -39,12 +39,12 @@ function normalize(doc) {
     orgId: Number(rule.orgId), role: String(rule.role || ''),
   })) : [];
   if (autoJoinRules.some((rule) => !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(rule.domain) || !Number.isInteger(rule.orgId) || rule.orgId < 1 || !ALLOWED_ROLES.includes(rule.role))) throw Object.assign(new Error('Each join rule needs a valid domain, organization, and non-super-admin role'), { statusCode: 400 });
-  return { type, label, clientId, clientSecret, issuerUrl, tenantId: type === 'microsoft' ? doc.tenantId : undefined,
+  return { type, label, clientId, clientSecret, issuerUrl, directoryId: type === 'microsoft' ? doc.directoryId : undefined,
     allowedDomains, enabled: doc.enabled !== false, order: Math.max(0, Number(doc.order) || 0), autoJoinRules };
 }
 
 function publicProvider(doc, env = false) {
-  return { id: String(doc._id || doc.id), type: doc.type, label: doc.label, issuerUrl: doc.issuerUrl || '', ...(doc.type === 'microsoft' ? { tenantId: doc.tenantId || '' } : {}), clientId: doc.clientId || '', clientSecret: doc.clientSecret ? MASK : '', allowedDomains: doc.allowedDomains || [], enabled: Boolean(doc.enabled), order: Number(doc.order) || 0, autoJoinRules: doc.autoJoinRules || [], readOnly: env };
+  return { id: String(doc._id || doc.id), type: doc.type, label: doc.label, issuerUrl: doc.issuerUrl || '', ...(doc.type === 'microsoft' ? { directoryId: doc.directoryId || '' } : {}), clientId: doc.clientId || '', clientSecret: doc.clientSecret ? MASK : '', allowedDomains: doc.allowedDomains || [], enabled: Boolean(doc.enabled), order: Number(doc.order) || 0, autoJoinRules: doc.autoJoinRules || [], readOnly: env };
 }
 
 async function list(db, envProvider) {

@@ -25,7 +25,7 @@ describe('sign-in provider storage', () => {
     const db = database();
     const created = await providers.save(db, { type: 'google', label: 'Continue with Google', clientId: 'client', clientSecret: 'private', enabled: true }, null, { id: 'admin', role: 'SUPER_ADMIN' });
     expect(created.clientSecret).toBe(providers.MASK);
-    expect(created).not.toHaveProperty('tenantId');
+    expect(created).not.toHaveProperty('directoryId');
     expect(db.rows[0].clientSecret).not.toContain('private');
     expect(decrypt(db.rows[0].clientSecret.slice(7))).toBe('private');
     const updated = await providers.save(db, { ...created, label: 'Google sign-in', clientSecret: providers.MASK }, created.id, { id: 'admin', role: 'SUPER_ADMIN' });
@@ -48,5 +48,19 @@ describe('sign-in provider storage', () => {
     // ADMIN reaches every organization, so a domain rule must not grant it either.
     await expect(providers.save(db, { type: 'google', clientId: 'client', clientSecret: 'secret', autoJoinRules: [{ domain: 'example.com', orgId: 4, role: 'ADMIN' }] }, null, {})).rejects.toThrow(/non-super-admin/);
     await expect(providers.save(db, { type: 'google', clientId: 'client', clientSecret: 'secret', allowedDomains: ['bad domain'] }, null, {})).rejects.toThrow(/valid email domains/);
+  });
+
+  it('stores a Microsoft provider by directory ID, a field the global tenantId guard lets through', async () => {
+    // The auth middleware refuses any request body with a tenantId field; the Microsoft form once sent one and
+    // could never be saved.
+    const auth = require('../../src/middleware/auth');
+    const body = { type: 'microsoft', label: 'Continue with Microsoft', directoryId: '11111111-1111-4111-8111-111111111111', clientId: 'client', clientSecret: 'secret' };
+    const res = { status: jest.fn(() => res), json: jest.fn(() => res) };
+    await auth({ body, query: {}, headers: {}, header: () => undefined, ip: '127.0.0.1', connection: {} }, res, () => {});
+    expect(res.json).not.toHaveBeenCalledWith(expect.objectContaining({ code: 'TENANT_ID_NOT_ALLOWED' }));
+    const db = database();
+    const saved = await providers.save(db, body, null, { id: 'admin', role: 'SUPER_ADMIN' });
+    expect(saved.issuerUrl).toBe('https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0');
+    expect(saved.directoryId).toBe('11111111-1111-4111-8111-111111111111');
   });
 });

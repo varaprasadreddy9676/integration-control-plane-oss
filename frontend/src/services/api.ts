@@ -4532,7 +4532,7 @@ export interface InstanceSetting {
 export const getInstanceSettings = async (): Promise<{ settings: InstanceSetting[] }> =>
   request('/admin/instance-settings');
 export interface SignInProvider {
-  id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string; issuerUrl?: string; tenantId?: string;
+  id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string; issuerUrl?: string; directoryId?: string;
   clientId: string; clientSecret: string; allowedDomains: string[]; enabled: boolean; order: number;
   autoJoinRules: Array<{ id?: string; domain: string; orgId: number; role: string }>; readOnly?: boolean;
 }

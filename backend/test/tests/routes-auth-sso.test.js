@@ -156,7 +156,7 @@ describe('optional OIDC SSO routes', () => {
 
   it.each([
     ['google', { label: 'Continue with Google' }],
-    ['microsoft', { label: 'Continue with Microsoft', tenantId: '11111111-1111-4111-8111-111111111111' }],
+    ['microsoft', { label: 'Continue with Microsoft', directoryId: '11111111-1111-4111-8111-111111111111' }],
     ['oidc', { label: 'Work login', issuerUrl: 'https://identity.example.test' }],
   ])('starts and completes %s OIDC provider with provider-bound state', async (type, extra) => {
     const provider = await addProvider({ type, clientId: 'provider-client', clientSecret: 'provider-secret', ...extra });
