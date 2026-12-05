@@ -226,6 +226,20 @@ async function resetStalePendingEvents(staleAfterMs = 5 * 60 * 1000, orgId = nul
   return result.modifiedCount;
 }
 
+async function getNextPendingEventWakeAt(orgId, staleAfterMs = 5 * 60 * 1000) {
+  const db = await mongodb.getDbSafe();
+  const now = new Date();
+  const orgFilter = orgId === null || orgId === undefined ? {} : { orgId };
+  const [pending, processing] = await Promise.all([
+    db.collection(PENDING_COLLECTION).find({ ...orgFilter, status: 'pending' }).sort({ availableAt: 1 }).limit(1).next(),
+    db.collection(PENDING_COLLECTION).find({ ...orgFilter, status: 'processing' }).sort({ claimedAt: 1 }).limit(1).next(),
+  ]);
+  const candidates = [];
+  if (pending) candidates.push(pending.availableAt || now);
+  if (processing?.claimedAt) candidates.push(new Date(processing.claimedAt.getTime() + staleAfterMs));
+  return candidates.length ? new Date(Math.min(...candidates.map((date) => date.getTime()))) : null;
+}
+
 module.exports = {
   // event_source_configs
   listActiveConfigs,
@@ -242,4 +256,5 @@ module.exports = {
   markPendingEventFailed,
   requeuePendingEvent,
   resetStalePendingEvents,
+  getNextPendingEventWakeAt,
 };
