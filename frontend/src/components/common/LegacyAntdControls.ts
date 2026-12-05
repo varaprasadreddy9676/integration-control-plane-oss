@@ -28,7 +28,6 @@ export {
   Result,
   Row,
   Segmented,
-  Select,
   Skeleton,
   Spin,
   Statistic,
@@ -47,6 +46,7 @@ export { LegacyCheckbox as Checkbox } from './adapters/Checkbox';
 export { LegacyRadio as Radio } from './adapters/Radio';
 export { LegacyInputNumber as InputNumber } from './adapters/InputNumber';
 export { LegacyInput as Input } from './adapters/Input';
+export { LegacySelect as Select } from './adapters/Select';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {

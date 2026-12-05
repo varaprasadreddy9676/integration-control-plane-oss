@@ -31,8 +31,7 @@ const mockApi = {
 vi.mock('../services/api', () => mockApi);
 
 const openDirectionSelect = () => {
-  const selector = screen.getByText('Outbound').closest('.ant-select-selector') as HTMLElement;
-  fireEvent.mouseDown(selector);
+  fireEvent.click(screen.getByRole('combobox', { name: 'Direction' }));
 };
 
 describe('DLQManagement direction filter', () => {
@@ -57,7 +56,7 @@ describe('DLQManagement direction filter', () => {
 
     openDirectionSelect();
 
-    expect(await screen.findByTitle('Inbound')).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Inbound' })).toBeInTheDocument();
   });
 
   it('queries direction=INBOUND when Inbound is selected', async () => {
@@ -74,7 +73,7 @@ describe('DLQManagement direction filter', () => {
     await waitFor(() => expect(mockApi.listDLQEntries).toHaveBeenCalled());
 
     openDirectionSelect();
-    const inboundOption = await screen.findByTitle('Inbound');
+    const inboundOption = await screen.findByRole('option', { name: 'Inbound' });
     await userEvent.click(inboundOption);
 
     await waitFor(() => {

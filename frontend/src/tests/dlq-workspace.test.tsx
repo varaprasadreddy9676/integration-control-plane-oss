@@ -47,7 +47,7 @@ describe('Dead letter queue workspace', () => {
     await waitFor(() => expect(mockApi.listDLQEntries).toHaveBeenCalled());
 
     await user.click(screen.getByRole('combobox', { name: 'Error category' }));
-    await user.click(await screen.findByTitle('TIMEOUT'));
+    await user.click(await screen.findByRole('option', { name: 'TIMEOUT' }));
 
     await waitFor(() => {
       expect(mockApi.listDLQEntries.mock.calls.at(-1)?.[0]).toEqual(
