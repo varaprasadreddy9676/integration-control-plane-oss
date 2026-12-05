@@ -5,7 +5,8 @@ const { encrypt, decrypt } = require('../utils/secret-crypto');
 
 const MASK = '********';
 const TYPES = ['google', 'microsoft', 'github', 'oidc'];
-const ALLOWED_ROLES = ['ADMIN', 'ORG_ADMIN', 'ORG_USER', 'INTEGRATION_EDITOR', 'VIEWER'];
+// Organization roles only: SUPER_ADMIN and ADMIN reach every organization, so a domain rule must never grant them.
+const ALLOWED_ROLES = ['ORG_ADMIN', 'ORG_USER', 'INTEGRATION_EDITOR', 'VIEWER'];
 
 function normalize(doc) {
   if (!doc || typeof doc !== 'object' || !TYPES.includes(doc.type)) throw Object.assign(new Error('Choose a supported sign-in provider type'), { statusCode: 400 });

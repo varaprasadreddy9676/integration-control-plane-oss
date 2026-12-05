@@ -45,6 +45,8 @@ describe('sign-in provider storage', () => {
   it('refuses SUPER_ADMIN auto-join and invalid domain rules', async () => {
     const db = database();
     await expect(providers.save(db, { type: 'google', clientId: 'client', clientSecret: 'secret', autoJoinRules: [{ domain: 'example.com', orgId: 4, role: 'SUPER_ADMIN' }] }, null, {})).rejects.toThrow(/non-super-admin/);
+    // ADMIN reaches every organization, so a domain rule must not grant it either.
+    await expect(providers.save(db, { type: 'google', clientId: 'client', clientSecret: 'secret', autoJoinRules: [{ domain: 'example.com', orgId: 4, role: 'ADMIN' }] }, null, {})).rejects.toThrow(/non-super-admin/);
     await expect(providers.save(db, { type: 'google', clientId: 'client', clientSecret: 'secret', allowedDomains: ['bad domain'] }, null, {})).rejects.toThrow(/valid email domains/);
   });
 });
