@@ -17,6 +17,8 @@ export const createAppQueryClient = (options: AppQueryClientOptions = {}): Query
       queries: {
         staleTime: options.staleTime ?? 5 * 60 * 1000,
         refetchOnWindowFocus: options.refetchOnWindowFocus ?? false,
+        // Fresh data arrives through the push stream; refetching on a network reconnect would be a second trigger.
+        refetchOnReconnect: false,
         queryKeyHashFn: tenantAwareQueryKeyHash,
       },
       // User-triggered mutations remain available while the push stream reconnects.

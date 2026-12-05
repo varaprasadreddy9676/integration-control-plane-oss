@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../app/auth-context';
 import { useTenant } from '../app/tenant-context';
 import { createRealtimeTicket, getRealtimeStreamUrl } from '../services/api';
@@ -22,7 +22,6 @@ const getSnapshot = () => connected;
 const setConnected = (value: boolean) => {
   if (connected === value) return;
   connected = value;
-  onlineManager.setOnline(value);
   publishRealtimeEvent({ view: 'all', connected: value });
   listeners.forEach((listener) => listener());
 };
@@ -150,9 +149,9 @@ export function useRealtimeInvalidation() {
   const { orgId } = useTenant();
   const queryClient = useQueryClient();
   const requiresRealtime = isAuthenticated && Boolean(token) && orgId > 0 && typeof EventSource !== 'undefined';
-  // QueryClient is offline only for an authenticated app session while its
-  // stream is unavailable. Public/login screens keep their normal request flow.
-  onlineManager.setOnline(!requiresRealtime || connected);
+  // No polling while the stream is down: nothing refetches in the background (no intervals, no refetch on focus or
+  // network reconnect). Pages still load when someone opens them and saves still go through, so a blocked or
+  // switched-off stream makes the console stop being live, never empty.
 
   useEffect(() => {
     runId += 1;

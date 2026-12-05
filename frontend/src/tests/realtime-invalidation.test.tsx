@@ -107,10 +107,26 @@ describe('shared SSE invalidation', () => {
     await vi.advanceTimersByTimeAsync(500);
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
     expect(queryFn).not.toHaveBeenCalled();
-    act(() => FakeEventSource.instances[1].listeners.get('invalidate')?.({ data: JSON.stringify({ view: 'integrations', collection: 'integration_configs' }), lastEventId: 'offline-1' } as MessageEvent<string>));
-    expect(queryFn).not.toHaveBeenCalled();
     act(() => FakeEventSource.instances[1].open());
     await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    unmount();
+  });
+
+  it('still loads a page opened while the stream is down, without retrying it in the background', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryFn = vi.fn(async () => []);
+    const { result, unmount } = renderHook(() => {
+      useRealtimeInvalidation();
+      return useQuery({ queryKey: ['integrations', 12], queryFn });
+    }, { wrapper: wrapperFor(queryClient) });
+    await vi.waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(0));
+    act(() => FakeEventSource.instances[0].onerror?.());
+    await vi.waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(queryFn).toHaveBeenCalledTimes(1);
     unmount();
   });
 
