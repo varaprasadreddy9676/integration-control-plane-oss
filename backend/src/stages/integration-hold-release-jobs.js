@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const mongodb = require('../mongodb');
 const { log } = require('../logger');
+const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 
 const JOBS = 'integration_hold_release_jobs';
 const HELD = 'integration_held_events';
@@ -26,6 +27,7 @@ function unwrapped(result) {
 function createHoldReleaseJobs({ jobsCollection, heldCollection, integrationsCollection, deliver, loadIntegration, resumeStageJobs, wait = sleep, clock = now } = {}) {
   const collection = async (explicit, name) => explicit || (await mongodb.getDbSafe()).collection(name);
   let timer = null;
+  let wakeup = null;
   let processing = false;
 
   async function create({ orgId, integration, ratePerSecond = 5 }) {
@@ -219,11 +221,11 @@ function createHoldReleaseJobs({ jobsCollection, heldCollection, integrationsCol
     start(intervalMs = 1000) {
       if (timer) return;
       collection(jobsCollection, JOBS).then((col) => col.createIndex?.({ status: 1, leaseUntil: 1, createdAt: 1 }, { name: 'hold_release_job_claim_idx' })).catch((error) => log('warn', 'Could not index held delivery release jobs', { error: error.message }));
-      timer = setInterval(tick, intervalMs);
-      timer.unref?.();
-      tick();
+      wakeup = createMongoChangeWakeup({ collection: JOBS, checkpointId: 'integration-hold-release-jobs', pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': { $in: ['QUEUED', 'RUNNING'] } } }], onChange: tick });
+      timer = wakeup;
+      wakeup.start();
     },
-    stop() { if (timer) clearInterval(timer); timer = null; },
+    stop() { if (wakeup) void wakeup.stop(); wakeup = null; timer = null; },
   };
 }
 

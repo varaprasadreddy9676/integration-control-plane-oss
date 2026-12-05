@@ -24,8 +24,6 @@ const { findStage, stageRunsNow } = require('./targets');
 const { normalizeStage } = require('./config');
 const { nextJobState, isExpired, finalState } = require('./schedule');
 
-const POLL_MS = 2000;
-const REPAIR_MS = 30000;
 const INTEGRATION_CACHE_MS = 5000;
 const ORG_TIMEZONE_CACHE_MS = 30000;
 const orgTimezoneCache = new Map();
@@ -319,10 +317,8 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
   let running = 0;
   const perOrg = new Map();
   let pollTimer = null;
-  let repairTimer = null;
   let ticking = false;
   let stopped = false;
-  let streamActive = false;
 
   function scheduleTick(delayMs) {
     if (stopped) return;
@@ -339,7 +335,10 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
     checkpointId: 'stage-job-worker',
     pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.state': 'PENDING' } }],
     onChange: async () => scheduleTick(0),
-    onState: (active) => { streamActive = active; scheduleTick(0); },
+    onState: (active) => {
+      if (active) repair({ loadIntegration }).catch((error) => log('warn', 'Stage repair failed', { error: error.message }));
+      scheduleTick(0);
+    },
   });
 
   async function tick() {
@@ -359,13 +358,13 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
             const left = (perOrg.get(job.orgId) || 1) - 1;
             if (left > 0) perOrg.set(job.orgId, left);
             else perOrg.delete(job.orgId);
+            if (!stopped) scheduleTick(0);
           });
       }
     } catch (error) {
       log('warn', 'Stage job worker tick failed', { error: error.message });
     } finally {
       ticking = false;
-      if (!stopped && !pollTimer) scheduleTick(streamActive ? 30_000 : POLL_MS);
     }
   }
 
@@ -375,18 +374,13 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
       stopped = false;
       wakeup.start();
       scheduleTick(0);
-      repairTimer = setInterval(
-        () => repair({ loadIntegration }).catch((error) => log('warn', 'Stage repair failed', { error: error.message })),
-        REPAIR_MS
-      );
+      repair({ loadIntegration }).catch((error) => log('warn', 'Stage repair failed', { error: error.message }));
     },
     async stop() {
       stopped = true;
       await wakeup.stop();
       clearTimeout(pollTimer);
-      clearInterval(repairTimer);
       pollTimer = null;
-      repairTimer = null;
     },
     tick,
     get running() {
