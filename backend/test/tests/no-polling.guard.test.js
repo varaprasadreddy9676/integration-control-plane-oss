@@ -32,6 +32,7 @@ const ALLOW = {
   'stages/integration-hold-release-jobs.js': 'Configured wait spaces held delivery destinations.',
   'stages/job-worker.js': 'One-shot due-time timeout schedules a known queued stage job.',
   'utils/execution-logger.js': 'Delivery lease heartbeat renews an in-flight log claim.',
+  'utils/secure-vm.js': 'The sandbox exposes timers to user-defined scripts.',
   'processor/worker.js': 'Optional failure-report schedule and due-time retry timer.',
   'services/mongo-change-wakeup.js': 'Reconnect backoff retries a failed change stream.',
   'log-store/initial-backfill.js': 'Bounded retry backoff follows a failed initial backfill.',
