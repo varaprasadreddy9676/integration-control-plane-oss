@@ -1,0 +1,44 @@
+{
+  "realm": "icp-e2e",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "clients": [
+    {
+      "clientId": "icp-sso-e2e",
+      "name": "SSO end-to-end test client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "local-e2e-client-secret",
+      "redirectUris": ["http://frontend/api/v1/auth/sso/callback"],
+      "webOrigins": ["http://frontend"],
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "publicClient": false,
+      "protocol": "openid-connect",
+      "attributes": { "pkce.code.challenge.method": "S256" }
+    }
+  ],
+  "users": [
+    {
+      "username": "existing-user",
+      "enabled": true,
+      "email": "existing@example.test",
+      "emailVerified": true,
+      "firstName": "Existing",
+      "lastName": "Account",
+      "credentials": [{ "type": "password", "value": "Local-E2E-Password-2026!", "temporary": false }]
+    },
+    {
+      "username": "new-user",
+      "enabled": true,
+      "email": "new@join.example.test",
+      "emailVerified": true,
+      "firstName": "New",
+      "lastName": "Account",
+      "credentials": [{ "type": "password", "value": "Local-E2E-Password-2026!", "temporary": false }]
+    }
+  ]
+}

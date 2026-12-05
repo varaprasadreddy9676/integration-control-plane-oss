@@ -1,0 +1,19 @@
+services:
+  backend:
+    ports: !override ["7802:3545"]
+    environment:
+      FRONTEND_URL: http://frontend
+  frontend:
+    ports: !override ["7800:80"]
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: local-e2e-admin-password
+      KC_HOSTNAME: http://keycloak:8080
+    ports: !override ["7801:8080"]
+    volumes:
+      - ./tools/sso/keycloak/realm-import.json:/opt/keycloak/data/import/realm-import.json:ro
+    networks:
+      - integration-gateway-network
