@@ -88,13 +88,7 @@ export const EventAuditRoute = () => {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [testForm] = Form.useForm();
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSearch(searchDraft.trim());
-      setPage(1);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [searchDraft]);
+
 
   const hoursBack = useMemo(() => {
     if (!dateRange) return 24;
@@ -422,7 +416,7 @@ export const EventAuditRoute = () => {
             allowClear
             className="event-audit-filter-search"
             value={searchDraft}
-            onChange={(e) => setSearchDraft(e.target.value)}
+            onChange={(e) => { setSearchDraft(e.target.value); setSearch(e.target.value.trim()); setPage(1); }}
             size="small"
           />
         </Space>

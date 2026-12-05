@@ -38,16 +38,7 @@ export function UserActivityRoute() {
   const [selectedActivity, setSelectedActivity] = useState<UserActivity | null>(null);
   const [detailDrawerOpen, setDetailDrawerOpen] = useState(false);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const search = searchInput.trim();
-      const userId = userIdInput.trim() || undefined;
-      setSearchText((current) => (current === search ? current : search));
-      setSelectedUserId((current) => (current === userId ? current : userId));
-      setPage(1);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput, userIdInput]);
+
 
   // Fetch activities
   const {
@@ -322,7 +313,7 @@ export function UserActivityRoute() {
                 placeholder="Email, event, page, or feature"
                 prefix={<GatewayIcon name="SearchOutlined" />}
                 value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
+                onChange={(event) => { const value = event.target.value; setSearchInput(value); setSearchText(value.trim()); setPage(1); }}
                 allowClear
               />
             </label>
@@ -363,7 +354,7 @@ export function UserActivityRoute() {
                 aria-label="Filter by user ID"
                 placeholder="Exact user ID"
                 value={userIdInput}
-                onChange={(event) => setUserIdInput(event.target.value)}
+                onChange={(event) => { const value = event.target.value; setUserIdInput(value); setSelectedUserId(value.trim() || undefined); setPage(1); }}
                 allowClear
               />
             </label>

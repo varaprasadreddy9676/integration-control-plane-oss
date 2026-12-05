@@ -408,12 +408,8 @@ export const LogsRoute = () => {
   const [search, setSearch] = useState('');
   const updateSearch = (value: string) => {
     setSearchInput(value);
-    if (!value.trim()) setSearch('');
+    setSearch(value.trim());
   };
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
   const [expandedLogDetails, setExpandedLogDetails] = useState<Record<string, DeliveryLog>>({});
   // What each delivery's pipeline stages did (runs with their requests), fetched with the details.
   const [stageDetails, setStageDetails] = useState<Record<string, { states: StageState[]; runs: StageRun[] }>>({});
@@ -478,7 +474,7 @@ export const LogsRoute = () => {
 
   // Sync state → URL only (one-way). Uses ref to read current URL params
   // without subscribing to changes, breaking the circular dependency that
-  // caused filter resets during auto-refresh.
+  // caused filter resets during data refresh.
   useEffect(() => {
     const current = searchParamsRef.current;
     const nextParams = new URLSearchParams(current);
@@ -1067,10 +1063,6 @@ export const LogsRoute = () => {
           ? 'Force retry initiated. Circuit breaker bypassed for this replay.'
           : 'Delivery retry initiated. The integration will be retried shortly.'
       );
-      // Refetch logs after a short delay to show the updated status
-      setTimeout(() => {
-        refetchLogs();
-      }, 1000);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to retry delivery';
       msgApi.error(errorMessage);
@@ -1089,9 +1081,6 @@ export const LogsRoute = () => {
       msgApi.success(
         options.force ? 'Force replay initiated with edited payload.' : 'Replay initiated with edited payload.'
       );
-      setTimeout(() => {
-        refetchLogs();
-      }, 1000);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to replay delivery';
       msgApi.error(errorMessage);
@@ -1137,9 +1126,6 @@ export const LogsRoute = () => {
             msgApi.info(`${selectedRowKeys.length - result.retriedCount} log(s) were skipped (not in FAILED status)`);
           }
           setSelectedRowKeys([]);
-          setTimeout(() => {
-            refetchLogs();
-          }, 1000);
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : 'Failed to retry logs';
           msgApi.error(errorMessage);
@@ -1181,9 +1167,6 @@ export const LogsRoute = () => {
             msgApi.warning(`${failureCount} log(s) were skipped or failed (not in FAILED status or error occurred)`);
           }
           setSelectedRowKeys([]);
-          setTimeout(() => {
-            refetchLogs();
-          }, 1000);
         } finally {
           const resetRetrying = logIds.reduce<Record<string, boolean>>((acc, id) => {
             acc[id] = false;

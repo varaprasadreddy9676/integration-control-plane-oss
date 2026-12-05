@@ -101,10 +101,8 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
 
       if (data.success && !validateOnly) {
         message.success(`Successfully imported ${data.summary.successful} events`);
-        setTimeout(() => {
-          onSuccess();
-          handleClose();
-        }, 2000);
+        onSuccess();
+        handleClose();
       } else if (validateOnly) {
         if (data.summary.failed === 0) {
           message.success(`Validation complete. All ${data.summary.total} events are valid.`);

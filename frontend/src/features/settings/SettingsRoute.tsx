@@ -97,8 +97,6 @@ export const SettingsRoute = () => {
   // ---- display preferences ----
   const [multiActionDelayMs, setMultiActionDelayMs] = useState(0);
   const [savingDelay, setSavingDelay] = useState(false);
-  const [dashboardRefreshSeconds, setDashboardRefreshSeconds] = useState(30);
-  const [savingDashboard, setSavingDashboard] = useState(false);
 
   // ---- checkpoint ----
   const [checkpointValue, setCheckpointValue] = useState<number | null>(null);
@@ -178,11 +176,6 @@ export const SettingsRoute = () => {
     const effectiveDelay = uiConfig?.worker?.multiActionDelayMs;
     if (overrideDelay != null || effectiveDelay != null) {
       setMultiActionDelayMs(Number(overrideDelay ?? effectiveDelay ?? 0));
-    }
-    const overrideRefresh = uiOverride?.dashboard?.autoRefreshSeconds;
-    const effectiveRefresh = uiConfig?.dashboard?.autoRefreshSeconds;
-    if (overrideRefresh != null || effectiveRefresh != null) {
-      setDashboardRefreshSeconds(Number(overrideRefresh ?? effectiveRefresh ?? 30));
     }
   }, [uiConfig, uiOverride]);
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { onlineManager, QueryClient, QueryClientProvider, useQueries, useQuery } from '@tanstack/react-query';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { REALTIME_COLLECTION_VIEWS, REALTIME_QUERY_KEYS, useRealtimeInvalidation } from '../hooks/useRealtimeInvalidation';
+import { REALTIME_COLLECTION_VIEWS, REALTIME_DATA_TABLE, REALTIME_QUERY_KEYS, useRealtimeInvalidation, useRealtimeIsConnected } from '../hooks/useRealtimeInvalidation';
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ token: 'session-token', isAuthenticated: true }) }));
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 11 }) }));
@@ -35,6 +35,7 @@ describe('shared SSE invalidation', () => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
     vi.useRealTimers();
+    onlineManager.setOnline(true);
   });
 
   it.each(Object.entries(REALTIME_COLLECTION_VIEWS).flatMap(([collection, views]) => views.map((view) => [collection, view] as const)))(
@@ -43,6 +44,13 @@ describe('shared SSE invalidation', () => {
       expect(REALTIME_COLLECTION_VIEWS[collection]).toContain(view);
     },
   );
+
+  it('stores collection, view, and query prefixes in one crosswalk', () => {
+    for (const [collection, views] of Object.entries(REALTIME_COLLECTION_VIEWS)) {
+      expect(REALTIME_DATA_TABLE[collection]?.views).toEqual(views);
+      expect(REALTIME_DATA_TABLE[collection]?.queryKeys.length).toBeGreaterThan(0);
+    }
+  });
 
   it('invalidates the mapped active query on a push frame', async () => {
     vi.stubGlobal('EventSource', FakeEventSource);
@@ -54,14 +62,30 @@ describe('shared SSE invalidation', () => {
     }, { wrapper: wrapperFor(queryClient) });
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const source = FakeEventSource.instances[0];
+    act(() => source.open());
     await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     queryFn.mockClear();
-    act(() => source.open());
-    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
-    queryFn.mockClear();
     act(() => source.invalidate('integrations', 'integrations', '41'));
     await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+  });
+
+  it.each(Object.entries(REALTIME_QUERY_KEYS))('refetches active %s queries for its invalidate frame', async (view, keys) => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryFns = keys.map(() => vi.fn(async () => []));
+    const { unmount } = renderHook(() => {
+      useRealtimeInvalidation();
+      useQueries({ queries: keys.map((queryKey, index) => ({ queryKey: [...queryKey, 'crosswalk-test', index], queryFn: queryFns[index] })) });
+    }, { wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    const source = FakeEventSource.instances[0];
+    act(() => source.open());
+    await waitFor(() => expect(queryFns.every((fn) => fn.mock.calls.length === 1)).toBe(true));
+    queryFns.forEach((fn) => fn.mockClear());
+    act(() => source.listeners.get('invalidate')?.({ data: JSON.stringify({ view }), lastEventId: '42' } as MessageEvent<string>));
+    await waitFor(() => expect(queryFns.every((fn) => fn.mock.calls.length === 1)).toBe(true));
+    unmount();
   });
 
   it('reconnects without refreshing while disconnected, then refreshes active queries on reopen', async () => {
@@ -79,11 +103,31 @@ describe('shared SSE invalidation', () => {
     await vi.waitFor(() => expect(result.current.isSuccess).toBe(true));
     queryFn.mockClear();
     act(() => first.onerror?.());
+    expect(result.current.isSuccess).toBe(true);
     await vi.advanceTimersByTimeAsync(500);
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    expect(queryFn).not.toHaveBeenCalled();
+    act(() => FakeEventSource.instances[1].listeners.get('invalidate')?.({ data: JSON.stringify({ view: 'integrations', collection: 'integration_configs' }), lastEventId: 'offline-1' } as MessageEvent<string>));
     expect(queryFn).not.toHaveBeenCalled();
     act(() => FakeEventSource.instances[1].open());
     await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
     unmount();
+  });
+
+  it('shows the single reconnecting status while the stream is disconnected', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const queryClient = new QueryClient();
+    const Status = () => {
+      useRealtimeInvalidation();
+      return <span role="status">{useRealtimeIsConnected() ? 'Live' : 'Reconnecting…'}</span>;
+    };
+    render(<Status />, { wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    const source = FakeEventSource.instances[0];
+    act(() => source.open());
+    expect(screen.getByRole('status')).toHaveTextContent('Live');
+    act(() => source.onerror?.());
+    expect(screen.getByRole('status')).toHaveTextContent('Reconnecting…');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
   });
 });

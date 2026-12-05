@@ -106,9 +106,9 @@ export function deriveServiceRows(
     },
     {
       key: 'realtime', name: 'Realtime updates', state: realtimeConnected ? 'healthy' : 'warning',
-      label: realtimeConnected ? 'Live' : 'Using slower refresh',
+      label: realtimeConnected ? 'Live' : 'Reconnecting…',
       meaning: 'Keeps this page current when system events change.',
-      action: realtimeConnected ? 'No action needed.' : 'Check the browser connection; the page refreshes periodically as a fallback.',
+      action: realtimeConnected ? 'No action needed.' : 'Check the browser connection; automatic data updates resume after the stream reconnects.',
     },
     {
       key: 'diskUsage', name: 'Disk usage', state: diskState,

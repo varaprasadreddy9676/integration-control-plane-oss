@@ -88,13 +88,7 @@ export const AuditLogsRoute = () => {
     limit: 50,
   });
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const search = searchInput.trim() || undefined;
-      setFilters((current) => (current.search === search ? current : { ...current, search, page: 1 }));
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
+
 
   // Fetch audit logs
   const {
@@ -350,7 +344,7 @@ export const AuditLogsRoute = () => {
                 placeholder="Search user, action, resource..."
                 prefix={<GatewayIcon name="SearchOutlined" />}
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => { const search = e.target.value.trim() || undefined; setSearchInput(e.target.value); setFilters((current) => current.search === search ? current : { ...current, search, page: 1 }); }}
                 allowClear
               />
             </Form.Item>

@@ -19,5 +19,7 @@ export const createAppQueryClient = (options: AppQueryClientOptions = {}): Query
         refetchOnWindowFocus: options.refetchOnWindowFocus ?? false,
         queryKeyHashFn: tenantAwareQueryKeyHash,
       },
+      // User-triggered mutations remain available while the push stream reconnects.
+      mutations: { networkMode: 'always' },
     },
   });

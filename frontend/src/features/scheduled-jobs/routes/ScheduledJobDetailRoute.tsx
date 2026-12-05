@@ -2327,7 +2327,7 @@ const ScheduledJobFullForm = () => {
             icon={<GatewayIcon name="ExperimentOutlined" />}
             onClick={() => {
               setTestModalOpen(false);
-              setTimeout(() => testDataSourceMutation.mutate(), 100);
+              testDataSourceMutation.mutate();
             }}
             loading={testDataSourceMutation.isPending}
           >

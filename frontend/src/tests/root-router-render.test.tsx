@@ -11,7 +11,6 @@ import { ThemeProvider } from '../app/theme-provider';
 vi.mock('../hooks/useRealtimeInvalidation', () => ({
   useRealtimeInvalidation: () => undefined,
   useRealtimeIsConnected: () => true,
-  useRealtimeInterval: () => undefined,
 }));
 vi.mock('../hooks/useActivityTracker', () => ({ usePageViewTracking: () => undefined }));
 

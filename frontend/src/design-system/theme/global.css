@@ -432,18 +432,6 @@ html[data-theme="dark"] .dashboard-manage-link {
   flex: 0 0 auto;
 }
 
-.dashboard-auto-refresh-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  background: var(--color-background-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
-}
-
 .dashboard-toolbar {
   display: flex;
   align-items: center;
@@ -700,16 +688,9 @@ html[data-theme="dark"] .dashboard-section-title {
     flex-wrap: nowrap;
   }
 
-  /* The countdown may shrink; a button never cuts its own label ("View …"). */
-  .dashboard-actions > :not(.dashboard-auto-refresh-pill) {
+  .dashboard-actions > * {
     flex: 0 0 auto;
     white-space: nowrap;
-  }
-
-  .dashboard-auto-refresh-pill {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
   }
 
   /* Four filters in a 390px column: give each an equal share instead of letting
