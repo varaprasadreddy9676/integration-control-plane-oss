@@ -20,7 +20,7 @@ function createMongoChangeWakeup({
   logger = log,
   initialBackoffMs = 1_000,
   maxBackoffMs = 30_000,
-  enabled = process.env.REALTIME_CHANGE_STREAMS === 'true' || process.env.REALTIME_CHANGE_STREAMS === '1',
+  enabled = !['false', '0'].includes(String(process.env.REALTIME_CHANGE_STREAMS || '').toLowerCase()),
 }) {
   let stopped = true;
   let task = null;
@@ -60,6 +60,9 @@ function createMongoChangeWakeup({
         const firstChange = await stream.tryNext();
         onState(true);
         backoffMs = initialBackoffMs;
+        // The durable collection is authoritative. Scan it after every stream
+        // open so work written during an outage cannot be stranded.
+        await onChange(null, { catchUp: true });
         if (firstChange) {
           resumeToken = firstChange._id;
           await onChange(firstChange);
@@ -88,7 +91,7 @@ function createMongoChangeWakeup({
         }
       } catch (error) {
         onState(false, error);
-        logger('warn', 'Mongo change-stream wakeup unavailable; polling fallback is active', {
+        logger('warn', 'Mongo change-stream wakeup unavailable; retrying', {
           collection,
           error: error.message,
           code: error.code || null,
@@ -103,7 +106,7 @@ function createMongoChangeWakeup({
               { $unset: { resumeToken: '' }, $set: { updatedAt: new Date() } }
             );
             resumeToken = null;
-          } catch (_checkpointError) { /* safety polling covers checkpoint repair failure */ }
+            } catch (_checkpointError) { /* next stream open retries the catch-up scan */ }
         }
         await pause(backoffMs);
         backoffMs = Math.min(maxBackoffMs, backoffMs * 2);

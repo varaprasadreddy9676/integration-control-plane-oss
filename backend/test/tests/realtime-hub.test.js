@@ -1,6 +1,20 @@
 const { createRealtimeHub } = require('../../src/services/realtime-hub');
 
 describe('realtime hub', () => {
+  it('sends admin collection invalidations only to super admins in the same org', async () => {
+    const hub = createRealtimeHub({ coalesceMs: 1 });
+    const regular = [];
+    const superAdmin = [];
+    hub.openConnection({ orgId: 11, onEvent: (event) => regular.push(event) });
+    hub.openConnection({ orgId: 11, superAdmin: true, onEvent: (event) => superAdmin.push(event) });
+    hub.openConnection({ orgId: 12, superAdmin: true, onEvent: (event) => superAdmin.push(event) });
+    hub.publish({ orgId: 11, view: 'admin', collection: 'users' });
+    jest.advanceTimersByTime(1);
+    expect(regular).toHaveLength(0);
+    expect(superAdmin).toHaveLength(1);
+    hub.closeAll();
+  });
+
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
@@ -13,7 +27,7 @@ describe('realtime hub', () => {
     expect(hub.consumeTicket(wrongOrgTicket, { userId: 'user-a', orgId: 12 })).toBeNull();
 
     const ticket = hub.issueTicket({ userId: 'user-a', orgId: 11 });
-    expect(hub.consumeTicket(ticket, { userId: 'user-a', orgId: 11 })).toEqual({ userId: 'user-a', orgId: 11, sessionExpiresAt: null });
+    expect(hub.consumeTicket(ticket, { userId: 'user-a', orgId: 11 })).toEqual({ userId: 'user-a', orgId: 11, superAdmin: false, sessionExpiresAt: null });
     expect(hub.consumeTicket(ticket, { userId: 'user-a', orgId: 11 })).toBeNull();
   });
 

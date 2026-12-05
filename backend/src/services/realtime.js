@@ -51,7 +51,7 @@ function createRealtimeRouter({ authMiddleware = auth } = {}) {
     if (!streamReady) return res.status(503).json({ error: 'Realtime stream is unavailable' });
     const orgId = requestOrgId(req);
     if (!orgId || !req.user?.id) return res.status(403).json({ error: 'An organization session is required' });
-    const ticket = hub.issueTicket({ userId: req.user.id, orgId, sessionExpiresAt: req.user.tokenExpiresAt });
+    const ticket = hub.issueTicket({ userId: req.user.id, orgId, superAdmin: req.user.role === 'SUPER_ADMIN', sessionExpiresAt: req.user.tokenExpiresAt });
     return res.json({ ticket, expiresInMs: Number(process.env.REALTIME_TICKET_TTL_MS) || 30_000 });
   });
 
@@ -64,6 +64,7 @@ function createRealtimeRouter({ authMiddleware = auth } = {}) {
     try {
       connection = hub.openConnection({
         orgId: claims.orgId,
+        superAdmin: claims.superAdmin,
         lastEventId: req.get('Last-Event-ID') || req.query.lastEventId,
         onEvent: (event) => {
           if (res.writableEnded) return;

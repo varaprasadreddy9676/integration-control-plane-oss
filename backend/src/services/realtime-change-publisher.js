@@ -25,13 +25,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function viewForCollection(name) {
   if (name === 'scheduled_jobs' || name === 'stage_jobs' || name === 'scheduled_integrations' || name === 'scheduled_job_logs') return 'scheduled-jobs';
-  if (name === 'pending_events' || name === 'pending_deliveries' || name === 'execution_logs') return 'logs';
+  if (name === 'pending_events' || name === 'pending_deliveries' || name === 'execution_logs' || name === 'delivery_follow_ups') return 'logs';
   if (['failed_deliveries'].includes(name)) return 'dlq';
   if (['alert_center_logs', 'alert_channels'].includes(name)) return 'alerts';
   if (['lookups', 'lookup_types'].includes(name)) return 'lookups';
   if (['integration_templates'].includes(name)) return 'templates';
   if (['event_types'].includes(name)) return 'event-catalog';
-  if (['audit_logs', 'admin_audit'].includes(name)) return 'audit';
+  if (['audit_logs', 'admin_audit', 'event_audit'].includes(name)) return 'audit';
   if (['user_activities'].includes(name)) return 'user-activity';
   if (['users', 'roles', 'api_keys', 'organizations', 'org_units'].includes(name)) return 'admin';
   if (['ui_config', 'instance_settings', 'instance_settings_history'].includes(name)) return 'settings';
@@ -53,7 +53,6 @@ function createRealtimeChangePublisher({ getDb = mongodb.getDbSafe, wait = sleep
   let lastResumeToken = null;
   let cancelDelay = null;
   let delayTimer = null;
-  const watermarks = new Map();
 
   function pause(ms) {
     if (stopped) return Promise.resolve();
@@ -111,34 +110,6 @@ function createRealtimeChangePublisher({ getDb = mongodb.getDbSafe, wait = sleep
     );
   }
 
-  async function detectStandaloneChanges(db) {
-    for (const collectionName of WATCHED_COLLECTIONS) {
-      let latest;
-      try {
-        latest = await db.collection(collectionName).find({}, { projection: { _id: 1, orgId: 1, updatedAt: 1, createdAt: 1 } })
-          .sort({ updatedAt: -1, createdAt: -1, _id: -1 }).limit(100).toArray();
-      } catch (_error) { continue; }
-      const watermark = latest.map((doc) => `${doc._id}:${doc.updatedAt?.getTime?.() || doc.updatedAt || doc.createdAt?.getTime?.() || ''}`).join('|');
-      if (watermarks.has(collectionName) && watermarks.get(collectionName) !== watermark) {
-        for (const doc of latest) {
-          const orgId = Number(doc.orgId);
-          if (Number.isInteger(orgId) && orgId > 0) hub.publish({ orgId, view: viewForCollection(collectionName), collection: collectionName });
-        }
-      }
-      watermarks.set(collectionName, watermark);
-    }
-  }
-
-  async function runStandalone() {
-    const db = await getDb();
-    setStreamReady(true, 'standalone');
-    logger('info', 'Realtime standalone change detector active');
-    while (!stopped) {
-      await detectStandaloneChanges(db);
-      await pause(2_000);
-    }
-  }
-
   async function run() {
     let backoffMs = 1_000;
     while (!stopped) {
@@ -147,11 +118,6 @@ function createRealtimeChangePublisher({ getDb = mongodb.getDbSafe, wait = sleep
         backoffMs = 1_000;
       } catch (error) {
         setStreamReady(false);
-        const standalone = [40573, 20].includes(Number(error.code)) || /replica set|change stream.*not supported/i.test(error.message || '');
-        if (standalone) {
-          try { await runStandalone(); } catch (fallbackError) { logger('warn', 'Realtime standalone detector failed', { error: fallbackError.message }); }
-          continue;
-        }
         logger('warn', 'Realtime Mongo change stream unavailable; retrying', {
           error: error.message,
           code: error.code || null,

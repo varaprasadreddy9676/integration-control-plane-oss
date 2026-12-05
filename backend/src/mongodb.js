@@ -155,6 +155,14 @@ async function connect(retries = 3) {
       await client.connect();
       db = client.db(mongoConfig.database);
 
+      const topology = await client.db('admin').command({ isMaster: 1 });
+      if (!topology.setName) {
+        await client.close();
+        client = null;
+        db = null;
+        throw new Error('MongoDB replica set required for change streams. Configure a single-node replica set (for example: mongod --replSet rs0, then run rs.initiate()) and set the MongoDB URI replicaSet=rs0.');
+      }
+
       log('info', 'Connected to MongoDB', {
         database: mongoConfig.database,
         uri: mongoConfig.uri.replace(/\/\/([^:]+):([^@]+)@/, '//$1:***@'), // Hide password in logs
