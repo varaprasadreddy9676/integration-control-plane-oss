@@ -3,7 +3,6 @@ import type { MenuProps } from '@/components/common/LegacyAntdControls';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import { RefreshCountdown } from '../../../components/common/RefreshCountdown';
 import { cssVar } from '../../../design-system/utils';
 import { Button } from '../../../components/common/LegacyButton';
 
@@ -15,9 +14,6 @@ interface DashboardHeaderProps {
   onViewLogs: () => void;
   onRefresh: () => void;
   refreshing: boolean;
-  refreshSeconds: number;
-  /** Timestamp (ms) of the most recent completed fetch, for the countdown. */
-  lastRefreshedAt: number | null;
   exportMenuItems: MenuProps['items'];
   isExporting: boolean;
 }
@@ -30,8 +26,6 @@ export const DashboardHeader = ({
   onViewLogs,
   onRefresh,
   refreshing,
-  refreshSeconds,
-  lastRefreshedAt,
   exportMenuItems,
   isExporting,
 }: DashboardHeaderProps) => {
@@ -54,20 +48,6 @@ export const DashboardHeader = ({
         )}
       </div>
       <div className="dashboard-actions">
-        {refreshSeconds > 0 ? (
-          <div className="dashboard-auto-refresh-pill">
-            <span className="live-pulse-dot" style={{ background: cssVar.success.text }} />
-            <RefreshCountdown
-              intervalMs={refreshSeconds * 1000}
-              lastRefreshAt={lastRefreshedAt ?? undefined}
-              fontSize={12}
-            />
-          </div>
-        ) : (
-          <Text type="supporting" color="secondary">
-            Auto-refresh off
-          </Text>
-        )}
         <Button
           icon={<GatewayIcon size="xsm" name="ArrowRightOutlined" />}
           onClick={onViewLogs}
@@ -87,7 +67,7 @@ export const DashboardHeader = ({
           View Logs
         </Button>
         <div className="dashboard-icon-actions">
-          <Tooltip title={refreshSeconds > 0 ? `Refresh now (auto-refreshes every ${refreshSeconds}s)` : 'Refresh now'}>
+          <Tooltip title="Refresh now">
             <Button
               icon={<GatewayIcon size="xsm" name="ReloadOutlined" />}
               onClick={onRefresh}

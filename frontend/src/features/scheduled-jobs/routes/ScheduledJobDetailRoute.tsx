@@ -220,8 +220,6 @@ const ScheduledJobFullForm = () => {
     queryFn: () => getScheduledJobById(id!, orgId!),
     enabled: !isCreate && !!id,
     staleTime: 30_000,
-    refetchInterval: (query) =>
-      !realtimeConnected && ['pending', 'installing'].includes((query.state.data as any)?.depsStatus) ? 3000 : false,
   });
 
   // Execution history. Previously this tab rendered `job.lastExecution`, a field
@@ -238,8 +236,6 @@ const ScheduledJobFullForm = () => {
     staleTime: 10_000,
     // A run triggered from this page takes a few seconds; poll briefly so the
     // result appears without the user reloading.
-    refetchInterval: (query) =>
-      !realtimeConnected && ((query.state.data as any[]) || []).some((log) => log?.status === 'RUNNING') ? 3000 : false,
   });
 
   // Create/Update mutation

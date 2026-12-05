@@ -8,7 +8,6 @@ import {
   Input,
   Select,
   Space,
-  Switch,
 } from '@/components/common/LegacyAntdControls';
 import { Tab, TabList } from '@astryxdesign/core';
 import { Text } from '@astryxdesign/core/Text';
@@ -16,7 +15,6 @@ import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ModernTable } from '../../../components/common/ModernTable';
-import { RefreshCountdown } from '../../../components/common/RefreshCountdown';
 import {
   clearSystemLogs,
   exportSystemLogsToCsv,
@@ -113,7 +111,6 @@ export default function SystemLogsRoute() {
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [errorCategoryFilter, setErrorCategoryFilter] = useState<string>('');
   const [pollIdFilter, setPollIdFilter] = useState<string>('');
-  const [autoRefresh, setAutoRefresh] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   const [manualRefreshPending, setManualRefreshPending] = useState(false);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
@@ -317,38 +314,6 @@ export default function SystemLogsRoute() {
       fetchProcessTail();
     }
   }, [activeTab, processLineLimit]);
-
-  useEffect(() => {
-    if (!autoRefresh) return;
-
-    // The countdown used to tick route-level state once a second, re-rendering
-    // this whole screen — and its six filter inputs — every second. That is the
-    // same defect that wiped in-progress typing in the delivery-log date
-    // picker. <RefreshCountdown> owns the tick in a leaf, so a second passing
-    // repaints one line of text instead of the page.
-    const refreshSeconds = 5;
-    const interval = setInterval(() => {
-      if (activeTab === 'process') {
-        fetchProcessTail({ silent: true });
-      } else {
-        fetchLogs({ silent: true });
-        setSelectedRowKeys([]);
-      }
-    }, refreshSeconds * 1000);
-
-    return () => {
-      clearInterval(interval);
-    };
-  }, [
-    autoRefresh,
-    activeTab,
-    levelFilter,
-    searchFilter,
-    errorCategoryFilter,
-    pollIdFilter,
-    processLineLimit,
-    lastRefresh,
-  ]);
 
   const handleQuickStatusFilter = (status: 'error' | 'warn' | 'ok' | '') => {
     setStatusFilter((current) => (current === status ? '' : status));
@@ -789,19 +754,6 @@ export default function SystemLogsRoute() {
                 )
               }
             />
-          </div>
-          {/* One control, one meaning: a labelled switch, with the countdown
-              appearing while it is on. The duplicate On/Off button is gone. */}
-          <div className="system-logs-refresh-control" data-narrow={isNarrow}>
-            <Text type="supporting" color="secondary" className="console-text-secondary">
-              Auto-refresh
-            </Text>
-            <Switch
-              aria-label="Enable automatic system log refresh"
-              checked={autoRefresh}
-              onChange={() => setAutoRefresh(!autoRefresh)}
-            />
-            {autoRefresh && <RefreshCountdown intervalMs={5000} lastRefreshAt={lastRefresh.getTime()} />}
           </div>
         </div>
       }

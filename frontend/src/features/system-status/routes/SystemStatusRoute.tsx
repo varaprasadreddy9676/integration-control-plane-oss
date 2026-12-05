@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Card, Col, Descriptions, List, Row, Space, Statistic, Switch } from "@/components/common/LegacyAntdControls";
+import { Card, Col, Descriptions, List, Row, Space, Statistic } from "@/components/common/LegacyAntdControls";
 import { Banner } from '@astryxdesign/core/Banner';
 import { Tab, TabList } from '@astryxdesign/core';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
@@ -10,13 +10,11 @@ import { ServiceStatusStrip } from '../ServiceStatusStrip';
 import { cssVar } from '../../../design-system/utils';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { Row as ItemRow, RowList } from '../../../design-system/primitives';
-import { RefreshCountdown } from '../../../components/common/RefreshCountdown';
 import { StatusBadge, type StatusBadgeVariant } from '../../../components/common/StatusBadge';
 import { PortalScopeBadge } from '../../../components/portal/PortalScopeBadge';
 import { useAuth } from '../../../app/auth-context';
 import { useTenant } from '../../../app/tenant-context';
 import { useDesignTokens } from '../../../design-system/utils';
-import { useRealtimeInterval } from '../../../hooks/useRealtimeInvalidation';
 import {
   getSystemStatus,
   type SystemStatusAdapter,
@@ -46,7 +44,6 @@ const { Text, Paragraph } = Typography;
 const TAB_KEYS = ['overview', 'workers', 'event-sources', 'runtime', 'traffic', 'alerts'] as const;
 type TabKey = (typeof TAB_KEYS)[number];
 
-const AUTO_REFRESH_INTERVAL_MS = 30000;
 
 function statusTag(label: string, color: string) {
   const variants: Record<string, StatusBadgeVariant> = {
@@ -562,9 +559,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   const isStandalone = mode === 'standalone';
   const isPortalSession = !!(user as any)?.isPortalSession;
   const [searchParams, setSearchParams] = useSearchParams();
-  const [autoRefresh, setAutoRefresh] = useState(false);
   const [manualRefreshPending, setManualRefreshPending] = useState(false);
-  const realtimeInterval = useRealtimeInterval(autoRefresh ? AUTO_REFRESH_INTERVAL_MS : false);
   const activeTab = (searchParams.get('tab') || 'overview') as TabKey;
   const selectedTab = TAB_KEYS.includes(activeTab) ? activeTab : 'overview';
   const [visitedTabs, setVisitedTabs] = useState(() => new Set<TabKey>([selectedTab]));
@@ -586,11 +581,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
     queryFn: () => getSystemStatus(isGlobalAdminMode ? null : effectiveOrgId),
     enabled: canViewPortalStatus && (effectiveOrgId > 0 || isGlobalAdminMode),
     staleTime: 20000,
-    refetchInterval: realtimeInterval,
   });
-
-  // The countdown lives in <RefreshCountdown>, a leaf that re-renders itself
-  // once a second rather than re-rendering this route and everything on it.
 
   const handleManualRefresh = async () => {
     setManualRefreshPending(true);
@@ -612,7 +603,6 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   }, [selectedTab]);
 
   const lastUpdatedAge = dataUpdatedAt ? Math.floor((Date.now() - dataUpdatedAt) / 1000) : null;
-  const dataStale = !!(autoRefresh && dataUpdatedAt && Date.now() - dataUpdatedAt > AUTO_REFRESH_INTERVAL_MS * 2);
 
   const overallStatus = useMemo(() => getOverallStatusPresentation(data?.overall?.status), [data?.overall?.status]);
   const lifecycleStatus = useMemo(
@@ -1173,21 +1163,6 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             titleSuffix={isPortalSession ? <PortalScopeBadge /> : undefined}
             actions={
               <Space wrap>
-                <Space size={8}>
-                  <Text type="secondary" className="console-type-body">
-                    {autoRefresh ? (
-                      <RefreshCountdown intervalMs={AUTO_REFRESH_INTERVAL_MS} lastRefreshAt={dataUpdatedAt} />
-                    ) : (
-                      'Auto-refresh off'
-                    )}
-                  </Text>
-                  <Switch
-                    aria-label="Enable automatic system status refresh"
-                    size="small"
-                    checked={autoRefresh}
-                    onChange={setAutoRefresh}
-                  />
-                </Space>
                 <Button
                   icon={<GatewayIcon name="ReloadOutlined" />}
                   onClick={handleManualRefresh}
@@ -1221,15 +1196,6 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             status="warning"
             title="Abrupt previous restart detected"
             description={`The previous process did not record a clean stop. Detected ${formatAgeLabel(data.processLifecycle.abruptRestart.detectedAt)}.`}
-            className="console-margin-bottom-4"
-          />
-        )}
-
-        {dataStale && (
-          <Banner
-            status="warning"
-            title="Status data is stale"
-            description="Auto-refresh is enabled, but the last successful update is older than expected. The data below may no longer reflect the current system state."
             className="console-margin-bottom-4"
           />
         )}

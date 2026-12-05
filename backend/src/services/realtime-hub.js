@@ -60,11 +60,12 @@ function createRealtimeHub(options = {}) {
     }
   }
 
-  function publish({ orgId, view = 'all' }) {
+  function publish({ orgId, view = 'all', collection = null }) {
     const scopedOrgId = Number(orgId);
     if (!Number.isInteger(scopedOrgId) || scopedOrgId <= 0) return false;
     const scopedView = String(view || 'all').slice(0, 80);
-    const key = `${scopedOrgId}:${scopedView}`;
+    const scopedCollection = collection ? String(collection).slice(0, 100) : null;
+    const key = `${scopedOrgId}:${scopedView}:${scopedCollection || ''}`;
     const existing = pending.get(key);
     if (existing) {
       existing.count += 1;
@@ -77,6 +78,7 @@ function createRealtimeHub(options = {}) {
         id: String(nextEventId++),
         orgId: scopedOrgId,
         view: scopedView,
+        collection: scopedCollection,
         count: entry.count,
         createdAt: now(),
       });
@@ -103,7 +105,7 @@ function createRealtimeHub(options = {}) {
       || (oldestRetainedId === null && lastId < latestEventId)
     );
     const replayEvents = !Number.isFinite(lastId) ? [] : gap
-      ? [{ id: String(latestEventId), orgId: scopedOrgId, view: 'all', count: 1, createdAt: now() }]
+      ? [{ id: String(latestEventId), orgId: scopedOrgId, view: 'all', collection: null, count: 1, createdAt: now() }]
       : scopedReplay.filter((event) => Number(event.id) > lastId);
     const connection = { orgId: scopedOrgId, onEvent, onClose, closed: false };
     connections.add(connection);

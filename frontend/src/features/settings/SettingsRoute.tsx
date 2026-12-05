@@ -456,48 +456,6 @@ export const SettingsRoute = () => {
               <StatePanel glyph="connecting" tone="busy" title="Loading display settings" size="compact" />
             ) : (
               <Space direction="vertical" size={0} className="console-width-full">
-                {/* Dashboard auto-refresh */}
-                <div className="console-padding-bottom-4">
-                  <Text strong>Dashboard auto-refresh</Text>
-                  <Paragraph className="console-settings-helper console-settings-helper--section">
-                    How often the dashboard automatically reloads live data. Set to 0 to disable.
-                  </Paragraph>
-                  <div className="console-settings-input-actions">
-                    <InputNumber
-                      aria-label="Dashboard auto-refresh seconds"
-                      min={0}
-                      max={3600}
-                      value={dashboardRefreshSeconds}
-                      onChange={(v) => setDashboardRefreshSeconds(Number(v ?? 30))}
-                      addonAfter="seconds"
-                      className="console-flex-fill console-margin-top-1"
-                    />
-                    <Button aria-label="Save dashboard auto-refresh"
-                      type="primary"
-                      loading={savingDashboard}
-                      onClick={async () => {
-                        setSavingDashboard(true);
-                        try {
-                          await updateUIConfigOverride({ dashboard: { autoRefreshSeconds: dashboardRefreshSeconds } });
-                          await refetchOverride();
-                          messageApi.success('Dashboard refresh interval saved');
-                        } catch {
-                          messageApi.error('Failed to save');
-                        } finally {
-                          setSavingDashboard(false);
-                        }
-                      }}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                  <Text type="secondary" className="console-type-caption">
-                    Platform default: {uiConfig?.dashboard?.autoRefreshSeconds ?? 30}s
-                  </Text>
-                </div>
-
-                <Divider className="console-settings-divider" />
-
                 {/* Multi-action delay */}
                 <div>
                   <Text strong>Default wait between destinations</Text>

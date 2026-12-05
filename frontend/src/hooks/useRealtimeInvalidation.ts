@@ -31,20 +31,36 @@ function closeCurrent() {
   setConnected(false);
 }
 
-function invalidateViews(queryClient: ReturnType<typeof useQueryClient>, view: string) {
-  const prefixes: Record<string, string[][]> = {
-    dashboard: [
-      ['analytics-overview'], ['analytics-timeseries'], ['analytics-errors'], ['analytics-performance'],
-      ['event-audit-stats'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs'], ['dashboard-recent-logs'],
-    ],
-    logs: [['logs'], ['logs-stats-summary'], ['logs-follow-up-stats'], ['headerFailedStats']],
-    'scheduled-jobs': [['scheduled-job'], ['scheduled-jobs'], ['scheduled-job-logs'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs']],
-    'system-status': [['systemStatus']],
-    storage: [['adminStorageStats']],
-  };
-  const keys = prefixes[view] || Object.values(prefixes).flat();
+export const REALTIME_QUERY_KEYS: Record<string, string[][]> = {
+  dashboard: [['analytics-overview'], ['analytics-timeseries'], ['analytics-errors'], ['analytics-performance'], ['event-audit-stats'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs'], ['dashboard-recent-logs'], ['dashboard-integrations'], ['dashboard-delivery-health']],
+  logs: [['logs'], ['logs-stats-summary'], ['logs-follow-up-stats'], ['headerFailedStats']],
+  'scheduled-jobs': [['scheduled-job'], ['scheduled-jobs'], ['scheduled-job-logs'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs']],
+  integrations: [['integrations'], ['integration'], ['integration-health'], ['integration-history'], ['integration-history-diff'], ['inbound-integrations'], ['inbound-integration'], ['eventSourceConfig'], ['eventSourceColumns'], ['outboundEventTypes']],
+  'event-catalog': [['eventTypeCatalog'], ['eventTypes'], ['event-types'], ['eventType'], ['eventSourceConfig']],
+  lookups: [['lookups'], ['lookup'], ['lookup-types'], ['lookup-stats']],
+  templates: [['templates'], ['template-catalog']],
+  dlq: [['failed-deliveries'], ['dlq'], ['logs']],
+  alerts: [['alert-center'], ['alert-center-status'], ['alert-center-stats'], ['alert-channels']],
+  audit: [['audit-logs'], ['audit-stats'], ['adminAuditLogs'], ['admin-audit-action-types'], ['admin-audit-resource-types']],
+  'user-activity': [['activity-events'], ['activity-categories'], ['user-activity-stats']],
+  admin: [['adminUsers'], ['roles'], ['api-keys'], ['adminOrgsSummary'], ['adminOrgUnits']],
+  settings: [['uiConfig'], ['uiConfigOverride'], ['ui-config'], ['tenant'], ['ui-branding'], ['adminUiConfig'], ['adminSystemConfig']],
+  'system-logs': [['system-logs'], ['admin-system-logs']],
+  'system-status': [['systemStatus'], ['gatewayHealth']],
+  storage: [['adminStorageStats']],
+};
+
+export const REALTIME_COLLECTION_VIEWS: Record<string, string[]> = {
+  execution_logs: ['logs', 'dashboard'], pending_events: ['logs', 'dashboard'], pending_deliveries: ['logs', 'dashboard'],
+  scheduled_jobs: ['scheduled-jobs'], stage_jobs: ['scheduled-jobs'], scheduled_integrations: ['scheduled-jobs'], scheduled_job_logs: ['scheduled-jobs'],
+  integration_configs: ['integrations'], event_source_configs: ['integrations'], inbound_integrations: ['integrations'], integration_revisions: ['integrations'],
+  failed_deliveries: ['dlq'], alert_center_logs: ['alerts'], alert_channels: ['alerts'], lookups: ['lookups'], integration_templates: ['templates'], event_types: ['event-catalog'], audit_logs: ['audit'], admin_audit: ['audit'], user_activities: ['user-activity'], users: ['admin'], roles: ['admin'], api_keys: ['admin'], organizations: ['admin'], org_units: ['admin'], ui_config: ['settings'], instance_settings: ['settings'], instance_settings_history: ['settings'], error_logs: ['system-logs'],
+};
+
+function invalidateViews(queryClient: ReturnType<typeof useQueryClient>, view: string, collection?: string) {
+  const views = collection ? (REALTIME_COLLECTION_VIEWS[collection] || [view]) : [view];
+  const keys = views.includes('all') || views.includes('unknown') ? Object.values(REALTIME_QUERY_KEYS).flat() : views.flatMap((item) => REALTIME_QUERY_KEYS[item] || []);
   keys.forEach((queryKey) => { void queryClient.invalidateQueries({ queryKey }); });
-  void queryClient.invalidateQueries({ queryKey: ['gatewayHealth'] });
 }
 
 async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun: number) {
@@ -66,8 +82,9 @@ async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun
       const event = rawEvent as MessageEvent<string>;
       if (event.lastEventId) lastEventId = event.lastEventId;
       let view = 'all';
-      try { view = JSON.parse(event.data).view || 'all'; } catch { /* invalidate all on an unknown frame */ }
-      invalidateViews(queryClient, view);
+      let collection: string | undefined;
+      try { const payload = JSON.parse(event.data); view = payload.view || 'all'; collection = payload.collection; } catch { /* invalidate all on an unknown frame */ }
+      invalidateViews(queryClient, view, collection);
     });
     next.onerror = () => {
       if (activeRun !== runId) return next.close();
@@ -105,19 +122,6 @@ export function useRealtimeInvalidation() {
       closeCurrent();
     };
   }, [isAuthenticated, token, orgId, queryClient]);
-}
-
-const SAFETY_POLL_MS = 300_000;
-
-/**
- * Keep the established polling cadence until SSE has opened successfully. While
- * the stream is healthy, polling drops to a slow safety pass so a silently
- * stalled stream cannot leave a view stale. A disabled poll stays disabled.
- */
-export function useRealtimeInterval<T>(fallback: T): T | number {
-  const isConnected = useSyncExternalStore(subscribe, getSnapshot, () => false);
-  if (!isConnected) return fallback;
-  return fallback === false || fallback === 0 || fallback === undefined || fallback === null ? false as unknown as T : SAFETY_POLL_MS;
 }
 
 export function useRealtimeIsConnected() {

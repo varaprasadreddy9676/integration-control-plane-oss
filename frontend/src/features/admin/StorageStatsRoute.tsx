@@ -1,13 +1,12 @@
 import { useState } from 'react';
-import { useRealtimeInterval } from '../../hooks/useRealtimeInvalidation';
-import { Card, Col, Progress, Row, Space, Statistic, Switch, Tooltip } from "@/components/common/LegacyAntdControls";
+import { Card, Col, Progress, Row, Space, Statistic, Tooltip } from "@/components/common/LegacyAntdControls";
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../app/auth-context';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
-import { RefreshCountdown, SecondsAgo } from '../../components/common/RefreshCountdown';
+import { SecondsAgo } from '../../components/common/RefreshCountdown';
 import { BarChart } from '../../components/charts/BarChart';
 import { PieChart } from '../../components/charts/PieChart';
 import { getAdminStorageStats, type CollectionStat } from '../../services/api';
@@ -28,15 +27,12 @@ function formatBytes(bytes: number): string {
 export const StorageStatsRoute = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || user?.role === 'ORG_ADMIN';
-  const [autoRefresh, setAutoRefresh] = useState(false);
   const [manualRefreshPending, setManualRefreshPending] = useState(false);
-  const realtimeInterval = useRealtimeInterval(autoRefresh ? 30_000 : false);
 
   const { data, isLoading, error, dataUpdatedAt, refetch } = useQuery({
     queryKey: ['adminStorageStats'],
     queryFn: getAdminStorageStats,
     staleTime: 20_000,
-    refetchInterval: realtimeInterval,
     enabled: isAdmin,
   });
 
@@ -192,21 +188,6 @@ export const StorageStatsRoute = () => {
           description={dataUpdatedAt ? <SecondsAgo since={dataUpdatedAt} /> : undefined}
           actions={
             <Space wrap>
-              <Space size={8}>
-                {autoRefresh ? (
-                  <RefreshCountdown intervalMs={30_000} lastRefreshAt={dataUpdatedAt} fontSize={13} />
-                ) : (
-                  <Text color="secondary" className="console-type-body">
-                    Auto-refresh off
-                  </Text>
-                )}
-                <Switch
-                  aria-label="Enable automatic refresh"
-                  size="small"
-                  checked={autoRefresh}
-                  onChange={setAutoRefresh}
-                />
-              </Space>
               <AstryxButton
                 label={manualRefreshPending ? 'Refreshing…' : 'Refresh'}
                 variant="secondary"

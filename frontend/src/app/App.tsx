@@ -22,7 +22,7 @@ import { THEME_PACK_LIST, isThemePackId } from '../design-system/theme/packs';
 import { useAuth } from './auth-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePageViewTracking } from '../hooks/useActivityTracker';
-import { useRealtimeInvalidation, useRealtimeInterval } from '../hooks/useRealtimeInvalidation';
+import { useRealtimeInvalidation, useRealtimeIsConnected } from '../hooks/useRealtimeInvalidation';
 import { PortalScopeBadge } from '../components/portal/PortalScopeBadge';
 import { TenantLoadingState } from '../components/common/TenantLoadingState';
 import { TenantErrorState } from '../components/common/TenantErrorState';
@@ -484,6 +484,7 @@ export const App = () => {
     }
   }, [isAuthenticated, isSuperAdmin, location.pathname, navigate]);
 
+  const realtimeConnected = useRealtimeIsConnected();
   const { data: adminOrgs = [] } = useQuery({
     queryKey: ['adminOrgsSummary'],
     queryFn: listAdminOrgSummaries,
@@ -497,7 +498,6 @@ export const App = () => {
     queryFn: () => getLogStatsSummary(),
     enabled: !!orgId && orgId > 0,
     staleTime: 60_000,
-    refetchInterval: useRealtimeInterval(60_000),
   });
   const failedCount = failedStats?.failed ?? 0;
   const failedDeliveryLabel = `${failedCount.toLocaleString()} ${failedCount === 1 ? 'failed delivery' : 'failed deliveries'}`;
@@ -837,6 +837,9 @@ export const App = () => {
                     </Tooltip>
 
                     <HeaderSystemStatus />
+                    <span role="status" aria-live="polite" className="realtime-status">
+                      {realtimeConnected ? 'Live' : 'Reconnecting…'}
+                    </span>
 
                     {!isPortalSession && user?.role !== 'VIEWER' && (
                       <Dropdown trigger={['click']} menu={{ items: createMenuItems }}>

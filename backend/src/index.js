@@ -166,6 +166,7 @@ const healthRouter = createHealthRouter({
       mysql: mysql.report,
       logShipper: queue,
       logsStore: { kind: activeLogsStore.kind },
+      checks: { ...result.checks, realtime: { mode: require('./services/realtime').mode } },
       metrics: { system: { ...healthMonitor.getMemoryStats(), uptime: healthMonitor.getUptimeStats() } },
     };
   },
