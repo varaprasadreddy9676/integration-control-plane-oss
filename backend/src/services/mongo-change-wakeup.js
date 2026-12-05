@@ -20,7 +20,8 @@ function createMongoChangeWakeup({
   logger = log,
   initialBackoffMs = 1_000,
   maxBackoffMs = 30_000,
-  enabled = !['false', '0'].includes(String(process.env.REALTIME_CHANGE_STREAMS || '').toLowerCase()),
+  enabled = process.env.NODE_ENV !== 'test'
+    && !['false', '0'].includes(String(process.env.REALTIME_CHANGE_STREAMS || '').toLowerCase()),
 }) {
   let stopped = true;
   let task = null;
