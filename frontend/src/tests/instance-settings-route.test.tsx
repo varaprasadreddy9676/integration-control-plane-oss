@@ -21,6 +21,7 @@ vi.mock('../services/api', () => ({
   getSignInProviders: vi.fn(),
   saveSignInProvider: vi.fn(),
   deleteSignInProvider: vi.fn(),
+  listAdminOrgSummaries: vi.fn(async () => [{ orgId: 1, name: 'Example Org' }]),
 }));
 
 describe('InstanceSettingsRoute', () => {
@@ -64,17 +65,20 @@ describe('InstanceSettingsRoute', () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/admin/instance/sign-in']}><Routes><Route path="/admin/instance/:section?" element={<InstanceSettingsRoute />} /></Routes></MemoryRouter>);
     expect(await screen.findByText('Set by server environment')).toBeInTheDocument();
-    expect(screen.getByLabelText('Callback URL')).toHaveValue('https://console.example.test/api/v1/auth/sso/callback');
+    expect(screen.getByText('https://console.example.test/api/v1/auth/sso/callback')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Client secret')).toHaveValue('********');
+    // Numbered setup steps for the provider being edited.
+    expect(screen.getByText(/Authorized redirect URIs/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    await user.click(screen.getByRole('button', { name: 'Add provider' }));
-    await user.click(screen.getByRole('button', { name: 'Add join rule' }));
+    await user.click(screen.getByRole('button', { name: 'Add a provider' }));
+    await user.click(screen.getByRole('button', { name: 'Add a rule' }));
     expect(screen.getByLabelText('Email domain')).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'SUPER_ADMIN' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Save provider' }));
-    expect(await screen.findByText('Each join rule needs a valid email domain, organization ID, and non-super-admin role.')).toBeInTheDocument();
+    // Plain role names only; nothing that reaches every organization.
+    expect(screen.queryByText(/SUPER_ADMIN|Super admin/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add provider' }));
+    expect(await screen.findByText('Each join rule needs an email domain such as example.com, an organization and a role.')).toBeInTheDocument();
     expect(api.saveSignInProvider).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Copy callback URL' })).toBeInTheDocument();
   });
 });

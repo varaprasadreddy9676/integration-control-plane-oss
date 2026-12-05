@@ -243,7 +243,7 @@ export function SignInProvidersSection({ onNotice }: { onNotice: (message: strin
                 <Card key={rule.id || index} padding={3} variant="muted">
                   <VStack gap={2}>
                     <HStack gap={2} wrap="wrap" vAlign="end" className="sign-in-providers__rule">
-                      <TextInput label="Email domain" value={rule.domain} onChange={(domain) => updateRule(index, { domain })} description="For example example.com" />
+                      <TextInput label="Email domain" value={rule.domain} onChange={(domain) => updateRule(index, { domain })} placeholder="example.com" />
                       <Selector label="Joins organization" options={orgOptions} value={rule.orgId ? String(rule.orgId) : ''} onChange={(value) => updateRule(index, { orgId: Number(value) })} />
                       <Selector label="As" options={ROLE_OPTIONS} value={rule.role} onChange={(value) => value && updateRule(index, { role: value })} />
                     </HStack>
