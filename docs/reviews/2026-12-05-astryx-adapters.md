@@ -23,3 +23,13 @@ The requested `CLAUDE.md` is not present in this checkout. Astryx CLI component 
 **Ant Design fallback:** Any explicit `trigger`, or a click handler injected by a wrapping control. Astryx supports its own hover, focus, touch, and controlled open contract rather than Ant Design trigger arrays/events. The injected click path is used by `Dropdown` to activate a Tooltip-wrapped trigger; forwarding it through the Astryx API dropped the menu activation, so that nested case delegates to Ant Design.
 
 **Tests:** `adapters/Tooltip.test.tsx`: 5 passed. The isolated regression test `tests/dlq-workspace.test.tsx` passes after the injected-handler fallback. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 pre-existing lint warnings. Full Vitest after the fix: 194 files and 776 tests passed.
+
+## Switch
+
+**Call-site audit:** 51 uses in 34 source files. Props: `checked` (19), `onChange` (19), `size` (13; all `small`), `aria-label` (17), `checkedChildren` (8), `unCheckedChildren` (8), `disabled` (3), `loading` (2), `defaultChecked` (1). No `className` or custom click handler use found. Two change handlers consume Ant Design's event object's `currentTarget`.
+
+**Now:** Astryx Switch for controlled boolean state, one-argument callbacks, hidden semantic labels, disabled/loading states, and `small` sizing (`sm`). Ant Design Form.Item supplies the checked value; its generated id stays on the input, and Form.Item error status maps to Astryx error styling.
+
+**Ant Design fallback:** Track labels (`checkedChildren`/`unCheckedChildren`), uncontrolled `defaultChecked`, custom click handlers, or two-argument change callbacks. The latter may rely on Ant Design's event/currentTarget shape, which differs from Astryx's input change event.
+
+**Tests:** `adapters/Switch.test.tsx`: 9 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 195 files and 785 tests passed.

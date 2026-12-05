@@ -37,7 +37,6 @@ export {
   Spin,
   Statistic,
   Steps,
-  Switch,
   Table,
   TimePicker,
   Timeline,
@@ -47,6 +46,7 @@ export {
 
 export { LegacyDivider as Divider } from './adapters/Divider';
 export { LegacyTooltip as Tooltip } from './adapters/Tooltip';
+export { LegacySwitch as Switch } from './adapters/Switch';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {
