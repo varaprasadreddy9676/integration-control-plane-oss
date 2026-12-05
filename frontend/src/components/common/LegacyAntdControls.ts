@@ -41,12 +41,12 @@ export {
   Table,
   TimePicker,
   Timeline,
-  Tooltip,
   Upload,
   theme,
 } from 'antd';
 
 export { LegacyDivider as Divider } from './adapters/Divider';
+export { LegacyTooltip as Tooltip } from './adapters/Tooltip';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {
