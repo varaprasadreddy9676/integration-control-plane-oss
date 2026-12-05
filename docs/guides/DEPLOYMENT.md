@@ -12,7 +12,7 @@ The `backend` container (API and background workers) and the `frontend` containe
 - **Background Workers**: Workers use MongoDB state/checkpoint collections. Multi-instance operation is supported, but you should validate duplicate-handling semantics for your workload before scaling aggressively.
 
 ### The Database Tier (Stateful)
-- **MongoDB**: This is the **mandatory** primary datastore. In production, use a **MongoDB Replica Set** (minimum 3 nodes) or a managed service like MongoDB Atlas.
+- **MongoDB**: This is the **mandatory** primary datastore and must be a replica set: work queues, the console's live updates and the log copy run on change streams, with no polling. A single-node replica set works for small installs; for production use 3 nodes or a managed service like MongoDB Atlas.
 - **MySQL/Kafka (Optional)**: If you use these as event sources, they should also be managed clusters.
 
 ## 2. Environment Variables & Configuration

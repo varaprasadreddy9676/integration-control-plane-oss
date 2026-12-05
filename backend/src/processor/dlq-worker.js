@@ -1081,8 +1081,11 @@ function startDLQWorker() {
     dueTimer.unref?.();
   };
   const run = async () => {
-    await processDLQRetries();
-    await armDueTimer();
+    try {
+      await processDLQRetries();
+    } finally {
+      await armDueTimer().catch((error) => log('warn', 'Could not arm DLQ due-time timer', { error: error.message }));
+    }
   };
   dlqWakeup = createMongoChangeWakeup({
     collection: 'failed_deliveries', checkpointId: 'dlq-retry-worker', workerName: 'dlqWorker',
@@ -1091,6 +1094,8 @@ function startDLQWorker() {
   });
   workerTask = dlqWakeup;
   dlqWakeup.start();
+  // First pass at startup arms the due-time timer even if the change stream is slow to open.
+  run().catch((error) => log('warn', 'DLQ startup pass failed', { error: error.message }));
   log('info', 'DLQ worker started (change-stream driven)');
 }
 

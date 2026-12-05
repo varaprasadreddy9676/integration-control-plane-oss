@@ -3,6 +3,11 @@
 const mongodb = require('../mongodb');
 const { log } = require('../logger');
 
+// The saved stream position is gone (oplog rolled over, or MongoDB cannot find the token: codes 260, 286, 280,
+// 136). Keeping it would fail forever; drop it and let the catch-up scan on the next open find the work.
+const isResumeTokenLost = (error) => Boolean(error && ([260, 286, 280, 136].includes(Number(error.code))
+  || error.codeName === 'ChangeStreamHistoryLost' || /resume token|history lost|oplog.*rollover/i.test(error.message || '')));
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -106,7 +111,7 @@ function createMongoChangeWakeup({
         });
         if (stream) await stream.close().catch(() => {});
         stream = null;
-        if ([260, 286].includes(Number(error.code)) || error.codeName === 'ChangeStreamHistoryLost') {
+        if (isResumeTokenLost(error)) {
           try {
             const db = await getDb();
             await db.collection('realtime_checkpoints').updateOne(

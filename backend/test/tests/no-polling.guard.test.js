@@ -5,28 +5,27 @@ const path = require('path');
 
 const SRC = path.resolve(__dirname, '../../src');
 // One entry per source file; reasons describe the specific retained timer class.
+// One entry per source file: why it may keep a timer, and exactly how many setInterval calls that is. A new
+// interval in an allowed file fails too, so one reason cannot cover a second, unrelated poll.
 const ALLOW = {
-  'adapters/HttpPushAdapter.js': 'Claim heartbeat renews ownership of an in-flight event.',
-  'adapters/Hl7MllpEventSource.js': 'Listener lock heartbeat renews source ownership.',
-  'adapters/MysqlEventSource.js': 'Owner-approved MysqlEventSource polling exception remains unchanged.',
-  'data/index.js': 'Mongo reconnect backoff retries a failed connection.',
-  'log-store/clickhouse/writer.js': 'Batch flush timer bounds log write latency.',
-  'log-store/shipper.js': 'Lease heartbeat and reconnect standby protect an active shipper.',
-  'processor/retry-handler.js': 'Retry lease heartbeat renews a claimed delivery.',
-  'processor/scheduler-worker.js': 'Scheduled delivery heartbeat renews a claimed delivery lease.',
-  'processor/scheduled-job-worker.js': 'User-defined cron and interval schedules plus worker heartbeat.',
-  'services/base64-redact-scheduler.js': 'User-configured daily redaction schedule.',
-  'services/node-script-runner.js': 'Configured script output flush interval.',
-  'services/realtime.js': 'SSE keep-alive frame maintains the client connection.',
-  'services/ops-recovery-jobs.js': 'Configured wait spaces bulk replay destinations.',
-  'stages/integration-hold-release-jobs.js': 'Configured wait spaces held delivery destinations.',
-  'stages/job-worker.js': 'One-shot due-time timeout schedules a known queued stage job.',
-  'utils/execution-logger.js': 'Delivery lease heartbeat renews an in-flight log claim.',
-  'utils/secure-vm.js': 'The sandbox exposes timers to user-defined scripts.',
-  'processor/worker.js': 'Optional failure-report schedule and due-time retry timer.',
-  'services/mongo-change-wakeup.js': 'Reconnect backoff retries a failed change stream.',
-  'log-store/initial-backfill.js': 'Bounded retry backoff follows a failed initial backfill.',
-  'processor/dlq-worker.js': 'One-shot timeout schedules a persisted DLQ retry deadline.',
+  'adapters/HttpPushAdapter.js': ['Claim heartbeat renews ownership of an in-flight event.', 1],
+  'adapters/Hl7MllpEventSource.js': ['Listener lock heartbeat renews source ownership.', 1],
+  'adapters/MysqlEventSource.js': ['Owner-approved exception: the MySQL source reads its table on a timer.', 1],
+  'data/index.js': ['MySQL reconnect monitor; only checks an in-memory flag while MySQL is down.', 1],
+  'log-store/shipper.js': ['Lease renewal keeps the active shipper the leader.', 1],
+  'processor/retry-handler.js': ['Retry lease heartbeat renews a claimed delivery.', 1],
+  'processor/scheduler-worker.js': ['Heartbeat renews the lease of a scheduled delivery being sent.', 1],
+  'processor/scheduled-job-worker.js': ['User-defined interval schedules plus an in-memory worker heartbeat.', 2],
+  'services/node-script-runner.js': ['Flushes a running script\'s output to its job while it runs.', 1],
+  'services/realtime.js': ['SSE keep-alive frame maintains the client connection.', 1],
+  'utils/execution-logger.js': ['Delivery lease heartbeat renews an in-flight log claim.', 1],
+  'utils/secure-vm.js': ['The sandbox exposes timers to user-defined scripts.', 1],
+  // Sleep-based waits (no setInterval): rate spacing, configured waits, reconnect backoff.
+  'services/ops-recovery-jobs.js': ['Configured rate spacing between bulk replays.', 0],
+  'stages/integration-hold-release-jobs.js': ['Configured rate spacing between held deliveries.', 0],
+  'services/mongo-change-wakeup.js': ['Reconnect backoff after a failed change stream.', 0],
+  'log-store/initial-backfill.js': ['Bounded retry backoff after a failed initial backfill.', 0],
+  'processor/dlq-worker.js': ['Backoff between delivery attempts inside one DLQ retry.', 0],
 };
 
 function filesUnder(dir) {
@@ -41,13 +40,14 @@ test('backend source contains no unclassified periodic polling', () => {
   for (const file of filesUnder(SRC)) {
     const relative = path.relative(SRC, file).split(path.sep).join('/');
     const source = fs.readFileSync(file, 'utf8');
-    const hasInterval = /\bsetInterval\s*\(/.test(source);
+    const intervals = (source.match(/\bsetInterval\s*\(/g) || []).length;
     const hasSleepLoop = /while\s*\([^)]*(?:running|stopped|active|true)[^)]*\)[\s\S]{0,500}?await\s+(?:sleep|wait)\s*\(/i.test(source);
-    if ((hasInterval || hasSleepLoop) && !ALLOW[relative]) failures.push(`${relative}: unclassified timer or loop-with-sleep`);
-    if (ALLOW[relative] && !ALLOW[relative].trim()) failures.push(`${relative}: missing one-line reason`);
+    const allowed = ALLOW[relative];
+    if ((intervals || hasSleepLoop) && !allowed) failures.push(`${relative}: unclassified timer or loop-with-sleep`);
+    if (allowed && intervals > allowed[1]) failures.push(`${relative}: ${intervals} setInterval calls, ${allowed[1]} allowed`);
   }
   expect(failures).toEqual([]);
-  for (const [file, reason] of Object.entries(ALLOW)) {
+  for (const [file, [reason]] of Object.entries(ALLOW)) {
     expect(reason).toMatch(/\S/);
     expect(fs.existsSync(path.join(SRC, file))).toBe(true);
   }

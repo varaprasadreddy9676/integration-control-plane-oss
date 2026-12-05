@@ -20,6 +20,7 @@ const {
 const { getDeliveryWorkerManager } = require('./delivery-worker-manager');
 const { processRetries } = require('./retry-handler');
 const { startBase64RedactScheduler, stopBase64RedactScheduler } = require('../services/base64-redact-scheduler');
+const { createDueTimer } = require('../services/due-timer');
 const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 
 // Re-export for backward compatibility
@@ -55,18 +56,26 @@ function startDeliveryWorker() {
   let retryRunning = false;
   let retryDueTimer = null;
 
+  let lastPassClaimed = null;
   const armRetryDueTimer = async () => {
     if (retryDueTimer) clearTimeout(retryDueTimer);
     retryDueTimer = null;
     const db = await mongodb.getDbSafe();
+    // Same rows, order and window the retry claim looks at (data/delivery.js getFailedLogsForRetry), so the
+    // timer never waits for a row the claim would not take.
+    const batchSize = config.worker?.retryBatchSize || 3;
     const candidates = await db.collection('execution_logs').find({
       status: { $in: ['RETRYING', 'FAILED'] }, shouldRetry: true,
       triggerType: { $nin: ['SCHEDULE', 'SCHEDULED'] },
-    }).sort({ lastAttemptAt: 1 }).limit(1000).toArray();
+    }).sort({ lastAttemptAt: 1, _id: 1 }).limit(Math.min(1000, Math.max(batchSize * 4, batchSize * 16))).toArray();
+    const now = Date.now();
     const dueAt = candidates.reduce((earliest, row) => {
       const last = row.lastAttemptAt || row.updatedAt || row.createdAt || new Date();
       const delay = Math.min(10 * 2 ** Math.max(0, (Number(row.attemptCount) || 0) - 1), 240) * 1000;
       const at = new Date(last).getTime() + delay;
+      // A pass that claimed nothing must not re-fire at once (another instance holds the row, or it raced):
+      // only a time still ahead counts, so the timer can never spin.
+      if (lastPassClaimed === 0 && at <= now) return earliest;
       return Number.isFinite(at) && (earliest === null || at < earliest) ? at : earliest;
     }, null);
     if (dueAt !== null) {
@@ -90,6 +99,7 @@ function startDeliveryWorker() {
         log('error', 'Stale delivery recovery scan failed; continuing retry processing', { error: recoveryError.message });
       }
       const retryCount = await processRetries(0, dbTimeout);
+      lastPassClaimed = retryCount;
       markWorkerRunSuccess('deliveryWorker', { meta: { lastRetryBatchCount: retryCount } });
       if (retryCount > 0) log('info', 'Processed retry attempts', { retryCount });
     } catch (err) {
@@ -125,14 +135,18 @@ function startDeliveryWorker() {
     onChange: runRetries,
   });
   retryWakeup.start();
+  // First pass at startup arms the due-time timer even if the change stream is slow to open.
+  void runRetries();
 
-  // Watchdog — marks STUCK events (stuck in PROCESSING state)
-  let watchdogTimer = null;
+  // Watchdog — marks events STUCK once they have been in PROCESSING longer than the threshold. One timer fires when
+  // the oldest in-progress event crosses the line; a newly started event only arms it when nothing is armed (it can
+  // never become stuck before an older one).
+  let watchdog = null;
+  let watchdogWakeup = null;
   if (config.eventAudit?.enabled && config.eventAudit?.watchdogEnabled) {
-    const watchdogIntervalMs = config.eventAudit?.watchdogIntervalMs || 300_000;
     const stuckThresholdMs = config.eventAudit?.stuckThresholdMs ?? 300_000;
 
-    watchdogTimer = setInterval(async () => {
+    const markStuck = async () => {
       try {
         const stuckThreshold = new Date(Date.now() - stuckThresholdMs);
         const dbClient = await mongodb.getDbSafe();
@@ -169,9 +183,29 @@ function startDeliveryWorker() {
       } catch (err) {
         log('error', 'Watchdog failed', { error: err.message });
       }
-    }, watchdogIntervalMs);
+    };
 
-    log('info', `Watchdog started (interval: ${watchdogIntervalMs}ms, threshold: ${stuckThresholdMs}ms)`);
+    watchdog = createDueTimer({
+      name: 'event_audit_stuck',
+      nextDueAt: async () => {
+        const dbClient = await mongodb.getDbSafe();
+        const [oldest] = await dbClient.collection('event_audit')
+          .find({ status: 'PROCESSING', processingStartedAt: { $ne: null } }, { projection: { processingStartedAt: 1 } })
+          .sort({ processingStartedAt: 1 }).limit(1).toArray();
+        return oldest ? new Date(oldest.processingStartedAt).getTime() + stuckThresholdMs : null;
+      },
+      onDue: () => { markStuck().finally(() => void watchdog.arm()); },
+    });
+    watchdogWakeup = createMongoChangeWakeup({
+      collection: 'event_audit',
+      checkpointId: 'event-audit-stuck-watchdog',
+      pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PROCESSING' } }],
+      onChange: async () => { if (!watchdog.armed) await watchdog.arm(); },
+    });
+    watchdogWakeup.start();
+    markStuck().finally(() => void watchdog.arm());
+
+    log('info', `Watchdog started (threshold: ${stuckThresholdMs}ms, due-time driven)`);
   }
 
   // Base64 redact — daily at 23:00, keeps last 7 days unredacted
@@ -183,7 +217,8 @@ function startDeliveryWorker() {
     log('info', 'Stopping delivery worker...');
     if (retryDueTimer) clearTimeout(retryDueTimer);
     await retryWakeup.stop();
-    if (watchdogTimer) clearInterval(watchdogTimer);
+    watchdog?.stop();
+    if (watchdogWakeup) await watchdogWakeup.stop();
     stopBase64RedactScheduler();
     await manager.stop();
     stopWorker('deliveryWorker');

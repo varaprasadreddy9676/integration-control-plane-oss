@@ -347,16 +347,26 @@ function createLogShipper(options = {}) {
 
   let shuttingDown = false;
 
-  /** A standby keeps asking: if the active instance dies, its lease expires and this one takes over. */
+  /**
+   * A standby wakes when the active instance's lease runs out (its known expiry), not on a cadence. If the
+   * lease was renewed meanwhile, it re-arms for the new expiry; if it lapsed, this instance takes over.
+   */
   function watchForLease() {
     if (standbyTimer || shuttingDown) return;
-    standbyTimer = setInterval(() => {
-      if (shuttingDown) return;
-      begin().then((began) => {
-        if (began) { clearInterval(standbyTimer); standbyTimer = null; }
-      }).catch((error) => { stats.lastError = error.message; });
-    }, Math.max(1000, Math.floor(leaseMs / 2)));
-    if (standbyTimer.unref) standbyTimer.unref();
+    const arm = (delayMs) => {
+      standbyTimer = setTimeout(() => {
+        standbyTimer = null;
+        if (shuttingDown) return;
+        begin().then(async (began) => {
+          if (began || shuttingDown) return;
+          const lease = await leaseCollection().findOne({ _id: 'execution_logs' }, { projection: { lockedUntil: 1 } });
+          const until = lease?.lockedUntil ? new Date(lease.lockedUntil).getTime() : now().getTime() + leaseMs;
+          arm(Math.max(250, until - now().getTime() + 50));
+        }).catch((error) => { stats.lastError = error.message; arm(leaseMs); });
+      }, delayMs);
+      if (standbyTimer.unref) standbyTimer.unref();
+    };
+    arm(0);
   }
 
   async function start() {
@@ -368,7 +378,7 @@ function createLogShipper(options = {}) {
 
   async function stop() {
     shuttingDown = true;
-    if (standbyTimer) { clearInterval(standbyTimer); standbyTimer = null; }
+    if (standbyTimer) { clearTimeout(standbyTimer); standbyTimer = null; }
     stopped = true;
     wakeSleepers();
     await Promise.all(streamHandles.map((stream) => stream.close().catch(() => {})));

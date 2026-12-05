@@ -21,6 +21,8 @@
 | Disk | 10 GB free | 10 GB free |
 | OS | macOS, Linux, or Windows with Docker Desktop | Ubuntu 22.04/24.04 |
 
+MongoDB must run as a replica set (a single-node replica set is enough). The Docker setup does this for you. The console and workers react to changes as they happen instead of checking on a timer, which needs MongoDB change streams; the backend refuses to start against a standalone MongoDB and says how to switch.
+
 ### Laptop
 
 ```bash

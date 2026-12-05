@@ -3,10 +3,12 @@
 const { MongoClient } = require('mongodb');
 const { createMongoChangeWakeup } = require('../../src/services/mongo-change-wakeup');
 
-const uri = process.env.CHAOS_MONGODB_URI || 'mongodb://127.0.0.1:7700/?directConnection=true';
+// Needs a real replica set: CHAOS_MONGODB_URI=mongodb://127.0.0.1:<port>/?directConnection=true (skipped otherwise).
+const uri = process.env.CHAOS_MONGODB_URI;
+const describeChaos = uri ? describe : describe.skip;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe('change-stream queue recovery against Mongo replica set', () => {
+describeChaos('change-stream queue recovery against Mongo replica set', () => {
   let client;
   let db;
   let suffix;

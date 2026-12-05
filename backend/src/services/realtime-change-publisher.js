@@ -5,6 +5,11 @@ const realtime = require('./realtime');
 const { hub, setStreamReady } = realtime;
 const { log } = require('../logger');
 
+// The saved stream position is gone (oplog rolled over, or MongoDB cannot find the token: codes 260, 286, 280,
+// 136). Keeping it would fail forever; drop it and let the catch-up scan on the next open find the work.
+const isResumeTokenLost = (error) => Boolean(error && ([260, 286, 280, 136].includes(Number(error.code))
+  || error.codeName === 'ChangeStreamHistoryLost' || /resume token|history lost|oplog.*rollover/i.test(error.message || '')));
+
 const CHECKPOINT_ID = 'console-events';
 const WATCHED_COLLECTIONS = new Set([
   'execution_logs',
@@ -151,7 +156,7 @@ function createRealtimeChangePublisher({ getDb = mongodb.getDbSafe, wait = sleep
           error: error.message,
           code: error.code || null,
         });
-        if ([260, 286].includes(Number(error.code)) || error.codeName === 'ChangeStreamHistoryLost') {
+        if (isResumeTokenLost(error)) {
           try {
             const db = await getDb();
             await db.collection('realtime_checkpoints').updateOne(
