@@ -41,6 +41,10 @@ jest.mock('../../src/mongodb', () => ({
           rows,
           createIndex: jest.fn(async () => 'ttl'),
           insertOne: jest.fn(async (doc) => { rows.push(doc); return { insertedId: `${name}-${rows.length}` }; }),
+          find: jest.fn(() => ({ toArray: async () => rows })),
+          findOne: jest.fn(async ({ _id }) => rows.find((doc) => doc._id === _id) || null),
+          replaceOne: jest.fn(async ({ _id }, doc) => { const index = rows.findIndex((row) => row._id === _id); if (index < 0) rows.push(doc); else rows[index] = doc; return { acknowledged: true }; }),
+          deleteOne: jest.fn(async ({ _id }) => { const index = rows.findIndex((row) => row._id === _id); if (index < 0) return { deletedCount: 0 }; rows.splice(index, 1); return { deletedCount: 1 }; }),
           findOneAndDelete: jest.fn(async (query) => {
             const index = rows.findIndex((doc) => Object.entries(query).every(([key, value]) => {
               if (value && value.$gt) return doc[key] > value.$gt;
@@ -69,6 +73,8 @@ jest.mock('../../src/middleware/audit', () => ({
 
 const mockAuditEvents = [];
 const data = require('../../src/data');
+const ssoProviders = require('../../src/services/sso-providers');
+const { encrypt } = require('../../src/utils/secret-crypto');
 const jwt = require('jsonwebtoken');
 
 function appWithAuth() {
@@ -87,8 +93,8 @@ const activeUser = () => ({
   isActive: true,
 });
 
-async function beginLogin(app, redirect = '/dashboard') {
-  const res = await request(app).get('/api/v1/auth/sso/start').query({ redirect });
+async function beginLogin(app, redirect = '/dashboard', providerId = 'environment') {
+  const res = await request(app).get('/api/v1/auth/sso/start').query({ redirect, provider: providerId });
   latestStateCookie = res.headers['set-cookie']?.[0]?.split(';')[0] || '';
   latestState = new URL(res.headers.location).searchParams.get('state') || '';
   return res;
@@ -133,14 +139,90 @@ describe('optional OIDC SSO routes', () => {
 
   it('reports disabled configuration and returns 404 from start', async () => {
     mockConfig.oidc.clientSecret = '';
-    expect((await request(app).get('/api/v1/auth/sso/config')).body).toEqual({ enabled: false, label: 'Company login' });
+    expect((await request(app).get('/api/v1/auth/sso/config')).body).toEqual({ providers: [] });
     expect((await request(app).get('/api/v1/auth/sso/start')).status).toBe(404);
   });
 
   it('exposes only enabled and label in the public SSO configuration', async () => {
     const res = await request(app).get('/api/v1/auth/sso/config');
-    expect(res.body).toEqual({ enabled: true, label: 'Company login' });
-    expect(Object.keys(res.body).sort()).toEqual(['enabled', 'label']);
+    expect(res.body).toEqual({ providers: [{ id: 'environment', type: 'oidc', label: 'Company login' }] });
+    expect(Object.keys(res.body.providers[0]).sort()).toEqual(['id', 'label', 'type']);
+  });
+
+  async function addProvider(value) {
+    const db = await require('../../src/mongodb').getDbSafe();
+    return ssoProviders.save(db, { enabled: true, allowedDomains: [], order: 0, ...value }, null, { id: 'admin', role: 'SUPER_ADMIN' });
+  }
+
+  it.each([
+    ['google', { label: 'Continue with Google' }],
+    ['microsoft', { label: 'Continue with Microsoft', tenantId: '11111111-1111-4111-8111-111111111111' }],
+    ['oidc', { label: 'Work login', issuerUrl: 'https://identity.example.test' }],
+  ])('starts and completes %s OIDC provider with provider-bound state', async (type, extra) => {
+    const provider = await addProvider({ type, clientId: 'provider-client', clientSecret: 'provider-secret', ...extra });
+    await beginLogin(app, '/dashboard', provider.id);
+    expect(mockDbState.collections.get('oidc_login_states').rows[0].providerId).toBe(provider.id);
+    expect((await callback(app)).headers.location).toContain('/login/sso?code=');
+  });
+
+  it('refuses a provider disabled after authorization starts', async () => {
+    const provider = await addProvider({ type: 'google', clientId: 'provider-client', clientSecret: 'provider-secret', label: 'Continue with Google' });
+    await beginLogin(app, '/dashboard', provider.id);
+    const db = await require('../../src/mongodb').getDbSafe();
+    const row = mockDbState.collections.get('sso_providers').rows.find((entry) => entry._id === provider.id);
+    row.enabled = false;
+    const res = await callback(app);
+    expect(res.headers.location).toContain('sso_error=provider_unavailable');
+  });
+
+  it('uses only a verified primary GitHub email', async () => {
+    const provider = await addProvider({ type: 'github', clientId: 'github-client', clientSecret: 'github-secret', label: 'Continue with GitHub' });
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(async (url) => {
+      if (String(url).includes('access_token')) return { ok: true, json: async () => ({ access_token: 'gh-token' }) };
+      if (String(url).endsWith('/user')) return { ok: true, json: async () => ({ id: 71 }) };
+      return { ok: true, json: async () => [{ email: 'member@example.com', primary: true, verified: false }] };
+    });
+    try {
+      await beginLogin(app, '/dashboard', provider.id);
+      const res = await callback(app);
+      expect(res.headers.location).toContain('sso_error=email_unverified');
+      expect(global.fetch).toHaveBeenCalledTimes(3);
+    } finally { global.fetch = originalFetch; }
+  });
+
+  it('accepts the verified primary GitHub email', async () => {
+    const provider = await addProvider({ type: 'github', clientId: 'github-client', clientSecret: 'github-secret', label: 'Continue with GitHub' });
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(async (url) => {
+      if (String(url).includes('access_token')) return { ok: true, json: async () => ({ access_token: 'gh-token' }) };
+      if (String(url).endsWith('/user')) return { ok: true, json: async () => ({ id: 71 }) };
+      return { ok: true, json: async () => [{ email: 'member@example.com', primary: true, verified: true }] };
+    });
+    try {
+      await beginLogin(app, '/dashboard', provider.id);
+      expect((await callback(app)).headers.location).toContain('/login/sso?code=');
+    } finally { global.fetch = originalFetch; }
+  });
+
+  it('auto-joins a matching domain with the configured role and audits provider and rule', async () => {
+    const provider = await addProvider({ type: 'google', clientId: 'provider-client', clientSecret: 'provider-secret', label: 'Continue with Google', autoJoinRules: [{ id: 'rule-a', domain: 'example.com', orgId: 42, role: 'ORG_ADMIN' }] });
+    const created = { ...activeUser(), role: 'ORG_ADMIN', orgId: 42 };
+    data.getUserByEmail.mockResolvedValueOnce(null);
+    data.createUser.mockResolvedValueOnce(created);
+    const db = await require('../../src/mongodb').getDbSafe();
+    await beginLogin(app, '/dashboard', provider.id);
+    expect((await callback(app)).headers.location).toContain('/login/sso?code=');
+    expect(data.createUser).toHaveBeenCalledWith(expect.objectContaining({ email: 'member@example.com', passwordHash: null, role: 'ORG_ADMIN', orgId: 42, createdBy: 'sso' }));
+    expect(mockDbState.collections.get('audit_logs').rows.at(-1)).toMatchObject({ action: 'user_created', metadata: { method: 'sso', providerId: provider.id, ruleId: 'rule-a' } });
+  });
+
+  it('refuses an unknown email when no auto-join rule matches', async () => {
+    const provider = await addProvider({ type: 'google', clientId: 'provider-client', clientSecret: 'provider-secret', label: 'Continue with Google', autoJoinRules: [{ id: 'rule-a', domain: 'other.example', orgId: 42, role: 'ORG_USER' }] });
+    data.getUserByEmail.mockResolvedValue(null);
+    await beginLogin(app, '/dashboard', provider.id);
+    expect((await callback(app)).headers.location).toContain('sso_error=user_not_found');
+    expect(data.createUser).not.toHaveBeenCalled();
   });
 
   it.each(['https://evil.test/path', '//evil.test/path'])('rejects a non-local redirect %s', async (redirect) => {
@@ -186,6 +268,21 @@ describe('optional OIDC SSO routes', () => {
     await beginLogin(app);
     const res = await request(app).get('/api/v1/auth/sso/callback').query({ code: 'valid-code', state: latestState });
     expect(res.headers.location).toContain('sso_error=state_invalid');
+    expect(mockOidcState.authorizationCodeGrant).not.toHaveBeenCalled();
+  });
+
+  it('rejects state started for another provider or browser', async () => {
+    const first = await addProvider({ type: 'google', clientId: 'one', clientSecret: 'secret-one', label: 'Continue with Google' });
+    const second = await addProvider({ type: 'oidc', clientId: 'two', clientSecret: 'secret-two', label: 'Work', issuerUrl: 'https://identity.example.test' });
+    await beginLogin(app, '/dashboard', first.id);
+    const stateFromFirst = latestState;
+    const firstCookie = latestStateCookie;
+    await beginLogin(app, '/dashboard', second.id);
+    const secondCookie = latestStateCookie;
+    const wrongProvider = await request(app).get('/api/v1/auth/sso/callback').query({ code: 'valid-code', state: stateFromFirst }).set('Cookie', secondCookie);
+    expect(wrongProvider.headers.location).toContain('sso_error=state_invalid');
+    const wrongBrowser = await request(app).get('/api/v1/auth/sso/callback').query({ code: 'valid-code', state: latestState }).set('Cookie', firstCookie);
+    expect(wrongBrowser.headers.location).toContain('sso_error=state_invalid');
     expect(mockOidcState.authorizationCodeGrant).not.toHaveBeenCalled();
   });
 

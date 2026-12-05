@@ -7,9 +7,26 @@ const mongodb = require('../mongodb');
 const settings = require('../services/instance-settings');
 const { log } = require('../logger');
 const backupCrypto = require('../utils/instance-backup-crypto');
+const ssoProviders = require('../services/sso-providers');
 
 const router = express.Router();
 router.use(auth.requireRole(['SUPER_ADMIN']));
+
+function environmentSsoProvider() { return ssoProviders.envProvider(require('../config')); }
+router.get('/providers', asyncHandler(async (_req, res) => {
+  const config = require('../config');
+  res.json({ providers: await ssoProviders.list(mongodb.getDb(), environmentSsoProvider()), callbackUrl: config.oidc?.redirectUri || `${String(config.frontendUrl || '').replace(/\/$/, '')}/api/v1/auth/sso/callback` });
+}));
+router.post('/providers', asyncHandler(async (req, res) => {
+  res.status(201).json({ provider: await ssoProviders.save(mongodb.getDb(), req.body || {}, null, req.user, environmentSsoProvider()) });
+}));
+router.put('/providers/:id', asyncHandler(async (req, res) => {
+  res.json({ provider: await ssoProviders.save(mongodb.getDb(), req.body || {}, req.params.id, req.user, environmentSsoProvider()) });
+}));
+router.delete('/providers/:id', asyncHandler(async (req, res) => {
+  await ssoProviders.remove(mongodb.getDb(), req.params.id, req.user);
+  res.sendStatus(204);
+}));
 
 function safeValue(key, value) { return settings.publicSetting(key, value); }
 async function decryptBackup(passphrase, backup) {

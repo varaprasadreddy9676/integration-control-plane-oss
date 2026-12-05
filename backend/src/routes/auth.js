@@ -11,16 +11,24 @@ const { UnauthorizedError, ForbiddenError, ValidationError, NotFoundError } = re
 const { auditAuth, auditAdmin } = require('../middleware/audit');
 const profileData = require('../data/portal-access-profiles');
 const { getOidcClient } = require('../services/oidc-client');
+const ssoProviders = require('../services/sso-providers');
 
 const router = express.Router();
 
 const SSO_STATE_TTL_MS = 10 * 60 * 1000;
 const SSO_EXCHANGE_TTL_MS = 60 * 1000;
-let ssoProviderPromise = null;
+const ssoProviderPromises = new Map();
 let ssoIndexesPromise = null;
 
-function ssoEnabled() {
-  return Boolean(config.oidc?.issuerUrl && config.oidc?.clientId && config.oidc?.clientSecret);
+function environmentProvider() { return ssoProviders.envProvider(config); }
+async function listSsoProviders() {
+  const db = await require('../mongodb').getDbSafe();
+  return ssoProviders.list(db, environmentProvider());
+}
+async function getSsoProvider(id) {
+  if (id === 'environment') return environmentProvider();
+  const db = await require('../mongodb').getDbSafe();
+  return ssoProviders.get(db, id, environmentProvider());
 }
 
 function ssoRedirectUri() {
@@ -58,18 +66,20 @@ async function ssoCollections() {
   return { states, codes };
 }
 
-async function getSsoClient() {
-  if (!ssoProviderPromise) {
-    ssoProviderPromise = getOidcClient().then((oidcClient) => oidcClient.discovery(
-      new URL(config.oidc.issuerUrl),
-      config.oidc.clientId,
-      config.oidc.clientSecret,
-    )).catch((error) => {
-      ssoProviderPromise = null;
+async function getSsoClient(provider) {
+  const signature = crypto.createHash('sha256').update(JSON.stringify([provider.issuerUrl, provider.clientId, provider.clientSecret])).digest('hex');
+  if (ssoProviderPromises.get(provider.id)?.signature !== signature) {
+    const pending = getOidcClient().then((oidcClient) => {
+      const issuer = new URL(provider.issuerUrl);
+      const discoveryOptions = issuer.protocol === 'http:' ? { execute: [oidcClient.allowInsecureRequests] } : undefined;
+      return oidcClient.discovery(issuer, provider.clientId, provider.clientSecret, undefined, discoveryOptions);
+    }).catch((error) => {
+      ssoProviderPromises.delete(provider.id);
       throw error;
     });
+    ssoProviderPromises.set(provider.id, { signature, pending });
   }
-  return ssoProviderPromise;
+  return ssoProviderPromises.get(provider.id).pending;
 }
 
 function normalizedEmailDomain(email) {
@@ -77,8 +87,8 @@ function normalizedEmailDomain(email) {
   return pieces.length === 2 ? pieces[1] : '';
 }
 
-function allowedSsoEmail(email) {
-  const domains = config.oidc?.allowedDomains || [];
+function allowedSsoEmail(email, provider) {
+  const domains = provider.allowedDomains || [];
   return domains.length === 0 || domains.includes(normalizedEmailDomain(email));
 }
 
@@ -94,6 +104,10 @@ function isTenantSpecificEntraIssuer(issuerUrl) {
 
 function hashSsoCode(code) {
   return crypto.createHash('sha256').update(code).digest('hex');
+}
+
+function unwrapFindAndDelete(result) {
+  return result && Object.hasOwn(result, 'value') ? result.value : result;
 }
 
 function stateCookieName(state) {
@@ -116,12 +130,15 @@ async function recordSsoFailure(req, code, user = null) {
   await auditAuth.ssoLogin(false, user, code)(req, null);
 }
 
-router.get('/sso/config', (_req, res) => {
-  res.json({ enabled: ssoEnabled(), label: config.oidc?.buttonLabel || 'SSO' });
-});
+router.get('/sso/config', asyncHandler(async (_req, res) => {
+  const providers = (await listSsoProviders()).filter((item) => item.enabled).map(({ id, type, label }) => ({ id, type, label }));
+  res.json({ providers });
+}));
 
 router.get('/sso/start', asyncHandler(async (req, res) => {
-  if (!ssoEnabled()) return res.sendStatus(404);
+  const providerId = String(req.query.provider || 'environment');
+  const provider = await getSsoProvider(providerId);
+  if (!provider?.enabled) return res.sendStatus(404);
   const redirect = req.query.redirect === undefined ? '/dashboard' : req.query.redirect;
   if (!validLocalRedirect(redirect)) {
     await recordSsoFailure(req, 'redirect_invalid');
@@ -129,7 +146,7 @@ router.get('/sso/start', asyncHandler(async (req, res) => {
   }
 
   try {
-    const client = await getSsoClient();
+    const client = provider.type === 'github' ? null : await getSsoClient(provider);
     const oidcClient = await getOidcClient();
     const state = crypto.randomBytes(32).toString('base64url');
     const nonce = crypto.randomBytes(32).toString('base64url');
@@ -139,6 +156,7 @@ router.get('/sso/start', asyncHandler(async (req, res) => {
     const { states } = await ssoCollections();
     await states.insertOne({
       state,
+      providerId,
       browserBinding,
       nonce,
       codeVerifier,
@@ -153,14 +171,17 @@ router.get('/sso/start', asyncHandler(async (req, res) => {
       path: '/api/v1/auth/sso/callback',
       maxAge: SSO_STATE_TTL_MS,
     });
-    const authorizationUrl = oidcClient.buildAuthorizationUrl(client, {
-      scope: config.oidc.scopes || 'openid email profile',
-      redirect_uri: ssoRedirectUri(),
-      state,
-      nonce,
-      code_challenge: codeChallenge,
-      code_challenge_method: 'S256',
-    });
+    const authorizationUrl = provider.type === 'github'
+      ? new URL('https://github.com/login/oauth/authorize')
+      : oidcClient.buildAuthorizationUrl(client, { scope: provider.scopes || 'openid email profile', redirect_uri: ssoRedirectUri(), state, nonce, code_challenge: codeChallenge, code_challenge_method: 'S256' });
+    if (provider.type === 'github') {
+      authorizationUrl.searchParams.set('client_id', provider.clientId);
+      authorizationUrl.searchParams.set('redirect_uri', ssoRedirectUri());
+      authorizationUrl.searchParams.set('state', state);
+      authorizationUrl.searchParams.set('code_challenge', codeChallenge);
+      authorizationUrl.searchParams.set('code_challenge_method', 'S256');
+      authorizationUrl.searchParams.set('scope', 'read:user user:email');
+    }
     return res.redirect(authorizationUrl.href);
   } catch (_error) {
     await recordSsoFailure(req, 'provider_unavailable');
@@ -169,54 +190,71 @@ router.get('/sso/start', asyncHandler(async (req, res) => {
 }));
 
 router.get('/sso/callback', asyncHandler(async (req, res) => {
-  if (!ssoEnabled()) return res.sendStatus(404);
   const state = typeof req.query.state === 'string' ? req.query.state : '';
   if (!state) {
     await recordSsoFailure(req, 'state_invalid');
     return res.redirect(302, `${ssoFrontendUrl('/login')}?sso_error=state_invalid`);
   }
 
+  let providerIdForLog = null;
   try {
     const { states } = await ssoCollections();
-    const stored = await states.findOneAndDelete({ state, expiresAt: { $gt: new Date() } });
+    const stored = unwrapFindAndDelete(await states.findOneAndDelete({ state, expiresAt: { $gt: new Date() } }));
     if (!stored) throw Object.assign(new Error('Invalid state'), { ssoCode: 'state_invalid' });
+    providerIdForLog = stored.providerId || null;
     const browserBinding = readRequestCookie(req, stateCookieName(state));
     if (!browserBinding || browserBinding.length !== stored.browserBinding.length ||
         !crypto.timingSafeEqual(Buffer.from(browserBinding), Buffer.from(stored.browserBinding))) {
       throw Object.assign(new Error('State browser binding mismatch'), { ssoCode: 'state_invalid' });
     }
     clearSsoStateCookie(req, res, state);
+    const provider = await getSsoProvider(stored.providerId);
+    if (!provider?.enabled || provider.id !== stored.providerId) throw Object.assign(new Error('Provider is disabled'), { ssoCode: 'provider_unavailable' });
     if (req.query.error) throw Object.assign(new Error('Provider denied sign-in'), { ssoCode: 'provider_denied' });
     if (typeof req.query.code !== 'string' || !req.query.code) {
       throw Object.assign(new Error('Missing authorization code'), { ssoCode: 'state_invalid' });
     }
 
-    const client = await getSsoClient();
-    const oidcClient = await getOidcClient();
     const callbackUrl = new URL(ssoRedirectUri());
     const callbackParams = new URLSearchParams(callbackUrl.search);
     for (const [key, value] of Object.entries(req.query)) {
       if (typeof value === 'string') callbackParams.set(key, value);
     }
     callbackUrl.search = callbackParams.toString();
-    const tokenSet = await oidcClient.authorizationCodeGrant(client, callbackUrl, {
-      pkceCodeVerifier: stored.codeVerifier,
-      expectedState: state,
-      expectedNonce: stored.nonce,
-    });
-    const claims = tokenSet.claims();
-    const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
-    const verifiedEmail = claims.email_verified === true ||
-      (claims.email_verified === undefined && isTenantSpecificEntraIssuer(config.oidc.issuerUrl));
+    let claims;
+    if (provider.type === 'github') {
+      const tokenResponse = await fetch('https://github.com/login/oauth/access_token', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: provider.clientId, client_secret: provider.clientSecret, code: req.query.code, redirect_uri: ssoRedirectUri(), state, code_verifier: stored.codeVerifier }) });
+      const tokenBody = await tokenResponse.json();
+      if (!tokenResponse.ok || !tokenBody.access_token) throw new Error('GitHub token exchange failed');
+      const headers = { Authorization: `Bearer ${tokenBody.access_token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Integration-Control-Plane' };
+      const [profileResponse, emailsResponse] = await Promise.all([fetch('https://api.github.com/user', { headers }), fetch('https://api.github.com/user/emails', { headers })]);
+      if (!profileResponse.ok || !emailsResponse.ok) throw new Error('GitHub profile lookup failed');
+      claims = { ...(await profileResponse.json()), emails: await emailsResponse.json() };
+    } else {
+      const client = await getSsoClient(provider);
+      const oidcClient = await getOidcClient();
+      const tokenSet = await oidcClient.authorizationCodeGrant(client, callbackUrl, { pkceCodeVerifier: stored.codeVerifier, expectedState: state, expectedNonce: stored.nonce });
+      claims = tokenSet.claims();
+    }
+    const githubEmail = provider.type === 'github' ? claims.emails?.find((entry) => entry.primary && entry.verified)?.email : null;
+    const email = (typeof (githubEmail || claims.email) === 'string' ? (githubEmail || claims.email).trim().toLowerCase() : '');
+    const verifiedEmail = provider.type === 'github' ? Boolean(githubEmail) : claims.email_verified === true || (claims.email_verified === undefined && isTenantSpecificEntraIssuer(provider.issuerUrl));
     if (!email || !verifiedEmail) {
       throw Object.assign(new Error('Verified email required'), { ssoCode: 'email_unverified' });
     }
-    if (!allowedSsoEmail(email)) {
+    if (!allowedSsoEmail(email, provider)) {
       throw Object.assign(new Error('Email domain is not allowed'), { ssoCode: 'domain_not_allowed' });
     }
 
-    const user = await data.getUserByEmail(email);
-    if (!user) throw Object.assign(new Error('Account not provisioned'), { ssoCode: 'user_not_found' });
+    let user = await data.getUserByEmail(email);
+    if (!user) {
+      const rule = provider.autoJoinRules?.find((entry) => entry.domain === normalizedEmailDomain(email));
+      if (!rule) throw Object.assign(new Error('Account not provisioned'), { ssoCode: 'user_not_found' });
+      if (!ssoProviders.ALLOWED_ROLES.includes(rule.role) || rule.role === 'SUPER_ADMIN') throw Object.assign(new Error('Invalid join rule'), { ssoCode: 'login_failed' });
+      user = await data.createUser({ email, passwordHash: null, role: rule.role, orgId: rule.orgId, isActive: true, createdBy: 'sso' });
+      const db = await require('../mongodb').getDbSafe();
+      await db.collection('audit_logs').insertOne({ timestamp: new Date(), action: 'user_created', resourceType: 'user', resourceId: String(user._id), userId: String(user._id), userEmail: email, userRole: rule.role, orgId: rule.orgId, metadata: { method: 'sso', providerId: provider.id, ruleId: rule.id }, success: true });
+    }
     if (user.isActive === false) throw Object.assign(new Error('Account inactive'), { ssoCode: 'user_inactive' });
     if (user.role !== 'SUPER_ADMIN' && !user.orgId) {
       throw Object.assign(new Error('Organization scope missing'), { ssoCode: 'login_failed' });
@@ -227,6 +265,7 @@ router.get('/sso/callback', asyncHandler(async (req, res) => {
     await codes.insertOne({
       codeHash: hashSsoCode(exchangeCode),
       userId: user._id,
+      providerId: provider.id,
       redirect: stored.redirect,
       createdAt: new Date(),
       expiresAt: new Date(Date.now() + SSO_EXCHANGE_TTL_MS),
@@ -235,6 +274,7 @@ router.get('/sso/callback', asyncHandler(async (req, res) => {
     return res.redirect(302, `${ssoFrontendUrl(`/login/sso?code=${encodeURIComponent(exchangeCode)}`)}${redirectParam}`);
   } catch (error) {
     const code = ssoFailureCode(error);
+    log('warn', 'SSO callback rejected', { code, providerId: providerIdForLog, errorName: error?.name || 'Error' });
     clearSsoStateCookie(req, res, state);
     await recordSsoFailure(req, code);
     return res.redirect(302, `${ssoFrontendUrl('/login')}?sso_error=${encodeURIComponent(code)}`);
@@ -242,7 +282,6 @@ router.get('/sso/callback', asyncHandler(async (req, res) => {
 }));
 
 router.post('/sso/exchange', asyncHandler(async (req, res) => {
-  if (!ssoEnabled()) return res.sendStatus(404);
   let failureAudited = false;
   try {
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
@@ -253,7 +292,7 @@ router.post('/sso/exchange', asyncHandler(async (req, res) => {
     }
 
     const { codes } = await ssoCollections();
-    const entry = await codes.findOneAndDelete({ codeHash: hashSsoCode(code), expiresAt: { $gt: new Date() } });
+    const entry = unwrapFindAndDelete(await codes.findOneAndDelete({ codeHash: hashSsoCode(code), expiresAt: { $gt: new Date() } }));
     if (!entry) {
       await recordSsoFailure(req, 'exchange_invalid');
       failureAudited = true;
