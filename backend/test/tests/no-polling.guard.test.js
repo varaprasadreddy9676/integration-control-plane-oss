@@ -4,16 +4,6 @@ const fs = require('fs');
 const path = require('path');
 
 const SRC = path.resolve(__dirname, '../../src');
-const PART_A = new Set([
-  'services/realtime-change-publisher.js',
-  'services/dlq-backlog-health.js',
-  'services/delivery-failure-health.js',
-  'services/event-source-health.js',
-  'services/memory-monitor.js',
-  'services/dashboard-analytics-rollups.js',
-  'processor/delivery-worker-manager.js',
-]);
-
 // One entry per source file; reasons describe the specific retained timer class.
 const ALLOW = {
   'adapters/HttpPushAdapter.js': 'Claim heartbeat renews ownership of an in-flight event.',
@@ -50,7 +40,6 @@ test('backend source contains no unclassified periodic polling', () => {
   const failures = [];
   for (const file of filesUnder(SRC)) {
     const relative = path.relative(SRC, file).split(path.sep).join('/');
-    if (PART_A.has(relative)) continue; // Part A owns this file; merge removes this marker.
     const source = fs.readFileSync(file, 'utf8');
     const hasInterval = /\bsetInterval\s*\(/.test(source);
     const hasSleepLoop = /while\s*\([^)]*(?:running|stopped|active|true)[^)]*\)[\s\S]{0,500}?await\s+(?:sleep|wait)\s*\(/i.test(source);

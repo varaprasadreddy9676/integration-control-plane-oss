@@ -15,6 +15,7 @@ function createMongoChangeWakeup({
   pipeline = [],
   onChange,
   onState = () => {},
+  workerName = null,
   getDb = mongodb.getDbSafe,
   wait = sleep,
   logger = log,
@@ -23,6 +24,12 @@ function createMongoChangeWakeup({
   enabled = process.env.NODE_ENV !== 'test'
     && !['false', '0'].includes(String(process.env.REALTIME_CHANGE_STREAMS || '').toLowerCase()),
 }) {
+  const reportState = onState;
+  // Event-driven workers are healthy while they listen; health reads this instead of "ran recently".
+  onState = (active, error) => {
+    if (workerName) require('../worker-heartbeat').setWorkerState(workerName, { listening: Boolean(active) });
+    return reportState(active, error);
+  };
   let stopped = true;
   let task = null;
   let stream = null;

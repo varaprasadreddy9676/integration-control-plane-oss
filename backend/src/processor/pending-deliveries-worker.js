@@ -17,7 +17,7 @@ let wakePending = false;
 const BATCH_SIZE = 10;
 const wakeup = createMongoChangeWakeup({
   collection: 'pending_deliveries',
-  checkpointId: 'pending-deliveries-worker',
+  checkpointId: 'pending-deliveries-worker', workerName: 'pendingDeliveriesWorker',
   pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PENDING' } }],
   onChange: async () => schedule(0),
   onState: (active) => {
@@ -299,6 +299,7 @@ function startPendingDeliveriesWorker() {
 
   setWorkerState('pendingDeliveriesWorker', {
     enabled: true,
+    eventDriven: true,
     running: true,
     startedAt: new Date(),
     intervalMs: null,

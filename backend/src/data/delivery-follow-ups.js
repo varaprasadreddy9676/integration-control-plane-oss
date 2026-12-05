@@ -87,4 +87,24 @@ async function getStats(orgId, { startDate, endDate, integrationId, integrationI
   };
 }
 
-module.exports = { COLLECTION, enqueue, claimDue, saveCheck, markLog, getStats };
+/**
+ * The next moment a follow-up becomes claimable: the earliest future check time, or the earliest lease expiry
+ * of a check another worker took. Null when nothing is waiting.
+ */
+async function nextDueAt(now = new Date()) {
+  const col = await collection();
+  const [scheduled] = await col
+    .find({ status: 'PENDING', nextCheckAt: { $gt: now } }, { projection: { nextCheckAt: 1 } })
+    .sort({ nextCheckAt: 1 })
+    .limit(1)
+    .toArray();
+  const [locked] = await col
+    .find({ status: 'PENDING', lockedUntil: { $gt: now } }, { projection: { lockedUntil: 1 } })
+    .sort({ lockedUntil: 1 })
+    .limit(1)
+    .toArray();
+  const times = [scheduled?.nextCheckAt, locked?.lockedUntil].filter(Boolean).map((value) => new Date(value).getTime());
+  return times.length ? new Date(Math.min(...times)) : null;
+}
+
+module.exports = { COLLECTION, enqueue, claimDue, nextDueAt, saveCheck, markLog, getStats };

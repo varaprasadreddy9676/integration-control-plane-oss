@@ -254,6 +254,7 @@ function startSchedulerWorker() {
 
   setWorkerState('schedulerWorker', {
     enabled: true,
+    eventDriven: true,
     running: true,
     startedAt: new Date(),
     intervalMs,
@@ -654,7 +655,7 @@ function startSchedulerWorker() {
 
   const wakeup = createMongoChangeWakeup({
     collection: 'scheduled_integrations',
-    checkpointId: 'scheduler-worker',
+    checkpointId: 'scheduler-worker', workerName: 'schedulerWorker',
     pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PENDING' } }],
     onChange: runCycle,
     onState: (active) => { if (active) runCycle(); },

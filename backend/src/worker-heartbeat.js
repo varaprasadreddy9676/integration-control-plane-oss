@@ -54,6 +54,8 @@ function applyPatch(worker, patch = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) worker.enabled = Boolean(patch.enabled);
   if (Object.prototype.hasOwnProperty.call(patch, 'running')) worker.running = Boolean(patch.running);
+  if (Object.prototype.hasOwnProperty.call(patch, 'eventDriven')) worker.eventDriven = Boolean(patch.eventDriven);
+  if (Object.prototype.hasOwnProperty.call(patch, 'listening')) worker.listening = Boolean(patch.listening);
   if (Object.prototype.hasOwnProperty.call(patch, 'intervalMs') && Number.isFinite(Number(patch.intervalMs))) {
     worker.intervalMs = Number(patch.intervalMs);
     if (!Object.prototype.hasOwnProperty.call(patch, 'thresholdMs')) {
@@ -144,6 +146,12 @@ function toWorkerStatus(worker) {
   let status = 'stopped';
   if (!worker.enabled) {
     status = 'disabled';
+  } else if (worker.running && worker.eventDriven) {
+    // Work arrives as change events and due-time timers, so an idle worker has no reason to run.
+    // It is healthy while its change stream is open; stale once the stream is lost.
+    if (worker.listening === true) status = 'healthy';
+    else if (worker.listening === undefined && startedAtMs !== null && now - startedAtMs < startupGraceMs) status = 'starting';
+    else status = 'stale';
   } else if (worker.running) {
     if (lastHeartbeatMs !== null && timeSinceLastMs < worker.thresholdMs) {
       status = 'healthy';

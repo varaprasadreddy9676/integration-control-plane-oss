@@ -14,6 +14,7 @@
 
 const config = require('../config');
 const mongodb = require('../mongodb');
+const { createDueTimer } = require('../services/due-timer');
 const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 const { log } = require('../logger');
 const store = require('./store');
@@ -330,6 +331,9 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
     if (pollTimer.unref) pollTimer.unref();
   }
 
+  // Wakes the worker exactly when a "Later" step comes due or a dead worker's lease runs out.
+  const dueTimer = createDueTimer({ name: 'stage_jobs', nextDueAt: () => jobs.nextDueAt(), onDue: () => scheduleTick(0) });
+
   const wakeup = createMongoChangeWakeup({
     collection: jobs.COLLECTION,
     checkpointId: 'stage-job-worker',
@@ -365,6 +369,7 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
       log('warn', 'Stage job worker tick failed', { error: error.message });
     } finally {
       ticking = false;
+      if (!stopped) void dueTimer.arm();
     }
   }
 
@@ -372,12 +377,14 @@ function createJobWorker({ concurrency = 4, maxPerOrg = 2, deps = executeDeps(),
     start() {
       if (pollTimer) return;
       stopped = false;
+      dueTimer.start();
       wakeup.start();
       scheduleTick(0);
       repair({ loadIntegration }).catch((error) => log('warn', 'Stage repair failed', { error: error.message }));
     },
     async stop() {
       stopped = true;
+      dueTimer.stop();
       await wakeup.stop();
       clearTimeout(pollTimer);
       pollTimer = null;

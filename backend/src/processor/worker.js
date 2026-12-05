@@ -103,6 +103,7 @@ function startDeliveryWorker() {
 
   setWorkerState('deliveryWorker', {
     enabled: true,
+    eventDriven: true,
     running: true,
     startedAt: new Date(),
     intervalMs: retryIntervalMs,
@@ -114,7 +115,7 @@ function startDeliveryWorker() {
 
   const retryWakeup = createMongoChangeWakeup({
     collection: 'execution_logs',
-    checkpointId: 'delivery-retry-worker',
+    checkpointId: 'delivery-retry-worker', workerName: 'deliveryWorker',
     pipeline: [{ $match: {
       operationType: { $in: ['insert', 'update', 'replace'] },
       'fullDocument.status': { $in: ['RETRYING', 'FAILED'] },

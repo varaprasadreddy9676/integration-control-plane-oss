@@ -300,9 +300,30 @@ async function ensureJobIndexes(db, safeCreateIndexes = (col, specs) => col.crea
   ]);
 }
 
+/**
+ * The next moment a job becomes claimable: the earliest future run time of a waiting job, or the earliest
+ * lease expiry of a running one (its worker may have died). Null when nothing is waiting.
+ */
+async function nextDueAt({ now = new Date() } = {}) {
+  const col = await collection();
+  const [pending] = await col
+    .find({ state: 'PENDING', holdPaused: { $ne: true }, nextRunAt: { $gt: now } }, { projection: { nextRunAt: 1 } })
+    .sort({ nextRunAt: 1 })
+    .limit(1)
+    .toArray();
+  const [leased] = await col
+    .find({ state: 'RUNNING', 'lease.until': { $gt: now } }, { projection: { lease: 1 } })
+    .sort({ 'lease.until': 1 })
+    .limit(1)
+    .toArray();
+  const times = [pending?.nextRunAt, leased?.lease?.until].filter(Boolean).map((value) => new Date(value).getTime());
+  return times.length ? new Date(Math.min(...times)) : null;
+}
+
 module.exports = {
   createJob,
   claimDue,
+  nextDueAt,
   commit,
   clearProjection,
   unfinalizedChains,

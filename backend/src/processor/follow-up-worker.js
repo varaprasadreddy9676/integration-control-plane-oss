@@ -10,6 +10,7 @@
 
 const queue = require('../data/delivery-follow-ups');
 const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
+const { createDueTimer } = require('../services/due-timer');
 const followUp = require('../services/delivery-follow-up');
 const { log } = require('../logger');
 const { markWorkerRunError, markWorkerRunStart, markWorkerRunSuccess, setWorkerState, stopWorker } = require('../worker-heartbeat');
@@ -21,23 +22,23 @@ const CONCURRENCY = Number(process.env.FOLLOW_UP_CONCURRENCY) || 4;
 
 let timer = null;
 let running = false;
-let streamActive = false;
-let fallbackPollMs = POLL_MS;
-const SAFETY_POLL_MS = 30_000;
 const wakeup = createMongoChangeWakeup({
   collection: 'delivery_follow_ups',
-  checkpointId: 'delivery-follow-up-worker',
+  checkpointId: 'delivery-follow-up-worker', workerName: 'followUpWorker',
   pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'PENDING' } }],
   onChange: async () => scheduleRun(0),
-  onState: (active) => { streamActive = active; scheduleRun(0); },
+  onState: () => scheduleRun(0),
 });
+
+const dueTimer = createDueTimer({ name: 'delivery_follow_ups', nextDueAt: () => queue.nextDueAt(), onDue: () => scheduleRun(0) });
 
 function scheduleRun(delayMs) {
   if (timer) clearTimeout(timer);
   timer = setTimeout(async () => {
     timer = null;
     await runOnce();
-    if (!timer) scheduleRun(streamActive ? SAFETY_POLL_MS : fallbackPollMs);
+    // Next pass: when the next check comes due (or a change stream reports a new one), never on a fixed cadence.
+    if (!timer) await dueTimer.arm();
   }, delayMs);
   if (timer.unref) timer.unref();
 }
@@ -82,10 +83,11 @@ async function runOnce() {
 
 function startFollowUpWorker() {
   if (timer) return;
-  fallbackPollMs = POLL_MS;
+  dueTimer.start();
   wakeup.start();
   setWorkerState(WORKER, {
     enabled: true,
+    eventDriven: true,
     running: true,
     startedAt: new Date(),
     thresholdMs: POLL_MS * 6,
@@ -96,6 +98,7 @@ function startFollowUpWorker() {
 }
 
 function stopFollowUpWorker() {
+  dueTimer.stop();
   if (timer) {
     clearTimeout(timer);
     timer = null;

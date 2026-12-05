@@ -1060,6 +1060,7 @@ function startDLQWorker() {
 
   setWorkerState('dlqWorker', {
     enabled: true,
+    eventDriven: true,
     running: true,
     startedAt: new Date(),
     thresholdMs: 180000,
@@ -1084,7 +1085,7 @@ function startDLQWorker() {
     await armDueTimer();
   };
   dlqWakeup = createMongoChangeWakeup({
-    collection: 'failed_deliveries', checkpointId: 'dlq-retry-worker',
+    collection: 'failed_deliveries', checkpointId: 'dlq-retry-worker', workerName: 'dlqWorker',
     pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace'] }, 'fullDocument.status': 'pending' } }],
     onChange: run,
   });
