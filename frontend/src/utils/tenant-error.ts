@@ -1,4 +1,4 @@
-export type TenantErrorKind = 'org-missing' | 'own-org-missing' | 'no-access' | 'offline';
+export type TenantErrorKind = 'org-missing' | 'own-org-missing' | 'no-access' | 'busy' | 'server-error' | 'offline';
 
 /**
  * Why the selected organization could not be loaded. Only a failure to reach
@@ -15,5 +15,8 @@ export function classifyTenantError(
     return userOrgId && userOrgId === requestedOrgId ? 'own-org-missing' : 'org-missing';
   }
   if (status === 403) return 'no-access';
+  // The gateway answered, so it is reachable: say what it answered instead of "connection lost".
+  if (status === 429) return 'busy';
+  if (status === 500) return 'server-error';
   return 'offline';
 }

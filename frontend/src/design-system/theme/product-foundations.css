@@ -5490,7 +5490,8 @@ html[data-theme="dark"] .dashboard-metric-tile {
 
 .event-catalog-row:hover,
 .event-catalog-row:focus-visible {
-  outline: none;
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
   background: var(--color-hover);
 }
 
@@ -6107,4 +6108,39 @@ body .ant-switch-inner-unchecked {
 /* Step section headers: the "Add a step" button keeps its full label in a narrow destination card. */
 [aria-label^="Add a step:"] {
   flex-shrink: 0;
+}
+
+/* Phone card lists: a long name wraps inside its card instead of running off the edge (cells keep ellipsis on desktop). */
+.modern-table-wrapper.mobile-card-mode td.ant-table-cell-ellipsis {
+  overflow: hidden;
+}
+
+.modern-table-wrapper.mobile-card-mode td.ant-table-cell-ellipsis .astryx-text {
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* Tags drop to the next line whole rather than shrinking to "PO…". */
+.modern-table-wrapper.mobile-card-mode td.ant-table-cell-ellipsis .meta-tag {
+  flex-shrink: 0;
+}
+
+.modern-table-wrapper.mobile-card-mode td.ant-table-cell-ellipsis .astryx-stack:has(> .meta-tag) {
+  flex-wrap: wrap;
+}
+
+.modern-table-wrapper.mobile-card-mode td.ant-table-cell-ellipsis .console-flex-center-gap-2 {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.modern-table-wrapper.mobile-card-mode td.ant-table-cell-ellipsis * {
+  max-width: 100%;
+}
+
+/* Integration summary: long event names and URLs wrap rather than being cut off. */
+.integration-basic-summary code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }

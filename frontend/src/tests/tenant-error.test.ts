@@ -18,6 +18,11 @@ describe('classifyTenantError', () => {
     expect(classifyTenantError(withStatus(403), 12, 7)).toBe('no-access');
   });
 
+  it('says the gateway is busy or failing when it answered 429 or 500', () => {
+    expect(classifyTenantError(withStatus(429), 1, 1)).toBe('busy');
+    expect(classifyTenantError(withStatus(500), 1, 1)).toBe('server-error');
+  });
+
   it('treats everything else as the gateway being unreachable', () => {
     expect(classifyTenantError(new TypeError('Failed to fetch'), 1, 1)).toBe('offline');
     expect(classifyTenantError(withStatus(503), 1, 1)).toBe('offline');

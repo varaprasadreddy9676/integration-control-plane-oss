@@ -35,6 +35,24 @@ export const TenantErrorState = ({
   if (kind === 'offline') {
     return <ServerOfflineState onRetry={onRetry} />;
   }
+  if (kind === 'busy') {
+    return (
+      <ServerOfflineState
+        onRetry={onRetry}
+        title="The gateway is busy"
+        description="It is limiting requests right now. Wait a few seconds, then try again. Nothing you saved is lost."
+      />
+    );
+  }
+  if (kind === 'server-error') {
+    return (
+      <ServerOfflineState
+        onRetry={onRetry}
+        title="The gateway hit an error"
+        description="It is running but could not load this organization. Try again; if it keeps happening, check System Status or the backend logs."
+      />
+    );
+  }
 
   const hasOtherOwnOrg = Boolean(userOrgId && userOrgId !== orgId);
   const signOut = (
