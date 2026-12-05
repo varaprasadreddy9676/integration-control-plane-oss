@@ -53,7 +53,7 @@ function initLogsStore({ config = require('../config'), reset = false, deps = {}
     },
     shipperEnabled,
     ready: async () => (await readStore()).ready(),
-    status: async () => shipper ? shipper.status() : { queued: 0, written: 0, failed: 0, lagSeconds: null, mode: 'disabled', leaseOwner: null, lastError: null },
+    status: async () => shipper ? shipper.refreshStatus() : { queued: 0, written: 0, failed: 0, lagSeconds: null, mode: 'disabled', leaseOwner: null, lastError: null },
     async shutdown() { if (shipper) await shipper.stop(); if (writer) await writer.stop(); },
     _writer: writer, _shipper: shipper, _client: client, _mongo: mongo, _clickhouse: clickhouseStore,
   };

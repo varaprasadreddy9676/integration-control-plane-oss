@@ -373,7 +373,7 @@ function createLogShipper(options = {}) {
     await releaseLease(); running = false;
   }
 
-  const api = { start, stop, status: async () => { await refreshLag(); return { ...stats }; }, get done() { return null; }, set done(value) { api._done = value; }, get _done() { return api.__done; }, set _done(value) { api.__done = value; } };
+  const api = { start, stop, status: () => ({ ...stats }), refreshStatus: async () => { await refreshLag(); return { ...stats }; }, get done() { return null; }, set done(value) { api._done = value; }, get _done() { return api.__done; }, set _done(value) { api.__done = value; } };
   Object.defineProperty(api, 'done', { get: () => api.__done, set: (value) => { api.__done = value; } });
   return api;
 }

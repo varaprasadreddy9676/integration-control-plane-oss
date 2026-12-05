@@ -4,7 +4,7 @@ const { createLogShipper } = require('../../src/log-store/shipper');
 
 jest.mock('../../src/mongodb', () => ({ getDb: () => global.__shipperCurrentDb }));
 
-function fakeDb(owner = 'reconnect-test', rows = []) {
+function fakeDb(owner = 'reconnect-test', rows = [], watchErrors = false) {
   const calls = [];
   const lease = {
     findOneAndUpdate: jest.fn(async () => ({ value: { _id: 'execution_logs', owner } })),
@@ -14,6 +14,7 @@ function fakeDb(owner = 'reconnect-test', rows = []) {
   const logs = {
     find: jest.fn(() => ({ sort() { return this; }, limit() { return this; }, toArray: async () => rows })),
     watch: jest.fn(() => {
+      if (watchErrors) throw new Error('simulated Mongo reconnect');
       let finish;
       return { next: () => new Promise((resolve) => { finish = resolve; }), tryNext: async () => null, close: async () => { if (finish) finish(null); } };
     }),
@@ -26,12 +27,12 @@ function fakeDb(owner = 'reconnect-test', rows = []) {
 }
 
 test('fetches Mongo collections from the current Db handle after reconnect', async () => {
-  global.__shipperCurrentDb = fakeDb();
+  global.__shipperCurrentDb = fakeDb('reconnect-test', [], true);
   const replacementDb = fakeDb();
   const shipper = createLogShipper({
     writer: { writeBatch: async () => {}, flush: async () => {} },
-    mode: 'poll',
-    pollIntervalMs: 250,
+    mode: 'change-stream',
+    retryBackoffMs: 250,
     leaseMs: 6000,
     owner: 'reconnect-test',
   });
@@ -57,10 +58,10 @@ test('reports change-stream mode while change streams are active', async () => {
 
 test('reports zero lag when both Mongo collections are idle', async () => {
   global.__shipperCurrentDb = fakeDb('idle-lag');
-  const shipper = createLogShipper({ mode: 'poll', writer: { writeBatch: async () => {}, flush: async () => {} }, owner: 'idle-lag' });
+  const shipper = createLogShipper({ mode: 'change-stream', writer: { writeBatch: async () => {}, flush: async () => {} }, owner: 'idle-lag' });
   await shipper.start();
   await new Promise((resolve) => setTimeout(resolve, 10));
-  expect(shipper.status().lagSeconds).toBe(0);
+  expect((await shipper.refreshStatus()).lagSeconds).toBe(0);
   await shipper.stop();
   delete global.__shipperCurrentDb;
 });
@@ -70,16 +71,23 @@ test('lag rises during a writer outage and queued counts each row once', async (
   const old = new Date(now - 60_000);
   global.__shipperCurrentDb = fakeDb('outage', [{ _id: 'old-row', id: 'old-row', orgId: 7, status: 'SUCCESS', createdAt: old, updatedAt: old }]);
   const shipper = createLogShipper({
-    mode: 'poll', pollIntervalMs: 250, leaseMs: 6000, owner: 'outage', now: () => new Date(now),
+    mode: 'change-stream', retryBackoffMs: 250, leaseMs: 6000, owner: 'outage', now: () => new Date(now),
     writer: { writeBatch: async () => { throw new Error('ClickHouse unavailable'); }, flush: async () => {} },
   });
   await shipper.start();
-  await new Promise((resolve) => setTimeout(resolve, 25));
+  await new Promise((resolve) => {
+    const deadline = Date.now() + 5000;
+    const check = () => {
+      if (shipper.status().queued === 1 || Date.now() >= deadline) return resolve();
+      setTimeout(check, 5);
+    };
+    check();
+  });
   expect(shipper.status().queued).toBe(1);
   expect(shipper.status().written).toBe(0);
   now += 60_000;
   await new Promise((resolve) => setTimeout(resolve, 1050));
-  expect(shipper.status().lagSeconds).toBeGreaterThanOrEqual(119);
+  expect((await shipper.refreshStatus()).lagSeconds).toBeGreaterThanOrEqual(119);
   expect(shipper.status().queued).toBe(1);
   await shipper.stop();
   delete global.__shipperCurrentDb;

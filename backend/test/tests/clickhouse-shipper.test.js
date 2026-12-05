@@ -46,8 +46,8 @@ describeLive('MongoDB ClickHouse shipper', () => {
 
   it('lets a standby take over once the active shipper stops renewing its lease', async () => {
     const w = writer();
-    const active = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'poll', pollIntervalMs: 100, leaseMs: 5000, owner: 'active-one' });
-    const standby = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'poll', pollIntervalMs: 100, leaseMs: 5000, owner: 'standby-two' });
+    const active = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', retryBackoffMs: 100, leaseMs: 5000, owner: 'active-one' });
+    const standby = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', retryBackoffMs: 100, leaseMs: 5000, owner: 'standby-two' });
     await active.start();
     await standby.start();
     expect(standby.status().leaseOwner).toBeNull();
@@ -64,7 +64,7 @@ describeLive('MongoDB ClickHouse shipper', () => {
   it('keeps the checkpoint unchanged during a ClickHouse write failure, then recovers', async () => {
     let unavailable = true;
     const w = { writeBatch: async (rows, table) => { if (unavailable) throw new Error('simulated ClickHouse outage'); return env.client.insert(table, rows); }, flush: async () => {} };
-    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 1, leaseMs: 6000, pollIntervalMs: 100, owner: 'outage' });
+    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 1, leaseMs: 6000, retryBackoffMs: 100, owner: 'outage' });
     await shipper.start(); await wait(100);
     const prior = await env.mongo.collection('log_store_checkpoint').findOne({ _id: 'execution_logs' });
     await env.mongo.collection('execution_logs').insertOne({ _id: 'outage-1', id: 'outage-1', orgId: 92, status: 'FAILED', createdAt: new Date(), updatedAt: new Date() });
@@ -89,9 +89,9 @@ describeLive('MongoDB ClickHouse shipper', () => {
     await shipper.stop(); await w.stop();
   }, 30000);
 
-  it('polls updatedAt changes and permits only one active lease holder', async () => {
+  it('tails updatedAt changes and permits only one active lease holder', async () => {
     const firstWriter = writer(); const secondWriter = writer();
-    const options = { db: env.mongo, client: env.client, table: env.table, mode: 'poll', batchSize: 10, pollIntervalMs: 100, leaseMs: 6000 };
+    const options = { db: env.mongo, client: env.client, table: env.table, mode: 'change-stream', batchSize: 10, retryBackoffMs: 100, leaseMs: 6000 };
     const first = createLogShipper({ ...options, writer: firstWriter, owner: 'lease-first' });
     const second = createLogShipper({ ...options, writer: secondWriter, owner: 'lease-second' });
     await first.start(); await second.start();
@@ -104,7 +104,7 @@ describeLive('MongoDB ClickHouse shipper', () => {
 
   it('contains ClickHouse errors instead of throwing into the application', async () => {
     const w = { writeBatch: async () => { throw new Error('unavailable'); }, flush: async () => {} };
-    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 1, leaseMs: 6000, pollIntervalMs: 100, owner: 'contained-error' });
+    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 1, leaseMs: 6000, retryBackoffMs: 100, owner: 'contained-error' });
     await expect(shipper.start()).resolves.toBe(shipper);
     await wait(100);
     await env.mongo.collection('execution_logs').insertOne({ _id: 'contained-1', id: 'contained-1', orgId: 95, status: 'FAILED', createdAt: new Date(), updatedAt: new Date() });
@@ -139,7 +139,7 @@ describeLive('MongoDB ClickHouse shipper: failure handling', () => {
   it('opens a fresh stream after an expired resume token finds nothing to catch up', async () => {
     await env.mongo.collection('log_store_checkpoint').updateOne({ _id: 'execution_logs' }, { $set: { resumeToken: { invalidResumeToken: true }, watermark: new Date(Date.now() + 60000) } }, { upsert: true });
     const w = { writeBatch: async (rows, table) => env.client.insert(table, rows), flush: async () => {} };
-    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 50, leaseMs: 6000, pollIntervalMs: 100, owner: 'expired' });
+    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 50, leaseMs: 6000, retryBackoffMs: 100, owner: 'expired' });
     await shipper.start(); await wait(1500);
     await env.mongo.collection('execution_logs').insertOne({ _id: 'after-expiry', id: 'after-expiry', orgId: 42, status: 'SUCCESS', createdAt: new Date(), updatedAt: new Date() });
     await waitFor(async () => row('after-expiry'), 15000);
@@ -149,7 +149,7 @@ describeLive('MongoDB ClickHouse shipper: failure handling', () => {
 
   it('stops promptly even while backing off from a ClickHouse outage', async () => {
     const w = { writeBatch: async () => { throw new Error('ClickHouse is down'); }, flush: async () => {} };
-    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 5, leaseMs: 6000, pollIntervalMs: 20000, owner: 'slow-stop' });
+    const shipper = createLogShipper({ db: env.mongo, client: env.client, writer: w, table: env.table, mode: 'change-stream', batchSize: 5, leaseMs: 6000, retryBackoffMs: 20000, owner: 'slow-stop' });
     await shipper.start(); await wait(150);
     await env.mongo.collection('execution_logs').insertOne({ _id: 'down-1', id: 'down-1', orgId: 43, status: 'SUCCESS', createdAt: new Date(), updatedAt: new Date() });
     await waitFor(async () => shipper.status().lastError, 10000);

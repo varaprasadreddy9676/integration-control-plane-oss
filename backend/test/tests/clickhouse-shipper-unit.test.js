@@ -53,7 +53,7 @@ describe('ClickHouse shipper change stream reads', () => {
     const written = [];
     const shipper = createLogShipper({
       db: { collection: (name) => collections[name], command: async () => ({ operationTime }) },
-      mode: 'change-stream', batchSize: 1, owner: 'first-outage', leaseMs: 5000, pollIntervalMs: 250,
+      mode: 'change-stream', batchSize: 1, owner: 'first-outage', leaseMs: 5000, retryBackoffMs: 250,
       writer: { writeBatch: async (rows) => { writes += 1; if (writes === 1) throw new Error('ClickHouse unavailable'); written.push(...rows); }, flush: async () => {} },
     });
 
