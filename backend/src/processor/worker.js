@@ -53,6 +53,27 @@ function startDeliveryWorker() {
   const retryIntervalMs = config.worker?.retryIntervalMs || 60_000;
   const dbTimeout = config.worker?.dbOperationTimeoutMs || 30_000;
   let retryRunning = false;
+  let retryDueTimer = null;
+
+  const armRetryDueTimer = async () => {
+    if (retryDueTimer) clearTimeout(retryDueTimer);
+    retryDueTimer = null;
+    const db = await mongodb.getDbSafe();
+    const candidates = await db.collection('execution_logs').find({
+      status: { $in: ['RETRYING', 'FAILED'] }, shouldRetry: true,
+      triggerType: { $nin: ['SCHEDULE', 'SCHEDULED'] },
+    }).sort({ lastAttemptAt: 1 }).limit(1000).toArray();
+    const dueAt = candidates.reduce((earliest, row) => {
+      const last = row.lastAttemptAt || row.updatedAt || row.createdAt || new Date();
+      const delay = Math.min(10 * 2 ** Math.max(0, (Number(row.attemptCount) || 0) - 1), 240) * 1000;
+      const at = new Date(last).getTime() + delay;
+      return Number.isFinite(at) && (earliest === null || at < earliest) ? at : earliest;
+    }, null);
+    if (dueAt !== null) {
+      retryDueTimer = setTimeout(() => { retryDueTimer = null; runRetries(); }, Math.max(0, dueAt - Date.now()));
+      retryDueTimer.unref?.();
+    }
+  };
 
   const runRetries = async () => {
     if (retryRunning) return;
@@ -76,6 +97,7 @@ function startDeliveryWorker() {
       log('error', 'Retry processing failed', { error: err.message });
     } finally {
       retryRunning = false;
+      armRetryDueTimer().catch((error) => log('warn', 'Could not arm retry due-time timer', { error: error.message }));
     }
   };
 
@@ -90,7 +112,6 @@ function startDeliveryWorker() {
     },
   });
 
-  const retryTimer = setInterval(runRetries, retryIntervalMs);
   const retryWakeup = createMongoChangeWakeup({
     collection: 'execution_logs',
     checkpointId: 'delivery-retry-worker',
@@ -159,7 +180,7 @@ function startDeliveryWorker() {
 
   return async () => {
     log('info', 'Stopping delivery worker...');
-    clearInterval(retryTimer);
+    if (retryDueTimer) clearTimeout(retryDueTimer);
     await retryWakeup.stop();
     if (watchdogTimer) clearInterval(watchdogTimer);
     stopBase64RedactScheduler();
