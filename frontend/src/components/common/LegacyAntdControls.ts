@@ -7,7 +7,6 @@ export {
   Badge,
   Breadcrumb,
   Card,
-  Checkbox,
   Col,
   Collapse,
   ConfigProvider,
@@ -47,6 +46,7 @@ export {
 export { LegacyDivider as Divider } from './adapters/Divider';
 export { LegacyTooltip as Tooltip } from './adapters/Tooltip';
 export { LegacySwitch as Switch } from './adapters/Switch';
+export { LegacyCheckbox as Checkbox } from './adapters/Checkbox';
 export { LegacySpace as Space } from './LegacySpace';
 
 export type {

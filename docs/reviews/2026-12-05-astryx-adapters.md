@@ -33,3 +33,13 @@ The requested `CLAUDE.md` is not present in this checkout. Astryx CLI component 
 **Ant Design fallback:** Track labels (`checkedChildren`/`unCheckedChildren`), uncontrolled `defaultChecked`, custom click handlers, or two-argument change callbacks. The latter may rely on Ant Design's event/currentTarget shape, which differs from Astryx's input change event.
 
 **Tests:** `adapters/Switch.test.tsx`: 9 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 195 files and 785 tests passed.
+
+## Checkbox
+
+**Call-site audit:** 7 standalone uses and 3 `Checkbox.Group` uses in 8 source files. Standalone props: `checked` (6), `onChange` (7), `disabled` (2), `id` (1), `aria-label` (1); children are plain labels in most calls, with rich ReactNode labels in the review confirmation flow. Group props: `options` (2), `value` (2), `onChange` (2), and `className` (1); one group composes checkbox children inside Ant Design `Row`/`Col`.
+
+**Now:** Astryx CheckboxInput for controlled standalone checkboxes with a plain text label or `aria-label`. Its native change event is passed through in Ant Design's event-shaped callback. Form.Item's checked value, generated id, and error status are retained.
+
+**Ant Design fallback:** Every Checkbox.Group call: the current options/children and layout patterns do not match Astryx CheckboxList's required CheckboxListItem composition. Rich ReactNode labels, uncontrolled `defaultChecked`, indeterminate state, or group-managed `value` on an individual Checkbox also delegate to Ant Design.
+
+**Tests:** `adapters/Checkbox.test.tsx`: 9 passed. `npx tsc --noEmit`: passed. `npm run check`: exit 0 with 21 existing warnings. Full Vitest: 196 files and 794 tests passed.
