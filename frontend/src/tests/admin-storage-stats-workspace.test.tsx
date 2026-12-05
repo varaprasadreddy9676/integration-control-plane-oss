@@ -33,7 +33,7 @@ describe('Admin storage workspace', () => {
     });
   });
 
-  it('shows compact platform metrics and an accessible refresh toggle', async () => {
+  it('shows compact platform metrics and keeps a manual refresh action', async () => {
     const { StorageStatsRoute } = await import('../features/admin/StorageStatsRoute');
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -52,7 +52,7 @@ describe('Admin storage workspace', () => {
     expect(screen.getByText('Documents stored')).toBeInTheDocument();
     expect(screen.getByText('Index size')).toBeInTheDocument();
     expect(screen.getByText('Compression ratio')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Enable automatic refresh' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
     expect(screen.getByText('Collections')).toBeInTheDocument();
     expect(document.querySelector('.ant-typography')).toBeNull();
   });

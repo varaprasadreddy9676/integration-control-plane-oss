@@ -176,9 +176,6 @@ class ActivityTrackerService {
 
       // Add to queue
       this.queue.push(activity);
-      // Activity is sent in response to user actions; idle sessions make no
-      // background requests. The server pushes resulting changes over SSE.
-      void this.flush();
 
       // Auto-flush if queue is full
       if (this.queue.length >= this.BATCH_SIZE) {
