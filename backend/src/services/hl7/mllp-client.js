@@ -1,4 +1,5 @@
 'use strict';
+const { assertSendingAllowed } = require('../sending-guard');
 
 const net = require('net');
 const tls = require('tls');
@@ -37,6 +38,7 @@ function validateConfig(config = {}) {
 }
 
 function createSocket(config) {
+  assertSendingAllowed('HL7 MLLP connection');
   if (require('../../config').security.demoMode) {
     throw buildError('HL7 MLLP connections are disabled in demo mode', 'OUTBOUND_CONNECTOR_DISABLED');
   }

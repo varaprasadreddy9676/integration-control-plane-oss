@@ -6144,3 +6144,11 @@ body .ant-switch-inner-unchecked {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+.sending-paused-banner {
+  padding: 10px 16px;
+  color: #594300;
+  background: #fff7d6;
+  border-bottom: 1px solid #f0d875;
+  font-weight: 600;
+}

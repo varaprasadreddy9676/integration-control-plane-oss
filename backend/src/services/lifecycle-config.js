@@ -7,6 +7,7 @@ const {
 } = require('./follow-up-rule-scripts');
 
 const ALLOWED_LIFECYCLE_ACTIONS = ['CANCEL_PENDING', 'RESCHEDULE_PENDING', 'REPLACE_EXISTING', 'IGNORE'];
+const { getReminderSettings } = require('./appointment-reminders');
 const INVALIDATING_ACTIONS = ['CANCEL_PENDING', 'RESCHEDULE_PENDING'];
 const ALLOWED_SUBJECT_EXTRACTION_MODES = ['PATHS', 'SCRIPT'];
 
@@ -255,6 +256,7 @@ function buildLifecycleProfile(integration, eventType) {
     lifecycleRule,
     matchKeys: lifecycleRule.matchKeys,
     schedulingConfig: integration.schedulingConfig || null,
+    ...(getReminderSettings(integration) ? { appointmentReminder: getReminderSettings(integration) } : {}),
   };
 }
 

@@ -29,6 +29,7 @@
 
 const { httpPost } = require('../../../utils/http-post');
 const { log } = require('../../../logger');
+const { assertSendingAllowed } = require('../../sending-guard');
 
 const MSG91_API_HOST = 'api.msg91.com';
 const MSG91_FLOW_PATH = '/api/v5/flow/';
@@ -42,6 +43,7 @@ class Msg91Adapter {
    * @returns {Promise<object>} result
    */
   async send(payload, config) {
+    assertSendingAllowed('SMS message');
     const { to, message, templateId, variables = {}, senderId: payloadSenderId } = payload;
     const { authKey, senderId: configSenderId, route = DEFAULT_ROUTE, country = '91' } = config;
 

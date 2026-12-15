@@ -3808,6 +3808,9 @@ export interface DLQEntry {
   retryCount: number;
   maxRetries: number;
   nextRetryAt?: string | null;
+  /** Permanent failure: never retried automatically; waits for a person. */
+  permanentFailure?: boolean;
+  parkedReason?: string | null;
   retryStrategy: 'exponential' | 'linear' | 'fixed';
   resolvedAt?: string | null;
   resolvedBy?: string | null;

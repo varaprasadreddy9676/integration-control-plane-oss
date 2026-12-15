@@ -76,7 +76,9 @@ class MysqlEventSource extends EventSourceAdapter {
    *                                            Merged with DEFAULT_COLUMN_MAPPING.
    * @param {number}  [config.pollIntervalMs] - Poll interval ms. Default: 5000
    * @param {number}  [config.batchSize]      - Rows per poll. Default: 10
+   * @param {number}  [config.concurrency]    - Events processed concurrently. Default: 1
    * @param {number}  [config.dbTimeoutMs]    - Query timeout ms. Default: 30000
+   * @param {number}  [config.sourceReadLagMs] - Delay before reading timestamped rows. Default: 0
    */
   constructor(config = {}) {
     super();
@@ -89,7 +91,16 @@ class MysqlEventSource extends EventSourceAdapter {
     this.poolProvider = typeof config.poolProvider === 'function' ? config.poolProvider : null;
     this.pollIntervalMs = config.pollIntervalMs || 5000;
     this.batchSize = config.batchSize || 10;
+    this.concurrency = Math.max(1, Math.min(20, Number(config.concurrency) || 1));
+    // What the source was configured with (before the 1-20 cap), for the health watcher.
+    this.configuredConcurrency = config.concurrency == null ? 1 : Number(config.concurrency);
+    // Optional per-source alert limits: { stallAfterMinutes, lagAlertMinutes }.
+    this.alertSettings = config.alerts && typeof config.alerts === 'object' ? config.alerts : {};
+    // Oldest row still waiting: its id and since when (row timestamp, else first seen).
+    this.pendingHeadId = null;
+    this.pendingSince = null;
     this.dbTimeoutMs = config.dbTimeoutMs || 30000;
+    this.sourceReadLagMs = Math.max(0, Math.min(120000, Number(config.sourceReadLagMs) || 0));
 
     // columnMapping comes entirely from event_source_configs (set per org via admin UI).
     // No hardcoded fallback — each org must declare their own schema.
@@ -117,7 +128,10 @@ class MysqlEventSource extends EventSourceAdapter {
     this.lastErrorMessage = null;
     this.lastRowsFetched = 0;
     this.lastCheckpoint = null;
+    this.activeEventId = null;
+    this.activeEventStartedAt = null;
     this.consecutiveErrors = 0;
+    this.retryBlockedUntil = 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -138,10 +152,12 @@ class MysqlEventSource extends EventSourceAdapter {
       mapping: this.mapping,
       pollIntervalMs: this.pollIntervalMs,
       batchSize: this.batchSize,
+      concurrency: this.concurrency,
+      sourceReadLagMs: this.sourceReadLagMs,
     });
 
     this.timer = setInterval(async () => {
-      if (this.running || this.stopped) return;
+      if (this.running || this.stopped || Date.now() < this.retryBlockedUntil) return;
 
       this.running = true;
       this.pollCount++;
@@ -217,6 +233,8 @@ class MysqlEventSource extends EventSourceAdapter {
       polling: this.running,
       pollIntervalMs: this.pollIntervalMs,
       batchSize: this.batchSize,
+      concurrency: this.concurrency,
+      sourceReadLagMs: this.sourceReadLagMs,
       pollCount: this.pollCount,
       lastPollStartedAt: this.lastPollStartedAt ? this.lastPollStartedAt.toISOString() : null,
       lastPollFinishedAt: this.lastPollFinishedAt ? this.lastPollFinishedAt.toISOString() : null,
@@ -225,7 +243,13 @@ class MysqlEventSource extends EventSourceAdapter {
       lastErrorMessage: this.lastErrorMessage,
       lastRowsFetched: this.lastRowsFetched,
       lastCheckpoint: this.lastCheckpoint,
+      activeEventId: this.activeEventId,
+      activeEventStartedAt: this.activeEventStartedAt ? this.activeEventStartedAt.toISOString() : null,
+      activeEventDurationMs: this.activeEventStartedAt ? Date.now() - this.activeEventStartedAt.getTime() : null,
       consecutiveErrors: this.consecutiveErrors,
+      configuredConcurrency: this.configuredConcurrency,
+      alertSettings: this.alertSettings,
+      pendingSince: this.pendingSince ? this.pendingSince.toISOString() : null,
       connectionStatus: 'unknown',
       connectionProbe: null,
       filters: {
@@ -270,6 +294,7 @@ class MysqlEventSource extends EventSourceAdapter {
 
     const rows = await withTimeout(this._fetchRows(checkpoint), this.dbTimeoutMs, `fetchRows[${this.orgId}]`);
     this.lastRowsFetched = rows.length;
+    this._trackPendingHead(rows);
 
     if (rows.length === 0) {
       // Detect DB reset: checkpoint ahead of current max id means the source DB
@@ -282,6 +307,10 @@ class MysqlEventSource extends EventSourceAdapter {
             `[MySQL:${this.orgId}] Checkpoint (${checkpoint}) exceeds DB max id (${maxId}) — source DB reset detected. Auto-resetting checkpoint to 0.`
           );
           await this._setCheckpoint(0);
+          await this._recordCutover({
+            fromId: checkpoint, toId: 0, by: 'system', kind: 'SOURCE_RESET',
+            reason: `Source table was reset (newest id ${maxId} is below checkpoint ${checkpoint}): reading again from the start`,
+          });
         }
       }
       return;
@@ -292,11 +321,51 @@ class MysqlEventSource extends EventSourceAdapter {
       batchSize: this.batchSize,
     });
 
-    for (const row of rows) {
-      if (this.stopped) break;
-      const event = this._normalizeRow(row);
-      const ctx = this._createContext(event);
+    if (this.concurrency <= 1 || rows.length <= 1) {
+      for (const row of rows) {
+        if (this.stopped) break;
+        await this._processRow(row, handler);
+      }
+      return;
+    }
+
+    // Process a bounded number of rows concurrently, but advance the source
+    // checkpoint only through the contiguous completed prefix of this batch.
+    // This preserves replay safety when a later event finishes before an
+    // earlier event or when an earlier event requests a retry.
+    const batchState = {
+      ids: rows.map((row) => String(row._id)),
+      completed: new Set(),
+      nextIndex: 0,
+      advancePromise: Promise.resolve(),
+    };
+    let nextIndex = 0;
+    const workerCount = Math.min(this.concurrency, rows.length);
+
+    const runWorker = async () => {
+      while (!this.stopped) {
+        const index = nextIndex++;
+        if (index >= rows.length) return;
+        await this._processRow(rows[index], handler, batchState);
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  }
+
+  async _processRow(row, handler, batchState = null) {
+    const event = this._normalizeRow(row);
+    if (batchState) event.sourceConcurrency = this.concurrency;
+    const ctx = this._createContext(event, batchState);
+    this.activeEventId = String(event.id);
+    this.activeEventStartedAt = new Date();
+    try {
       await handler(event, ctx);
+    } finally {
+      if (this.activeEventId === String(event.id)) {
+        this.activeEventId = null;
+        this.activeEventStartedAt = null;
+      }
     }
   }
 
@@ -341,6 +410,15 @@ class MysqlEventSource extends EventSourceAdapter {
       });
     }
 
+    // Auto-increment IDs can be allocated before their transactions commit.
+    // A later ID may therefore become visible before an earlier one. Delay
+    // reading timestamped rows so advancing the ID checkpoint cannot skip
+    // an earlier transaction that is still committing.
+    if (m.timestamp && this.sourceReadLagMs > 0) {
+      extraClauses.push(`${m.timestamp} <= :availableBefore`);
+      params.availableBefore = new Date(Date.now() - this.sourceReadLagMs);
+    }
+
     const whereExtra = extraClauses.length > 0 ? `\n        AND  ${extraClauses.join('\n        AND  ')}` : '';
 
     const sql = `
@@ -377,6 +455,15 @@ class MysqlEventSource extends EventSourceAdapter {
   // ---------------------------------------------------------------------------
   // Row → standard event envelope
   // ---------------------------------------------------------------------------
+
+  _trackPendingHead(rows) {
+    if (!rows.length) { this.pendingHeadId = null; this.pendingSince = null; return; }
+    const head = rows[0];
+    if (String(head._id) === String(this.pendingHeadId)) return;
+    this.pendingHeadId = head._id;
+    const stamped = head._timestamp ? new Date(head._timestamp) : null;
+    this.pendingSince = stamped && !Number.isNaN(stamped.getTime()) ? stamped : new Date();
+  }
 
   _normalizeRow(row) {
     const id = row._id;
@@ -420,11 +507,13 @@ class MysqlEventSource extends EventSourceAdapter {
 
     if (doc) return doc.lastProcessedId ?? 0;
 
-    // Bootstrap on first run: start from current max so we don't replay history
+    // Bootstrap on first run: start from current max so we don't replay history.
+    // Recorded as a cut-over so the skipped history is visible, not silent.
     const maxId = await this._fetchMaxId();
     await this._setCheckpoint(maxId);
     log('info', `[MySQL:${this.orgId}] Bootstrapped checkpoint at id=${maxId}`);
     this.lastCheckpoint = maxId;
+    await this._recordCutover({ fromId: null, toId: maxId, reason: 'First start: began from the newest row', by: 'system', kind: 'FIRST_START' });
     return maxId;
   }
 
@@ -441,6 +530,56 @@ class MysqlEventSource extends EventSourceAdapter {
     );
   }
 
+  /**
+   * Cut-over: start from the newest row on purpose (for example at go-live).
+   * Every row between the old checkpoint and the newest one is skipped, and the
+   * skip is recorded with who, when, why and how many rows, never silently.
+   */
+  async cutoverToLatest({ reason, by } = {}) {
+    if (!reason || !String(reason).trim()) throw new Error('A reason is required for a cut-over');
+    const db = await mongodb.getDbSafe();
+    const existing = await db.collection('source_checkpoints').findOne({
+      source: 'mysql', sourceIdentifier: this.sourceIdentifier, orgId: this.orgId,
+    });
+    const fromId = existing ? existing.lastProcessedId ?? 0 : null;
+    const toId = await this._fetchMaxId();
+    await this._setCheckpoint(toId);
+    return this._recordCutover({ fromId, toId, reason: String(reason).trim(), by: by || 'unknown', kind: 'MANUAL' });
+  }
+
+  async _countBetween(fromId, toId) {
+    if (fromId == null || !(Number(toId) > Number(fromId))) return 0;
+    try {
+      const m = this.mapping;
+      const sql = `SELECT COUNT(*) AS n FROM ${this.table} WHERE ${m.orgId} = :orgId AND ${m.id} > :fromId AND ${m.id} <= :toId`;
+      const [rows] = await withTimeout(this.pool.execute(sql, { orgId: this.orgId, fromId, toId }), this.dbTimeoutMs, `countBetween[${this.orgId}]`);
+      return Number(rows[0]?.n ?? 0);
+    } catch (error) {
+      log('warn', `[MySQL:${this.orgId}] Could not count skipped rows`, { error: error.message });
+      return null;
+    }
+  }
+
+  async _recordCutover({ fromId, toId, reason, by, kind }) {
+    const skippedRows = kind === 'SOURCE_RESET' ? 0 : await this._countBetween(fromId, toId);
+    const record = {
+      source: 'mysql', sourceIdentifier: this.sourceIdentifier, orgId: this.orgId,
+      kind, fromId, toId, skippedRows, reason, by, at: new Date(),
+    };
+    try {
+      const db = await mongodb.getDbSafe();
+      await db.collection('source_cutovers').insertOne({ ...record });
+      await db.collection('source_checkpoints').updateOne(
+        { source: 'mysql', sourceIdentifier: this.sourceIdentifier, orgId: this.orgId },
+        { $set: { lastCutover: record } }
+      );
+    } catch (error) {
+      log('error', `[MySQL:${this.orgId}] Could not record cut-over`, { error: error.message, record });
+    }
+    log(kind === 'SOURCE_RESET' ? 'error' : 'warn', `[MySQL:${this.orgId}] Cut-over recorded`, record);
+    return record;
+  }
+
   async _fetchMaxId() {
     const m = this.mapping;
     const sql = `SELECT MAX(${m.id}) AS maxId FROM ${this.table} WHERE ${m.orgId} = :orgId`;
@@ -452,16 +591,38 @@ class MysqlEventSource extends EventSourceAdapter {
   // Context (ack / nack)
   // ---------------------------------------------------------------------------
 
-  _createContext(event) {
+  _createContext(event, batchState = null) {
+    const checkpointEvent = async () => {
+      if (!batchState) return this._setCheckpoint(event.id);
+
+      batchState.completed.add(String(event.id));
+      batchState.advancePromise = batchState.advancePromise.then(async () => {
+        while (
+          batchState.nextIndex < batchState.ids.length &&
+          batchState.completed.has(batchState.ids[batchState.nextIndex])
+        ) {
+          await this._setCheckpoint(batchState.ids[batchState.nextIndex]);
+          batchState.nextIndex += 1;
+        }
+      });
+      return batchState.advancePromise;
+    };
+
     return {
+      retryCurrent: async (error) => {
+        // Stop this batch without advancing its checkpoint past unwritten appointment state.
+        const delay = Math.min(60000, Math.max(this.pollIntervalMs, 1000) * 2 ** Math.min(this.consecutiveErrors, 6));
+        this.retryBlockedUntil = Date.now() + delay;
+        throw error;
+      },
       ack: async () => {
-        await this._setCheckpoint(event.id);
+        await checkpointEvent();
         log('debug', `[MySQL:${this.orgId}] Acked event id=${event.id}`);
       },
 
       nack: async (_retryDelayMs = 60000) => {
         // Advance checkpoint anyway — retry handled by execution_logs DLQ worker
-        await this._setCheckpoint(event.id);
+        await checkpointEvent();
         log('warn', `[MySQL:${this.orgId}] Nacked event id=${event.id} (retry via DLQ)`);
       },
     };

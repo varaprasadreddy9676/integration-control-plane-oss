@@ -16,6 +16,7 @@
 
 const { URL } = require('url');
 const { requestForOrg } = require('../services/destination-http-client');
+const { assertSendingAllowed } = require('../services/sending-guard');
 
 function target({ url, hostname, path }) {
   if (url) return new URL(url).href;
@@ -23,6 +24,7 @@ function target({ url, hostname, path }) {
 }
 
 async function httpPost({ url, hostname, path, headers = {}, body = '', timeoutMs, orgId } = {}) {
+  assertSendingAllowed('communication adapter HTTP request');
   const response = await requestForOrg({
     method: 'POST',
     url: target({ url, hostname, path }),

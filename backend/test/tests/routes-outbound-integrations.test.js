@@ -100,7 +100,8 @@ jest.mock('../../src/logger', () => ({
 jest.mock('../../src/config', () => ({
   api: { basePrefix: '/api/v1' },
   security: { jwtSecret: 'test-secret', jwtExpiresIn: '12h', apiKey: 'test-api-key-xyz' },
-  worker: {}
+  worker: {},
+  sending: { paused: false }
 }));
 
 jest.mock('../../src/middleware/rate-limit', () => (_req, _res, next) => next());
@@ -409,6 +410,27 @@ describe('Outbound Integrations Routes', () => {
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('DESTINATION_NOT_ALLOWED');
       expect(res.body.error).toMatch(/internal network allowlist in Instance settings/);
+    });
+  });
+
+  describe('while sending is paused', () => {
+    const config = require('../../src/config');
+    afterEach(() => { config.sending.paused = false; });
+
+    it('refuses a draft test send with 503 SENDING_PAUSED and makes no network call', async () => {
+      config.sending.paused = true;
+      const res = await request(app)
+        .post('/api/v1/outbound-integrations/test-draft')
+        .send({ integration: { name: 'x', eventType: 'ORDER_PLACED', targetUrl: 'https://example.com/h', httpMethod: 'POST' }, payload: {} });
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe('SENDING_PAUSED');
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('still lists integrations', async () => {
+      config.sending.paused = true;
+      const res = await request(app).get('/api/v1/outbound-integrations');
+      expect(res.status).toBe(200);
     });
   });
 

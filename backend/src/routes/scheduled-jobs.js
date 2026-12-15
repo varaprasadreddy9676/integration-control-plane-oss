@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { sendingPausedResponse } = require('../services/sending-guard');
 const { ObjectId } = require('mongodb');
 
 const { getDb } = require('../mongodb');
@@ -638,6 +639,7 @@ router.delete('/:id', requirePermission('scheduled:delete'), async (req, res) =>
  * Manually trigger job execution
  */
 router.post('/:id/execute', requirePermission('scheduled:execute'), async (req, res) => {
+  if (config.sending.paused) return sendingPausedResponse(res);
   try {
     const { id } = req.params;
     const orgId = req.orgId;

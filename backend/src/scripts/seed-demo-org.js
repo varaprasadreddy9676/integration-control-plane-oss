@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const config = require('../config');
+// Local seed traffic to the same instance; this script is never run as a delivery worker.
 require('../config');
 const mongodb = require('../mongodb');
 const data = require('../data');

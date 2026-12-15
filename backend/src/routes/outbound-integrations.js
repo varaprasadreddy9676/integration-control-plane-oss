@@ -5,7 +5,9 @@ const transformer = require('../services/transformer');
 const { validateTargetUrl } = require('../utils/url-check');
 const { getOrgDestinationPolicy } = require('../services/destination-http-client');
 const { requestFetchForOrg } = require('../services/destination-http-client');
+const { validateResponseRules } = require('../services/response-rules');
 const config = require('../config');
+const { sendingPausedResponse } = require('../services/sending-guard');
 const { buildAuthHeaders } = require('../processor/auth-helper');
 const asyncHandler = require('../utils/async-handler');
 const { generateSigningSecret, generateSignatureHeaders } = require('../services/integration-signing');
@@ -170,6 +172,7 @@ router.post(
   '/:id/canary',
   assertPortalNotReadOnly,
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     // The probe calls the partner with the stored credential: an editor's action.
     const { userHasPermission } = require('../rbac/permissions');
     if (!userHasPermission(req.user, 'integration:edit')) {
@@ -568,6 +571,21 @@ router.post(
       return res.status(400).json({ error: preDeliveryChecksError, code: 'VALIDATION_ERROR' });
     }
 
+    const responseRuleProblems = [
+
+      ...validateResponseRules(req.body.responseRules),
+
+      ...((Array.isArray(req.body.actions) ? req.body.actions : []).flatMap((a) => validateResponseRules(a && a.responseRules))),
+
+    ];
+
+    if (responseRuleProblems.length) {
+
+      return res.status(400).json({ error: responseRuleProblems[0], code: 'VALIDATION_ERROR' });
+
+    }
+
+
     const deliveryFollowUpError = validateDeliveryFollowUp(req.body.deliveryFollowUp);
     if (deliveryFollowUpError) {
       return res.status(400).json({ error: deliveryFollowUpError, code: 'VALIDATION_ERROR' });
@@ -672,6 +690,21 @@ router.put(
     if (preDeliveryChecksError) {
       return res.status(400).json({ error: preDeliveryChecksError, code: 'VALIDATION_ERROR' });
     }
+
+    const responseRuleProblems = [
+
+      ...validateResponseRules(req.body.responseRules),
+
+      ...((Array.isArray(req.body.actions) ? req.body.actions : []).flatMap((a) => validateResponseRules(a && a.responseRules))),
+
+    ];
+
+    if (responseRuleProblems.length) {
+
+      return res.status(400).json({ error: responseRuleProblems[0], code: 'VALIDATION_ERROR' });
+
+    }
+
 
     const deliveryFollowUpError = validateDeliveryFollowUp(req.body.deliveryFollowUp);
     if (deliveryFollowUpError) {
@@ -1465,6 +1498,7 @@ router.post(
   '/test-draft',
   assertPortalNotReadOnly,
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const draft = { ...(req.body?.integration || {}) };
     if (draft.type && !draft.eventType) draft.eventType = draft.type;
     else if (draft.eventType && !draft.type) draft.type = draft.eventType;
@@ -1485,6 +1519,7 @@ router.post(
 router.post(
   '/:id/test-follow-up',
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const { script, response, statusCode } = req.body || {};
     const scriptError = validateDeliveryFollowUp({ enabled: true, script });
     if (scriptError) {
@@ -1513,6 +1548,7 @@ router.post(
 router.post(
   '/:id/test-schedule',
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     // Accept script, deliveryMode, eventType, and payload from request body for testing unsaved changes
     const {
       script: requestScript,

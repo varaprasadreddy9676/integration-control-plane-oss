@@ -6,9 +6,12 @@ const catalog = require('../examples/catalog');
 const demoTarget = require('../examples/demo-target');
 const { requirePermission } = require('../middleware/permission');
 const { logAudit } = require('../services/audit-logger');
+const { assertSendingAllowed } = require('../services/sending-guard');
 
 const router = express.Router();
+// Sample execution is local demo traffic and its target is restricted to demo.invalid.
 async function runInboundSample(example, integration, orgId, runKey) {
+  assertSendingAllowed('example runtime request');
   // Run the normal public inbound runtime in an isolated in-process HTTP server.
   // Its only outbound destination is the fixed demo.invalid receiver.
   const app = express();
@@ -46,6 +49,7 @@ const presentIntegration = (integration) => ({
 router.get('/', (_req, res) => res.json({ examples: catalog.listExamples() }));
 
 router.post('/:id/install', requirePermission('integration:create'), asyncHandler(async (req, res) => {
+  if (require('../config').sending.paused) return res.status(503).json({ error: 'Sending is paused on this instance', code: 'SENDING_PAUSED' });
   const example = catalog.byId.get(req.params.id);
   if (!example) return res.status(404).json({ error: 'Example not found', code: 'NOT_FOUND' });
   if (!req.orgId) return res.status(400).json({ error: 'An organization is required', code: 'ORG_REQUIRED' });

@@ -94,6 +94,7 @@ services:
       - "${API_PORT:-3545}:3545"
     environment:
       NODE_ENV: production
+      SENDING_PAUSED: ${SENDING_PAUSED:-false}
       DEMO_TARGET_ENABLED: ${DEMO_TARGET_ENABLED:-true}
       REALTIME_SSE: ${REALTIME_SSE:-true}
       REALTIME_CHANGE_STREAMS: ${REALTIME_CHANGE_STREAMS:-true}

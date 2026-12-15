@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const config = require('../config');
 const { resolveScopedOrgId } = require('../utils/org-context');
 const { withTimeoutFallback } = require('../services/dependency-health');
 
@@ -9,7 +10,7 @@ function createHealthRouter({ apiPrefix = '/api/v1', healthTimeoutMs = 5000, get
   router.get('/health', async (_req, res) => {
     try {
       const result = await getDependencies();
-      return res.status(result.statusCode || 200).json(result);
+      return res.status(result.statusCode || 200).json({ ...result, sending: { paused: config.sending.paused } });
     } catch (_error) {
       return res.status(503).json({ status: 'critical', timestamp: new Date().toISOString(), error: 'Dependency health check failed' });
     }
@@ -25,8 +26,10 @@ function createHealthRouter({ apiPrefix = '/api/v1', healthTimeoutMs = 5000, get
       stageRunner: { status: 'unknown' },
       queueLag: { status: 'unknown', seconds: null },
       workers: {},
+      sending: { paused: config.sending.paused },
     },
     workers: {},
+    sending: { paused: config.sending.paused },
     logShipper: { queued: null, lagSeconds: null },
   });
   router.get(scopedHealthPath, authMiddleware, async (_req, res) => {
@@ -37,6 +40,7 @@ function createHealthRouter({ apiPrefix = '/api/v1', healthTimeoutMs = 5000, get
       return res.status(result.statusCode || 200).json({
         status: isStarting ? 'starting' : result.status || 'unknown',
         timestamp: result.timestamp || new Date().toISOString(),
+        sending: { paused: config.sending.paused },
       });
     } catch (_error) {
       return res.status(503).json({ status: 'critical', timestamp: new Date().toISOString() });

@@ -25,6 +25,8 @@ const isTransformationSkipped = transformer.isTransformationSkipped || (() => fa
 const { runScriptJob } = require('../services/script-job-runner');
 const { runNodeScriptJob } = require('../services/node-script-runner');
 const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
+// The shared destination client is guarded; this assertion also stops scheduled job side effects.
+const { assertSendingAllowed } = require('../services/sending-guard');
 
 /**
  * Scheduled Job Worker
@@ -210,7 +212,7 @@ class ScheduledJobWorker {
         // 'INTERVAL' exactly, execution fell through this whole if/else chain
         // with zero logging — the job was left permanently unscheduled with no
         // error anywhere to explain why. This is exactly how the real
-        // "Nova Daily Sync Report" job went silent in production: its cron task
+        // "partner daily sync report" job went silent in production: its cron task
         // was torn down by an unrelated env-var save and never came back, with
         // no log line pointing at the cause until now.
         log('error', 'Unknown schedule.type — job left unscheduled after teardown', {
@@ -336,6 +338,7 @@ class ScheduledJobWorker {
    * Execute a scheduled job, then alert if it just started failing or recovered.
    */
   async executeJob(jobConfig, options = {}) {
+    assertSendingAllowed('scheduled job execution');
     const result = await this.runJob(jobConfig, options);
     await this.reportOutcome(jobConfig, result).catch((error) =>
       log('warn', 'Could not check scheduled job outcome for alerts', { jobId: String(jobConfig._id), error: error.message })

@@ -2,6 +2,7 @@ const { retryCountOrDefault } = require('../utils/retry-config');
 const config = require('../config');
 const data = require('../data');
 const { log } = require('../logger');
+const { assertSendingAllowed } = require('../services/sending-guard');
 const { withTimeout } = require('../utils/timeout');
 const dlqData = require('../data/dlq');
 const { NotFoundError } = require('../utils/errors');
@@ -250,6 +251,7 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
 
 // Replay a specific event or events from logs
 async function replayEvent(logId, orgId, options = {}) {
+  assertSendingAllowed('delivery replay');
   try {
     log('info', 'Starting event replay', { logId, orgId, options });
 

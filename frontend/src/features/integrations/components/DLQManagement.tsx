@@ -332,6 +332,13 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
       responsive: ['xxl'] as Breakpoint[],
       render: (nextRetryAt: string | null, record: DLQEntry) => {
         if (record.status !== 'pending') return '-';
+        if (record.permanentFailure) {
+          return (
+            <Text type="warning" className="console-type-caption">
+              {record.parkedReason ? `Needs a person: ${record.parkedReason}` : 'Needs a person'}
+            </Text>
+          );
+        }
         if (!nextRetryAt) return '-';
         const date = new Date(nextRetryAt);
         return (

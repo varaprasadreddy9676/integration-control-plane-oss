@@ -32,6 +32,7 @@
 const crypto = require('crypto');
 const { httpPost } = require('../../../utils/http-post');
 const { log } = require('../../../logger');
+const { assertSendingAllowed } = require('../../sending-guard');
 
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -49,6 +50,7 @@ class FcmAdapter {
    * Send a push notification via FCM HTTP v1 API.
    */
   async send(payload, config) {
+    assertSendingAllowed('push notification');
     const {
       token,
       topic,
@@ -251,6 +253,7 @@ class FcmAdapter {
    * Exchange a signed JWT for a Google OAuth2 access token.
    */
   async _exchangeJWTForToken(jwt) {
+    assertSendingAllowed('FCM OAuth token request');
     const body = new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion: jwt,

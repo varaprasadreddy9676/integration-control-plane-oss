@@ -172,6 +172,45 @@ router.get(
 );
 
 // PUT /event-sources/:orgId
+// ---------------------------------------------------------------------------
+// POST /event-sources/:orgId/cutover  { reason }
+// Start the org's MySQL source from its newest row (go-live, migration). The
+// rows skipped are recorded (count, ids, who, why) and audited; never silent.
+// ---------------------------------------------------------------------------
+router.post(
+  '/:orgId/cutover',
+  requirePermission('event_source:manage'),
+  asyncHandler(async (req, res) => {
+    const orgId = parseInt(req.params.orgId, 10);
+    if (!Number.isFinite(orgId)) return res.status(400).json({ error: 'Invalid orgId', code: 'VALIDATION_ERROR' });
+    if (!assertOrgAccess(req, res, orgId)) return;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 5) return res.status(400).json({ error: 'Say why (at least 5 characters)', code: 'VALIDATION_ERROR' });
+    try {
+      const by = req.user?.email || req.user?.id || 'unknown';
+      const record = await getDeliveryWorkerManager().cutoverSourceToLatest(orgId, { reason, by });
+      auditEventSource.cutover(req, orgId, record).catch(() => {});
+      return res.json({ cutover: record });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ error: error.message, code: 'CUTOVER_FAILED' });
+    }
+  })
+);
+
+// GET /event-sources/:orgId/cutovers: the recorded cut-overs, newest first.
+router.get(
+  '/:orgId/cutovers',
+  requirePermission('event_source:view'),
+  asyncHandler(async (req, res) => {
+    const orgId = parseInt(req.params.orgId, 10);
+    if (!Number.isFinite(orgId)) return res.status(400).json({ error: 'Invalid orgId', code: 'VALIDATION_ERROR' });
+    if (!assertOrgAccess(req, res, orgId)) return;
+    const db = await require('../mongodb').getDbSafe();
+    const cutovers = await db.collection('source_cutovers').find({ orgId }).sort({ at: -1 }).limit(50).toArray();
+    return res.json({ cutovers });
+  })
+);
+
 router.put(
   '/:orgId',
   requirePermission('event_source:manage'),

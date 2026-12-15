@@ -10,6 +10,9 @@ const { log, logError } = require('../logger');
 const DEBUG_ENVIRONMENTS = new Set(['development', 'test']);
 
 function errorHandler(err, req, res, _next) {
+  if (err.code === 'SENDING_PAUSED') {
+    return res.status(503).json({ error: 'Sending is paused on this instance', code: 'SENDING_PAUSED' });
+  }
   // Generate request ID if not present (for correlation)
   const requestId = req.id || req.headers['x-request-id'] || generateRequestId();
 

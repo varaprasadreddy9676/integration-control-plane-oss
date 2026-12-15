@@ -11,6 +11,7 @@ const rateLimit = require('./middleware/rate-limit');
 const requestIdMiddleware = require('./middleware/request-id');
 const data = require('./data');
 const config = require('./config');
+const { assertSendingAllowed } = require('./services/sending-guard');
 const db = require('./db');
 const { describeMysqlHealth } = require('./utils/mysql-health');
 const { withTimeoutFallback } = require('./services/dependency-health');
@@ -153,7 +154,7 @@ const healthRouter = createHealthRouter({
       mongoConnected,
       clickhouseEnabled,
       clickhouseAvailable,
-      stageRunnerEnabled: config.stages?.disabled !== true,
+      stageRunnerEnabled: config.stages?.disabled !== true && !config.sending.paused, // not started while paused
       stageRunnerReady: Boolean(stageRunner.ready),
       workers,
       queueLagSeconds: null,
@@ -269,6 +270,7 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
 }
 
 async function bootstrap() {
+  if (config.sending.paused) log('warn', 'Sending is paused on this instance: no deliveries, jobs, polling or emails will run');
   config.validateProductionSecrets(process.env);
   const lifecycleInfo = await processLifecycle.markProcessStart({
     status: 'starting',
@@ -383,6 +385,18 @@ async function bootstrap() {
 
   // Auth routes (no API key required)
   app.use(`${config.api.basePrefix}/setup`, setupRouter.createSetupRouter());
+  // Post-restart check: only from the machine itself (no proxy headers), so a
+  // deploy script or an operator inside the container can run it with no login.
+  app.get(`${config.api.basePrefix}/internal/post-restart-gate`, async (req, res) => {
+    const remote = String(req.socket?.remoteAddress || '').toLowerCase();
+    const proxied = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers.forwarded || req.headers['x-forwarded-host'];
+    if (proxied || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+    const observeSeconds = Math.min(600, Math.max(0, Number(req.query.observeSeconds ?? 60) || 0));
+    const result = await require('./services/post-restart-gate').runPostRestartGate({ observeMs: observeSeconds * 1000 });
+    return res.status(result.ok ? 200 : 503).json(result);
+  });
   app.use(`${config.api.basePrefix}/auth/demo-login`, demoLoginRouter);
   app.use(`${config.api.basePrefix}/auth`, authRouter);
   app.use(`${config.api.basePrefix}/realtime`, createRealtimeRouter());
@@ -493,6 +507,16 @@ async function bootstrap() {
     stopRealtimePublisher = () => publisher.stop();
   });
 
+  // Paused instances keep data/read paths and monitoring alive without claiming work.
+  if (config.sending.paused) {
+    // Mark every worker as paused (not failed) so health and System status read correctly.
+    require('./worker-heartbeat').pauseAllWorkers(['deliveryWorker', 'schedulerWorker', 'pendingDeliveriesWorker', 'scheduledJobWorker', 'dlqWorker']);
+    emailService.initialize();
+    stopDashboardAnalyticsRollupWorker = startDashboardAnalyticsRollupWorker({ mongodb, config, logger: log });
+    scheduleDailyCleanup();
+    return;
+  }
+
   // Prove stage isolation before any stage may run; stages stay off if it fails.
   startStageRuntime(config.stages)
     .then((stageRuntime) => {
@@ -564,7 +588,13 @@ async function bootstrap() {
   });
 
   const { realtimeChangePublisher: publisher } = require('./services/realtime-change-publisher');
+  // Events received but never finished (dropped mid-way) raise an alert.
+  const unfinishedEvents = require('./services/unfinished-events').createUnfinishedEventsWatcher({
+    getDb: () => mongodb.getDbSafe(), recordAlert: raiseAlert, log,
+  });
+  void unfinishedEvents.start();
   const unsubscribeComputedViews = publisher.onChange(({ collection }) => {
+    if (collection === 'event_audit') unfinishedEvents.poke();
     if (['failed_deliveries', 'pending_deliveries', 'execution_logs'].includes(collection)) {
       void dlqBacklogWatcher.check();
       void deliveryFailureWatcher.check();
@@ -583,6 +613,7 @@ async function bootstrap() {
   });
   stopComputedViewChanges = () => {
     unsubscribeComputedViews();
+    unfinishedEvents.stop();
     if (dashboardRollupRefreshTimer) clearTimeout(dashboardRollupRefreshTimer);
     dashboardRollupRefreshTimer = null;
   };

@@ -21,6 +21,8 @@ const { requirePermission } = require('../middleware/permission');
 const { auditAlertChannel } = require('../middleware/audit');
 
 const router = express.Router();
+const config = require('../config');
+const { sendingPausedResponse } = require('../services/sending-guard');
 
 const requireOrg = (req, res, next) => (req.orgId ? next() : res.status(400).json({ error: 'orgId is required' }));
 
@@ -89,6 +91,7 @@ router.post(
   requireOrg,
   requirePermission('org:edit'),
   handle('POST /alert-channels/:id/test', async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const result = await testChannel(req.orgId, req.params.id);
     if (!result) return res.status(404).json({ error: 'Alert channel not found' });
     res.json(result);

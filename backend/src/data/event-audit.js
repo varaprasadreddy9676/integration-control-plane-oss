@@ -554,7 +554,23 @@ async function updateSourceCheckpoint(checkpointData) {
 
   try {
     const db = await mongodb.getDbSafe();
-    const { source, sourceIdentifier, orgId, lastProcessedId, lastProcessedAt } = checkpointData;
+    const {
+      source,
+      sourceIdentifier,
+      orgId,
+      lastProcessedId,
+      lastProcessedAt,
+      lastReceivedId,
+      lastReceivedAt,
+      skipGapDetection,
+    } = checkpointData;
+    const receivedOnly = lastReceivedId !== undefined && lastReceivedId !== null;
+    // Concurrent adapters report receipt separately; the ordered source
+    // adapter updates lastProcessedId only after contiguous completion.
+    const checkpointFields = receivedOnly
+      ? { lastReceivedId, lastReceivedAt }
+      : { lastProcessedId, lastProcessedAt };
+
 
     const existing = await db.collection('source_checkpoints').findOne({
       source,
@@ -567,8 +583,7 @@ async function updateSourceCheckpoint(checkpointData) {
       { source, sourceIdentifier, orgId },
       {
         $set: {
-          lastProcessedId,
-          lastProcessedAt,
+          ...checkpointFields,
           updatedAt: new Date(),
         },
         $inc: { eventsProcessedLast5Min: 1 },
@@ -577,7 +592,7 @@ async function updateSourceCheckpoint(checkpointData) {
     );
 
     // Detect gaps for sequential sources (MySQL, Kafka offset)
-    if (isSequentialSource(source)) {
+    if (isSequentialSource(source) && !skipGapDetection) {
       const previousId = existing?.lastProcessedId;
       await detectGaps(source, sourceIdentifier, orgId, lastProcessedId, previousId);
     }

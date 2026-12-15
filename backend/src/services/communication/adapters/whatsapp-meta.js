@@ -19,6 +19,7 @@
 
 const { httpPost } = require('../../../utils/http-post');
 const { log } = require('../../../logger');
+const { assertSendingAllowed } = require('../../sending-guard');
 
 const META_API_VERSION = 'v19.0';
 const META_API_HOST = 'graph.facebook.com';
@@ -38,6 +39,7 @@ class WhatsAppMetaAdapter {
    * @param {string} config.accessToken - System user access token
    */
   async send(payload, config) {
+    assertSendingAllowed('WhatsApp message');
     const { to, type = 'text', text, templateName, templateLanguage = 'en_US', templateComponents = [] } = payload;
     const { phoneNumberId, accessToken } = config;
 

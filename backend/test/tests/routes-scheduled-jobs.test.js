@@ -69,7 +69,8 @@ jest.mock('../../src/logger', () => ({
 jest.mock('../../src/config', () => ({
   api: { basePrefix: '/api/v1' },
   security: { jwtSecret: 'test-secret', allowNodeProcessJobs: true },
-  worker: {}
+  worker: {},
+  sending: { paused: false }
 }));
 
 jest.mock('../../src/middleware/rate-limit', () => (_req, _res, next) => next());
@@ -206,7 +207,7 @@ describe('Scheduled Jobs Routes', () => {
       const res = await request(app)
         .post('/api/v1/scheduled-jobs')
         .send({
-          name: 'Nova Sync Script',
+          name: 'Partner Sync Script',
           direction: 'SCRIPT_JOB',
           schedule: { type: 'CRON', expression: '0 6 * * *' },
           script: "log.info('ok');",
@@ -215,7 +216,7 @@ describe('Scheduled Jobs Routes', () => {
       expect(res.status).toBe(201);
       expect(configCollection.insertOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Nova Sync Script',
+          name: 'Partner Sync Script',
           direction: 'SCRIPT_JOB',
           orgId: 1,
           httpMethod: undefined,
@@ -247,7 +248,7 @@ describe('Scheduled Jobs Routes', () => {
       const res = await request(app)
         .post('/api/v1/scheduled-jobs')
         .send({
-          name: 'Nova Sync Script',
+          name: 'Partner Sync Script',
           direction: 'SCRIPT_JOB',
           schedule: { type: 'CRON', expression: '0 6 * * *' },
           script: "return env.NOVA_DB_PASSWORD;",
@@ -436,7 +437,7 @@ describe('Scheduled Jobs Routes', () => {
     // undefined (falsy), so it always took the "inactive" branch and called
     // worker.unscheduleJob() instead of worker.scheduleJob() on every single save,
     // no matter what isActive/schedule actually were. This is exactly what caused
-    // the real "Nova Daily Sync Report" and "Daily HTTP Transfer Report" jobs to
+    // the real "Partner Daily Sync Report" and "Daily HTTP Transfer Report" jobs to
     // silently stop firing at 6am in production — confirmed via the audit log,
     // which showed isActive: true and a valid CRON schedule both before and after
     // the save that broke them. These tests pin the fix: the wrapper must be
@@ -538,13 +539,13 @@ describe('Scheduled Jobs Routes', () => {
     // — true whenever the field was present at all, regardless of whether its
     // contents actually changed — so every save silently reset a validated
     // "installed" depsStatus back to "pending", even though node_modules on disk
-    // was untouched. Caught live on the real "Nova Daily Sync Report" job after
+    // was untouched. Caught live on the real "Partner Daily Sync Report" job after
     // saving an unrelated environment variable edit.
     describe('depsStatus reset only on an actual dependency/script change', () => {
       const nodeProcessJobDoc = {
         _id: { toString: () => VALID_JOB_ID },
         orgId: 1,
-        name: 'Nova Daily Sync Report',
+        name: 'Partner Daily Sync Report',
         direction: 'SCRIPT_JOB',
         runtime: 'NODE_PROCESS',
         script: 'console.log("hi")',
@@ -663,6 +664,21 @@ describe('Scheduled Jobs Routes', () => {
     });
   });
 
+  describe('while sending is paused', () => {
+    const config = require('../../src/config');
+    afterEach(() => { config.sending.paused = false; });
+
+    it('refuses run-now with 503 SENDING_PAUSED and does not execute the job', async () => {
+      const { getScheduledJobWorker } = require('../../src/processor/scheduled-job-worker');
+      getScheduledJobWorker().executeJob.mockClear();
+      config.sending.paused = true;
+      const res = await request(app).post(`/api/v1/scheduled-jobs/${VALID_JOB_ID}/execute`);
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe('SENDING_PAUSED');
+      expect(getScheduledJobWorker().executeJob).not.toHaveBeenCalled();
+    });
+  });
+
   describe('POST /api/v1/scheduled-jobs/:id/execute', () => {
     it('rejects manual execution when user lacks scheduled:execute', async () => {
       app = buildApp({ id: 'viewer-1', role: 'VIEWER' });
@@ -723,7 +739,7 @@ describe('Scheduled Jobs Routes', () => {
     const scriptJobDoc = {
       _id: { toString: () => VALID_JOB_ID },
       orgId: 1,
-      name: 'Nova Daily Sync Report',
+      name: 'Partner Daily Sync Report',
       direction: 'SCRIPT_JOB',
       runtime: 'NODE_PROCESS',
       environmentVariables: [

@@ -11,6 +11,10 @@ function getWorkerHealthState(worker) {
     };
   }
 
+  if (worker.status === 'paused') {
+    return { enabled: true, state: 'paused', available: true, hardFailure: false, degraded: false };
+  }
+
   if (worker.enabled === false) {
     return {
       enabled: false,

@@ -4,6 +4,7 @@
  */
 
 const nodemailer = require('nodemailer');
+const { assertSendingAllowed } = require('../../sending-guard');
 const { log } = require('../../../logger');
 
 class SmtpAdapter {
@@ -16,6 +17,9 @@ class SmtpAdapter {
    * Send email via SMTP
    * @param {object} payload - Email payload
    * @param {string|string[]} payload.to - Recipient email(s)
+ * @param {string|string[]} payload.cc - Carbon-copy recipient email(s) (optional)
+ * @param {string|string[]} payload.bcc - Blind-carbon-copy recipient email(s) (optional)
+ * @param {string|string[]} payload.replyTo - Reply-to email address(es) (optional)
    * @param {string} payload.subject - Email subject
    * @param {string} payload.html - HTML content
    * @param {string} payload.text - Plain text content (optional)
@@ -30,11 +34,12 @@ class SmtpAdapter {
    * @returns {Promise<object>} Send result
    */
   async send(payload, config) {
-    const { to, subject, html, text, attachments } = payload;
+    assertSendingAllowed('SMTP email');
+    const { to, cc, bcc, replyTo, subject, html, text, attachments } = payload;
     const { host, port, username, password, fromEmail, secure } = config;
 
     // Validate required fields
-    if (!to) throw new Error('Email recipient (to) is required');
+    if (!this._hasRecipient(to)) throw new Error('Email recipient (to) is required');
     if (!subject && !html && !text) throw new Error('Email must have subject or content');
     if (!host || !port) throw new Error('SMTP host and port are required');
     if (!fromEmail) throw new Error('From email address is required');
@@ -45,11 +50,20 @@ class SmtpAdapter {
     // Prepare mail options
     const mailOptions = {
       from: fromEmail,
-      to: Array.isArray(to) ? to.join(', ') : to,
+      to: this._normalizeRecipients(to),
       subject: subject || '(No Subject)',
       text: text,
       html: html,
     };
+
+    // Preserve all standard recipient headers. The configured SMTP sender remains
+    // authoritative; dynamic senders use the ROUTED_EMAIL sender-profile flow.
+    const normalizedCc = this._normalizeRecipients(cc);
+    const normalizedBcc = this._normalizeRecipients(bcc);
+    const normalizedReplyTo = this._normalizeRecipients(replyTo);
+    if (normalizedCc) mailOptions.cc = normalizedCc;
+    if (normalizedBcc) mailOptions.bcc = normalizedBcc;
+    if (normalizedReplyTo) mailOptions.replyTo = normalizedReplyTo;
 
     // Add attachments if provided
     if (attachments && Array.isArray(attachments) && attachments.length > 0) {
@@ -63,6 +77,9 @@ class SmtpAdapter {
 
     log('info', '[SMTP] Sending email', {
       to: mailOptions.to,
+      hasCc: !!mailOptions.cc,
+      hasBcc: !!mailOptions.bcc,
+      hasReplyTo: !!mailOptions.replyTo,
       subject: mailOptions.subject,
       hasAttachments: !!(attachments && attachments.length > 0),
       attachmentCount: attachments ? attachments.length : 0,
@@ -89,11 +106,37 @@ class SmtpAdapter {
   }
 
   /**
+   * Check whether a recipient field contains at least one usable value.
+   * @private
+   */
+  _hasRecipient(value) {
+    if (Array.isArray(value)) return value.some((item) => Boolean(String(item || '').trim()));
+    return Boolean(String(value || '').trim());
+  }
+
+  /**
+   * Normalize string and array recipient values for Nodemailer.
+   * @private
+   */
+  _normalizeRecipients(value) {
+    if (Array.isArray(value)) {
+      const recipients = value
+        .map((item) => String(item || '').trim())
+        .filter(Boolean);
+      return recipients.length ? recipients.join(', ') : undefined;
+    }
+
+    const recipient = String(value || '').trim();
+    return recipient || undefined;
+  }
+
+  /**
    * Verify SMTP configuration
    * @param {object} config - SMTP configuration
    * @returns {Promise<object>} Verification result
    */
   async verify(config) {
+    assertSendingAllowed('SMTP credential test');
     try {
       const transporter = this._createTransporter(config);
       await transporter.verify();

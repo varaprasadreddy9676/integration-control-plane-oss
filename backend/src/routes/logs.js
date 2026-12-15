@@ -28,6 +28,8 @@ function authHeaderNames(integration) {
 }
 
 const router = express.Router();
+const { sendingPausedResponse } = require('../services/sending-guard');
+const config = require('../config');
 require('./route-authorization').authorizeRouter(router, {
   GET: 'logs:view', POST: 'logs:delete', PUT: 'logs:delete', PATCH: 'logs:delete', DELETE: 'logs:delete',
 }, { permissionForPath(method, path, fallback) {
@@ -282,6 +284,7 @@ const buildQueuedExportMessage = (totalRecords, forcedAsync = false) => {
 router.post(
   '/bulk/retry',
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const { ids } = req.body;
 
     // Validation
@@ -446,6 +449,7 @@ router.get(
 router.post(
   '/:id/replay',
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     try {
       const logEntry = await data.getLogById(req.orgId, req.params.id);
       if (!logEntry) {

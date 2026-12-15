@@ -93,6 +93,7 @@ const ACTION_TYPES = {
   EVENT_SOURCE_CONFIGURED: 'event_source_configured',
   EVENT_SOURCE_DELETED: 'event_source_deleted',
   EVENT_SOURCE_TESTED: 'event_source_tested',
+  EVENT_SOURCE_CUTOVER: 'event_source_cutover',
 
   // Configuration
   CONFIG_UPDATED: 'config_updated',

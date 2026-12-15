@@ -22,6 +22,7 @@ const dns = require('dns');
 const net = require('net');
 const { checkUrl, isBlockedAddress } = require('./destination-policy');
 const { isIpInCidr } = require('../../utils/ip-address');
+const { assertSendingAllowed } = require('../../services/sending-guard');
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -160,6 +161,7 @@ async function request({
   signal = null,
   resolve = systemResolve,
 } = {}) {
+  assertSendingAllowed('HTTP request');
   const startedAt = Date.now();
   const signalState = { current: null, reason: null };
   const stop = (code, message) => {

@@ -62,7 +62,7 @@ describe('health route dependency and delivery boundaries', () => {
     const unauthenticated = await request(app).get('/api/v1/health').expect(401);
     expect(unauthenticated.body).toEqual({ error: 'Authentication required' });
     const summary = await request(app).get('/api/v1/health').set('x-test-role', 'ORG_USER').expect(503);
-    expect(summary.body).toEqual({ status: 'critical', timestamp: '2026-12-01T00:00:00.000Z' });
+    expect(summary.body).toEqual({ status: 'critical', timestamp: '2026-12-01T00:00:00.000Z', sending: { paused: false } });
   });
 
   it('requires system health permission for detailed dependency checks', async () => {
@@ -82,7 +82,7 @@ describe('health route dependency and delivery boundaries', () => {
       checks: { stageRunner: { status: 'critical' } },
     }));
     const summary = await request(app).get('/api/v1/health').set('x-test-role', 'ORG_USER').expect(503);
-    expect(summary.body).toEqual({ status: 'starting', timestamp: '2026-12-01T00:00:00.000Z' });
+    expect(summary.body).toEqual({ status: 'starting', timestamp: '2026-12-01T00:00:00.000Z', sending: { paused: false } });
   });
 
   it('keeps Mongo-backed health available when ClickHouse is down and reports the outage as a warning', () => {

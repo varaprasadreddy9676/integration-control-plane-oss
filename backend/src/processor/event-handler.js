@@ -17,6 +17,7 @@ const { redactBase64 } = require('../utils/payload-sanitizer');
 const { isEventProcessed, markEventProcessed } = require('./event-deduplication');
 const { processEvent } = require('./event-processor');
 const { normalizeEventSubject } = require('./event-normalizer');
+const { getAppointmentId, getReminderRevision, parseAppointmentStart, RESCHEDULED } = require('../services/appointment-reminders');
 
 function summarizeIntegrationSkipReasons(deliveryResults = []) {
   const uniqueReasons = Array.from(
@@ -151,13 +152,23 @@ function createEventHandler(sourceType) {
       // --- Audit: source checkpoint for gap detection ---
       if (config.eventAudit?.enabled && config.eventAudit?.enableGapDetection) {
         const sourceIdentifier = data.getSourceIdentifier(event, sourceType);
-        await data.updateSourceCheckpoint({
+        const checkpointData = {
           source: sourceType,
           sourceIdentifier,
           orgId,
-          lastProcessedId: event.id?.toString(),
           lastProcessedAt: new Date(),
-        });
+        };
+        if (event.sourceConcurrency && event.sourceConcurrency > 1) {
+          // Concurrent source batches acknowledge in source order later. Keep
+          // receipt telemetry separate so it cannot move the real checkpoint
+          // past an event that has not completed yet.
+          checkpointData.lastReceivedId = event.id?.toString();
+          checkpointData.lastReceivedAt = new Date();
+          checkpointData.skipGapDetection = true;
+        } else {
+          checkpointData.lastProcessedId = event.id?.toString();
+        }
+        await data.updateSourceCheckpoint(checkpointData);
       }
 
       // --- Audit: PROCESSING ---
@@ -200,6 +211,7 @@ function createEventHandler(sourceType) {
       const invalidationProfiles = await data.listInvalidationProfiles(orgId, event.event_type);
       let cancelledCount = 0;
       let processingSkippedCount = 0;
+      const supersededReminderIds = new Set();
 
       for (const profile of invalidationProfiles) {
         try {
@@ -232,6 +244,27 @@ function createEventHandler(sourceType) {
             continue;
           }
 
+          if (profile.appointmentReminder) {
+            const reminder = profile.appointmentReminder;
+            const appointmentId = reminder.problems.length ? null : getAppointmentId(subject, reminder.appointmentIdKey);
+            if (!appointmentId) throw new Error('Cannot invalidate appointment reminder without valid settings and appointment ID');
+            const replacement = event.event_type === RESCHEDULED
+              ? await normalizeEventSubject(event.event_type, event.payload, {
+                subjectType: profile.subjectType, subjectExtraction: profile.subjectExtraction,
+              }) : null;
+            const start = replacement ? parseAppointmentStart(event.payload, reminder) : NaN;
+            const result = await data.invalidateAppointmentReminder(orgId, {
+              integrationId: profile.integrationId, integrationName: profile.integrationName,
+              appointmentId, revision: getReminderRevision(event), eventType: event.event_type,
+              action: profile.lifecycleRule.action,
+              replacementId: getAppointmentId(replacement, reminder.appointmentIdKey),
+              replacementAt: Number.isFinite(start) ? start : null,
+            });
+            if (result === 'STALE') supersededReminderIds.add(profile.integrationId);
+            if (result === true) cancelledCount++;
+            continue;
+          }
+
           // eslint-disable-next-line no-await-in-loop
           const lifecycleResult = {};
           cancelledCount += await data.cancelScheduledIntegrationsByMatch(orgId, {
@@ -246,6 +279,10 @@ function createEventHandler(sourceType) {
           });
           processingSkippedCount += lifecycleResult.processingSkippedCount || 0;
         } catch (error) {
+          if (profile.appointmentReminder) {
+            error.retryAppointmentSourceEvent = true;
+            throw error;
+          }
           log('warn', 'Lifecycle invalidation profile failed', {
             eventType: event.event_type,
             orgId,
@@ -448,7 +485,7 @@ function createEventHandler(sourceType) {
       }
 
       // --- Process and deliver ---
-      const processResult = await processEvent(event, 0);
+      const processResult = await processEvent(event, 0, supersededReminderIds);
       const deliveryResults = processResult?.deliveryResults || [];
       const scheduledCount = processResult?.scheduledCount || 0;
       const heldCount = processResult?.heldCount || 0;
@@ -509,6 +546,7 @@ function createEventHandler(sourceType) {
         }
       }
 
+      if (error.retryAppointmentSourceEvent && ctx.retryCurrent) return ctx.retryCurrent(error);
       await ctx.nack(60000);
     }
   };

@@ -23,6 +23,7 @@ jest.mock('../../src/data', () => ({
 
 jest.mock('../../src/config', () => ({
   logging: {},
+  sending: { paused: false },
 }));
 
 jest.mock('../../src/processor/auth-helper', () => ({

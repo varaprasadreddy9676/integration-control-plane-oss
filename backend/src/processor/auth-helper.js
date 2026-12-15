@@ -1,6 +1,7 @@
 const { log } = require('../logger');
 const crypto = require('crypto');
 const { requestFetchForOrg } = require('../services/destination-http-client');
+const { assertSendingAllowed } = require('../services/sending-guard');
 
 async function fetchWithTimeout(url, options, timeoutMs = 10000, orgId) {
   return requestFetchForOrg(url, { ...options, timeoutMs }, orgId);
@@ -30,6 +31,7 @@ function extractValueByPath(obj, path) {
  * Returns token metadata for caching: { token, expiresAt, refreshToken }
  */
 async function fetchOAuth2Token(authConfig, forceFresh = false) {
+  assertSendingAllowed('OAuth token request');
   // Check if we have a cached valid token (unless forcing fresh fetch)
   if (!forceFresh && authConfig._cachedToken && authConfig._tokenExpiresAt) {
     const expiresAt = new Date(authConfig._tokenExpiresAt);
@@ -522,6 +524,28 @@ async function buildAuthHeaders(integration, method = 'POST', targetUrl = null) 
           throw new Error(`CUSTOM_HEADERS: header "${key}" has undefined/null value`);
         }
         headers[key] = String(value);
+      }
+      if (authConfig.dynamicHeaders) {
+        const dynamic = authConfig.dynamicHeaders;
+        if (!dynamic.key || !dynamic.salt) {
+          throw new Error('CUSTOM_HEADERS dynamicHeaders requires key and salt');
+        }
+        const randomByteCount = Math.max(8, Number(dynamic.randomByteCount) || 16);
+        const timestamp = Math.floor(Date.now() / 1000);
+        const randomIdentifier = crypto.randomBytes(randomByteCount).toString('hex');
+        const separator = dynamic.nonceSeparator !== undefined ? String(dynamic.nonceSeparator) : '|';
+        const nonce = `${timestamp}${separator}${randomIdentifier}`;
+        const template = dynamic.signatureInput || '{{key}}|{{nonce}}|{{salt}}';
+        const signatureInput = String(template)
+          .replace(/\{\{key\}\}/g, String(dynamic.key))
+          .replace(/\{\{nonce\}\}/g, nonce)
+          .replace(/\{\{salt\}\}/g, String(dynamic.salt));
+        const algorithm = String(dynamic.algorithm || 'sha512').toLowerCase();
+        const digest = String(dynamic.digest || 'hex');
+        const signature = crypto.createHash(algorithm).update(signatureInput, 'utf8').digest(digest);
+        headers[dynamic.keyHeader || 'key'] = String(dynamic.key);
+        headers[dynamic.nonceHeader || 'nonce'] = nonce;
+        headers[dynamic.signatureHeader || 'signature'] = signature;
       }
       break;
 

@@ -1,4 +1,5 @@
 'use strict';
+const { createHash } = require('crypto');
 const { log, logError } = require('../logger');
 const mongodb = require('../mongodb');
 const {
@@ -21,6 +22,7 @@ function applyRescheduleTombstone(scheduledFor, tombstone) {
   return new Date(scheduledFor);
 }
 const { applyCursorHint } = require('../utils/index-hints');
+const { CONFIRMATION } = require('../services/appointment-reminders');
 const { uuidv4 } = require('../utils/runtime');
 
 /**
@@ -89,6 +91,12 @@ async function createScheduledIntegration(data) {
       createdAt: now,
       updatedAt: now,
     };
+
+    if (data.appointmentReminder) {
+      return writeAppointmentReminder(db.collection('scheduled_integrations'), {
+        ...scheduledIntegration, ...data.appointmentReminder, reminderDueAt: scheduledForDate,
+      });
+    }
 
     const dedupeQuery = buildScheduledReminderDedupeQuery(scheduledIntegration, data, integrationConfigObjectId, orgId);
 
@@ -206,6 +214,81 @@ async function createScheduledIntegration(data) {
     logError(err, { scope: 'createScheduledIntegration' });
     throw err;
   }
+}
+
+// Appointment reminder rows use a stable key so duplicate source events cannot
+// create duplicate sends. Later lifecycle events update the same appointment row.
+async function writeAppointmentReminder(collection, row) {
+  const key = JSON.stringify([row.orgId, String(row.integrationConfigId), row.reminderAppointmentId]);
+  const id = mongodb.toObjectId(createHash('sha256').update(key).digest('hex').slice(0, 24));
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const existing = await collection.findOne({ _id: id });
+    if (existing) {
+      const latest = existing.reminderLatestEvent || existing.reminderRevision || 0;
+      if (latest > (row.reminderRevision || 0)) return row.reminderLifecycle ? 'STALE' : false;
+      if (row.reminderLifecycle) {
+        if (existing.reminderRevision === row.reminderRevision) return false;
+        if (row.reminderLifecycle === 'RESCHEDULE_PENDING' && row.reminderReplacementId === row.reminderAppointmentId &&
+            existing.reminderAppointmentAt === row.reminderReplacementAt && !existing.reminderLifecycle) {
+          await collection.updateOne({ _id: id, reminderRevision: existing.reminderRevision, reminderLifecycle: null },
+            { $max: { reminderLatestEvent: row.reminderRevision } });
+          return false;
+        }
+      } else {
+        if (row.eventType === CONFIRMATION) return false;
+        if (existing.reminderRevision === row.reminderRevision && existing.reminderLifecycle !== 'RESCHEDULE_PENDING') return false;
+        if (existing.reminderAppointmentAt === row.reminderAppointmentAt && !existing.reminderLifecycle) return false;
+        if (existing.reminderDispatchedSlots?.includes(row.reminderAppointmentAt)) return false;
+      }
+    }
+
+    const doc = { ...row, _id: id, reminderLatestEvent: row.reminderRevision,
+      reminderLifecycle: row.reminderLifecycle || null, attemptCount: 0 };
+    if (!existing) {
+      try { await collection.insertOne(doc); return true; }
+      catch (error) { if (error.code !== 11000) throw error; continue; }
+    }
+    delete doc.createdAt;
+    const result = await collection.updateOne({
+      _id: id, reminderRevision: existing.reminderRevision,
+      reminderLatestEvent: existing.reminderLatestEvent || existing.reminderRevision || null,
+      reminderLifecycle: existing.reminderLifecycle, status: existing.status,
+      reminderDispatchAt: existing.reminderDispatchAt || null,
+      processingStartedAt: existing.processingStartedAt || null,
+    }, { $set: { ...doc, updatedAt: new Date() },
+      $unset: { processingStartedAt: '', reminderDispatchAt: '', deliveredAt: '', deliveryLogId: '' } });
+    if (result.matchedCount === 1) return true;
+  }
+  throw new Error('Concurrent appointment reminder update; retry the source event');
+}
+
+async function invalidateAppointmentReminder(orgId, criteria) {
+  const db = await mongodb.getDbSafe();
+  const now = new Date();
+  return writeAppointmentReminder(db.collection('scheduled_integrations'), {
+    orgId, integrationConfigId: mongodb.toObjectId(criteria.integrationId), integrationName: criteria.integrationName,
+    reminderAppointmentId: criteria.appointmentId, reminderRevision: criteria.revision,
+    reminderLifecycle: criteria.action, reminderReplacementId: criteria.replacementId,
+    reminderReplacementAt: criteria.replacementAt, eventType: criteria.eventType,
+    status: 'CANCELLED', scheduledFor: now, createdAt: now, updatedAt: now,
+    errorMessage: `Superseded by ${criteria.eventType}`,
+  });
+}
+
+function reminderClaimQuery(id, claim) {
+  return { _id: mongodb.toObjectId(id), status: 'PROCESSING', reminderRevision: claim.reminderRevision,
+    processingStartedAt: new Date(claim.processingStartedAt), processingLeaseToken: claim.processingLeaseToken };
+}
+
+async function authorizeAppointmentReminderDispatch(scheduled) {
+  const db = await mongodb.getDbSafe();
+  const now = new Date();
+  const result = await db.collection('scheduled_integrations').updateOne({
+    ...reminderClaimQuery(scheduled.id, scheduled), reminderDispatchAt: null,
+    reminderAppointmentAt: { $gt: now.getTime() }, reminderLifecycle: null,
+    reminderDispatchedSlots: { $ne: scheduled.reminderAppointmentAt },
+  }, { $set: { reminderDispatchAt: now }, $addToSet: { reminderDispatchedSlots: scheduled.reminderAppointmentAt } });
+  return result.matchedCount === 1;
 }
 
 async function findCancelTombstone({ orgId, integrationConfigObjectId, subject, lifecycleRules }) {
@@ -460,6 +543,11 @@ async function getPendingScheduledIntegrations(limit = 10) {
         createdAt: doc.createdAt?.toISOString(),
         attemptCount: doc.attemptCount || 0,
         processingLeaseToken: doc.processingLeaseToken,
+        reminderRevision: doc.reminderRevision,
+        reminderAppointmentAt: doc.reminderAppointmentAt,
+        reminderDueAt: doc.reminderDueAt,
+        processingStartedAt: doc.processingStartedAt,
+        reminderLifecycle: doc.reminderLifecycle,
       });
     }
 
@@ -575,7 +663,15 @@ async function updateScheduledIntegrationStatus(id, status, details = {}) {
     }
     if (status !== 'PROCESSING') updateDoc.processingLeaseToken = null;
 
-    const result = await db.collection('scheduled_integrations').updateOne(query, { $set: updateDoc });
+    const update = { $set: updateDoc };
+    if (details.reminderClaim) {
+      Object.assign(query, reminderClaimQuery(id, details.reminderClaim));
+      if (status === 'PENDING') {
+        update.$unset = { reminderDispatchAt: '', processingStartedAt: '' };
+        update.$pull = { reminderDispatchedSlots: details.reminderClaim.reminderAppointmentAt };
+      }
+    }
+    const result = await db.collection('scheduled_integrations').updateOne(query, update);
 
     if (result.matchedCount === 0) {
       log('warn', 'Scheduled integration status update failed - integration not in expected state', {
@@ -610,10 +706,18 @@ async function resetStuckProcessingIntegrations(timeoutMinutes = 10) {
     const timeoutMs = timeoutMinutes * 60 * 1000;
     const stuckThreshold = new Date(Date.now() - timeoutMs);
 
+    await db.collection('scheduled_integrations').updateMany({
+      status: 'PROCESSING', processingStartedAt: { $lt: stuckThreshold }, reminderDispatchAt: { $ne: null },
+    }, {
+      $set: { status: 'FAILED', updatedAt: new Date(),
+        errorMessage: 'Provider acceptance unknown after worker interruption; reconcile before resending' },
+      $unset: { processingStartedAt: '', processingLeaseToken: '' },
+    });
     const result = await db.collection('scheduled_integrations').updateMany(
       {
         status: 'PROCESSING',
         processingStartedAt: { $lt: stuckThreshold },
+        reminderDispatchAt: null,
       },
       {
         $set: {
@@ -1159,6 +1263,8 @@ module.exports = {
   deleteScheduledIntegration,
   buildScheduledReminderDedupeQuery,
   getScheduledIntegrationsStats,
+  invalidateAppointmentReminder,
+  authorizeAppointmentReminderDispatch,
   normalizeRecurringConfig,
   applyRescheduleTombstone,
 };

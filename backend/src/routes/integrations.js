@@ -14,6 +14,7 @@ const {
 } = require('../stages/integration-config');
 
 const router = express.Router();
+const { sendingPausedResponse } = require('../services/sending-guard');
 const { parsePositiveInt } = require('../utils/org-context');
 require('./route-authorization').authorizeRouter(router, {
   GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
@@ -787,6 +788,7 @@ router.delete('/:id([0-9a-fA-F]{24})', async (req, res) => {
 
 // POST /api/v1/inbound-integrations/:id/test - Test inbound integration
 router.post('/:id([0-9a-fA-F]{24})/test', async (req, res) => {
+  if (runtimeConfig.sending?.paused) return sendingPausedResponse(res);
   try {
     const { id } = req.params;
     const testPayload = req.body || { test: true, timestamp: new Date().toISOString() };
@@ -1034,6 +1036,7 @@ router.post('/:id([0-9a-fA-F]{24})/refresh-token', async (req, res) => {
  * POST/GET /api/v1/integrations/:type?orgId=<rid>
  */
 const handleInboundRuntime = async (req, res) => {
+  if (runtimeConfig.sending?.paused) return sendingPausedResponse(res);
   const { type } = req.params;
   const { orgId, ...queryParams } = req.query;
   let requestBody = req.body || {};

@@ -10,6 +10,8 @@ const { requirePermission } = require('../middleware/permission');
 const { resolveScopedOrgId } = require('../utils/org-context');
 
 const router = express.Router();
+const config = require('../config');
+const { sendingPausedResponse } = require('../services/sending-guard');
 
 function parseOrgId(req) {
   // Org-bound callers may only act on their own org, even if the body names another.
@@ -118,6 +120,7 @@ router.post(
   '/:placeholderId/test',
   requirePermission('credentials:manage'),
   asyncHandler(async (req, res) => {
+    if (config.sending.paused) return sendingPausedResponse(res);
     const orgId = parseOrgId(req);
     const reason = requireReason(req);
     const placeholder = await credentialData.getCredentialPlaceholder(orgId, req.params.placeholderId);

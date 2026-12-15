@@ -10,6 +10,7 @@ const backupCrypto = require('../utils/instance-backup-crypto');
 const ssoProviders = require('../services/sso-providers');
 
 const router = express.Router();
+// Latest-release metadata check; it does not deliver events or messages.
 router.use(auth.requireRole(['SUPER_ADMIN']));
 
 function environmentSsoProvider() { return ssoProviders.envProvider(require('../config')); }

@@ -1079,6 +1079,17 @@ const auditAdmin = {
  * Audit helpers for event source configuration operations
  */
 const auditEventSource = {
+  cutover: async (req, orgId, record) => {
+    await logAudit({
+      action: ACTION_TYPES.EVENT_SOURCE_CUTOVER,
+      resourceType: RESOURCE_TYPES.EVENT_SOURCE,
+      user: req.user,
+      orgId,
+      metadata: { fromId: record.fromId, toId: record.toId, skippedRows: record.skippedRows, reason: record.reason },
+      ipAddress: getIpAddress(req),
+      userAgent: req.headers['user-agent'],
+    });
+  },
   configured: async (req, orgId, type, before, after) => {
     await logAudit({
       action: ACTION_TYPES.EVENT_SOURCE_CONFIGURED,

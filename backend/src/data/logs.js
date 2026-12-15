@@ -169,17 +169,38 @@ function buildSearchableText(input = {}) {
   const profileData = payloadData.profileData || {};
   const evtData = payloadData.evtData || {};
 
-  return [
+  const values = [
     payloadData.identity,
     profileData.Name,
     profileData.Phone,
     profileData.MRN,
     evtData['Patient Name'],
     evtData.MRN,
-    evtData['MRN'],
-  ]
-    .filter(Boolean)
-    .join(' ');
+  ].filter(Boolean);
+
+  // Destinations nest the recipient in different places (for example
+  // d[0].identity or task_body[].receiver_number). Walk the request and index
+  // only identity/recipient-like fields, so a delivery can be found by phone or
+  // reference without indexing secrets or whole bodies.
+  const searchableKey =
+    /(?:identity|phone|mobile|mrn|uhid|name|recipient|receiver|patient|number|booking|appointment|receipt|bill|refund|order)/i;
+  const visited = new Set();
+  const collect = (value, key, depth) => {
+    if (value == null || depth > 8) return;
+    if (typeof value === 'string' || typeof value === 'number') {
+      if (key && searchableKey.test(String(key))) values.push(String(value));
+      return;
+    }
+    if (typeof value !== 'object' || visited.has(value)) return;
+    visited.add(value);
+    if (Array.isArray(value)) {
+      value.forEach((item) => collect(item, key, depth + 1));
+      return;
+    }
+    Object.keys(value).forEach((childKey) => collect(value[childKey], childKey, depth + 1));
+  };
+  collect(requestPayload, null, 0);
+  return [...new Set(values.map((value) => String(value).trim()).filter(Boolean))].join(' ').slice(0, 4000);
 }
 
 function buildCreatedAtRange(startDate, endDate) {
@@ -1617,6 +1638,7 @@ async function bulkDeleteLogs(orgId, ids) {
 
 module.exports = {
   buildLogKey,
+  buildSearchableText,
   buildLogsQuery,
   countLogs,
   getLogsPage,

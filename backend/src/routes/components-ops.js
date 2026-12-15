@@ -4,6 +4,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { Readable } = require('node:stream');
 const asyncHandler = require('../utils/async-handler');
+// This is control-plane maintenance traffic to the local ops agent, not delivery traffic.
 
 const ACTIONS = new Set([
   'status', 'clickhouse.enable', 'clickhouse.disable', 'clickhouse.rebuild',

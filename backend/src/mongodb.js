@@ -298,6 +298,17 @@ async function ensureIndexes() {
       }
     }
 
+    // Recorded source cut-overs (start from latest, first start, source reset).
+    await safeCreateIndexes(db.collection('source_cutovers'), [
+      { key: { orgId: 1, at: -1 }, name: 'org_at_idx' },
+    ]);
+
+    // Duplicate protection for sends (data/delivery-keys): records expire after 30 days.
+    await safeCreateIndexes(db.collection('delivery_keys'), [
+      { key: { expireAt: 1 }, expireAfterSeconds: 0, name: 'expire_at_ttl' },
+      { key: { state: 1, leaseUntil: 1 }, name: 'state_lease_idx' },
+    ]);
+
     await safeCreateIndexes(db.collection('processed_events'), [
       { key: { eventKey: 1 }, unique: true, name: 'event_key_unique_idx' },
       { key: { eventId: 1 }, unique: true, sparse: true, name: 'event_id_unique_idx' },
@@ -383,6 +394,7 @@ async function ensureIndexes() {
       { key: { orgId: 1, skipCategory: 1, receivedAt: -1 }, name: 'parent_skip_received_idx' },
       // Watchdog queries (find stuck events)
       { key: { status: 1, processingStartedAt: 1 }, name: 'status_processing_idx' },
+      { key: { status: 1, receivedAt: 1 }, name: 'status_received_idx' }, // unfinished events watcher
       // Event ID lookup
       { key: { eventId: 1 }, name: 'event_id_idx' },
       // Tenant-scoped event ID lookup

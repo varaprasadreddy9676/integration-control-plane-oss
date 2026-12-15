@@ -54,6 +54,7 @@ function applyPatch(worker, patch = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) worker.enabled = Boolean(patch.enabled);
   if (Object.prototype.hasOwnProperty.call(patch, 'running')) worker.running = Boolean(patch.running);
+  if (Object.prototype.hasOwnProperty.call(patch, 'paused')) worker.paused = Boolean(patch.paused);
   if (Object.prototype.hasOwnProperty.call(patch, 'eventDriven')) worker.eventDriven = Boolean(patch.eventDriven);
   if (Object.prototype.hasOwnProperty.call(patch, 'listening')) worker.listening = Boolean(patch.listening);
   if (Object.prototype.hasOwnProperty.call(patch, 'intervalMs') && Number.isFinite(Number(patch.intervalMs))) {
@@ -83,6 +84,7 @@ function setWorkerState(workerName, patch = {}) {
   applyPatch(worker, patch);
   return worker;
 }
+function registerWorker(workerName, patch = {}) { return setWorkerState(workerName, patch); }
 
 function updateHeartbeat(workerName, patch = {}) {
   const worker = ensureWorker(workerName);
@@ -146,6 +148,9 @@ function toWorkerStatus(worker) {
   let status = 'stopped';
   if (!worker.enabled) {
     status = 'disabled';
+  } else if (worker.paused) {
+    // SENDING_PAUSED: deliberately not started; not a failure.
+    status = 'paused';
   } else if (worker.running && worker.eventDriven) {
     // Work arrives as change events and due-time timers, so an idle worker has no reason to run.
     // It is healthy while its change stream is open; stale once the stream is lost.
@@ -163,7 +168,7 @@ function toWorkerStatus(worker) {
   }
 
   const alive = status === 'healthy' || status === 'starting';
-  const available = status === 'healthy' || status === 'starting' || status === 'stale' || status === 'disabled';
+  const available = status === 'healthy' || status === 'starting' || status === 'stale' || status === 'disabled' || status === 'paused';
 
   return {
     workerName: worker.workerName,
@@ -211,7 +216,14 @@ function areWorkersHealthy() {
   return Boolean(status.deliveryWorker?.alive && status.schedulerWorker?.alive);
 }
 
+function pauseAllWorkers(extraNames = []) {
+  for (const name of extraNames) ensureWorker(name);
+  for (const name of workers.keys()) setWorkerState(name, { paused: true, running: false });
+}
+
 module.exports = {
+  pauseAllWorkers,
+  registerWorker,
   updateHeartbeat,
   setWorkerState,
   stopWorker,

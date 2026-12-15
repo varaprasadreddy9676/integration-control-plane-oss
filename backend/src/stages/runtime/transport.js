@@ -73,6 +73,7 @@ function spawnRunner({ isolation, memoryMb, account, lines = true }) {
  */
 function connectRunner({ socketPath, memoryMb }) {
   const runner = new EventEmitter();
+  // local stage runner socket: talks only to the sandbox on this host, never to a destination.
   const socket = net.connect(socketPath);
   let exitInfo = null;
   let exited = false;

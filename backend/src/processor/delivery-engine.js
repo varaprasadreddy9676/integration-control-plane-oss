@@ -32,6 +32,8 @@ const { preDeliveryDecision, responseDecision } = require('../stages/migration/l
 
 // Move dynamic require to top-level (was inside deliverSingleAction)
 const adapterRegistry = require('../services/communication/adapter-registry');
+const deliveryKeys = require('../data/delivery-keys');
+const { evaluateResponseRules } = require('../services/response-rules');
 const { isSenderRoutingEnabled, resolveSenderRoute } = require('../services/communication/sender-routing');
 const { applyProviderRef } = require('../services/operation-templates');
 const { enqueueActionsAsSteps } = require('../stages/action-steps');
@@ -131,7 +133,7 @@ async function resolveMultiActionDelayMs(orgId) {
   return defaultDelay;
 }
 
-async function deliverSingleAction(
+async function deliverSingleActionUnguarded(
   integration,
   action,
   evt,
@@ -1165,6 +1167,19 @@ async function deliverSingleAction(
         errorMessage = `${prefix}Client error: ${resp.status}`;
       }
     }
+    // Response rules (optional, per action or integration) decide when the
+    // status alone is not the truth, e.g. a 200 whose body says it failed.
+    let responseRuleVerdict = null;
+    const responseRules = (action && action.responseRules) || integration.responseRules;
+    if (Array.isArray(responseRules) && responseRules.length > 0) {
+      const ruleBody = await resp.clone().text().catch(() => '');
+      responseRuleVerdict = evaluateResponseRules(responseRules, { status: resp.status, bodyText: ruleBody });
+      if (responseRuleVerdict) {
+        statusOk = responseRuleVerdict.outcome === 'SUCCESS';
+        shouldRetry = responseRuleVerdict.outcome === 'RETRY';
+        errorMessage = statusOk ? null : `${prefix}${responseRuleVerdict.reason} (HTTP ${resp.status})`;
+      }
+    }
     if (isTest && !statusOk) {
       shouldRetry = false;
       errorMessage = `${prefix}Test event - not retrying`;
@@ -1226,14 +1241,15 @@ async function deliverSingleAction(
     }
 
     if (finalStatus === 'FAILED' || finalStatus === 'ABANDONED') {
-      const errorCode =
-        resp.status === 429
+      const ruleCode = responseRuleVerdict && responseRuleVerdict.outcome !== 'SUCCESS' ? `RESPONSE_RULE_${responseRuleVerdict.outcome}` : null;
+      const errorCode = ruleCode ||
+        (resp.status === 429
           ? 'RATE_LIMIT'
           : resp.status >= 500
             ? 'SERVER_ERROR'
             : resp.status >= 400
               ? 'CLIENT_ERROR'
-              : 'HTTP_ERROR';
+              : 'HTTP_ERROR');
       await maybeCreateActionDLQ({
         logId,
         errorMessage,
@@ -1395,6 +1411,13 @@ async function deliverMultiActionIntegration(
 
   for (let i = 0; i < actions.length; i++) {
     const action = actions[i];
+    if (!action || typeof action !== 'object' || Array.isArray(action)) {
+      const actionName = `Action ${i + 1}`;
+      log('error', `${prefix}Skipping invalid multi-action entry`, { integrationId: integration.id, actionIndex: i });
+      results.push({ action: actionName, status: 'FAILED', errorMessage: 'Action must be an object' });
+      failureCount++;
+      continue;
+    }
     const actionName = action.name || `Action ${i + 1}`;
 
     // Evaluate condition if present
@@ -1503,7 +1526,7 @@ async function deliverMultiActionIntegration(
   return { status: overallStatus, logIds };
 }
 
-async function deliverToIntegration(
+async function deliverToIntegrationUnguarded(
   integration,
   evt,
   isReplay = false,
@@ -1556,7 +1579,7 @@ async function deliverToIntegration(
   });
 
   // Check if this is a multi-action integration (check early to avoid creating parent log)
-  const isMultiAction = integration.actions && Array.isArray(integration.actions) && integration.actions.length > 0;
+  const isMultiAction = Array.isArray(integration.actions) && integration.actions.some((action) => action && typeof action === 'object' && !Array.isArray(action));
 
   // Start execution logging (non-blocking - failures won't stop delivery)
   // Skip creating parent log for multi-action integrations - each action will create its own log
@@ -2256,6 +2279,19 @@ async function deliverToIntegration(
         errorMessage = `${prefix}Client error: ${resp.status}`;
       }
     }
+    // Response rules (optional, per action or integration) decide when the
+    // status alone is not the truth, e.g. a 200 whose body says it failed.
+    let responseRuleVerdict = null;
+    const responseRules = integration.responseRules;
+    if (Array.isArray(responseRules) && responseRules.length > 0) {
+      const ruleBody = await resp.clone().text().catch(() => '');
+      responseRuleVerdict = evaluateResponseRules(responseRules, { status: resp.status, bodyText: ruleBody });
+      if (responseRuleVerdict) {
+        statusOk = responseRuleVerdict.outcome === 'SUCCESS';
+        shouldRetry = responseRuleVerdict.outcome === 'RETRY';
+        errorMessage = statusOk ? null : `${prefix}${responseRuleVerdict.reason} (HTTP ${resp.status})`;
+      }
+    }
     if (isTest && !statusOk) {
       shouldRetry = false;
       errorMessage = `${prefix}Test event - not retrying`;
@@ -2330,7 +2366,7 @@ async function deliverToIntegration(
       // Mark execution as failed with DLQ entry (only if not retrying or already at max retries)
       if (!shouldRetry || attemptCount > maxRetries) {
         const error = new Error(errorMessage || `HTTP ${resp.status}`);
-        error.code = resp.status === 429 ? 'RATE_LIMIT' : resp.status >= 500 ? 'SERVER_ERROR' : 'CLIENT_ERROR';
+        error.code = responseRuleVerdict && responseRuleVerdict.outcome !== 'SUCCESS' ? `RESPONSE_RULE_${responseRuleVerdict.outcome}` : resp.status === 429 ? 'RATE_LIMIT' : resp.status >= 500 ? 'SERVER_ERROR' : 'CLIENT_ERROR';
         error.statusCode = resp.status;
         await executionLogger
           .fail(error, {
@@ -2439,6 +2475,87 @@ async function deliverToIntegration(
   } finally {
     await Promise.resolve(executionLogger.releaseDeliveryLease?.()).catch(() => {});
   }
+}
+
+// --- Duplicate protection owned by the gateway (data/delivery-keys) ---------
+// The key is the same Idempotency-Key the destination receives, scoped to the
+// org, integration and action. Skipped: operator replays (deliberate resends),
+// test events, and events with no stable id (logged as unprotected).
+function duplicateGuardKey(integration, evt, actionIndex, options = {}) {
+  if (config.delivery?.duplicateGuard === false || options.skipDuplicateGuard) return null;
+  if (isTestEvent(evt)) return null;
+  const supplied = options.extraHeaders && Object.entries(options.extraHeaders)
+    .find(([name]) => name.toLowerCase() === 'idempotency-key');
+  const identity = supplied ? supplied[1] : (evt.eventId || evt.id);
+  if (!identity) {
+    log('warn', 'Delivery has no stable event id: duplicate protection does not apply', { integrationId: integration.id });
+    return null;
+  }
+  return deliveryKeys.buildDeliveryKey({
+    orgId: evt.orgId || integration.orgId, integrationId: integration.id, actionIndex, idempotencyKey: identity,
+  });
+}
+
+// The guard never holds a delivery hostage: a slow or unreachable store gives up quickly.
+const DUPLICATE_GUARD_TIMEOUT_MS = 3000;
+function guardStep(promise, step) {
+  return withTimeout(promise, config.delivery?.duplicateGuardTimeoutMs || DUPLICATE_GUARD_TIMEOUT_MS, `duplicate guard ${step}`);
+}
+
+async function withDuplicateGuard(key, send, skippedResult) {
+  if (!key) return send();
+  let claim;
+  try {
+    claim = await guardStep(deliveryKeys.claimDelivery(key, { leaseMs: config.delivery?.duplicateGuardLeaseMs || undefined }), 'claim');
+  } catch (error) {
+    // Never block a delivery because the guard store is unreachable; say so.
+    log('error', 'Duplicate protection unavailable; sending without it', { key, error: error.message });
+    return send();
+  }
+  if (!claim.claimed) {
+    const reason = claim.reason === 'ALREADY_SENT'
+      ? `Already delivered for this event${claim.logId ? ` (log ${claim.logId})` : ''}`
+      : 'Another worker is sending this event now';
+    log('info', 'Duplicate send prevented', { key, reason });
+    return skippedResult(reason, claim.logId || null);
+  }
+  let result;
+  try {
+    result = await send();
+  } catch (error) {
+    await guardStep(deliveryKeys.releaseDelivery(key, claim.token), 'release').catch(() => {});
+    throw error;
+  }
+  const status = typeof result === 'string' ? result : result && result.status;
+  const logId = result && typeof result === 'object' ? (result.logId || (result.logIds || [])[0] || null) : null;
+  if (status === 'SUCCESS') await guardStep(deliveryKeys.markDeliverySent(key, claim.token, { logId }), 'markSent').catch((e) => log('error', 'Could not record a sent delivery', { key, error: e.message }));
+  else await guardStep(deliveryKeys.releaseDelivery(key, claim.token), 'release').catch(() => {});
+  return result;
+}
+
+// A replay is an operator's deliberate resend, so it is never blocked.
+function isOperatorReplay(isReplay, options = {}, evt = {}) {
+  return Boolean(isReplay || options.triggerType === 'REPLAY' || options.forceDelivery || evt.forceDelivery);
+}
+
+async function deliverSingleAction(integration, action, evt, pollCount = 0, actionIndex = 0, correlationId = null, executionLogger = null, options = {}) {
+  const key = isOperatorReplay(false, options, evt) ? null : duplicateGuardKey(integration, evt, actionIndex, options);
+  return withDuplicateGuard(
+    key,
+    () => deliverSingleActionUnguarded(integration, action, evt, pollCount, actionIndex, correlationId, executionLogger, options),
+    (reason, logId) => ({ status: 'SKIPPED', logId, skipReason: reason, duplicate: true })
+  );
+}
+
+async function deliverToIntegration(integration, evt, isReplay = false, pollCount = 0, existingLogId = null, correlationId = null, returnLogId = false, options = {}) {
+  const isMultiAction = Array.isArray(integration.actions) && integration.actions.some((a) => a && typeof a === 'object' && !Array.isArray(a));
+  const run = () => deliverToIntegrationUnguarded(integration, evt, isReplay, pollCount, existingLogId, correlationId, returnLogId, options);
+  if (isMultiAction || isOperatorReplay(isReplay, options, evt)) return run(); // multi-action: guarded per action
+  return withDuplicateGuard(
+    duplicateGuardKey(integration, evt, null, options),
+    run,
+    (reason, logId) => (returnLogId ? { status: 'SKIPPED', logId, logIds: null, skipReason: reason, duplicate: true } : 'SKIPPED')
+  );
 }
 
 module.exports = {

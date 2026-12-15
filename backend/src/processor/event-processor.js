@@ -7,11 +7,14 @@ const { normalizeEventSubject } = require('./event-normalizer');
 const { generateCorrelationId } = require('../utils/event-utils');
 const { deliverToIntegration } = require('./delivery-engine');
 const { normalizeDeliveryMode } = require('../services/condition-config');
+const {
+  getReminderSettings, getAppointmentId, getReminderRevision, parseAppointmentStart, HOUR_MS,
+} = require('../services/appointment-reminders');
 const { applyTransform } = transformer;
 const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
 
-async function processEvent(evt, pollCount = 0) {
+async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set()) {
   // Generate correlation ID for distributed tracing
   const correlationId = generateCorrelationId();
   const deliveryResults = [];
@@ -63,6 +66,13 @@ async function processEvent(evt, pollCount = 0) {
 
     // Handle scheduled integrations (DELAYED or RECURRING)
     for (const integration of scheduledIntegrations) {
+      const reminderSettings = getReminderSettings(integration);
+      const reminderHours = reminderSettings?.hoursBefore;
+      if (reminderHours && supersededReminderIds.has(integration.id)) {
+        deliveryResults.push({ integrationId: integration.id, status: 'SKIPPED',
+          skipReason: 'A newer appointment event already superseded this reminder' });
+        continue;
+      }
       try {
         log('info', `[POLL #${pollCount}] Creating scheduled integration`, {
           correlationId,
@@ -73,11 +83,27 @@ async function processEvent(evt, pollCount = 0) {
 
         // Apply transformation to get the payload ready for delivery
         // eslint-disable-next-line no-await-in-loop
-        const transformed = await applyTransform(integration, evt.payload, {
+        let transformed = await applyTransform(integration, evt.payload, {
           eventType: evt.event_type,
           orgId,
           port: config.port,
         });
+
+        let reminderAt;
+        let reminderSubject;
+        if (reminderHours && transformed !== null && !isTransformationSkipped(transformed)) {
+          reminderAt = reminderSettings.problems.length ? NaN : parseAppointmentStart(evt.payload, reminderSettings);
+          reminderSubject = await normalizeEventSubject(evt.event_type, evt.payload, {
+            subjectType: integration.resourceType, subjectExtraction: integration.subjectExtraction,
+          });
+          if (reminderSettings.problems.length) {
+            transformed = transformer.createTransformationSkip(
+              `Appointment reminder settings are incomplete: ${reminderSettings.problems.join('; ')}`);
+          } else if (!getAppointmentId(reminderSubject, reminderSettings.appointmentIdKey) || !Number.isFinite(reminderAt) ||
+                     reminderAt > Date.now() + 365 * 24 * HOUR_MS) {
+            transformed = transformer.createTransformationSkip('Missing or invalid appointment ID/date/time for reminder');
+          }
+        }
 
         if (transformed === null || isTransformationSkipped(transformed)) {
           const skipReason = getTransformationSkipReason(transformed) || 'transformation returned null';
@@ -128,7 +154,7 @@ async function processEvent(evt, pollCount = 0) {
         // Normalize subject keys for scheduled-integration invalidation.
         // Stored on the row so cancellation/reschedule events can match without
         // needing an outbound integration config for those event types.
-        const evtSubject = await normalizeEventSubject(evt.event_type, evt.payload, {
+        const evtSubject = reminderSubject || await normalizeEventSubject(evt.event_type, evt.payload, {
           subjectType: integration.resourceType || null,
           subjectExtraction: integration.subjectExtraction,
         });
@@ -188,10 +214,11 @@ async function processEvent(evt, pollCount = 0) {
           }
 
           // eslint-disable-next-line no-await-in-loop
-          await data.createScheduledIntegration({
+          const result = await data.createScheduledIntegration({
             integrationConfigId: integration.id,
             integrationName: integration.name,
             orgId,
+            orgUnitRid: evt.orgUnitRid || orgId,
             originalEventId: evt.id,
             eventType: evt.event_type,
             scheduledFor: scheduleResult, // Unix timestamp in ms
@@ -204,7 +231,19 @@ async function processEvent(evt, pollCount = 0) {
             subjectExtraction: integration.subjectExtraction || null,
             lifecycleRules: integration.lifecycleRules || [],
             cancelOnEvents: integration.cancelOnEvents || [],
+            ...(reminderHours ? { appointmentReminder: {
+              reminderAppointmentId: getAppointmentId(scheduledSubject, reminderSettings.appointmentIdKey),
+              reminderAppointmentAt: reminderAt,
+              reminderRevision: getReminderRevision(evt),
+              errorMessage: null,
+            } } : {}),
           });
+
+          if (reminderHours && !result) {
+            deliveryResults.push({ integrationId: integration.id, status: 'SKIPPED',
+              skipReason: 'Duplicate or superseded appointment reminder' });
+            continue;
+          }
 
           log('info', `[POLL #${pollCount}] Delayed integration scheduled`, {
             correlationId,
@@ -302,6 +341,10 @@ async function processEvent(evt, pollCount = 0) {
           deliveryResults.push({ integrationId: integration.id, status: 'SCHEDULED', logId: null });
         }
       } catch (err) {
+        if (reminderHours) {
+          err.retryAppointmentSourceEvent = true;
+          throw err;
+        }
         log('error', `[POLL #${pollCount}] Error creating scheduled integration`, {
           correlationId,
           integrationId: integration.id,

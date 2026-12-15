@@ -92,6 +92,7 @@ function securityHeadersMiddleware(req, res, next) {
 }
 
 const defaultConfig = {
+  sending: { paused: parseBoolean(process.env.SENDING_PAUSED, false) },
   port: process.env.PORT || 4000,
   api: { basePrefix: process.env.API_PREFIX || '/api/v1' },
   http: { jsonBodyLimitMb: 1 },

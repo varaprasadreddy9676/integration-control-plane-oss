@@ -14,6 +14,8 @@ const { requirePermission } = require('../middleware/permission');
 const { resolveScopedOrgId } = require('../utils/org-context');
 const { maskLogResponses } = require('../middleware/mask-log-responses');
 const { replayEvent } = require('../processor/retry-handler');
+const { sendingPausedResponse } = require('../services/sending-guard');
+const config = require('../config');
 
 const router = express.Router();
 router.use(maskLogResponses);
@@ -24,6 +26,7 @@ router.authorizationMatrix = { pathPermissions: [
 ] };
 
 router.post('/recover', requirePermission('ops:replay'), asyncHandler(async (req, res) => {
+  if (config.sending?.paused) return sendingPausedResponse(res);
   const orgId = parseOrgId(req);
   const reason = String(req.body?.reason || 'Bulk recovery request').trim();
   const { integrationId, from, to, status, dryRun } = req.body || {};
@@ -234,6 +237,7 @@ router.post(
   '/logs/:logId/replay',
   requirePermission('ops:replay'),
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const orgId = parseOrgId(req);
     const reason = requireReason(req);
     const result = await replayEvent(req.params.logId, orgId, {
@@ -259,6 +263,7 @@ router.post(
   '/test-run',
   requirePermission('ops:test'),
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const orgId = parseOrgId(req);
     const reason = requireReason(req);
     const type = String(req.body?.type || '').toUpperCase();

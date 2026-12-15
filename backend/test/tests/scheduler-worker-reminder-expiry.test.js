@@ -140,4 +140,15 @@ describe('scheduler-worker reminder expiry guard', () => {
 
     expect(result).toEqual({ expired: false });
   });
+
+  it('expires a delayed appointment reminder at appointment time even when its reminder due time is later', () => {
+    const appointmentAt = Date.parse('2026-03-11T06:00:00.000Z');
+    const result = getReminderExpirationDetails({
+      integrationName: 'Appointment reminder',
+      reminderDueAt: Date.parse('2026-03-11T05:00:00.000Z'),
+      reminderAppointmentAt: appointmentAt,
+      scheduledFor: '2026-03-11T05:00:00.000Z',
+    }, { name: 'Appointment reminder' }, new Date(appointmentAt));
+    expect(result).toMatchObject({ expired: true, overdueMinutes: 0 });
+  });
 });

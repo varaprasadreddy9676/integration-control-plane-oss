@@ -464,6 +464,8 @@ async function addIntegration(orgId, payload) {
     transformConfig: payload.transformation || null,
     // Stage fields may have normalized each action's stages.
     actions: stageFields.actions || payload.actions || null,
+    // Optional: how to judge the destination's answer (services/response-rules).
+    responseRules: Array.isArray(payload.responseRules) ? payload.responseRules : null,
     resourceType: payload.resourceType || null,
     subjectExtraction:
       lifecycleValidation.normalizedSubjectExtraction || conditionValidation.normalizedSubjectExtraction,

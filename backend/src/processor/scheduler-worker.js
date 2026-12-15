@@ -9,6 +9,7 @@ const { log, logError } = require('../logger');
 const { buildAuthHeaders } = require('./auth-helper');
 const { generateSignatureHeaders } = require('../services/integration-signing');
 const { calculateNextOccurrence } = require('../services/scheduler');
+const { evaluateReminderResponse } = require('../services/appointment-reminders');
 const transformer = require('../services/transformer');
 const { validateTargetUrl } = require('../utils/url-check');
 const { withTimeout } = require('../utils/timeout');
@@ -149,12 +150,13 @@ function parseScheduledAppointmentDateTime(scheduled, integration = {}) {
 function getReminderExpirationDetails(scheduled, integration, now = new Date()) {
   const name = scheduled?.integrationName || integration?.name || '';
   const messageType = scheduled?.payload?.metadata?.messageType || '';
-  const scheduledFor = new Date(scheduled.scheduledFor);
+  const scheduledFor = new Date(scheduled.reminderDueAt || scheduled.scheduledFor);
   if (Number.isNaN(scheduledFor.getTime())) {
     return { expired: false };
   }
 
-  const appointmentAt = parseScheduledAppointmentDateTime(scheduled, integration);
+  const appointmentAt = scheduled.reminderAppointmentAt
+    ? new Date(scheduled.reminderAppointmentAt) : parseScheduledAppointmentDateTime(scheduled, integration);
   const looksLikePreAppointmentReminder = Boolean(
     appointmentAt && scheduledFor.getTime() <= appointmentAt.getTime()
   );
@@ -167,7 +169,7 @@ function getReminderExpirationDetails(scheduled, integration, now = new Date()) 
     return { expired: false };
   }
 
-  if (appointmentAt && now.getTime() > appointmentAt.getTime()) {
+  if (appointmentAt && now.getTime() >= appointmentAt.getTime()) {
     const pastAppointmentMinutes = Math.round((now.getTime() - appointmentAt.getTime()) / 60000);
     return {
       expired: true,
@@ -248,7 +250,8 @@ function startSchedulerWorker() {
     const next = await db.collection('scheduled_integrations').find({ status: { $in: ['PENDING', 'OVERDUE'] } })
       .sort({ scheduledFor: 1 }).limit(1).next();
     if (!next?.scheduledFor) return;
-    dueTimer = setTimeout(() => { dueTimer = null; void runCycle(); }, Math.max(0, new Date(next.scheduledFor).getTime() - Date.now()));
+    const dueAt = next.reminderDueAt || next.scheduledFor;
+    dueTimer = setTimeout(() => { dueTimer = null; void runCycle(); }, Math.max(0, new Date(dueAt).getTime() - Date.now()));
     dueTimer.unref?.();
   };
 
@@ -332,6 +335,9 @@ function startSchedulerWorker() {
       await mapWithConcurrencyInOrder(scheduledIntegrations, concurrency, async (scheduled) => {
         const correlationId = generateCorrelationId();
         const orgId = scheduled.orgId;
+        const protectedReminder = scheduled.reminderRevision !== undefined;
+        const updateStatus = (status, details = {}) => updateScheduledStatus(scheduled, status,
+          protectedReminder ? { ...details, reminderClaim: scheduled } : details);
 
         try {
           log('info', `[SCHEDULER #${pollCount}] Processing scheduled integration`, {
@@ -363,7 +369,7 @@ function startSchedulerWorker() {
             });
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              updateScheduledStatus(scheduled, 'FAILED', {
+              updateStatus('FAILED', {
                 errorMessage: 'Integration configuration not found',
               }),
               dbTimeout,
@@ -386,7 +392,7 @@ function startSchedulerWorker() {
           const allActionsSucceeded = actionCount > 0 && Array.from({ length: actionCount }, (_unused, index) => index)
             .every((index) => successfulExecutions.actionIndexes.includes(index));
           if (successfulExecutions.rowSucceeded || allActionsSucceeded) {
-            const statusUpdated = await updateScheduledStatus(scheduled, 'SENT', {
+            const statusUpdated = await updateStatus('SENT', {
               deliveredAt: new Date().toISOString(),
               deliveryLogId: successfulExecutions.logId,
               attemptCount: scheduled.attemptCount || 1,
@@ -413,7 +419,7 @@ function startSchedulerWorker() {
             });
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              updateScheduledStatus(scheduled, 'CANCELLED', {
+              updateStatus('CANCELLED', {
                 errorMessage: 'Integration configuration is inactive',
               }),
               dbTimeout,
@@ -433,7 +439,7 @@ function startSchedulerWorker() {
             dbTimeout,
             'checkCircuitState'
           );
-          if (circuitStatus.isOpen) {
+          if (circuitStatus.isOpen && !protectedReminder) {
             log('warn', `[SCHEDULER #${pollCount}] Circuit breaker is OPEN, skipping`, {
               correlationId,
               scheduledId: scheduled.id,
@@ -442,7 +448,7 @@ function startSchedulerWorker() {
             });
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              updateScheduledStatus(scheduled, 'FAILED', {
+              updateStatus('FAILED', {
                 errorMessage: `Circuit breaker OPEN: ${circuitStatus.reason}`,
               }),
               dbTimeout,
@@ -453,6 +459,12 @@ function startSchedulerWorker() {
               });
             });
             failedCount++;
+            return;
+          }
+
+          if (circuitStatus.isOpen && protectedReminder) {
+            await updateStatus('PENDING', { scheduledFor: new Date(Date.now() + intervalMs).toISOString(),
+              errorMessage: 'Circuit is open; defer until it recovers or reminder expires' });
             return;
           }
 
@@ -495,7 +507,7 @@ function startSchedulerWorker() {
 
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              updateScheduledStatus(scheduled, 'CANCELLED', {
+              updateStatus('CANCELLED', {
                 errorMessage: reminderExpiration.reason,
               }),
               dbTimeout,
@@ -513,7 +525,12 @@ function startSchedulerWorker() {
           // eslint-disable-next-line no-await-in-loop
           const deliveryResult = await deliverScheduledIntegration(scheduled, integration, pollCount, correlationId);
 
-          if (deliveryResult.status === 'SUCCESS') {
+          if (deliveryResult.status === 'SKIPPED') {
+            await updateStatus('CANCELLED', {
+              errorMessage: deliveryResult.errorMessage,
+              attemptCount: deliveryResult.attemptCount,
+            });
+          } else if (deliveryResult.status === 'SUCCESS') {
             log('info', `[SCHEDULER #${pollCount}] Scheduled integration delivered successfully`, {
               correlationId,
               scheduledId: scheduled.id,
@@ -522,7 +539,7 @@ function startSchedulerWorker() {
 
             // Update status - CRITICAL: Check if update succeeded
             // eslint-disable-next-line no-await-in-loop
-            const statusUpdateSuccess = await updateScheduledStatus(scheduled, 'SENT', {
+            const statusUpdateSuccess = await updateStatus('SENT', {
               deliveredAt: new Date().toISOString(),
               deliveryLogId: deliveryResult.logId,
               attemptCount: deliveryResult.attemptCount,
@@ -557,7 +574,7 @@ function startSchedulerWorker() {
           } else if (deliveryResult.status === 'SKIPPED') {
             // A before_send stage skipped it (logged SKIPPED): not a failure of the target.
             // eslint-disable-next-line no-await-in-loop
-            await updateScheduledStatus(scheduled, 'CANCELLED', {
+            await updateStatus('CANCELLED', {
               errorMessage: deliveryResult.errorMessage,
               attemptCount: deliveryResult.attemptCount,
             });
@@ -571,7 +588,7 @@ function startSchedulerWorker() {
 
             // Reschedule with backoff
             // eslint-disable-next-line no-await-in-loop
-            await updateScheduledStatus(scheduled, 'PENDING', {
+            await updateStatus('PENDING', {
               errorMessage: deliveryResult.errorMessage,
               scheduledFor: deliveryResult.nextAttemptAt,
               attemptCount: deliveryResult.attemptCount,
@@ -585,7 +602,7 @@ function startSchedulerWorker() {
 
             // Update status - Check if update succeeded
             // eslint-disable-next-line no-await-in-loop
-            const failedUpdateSuccess = await updateScheduledStatus(scheduled, 'FAILED', {
+            const failedUpdateSuccess = await updateStatus('FAILED', {
               errorMessage: deliveryResult.errorMessage,
               attemptCount: deliveryResult.attemptCount,
             });
@@ -613,7 +630,7 @@ function startSchedulerWorker() {
 
           // Update status
           // eslint-disable-next-line no-await-in-loop
-          await updateScheduledStatus(scheduled, 'FAILED', {
+          await updateStatus('FAILED', {
             errorMessage: err.message,
           });
 
@@ -942,6 +959,9 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
   const attemptCount = (scheduled.attemptCount || 0) + 1;
   const payload = scheduled.payload || scheduled.originalPayload || {};
   const orgId = scheduled.orgId || integration.orgId;
+  const protectedReminder = scheduled.reminderRevision !== undefined;
+  let dispatchAuthorized = false;
+  let timer;
 
   // Create execution logger for scheduled integrations
   const executionLogger = createExecutionLogger({
@@ -970,6 +990,9 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
   });
 
   if (integration.actions && Array.isArray(integration.actions) && integration.actions.length > 0) {
+    if (protectedReminder) {
+      return { status: 'FAILED', errorMessage: 'Appointment reminders require a single outbound request', attemptCount };
+    }
     return deliverScheduledMultiAction(
       scheduled,
       integration,
@@ -1203,7 +1226,6 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     // Build HTTP request
     const controller = new AbortController();
     const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
-    const timer = setTimeout(() => controller.abort(), timeout);
 
     const headers = await buildAuthHeaders(integration, scheduled.httpMethod, scheduled.targetUrl);
     headers['Content-Type'] = 'application/json';
@@ -1245,6 +1267,16 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
       }
     }
 
+    if (protectedReminder) {
+      dispatchAuthorized = await data.authorizeAppointmentReminderDispatch(scheduled);
+      if (!dispatchAuthorized) {
+        clearTimeout(timer);
+        await executionLogger.updateStatus('skipped').catch(() => {});
+        return { status: 'SKIPPED', errorMessage: 'Appointment reminder cancelled, superseded, duplicated, or expired before dispatch', attemptCount };
+      }
+    }
+    timer = setTimeout(() => controller.abort(), timeout);
+
     // Make HTTP request
     const httpStart = Date.now();
     const resp = await requestFetchForOrg(withQuery(scheduled.targetUrl, gate.query), {
@@ -1252,6 +1284,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
       headers,
       body: JSON.stringify(outgoing),
       signal: controller.signal,
+      ...(protectedReminder ? { redirect: 'error' } : {}),
     }, scheduled.orgId);
 
     clearTimeout(timer);
@@ -1270,7 +1303,12 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     // as stage evidence and cannot turn an accepted 2xx into a resend.
     const verdict = await stages.afterResponse(deliveryResponse({ status: resp.status, headers: headersObject(resp), body: responseBody }));
 
-    if (resp.status >= 200 && resp.status < 300) {
+    if (protectedReminder) {
+      const reminderResponse = evaluateReminderResponse(resp.status, responseBody);
+      deliveryStatus = reminderResponse.accepted ? 'SUCCESS' : 'FAILED';
+      shouldRetry = reminderResponse.retry === true;
+      errorMessage = reminderResponse.reason || null;
+    } else if (resp.status >= 200 && resp.status < 300) {
       deliveryStatus = 'SUCCESS';
     } else if (resp.status >= 500) {
       errorMessage = `Server error: ${resp.status}`;
@@ -1299,7 +1337,8 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
 
     // Record delivery log (a failure that will be retried is logged FAILED but is not terminal)
     const maxRetries = retryCountOrDefault(integration);
-    const willRetry = deliveryStatus !== 'SUCCESS' && shouldRetry && attemptCount < maxRetries;
+    const willRetry = deliveryStatus !== 'SUCCESS' && shouldRetry && attemptCount < maxRetries &&
+      (!protectedReminder || !dispatchAuthorized);
     const deliveryLogId = await recordAttempt({
       ...baseLog,
       status: deliveryStatus,
@@ -1349,6 +1388,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
           payload,
           statusCode: resp.status,
           response: { statusCode: resp.status, body: responseBody },
+          createDLQ: !protectedReminder,
         })
         .catch(() => {});
     }
@@ -1363,7 +1403,9 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
   } catch (err) {
     const timeoutMs = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const responseTimeMs = Date.now() - start;
-    const errorMessage = err.name === 'AbortError' ? `Request timeout after ${timeoutMs}ms` : err.message;
+    const errorMessage = protectedReminder && dispatchAuthorized
+      ? 'Provider acceptance unknown after dispatch; reconcile before resending'
+      : err.name === 'AbortError' ? `Request timeout after ${timeoutMs}ms` : err.message;
 
     // Log HTTP request failure
     await executionLogger
@@ -1376,7 +1418,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
 
     // Record failure (logged FAILED; terminal only when it will not be retried)
     const maxRetries = retryCountOrDefault(integration);
-    const willRetry = err.code !== 'SIGNING_FAILED' && attemptCount < maxRetries;
+    const willRetry = (!protectedReminder || !dispatchAuthorized) && err.code !== 'SIGNING_FAILED' && attemptCount < maxRetries;
     await recordAttempt({
       ...baseLog,
       status: 'FAILED',
@@ -1410,7 +1452,8 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     await executionLogger
       .fail(error, {
         payload,
-        statusCode: 500,
+          statusCode: 500,
+          createDLQ: !protectedReminder,
       })
       .catch(() => {});
 
@@ -1421,6 +1464,8 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
       attemptCount,
       logId: null,
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

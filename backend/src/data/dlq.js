@@ -22,12 +22,29 @@ function requireOrgId(orgId) {
  * @param {Object} failureData - The failure data
  * @returns {Promise<string>} The DLQ entry ID
  */
+// 401/403 can clear with a token refresh, 408/429 by waiting.
+const RETRYABLE_4XX = new Set([401, 403, 408, 429]);
+const PERMANENT_CODES = new Set(['RESPONSE_RULE_PERMANENT']);
+const RETRY_CODES = new Set(['RESPONSE_RULE_RETRY', 'CIRCUIT_OPEN']);
+
+function isPermanentFailure(failureData = {}) {
+  if (typeof failureData.permanent === 'boolean') return failureData.permanent;
+  const code = failureData.error?.code;
+  if (PERMANENT_CODES.has(code)) return true;
+  if (RETRY_CODES.has(code)) return false;
+  const status = Number(failureData.error?.statusCode);
+  return Number.isFinite(status) && status >= 400 && status < 500 && !RETRYABLE_4XX.has(status);
+}
+
 async function createDLQEntry(failureData) {
   failureData.orgId = requireOrgId(failureData.orgId);
   const db = await getDbSafe();
 
   const now = new Date();
   const dlqId = `dlq_${uuidv4().replace(/-/g, '')}`;
+  // A permanent failure fails the same way again, so it is parked for a person
+  // (no nextRetryAt: the retry worker never picks it up) instead of resent.
+  const permanent = isPermanentFailure(failureData);
 
   const entry = {
     dlqId,
@@ -57,10 +74,13 @@ async function createDLQEntry(failureData) {
     retryCount: 0,
     maxRetries: failureData.maxRetries || 5,
     // Allow caller to pin exact retry time (e.g. circuit-breaker recovery window)
-    nextRetryAt:
-      failureData.nextRetryAt instanceof Date
+    nextRetryAt: permanent
+      ? null
+      : failureData.nextRetryAt instanceof Date
         ? failureData.nextRetryAt
         : calculateNextRetry(0, failureData.retryStrategy),
+    permanentFailure: permanent,
+    parkedReason: permanent ? (failureData.error?.message || 'Permanent failure') : null,
     retryStrategy: failureData.retryStrategy || 'exponential', // 'exponential' | 'linear' | 'fixed'
 
     // Resolution tracking
@@ -553,6 +573,7 @@ async function countDlqBacklogByOrg() {
 }
 
 module.exports = {
+  isPermanentFailure,
   countDlqBacklogByOrg,
   createDLQEntry,
   getDLQEntry,

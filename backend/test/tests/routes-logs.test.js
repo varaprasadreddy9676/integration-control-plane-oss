@@ -86,7 +86,8 @@ jest.mock('../../src/logger', () => ({
 jest.mock('../../src/config', () => ({
   api: { basePrefix: '/api/v1' },
   security: { jwtSecret: 'test-secret', jwtExpiresIn: '12h', apiKey: 'test-api-key-xyz' },
-  worker: {}
+  worker: {},
+  sending: { paused: false }
 }));
 
 jest.mock('../../src/middleware/rate-limit', () => (_req, _res, next) => next());
@@ -259,6 +260,21 @@ describe('Logs Routes', () => {
       const appWithAuth = buildAppWithAuth();
       const res = await request(appWithAuth).get('/api/v1/logs');
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('while sending is paused', () => {
+    const config = require('../../src/config');
+    afterEach(() => { config.sending.paused = false; });
+
+    it('refuses a replay with 503 SENDING_PAUSED without calling the replay handler', async () => {
+      const retryHandler = require('../../src/processor/retry-handler');
+      retryHandler.replayEvent.mockClear();
+      config.sending.paused = true;
+      const res = await request(app).post('/api/v1/logs/507f1f77bcf86cd799439011/replay').send({});
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe('SENDING_PAUSED');
+      expect(retryHandler.replayEvent).not.toHaveBeenCalled();
     });
   });
 

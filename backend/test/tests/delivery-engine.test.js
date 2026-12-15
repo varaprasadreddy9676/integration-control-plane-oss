@@ -116,6 +116,18 @@ jest.mock('../../src/services/hl7/mllp-client', () => ({
   sendMllpMessage: (...args) => mockSendMllpMessage(...args),
 }));
 
+const mockDeliveryKeys = new Map();
+jest.mock('../../src/data/delivery-keys', () => ({
+  buildDeliveryKey: ({ orgId, integrationId, actionIndex, idempotencyKey }) => (idempotencyKey ? `${orgId}:${integrationId}:${actionIndex ?? 'single'}:${idempotencyKey}` : null),
+  claimDelivery: jest.fn(async (key) => {
+    const doc = mockDeliveryKeys.get(key);
+    if (!doc) { mockDeliveryKeys.set(key, { state: 'CLAIMED', token: 't' }); return { claimed: true, token: 't' }; }
+    return doc.state === 'SENT' ? { claimed: false, reason: 'ALREADY_SENT', logId: doc.logId } : { claimed: false, reason: 'IN_PROGRESS' };
+  }),
+  markDeliverySent: jest.fn(async (key, _t, { logId }) => mockDeliveryKeys.set(key, { state: 'SENT', logId })),
+  releaseDelivery: jest.fn(async (key) => mockDeliveryKeys.delete(key)),
+}));
+
 const { deliverToIntegration, deliverSingleAction } = require('../../src/processor/delivery-engine');
 const { createDLQEntry } = require('../../src/data/dlq');
 const { fetch: mockFetch } = require('../../src/utils/runtime');
@@ -125,6 +137,7 @@ const { checkRateLimit } = require('../../src/middleware/rate-limiter');
 describe('delivery-engine', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockDeliveryKeys.clear();
     // Mirrors the real ExecutionLogger: executionLogId reflects whatever was
     // passed in (a retry's existing log id), falling back to a freshly
     // "created" one otherwise — same as every prior test in this file assumed.
@@ -160,6 +173,116 @@ describe('delivery-engine', () => {
       requestBytes: 100,
       responseBytes: 80,
     });
+  });
+
+  describe('response rules and permanent failures', () => {
+    const resp = (status, body) => ({ status, ok: status < 300, headers: { get: () => 'application/json' }, text: async () => body, clone() { return this; } });
+    const evt = (id) => ({ id, eventId: id, event_type: 'TEST', payload: {}, attempt_count: 0, orgId: 7 });
+
+    it('a 200 whose body says it failed is a FAILED delivery queued as permanent', async () => {
+      mockFetch.mockResolvedValue(resp(200, '{"status":"failed","reason":"template"}'));
+      const integration = {
+        id: 'rules-int', name: 'Rules', orgId: 7,
+        actions: [{ name: 'Send', targetUrl: 'https://example.com/send', httpMethod: 'POST',
+          responseRules: [{ status: [200], bodyPath: 'status', equals: 'failed', outcome: 'PERMANENT', reason: 'Provider rejected the message' }] }],
+      };
+      const result = await deliverToIntegration(integration, evt('evt-rule-1'), false, 0, null, 'trace-r1', true);
+      expect(result.status).toBe('FAILED');
+      expect(createDLQEntry).toHaveBeenCalledWith(expect.objectContaining({
+        error: expect.objectContaining({ code: 'RESPONSE_RULE_PERMANENT', message: expect.stringContaining('Provider rejected the message') }),
+      }));
+    });
+
+    it('a rule can mark a 4xx as temporary so it retries', async () => {
+      mockFetch.mockResolvedValue(resp(400, '{"error":{"code":"BUSY"}}'));
+      const integration = {
+        id: 'rules-int-2', name: 'Rules2', orgId: 7, retryCount: 3,
+        actions: [{ name: 'Send', targetUrl: 'https://example.com/send', httpMethod: 'POST',
+          responseRules: [{ status: ['4xx'], bodyPath: 'error.code', equals: 'BUSY', outcome: 'RETRY' }] }],
+      };
+      const result = await deliverToIntegration(integration, evt('evt-rule-2'), false, 0, null, 'trace-r2', true);
+      expect(result.status).not.toBe('SUCCESS');
+      expect(mockRecordLog).toHaveBeenCalledWith(7, expect.objectContaining({ shouldRetry: true }));
+    });
+  });
+
+  describe('gateway duplicate protection', () => {
+    const okResponse = () => ({ status: 200, ok: true, headers: { get: () => 'application/json' }, text: async () => '{"ok":true}', clone() { return this; } });
+    const integration = { id: 'dup-int', name: 'Dup', orgId: 7, targetUrl: 'https://example.com/hook', httpMethod: 'POST' };
+    const evt = () => ({ id: 'evt-dup-1', eventId: 'evt-dup-1', event_type: 'TEST', payload: {}, attempt_count: 0, orgId: 7 });
+
+    it('sends the same event to the same integration only once', async () => {
+      mockFetch.mockResolvedValue(okResponse());
+      const first = await deliverToIntegration(integration, evt(), false, 0, null, 'trace-a', true);
+      const second = await deliverToIntegration(integration, evt(), false, 0, null, 'trace-b', true);
+      expect(first.status).toBe('SUCCESS');
+      expect(second).toEqual(expect.objectContaining({ status: 'SKIPPED', duplicate: true }));
+      expect(second.skipReason).toMatch(/Already delivered/);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the retry through after a failed send', async () => {
+      mockFetch.mockResolvedValueOnce({ status: 500, ok: false, headers: { get: () => 'application/json' }, text: async () => '{}', clone() { return this; } });
+      await deliverToIntegration({ ...integration, retryCount: 0 }, evt(), false, 0, null, 'trace-c', true);
+      mockFetch.mockResolvedValue(okResponse());
+      const retry = await deliverToIntegration(integration, evt(), false, 0, null, 'trace-d', true);
+      expect(retry.status).toBe('SUCCESS');
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('never blocks an operator replay', async () => {
+      mockFetch.mockResolvedValue(okResponse());
+      await deliverToIntegration(integration, evt(), false, 0, null, 'trace-e', true);
+      const replay = await deliverToIntegration(integration, evt(), true, 0, null, 'trace-f', true, { forceDelivery: true });
+      expect(replay.status).toBe('SUCCESS');
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('protects each action of a multi-action integration separately', async () => {
+      mockFetch.mockResolvedValue(okResponse());
+      const multi = { id: 'dup-multi', name: 'Multi', orgId: 7, actions: [
+        { name: 'A', targetUrl: 'https://example.com/a', httpMethod: 'POST' },
+        { name: 'B', targetUrl: 'https://example.com/b', httpMethod: 'POST' },
+      ] };
+      await deliverToIntegration(multi, evt(), false, 0, null, 'trace-g', true);
+      await deliverToIntegration(multi, evt(), false, 0, null, 'trace-h', true);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('treats a non-object actions array as a single delivery configuration', async () => {
+    mockFetch.mockResolvedValue({
+      status: 200, ok: true, headers: { get: () => 'application/json' }, text: async () => '{"ok":true}',
+      clone() { return this; },
+    });
+    const result = await deliverToIntegration({
+      id: 'integration-invalid-actions', name: 'Legacy integration', orgId: 812,
+      actions: [null, 'bad-entry'],
+    }, {
+      id: 'evt-invalid-actions', event_type: 'TEST', payload: {}, attempt_count: 0, orgId: 812,
+    }, false, 0, null, 'trace-invalid-actions', true);
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith(undefined, expect.anything());
+    expect(result.status).toBe('SUCCESS');
+    expect(mockRecordLog).toHaveBeenCalledWith(812, expect.objectContaining({ status: 'SUCCESS' }));
+  });
+
+  it('skips a broken entry among valid actions: the entry is FAILED, the valid action is still sent', async () => {
+    mockFetch.mockResolvedValue({
+      status: 200, ok: true, headers: { get: () => 'application/json' }, text: async () => '{"ok":true}',
+      clone() { return this; },
+    });
+    const result = await deliverToIntegration({
+      id: 'integration-mixed-actions', name: 'Mixed actions', orgId: 812,
+      actions: [null, { name: 'Valid', targetUrl: 'https://example.com/valid', httpMethod: 'POST' }],
+    }, {
+      id: 'evt-mixed-actions', event_type: 'TEST', payload: {}, attempt_count: 0, orgId: 812,
+    }, false, 0, null, 'trace-mixed-actions', true);
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith('https://example.com/valid', expect.anything());
+    expect(result.status).toBe('PARTIAL_SUCCESS');
   });
 
   it('re-sends an inbound integration\'s {{placeholder}} customHeaders when it is replayed', async () => {

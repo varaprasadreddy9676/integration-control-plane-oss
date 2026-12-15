@@ -12,6 +12,7 @@ const { createExportJobStore, exportSettings, parseBooleanQuery, writeFileChunk 
 const { resolveScopedOrgId } = require('../utils/org-context');
 
 const router = express.Router();
+const { sendingPausedResponse } = require('../services/sending-guard');
 require('./route-authorization').authorizeRouter(router, {
   GET: 'event_catalogue:view', POST: 'event_catalogue:manage', PUT: 'event_catalogue:manage', PATCH: 'event_catalogue:manage', DELETE: 'event_catalogue:manage',
 }, { permissionForPath(method, path, fallback) {
@@ -264,6 +265,7 @@ router.get(
 router.post(
   '/test-notification-queue',
   asyncHandler(async (req, res) => {
+    if (require('../config').sending?.paused) return sendingPausedResponse(res);
     if (process.env.NODE_ENV === 'production') {
       return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     }
@@ -825,6 +827,7 @@ router.post(
   '/import',
   upload.single('file'),
   asyncHandler(async (req, res) => {
+    if (require('../config').sending?.paused) return sendingPausedResponse(res);
     const { dryRun = 'false', continueOnError = 'true' } = req.query;
       const orgId = resolveScopedOrgId(req, (req.body && req.body.orgId) || req.orgId);
 
@@ -955,6 +958,7 @@ router.get(
 router.post(
   '/push',
   asyncHandler(async (req, res) => {
+    if (require('../config').sending.paused) return sendingPausedResponse(res);
     const orgId = req.orgId;
 
     if (!orgId) {

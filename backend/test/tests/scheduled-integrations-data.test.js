@@ -64,6 +64,61 @@ describe('scheduled-integrations data layer', () => {
     }));
   });
 
+  it('creates one stable appointment row and marks a cancellation against it', async () => {
+    const inserted = [];
+    mockScheduledCollection.insertOne.mockImplementation(async (doc) => { inserted.push(doc); return { insertedId: doc._id }; });
+    await scheduledIntegrations.createScheduledIntegration({
+      integrationConfigId: 'reminder-cfg', integrationName: 'Appointment reminder', orgId: 648,
+      eventType: 'APPOINTMENT_CONFIRMATION', scheduledFor: new Date(Date.now() + 60000), payload: {},
+      appointmentReminder: { reminderAppointmentId: '42', reminderAppointmentAt: Date.now() + 3600000, reminderRevision: 100 },
+    });
+    expect(inserted[0]).toMatchObject({ reminderAppointmentId: '42', reminderRevision: 100, reminderLifecycle: null });
+
+    const row = inserted[0];
+    mockScheduledCollection.findOne.mockResolvedValue(row);
+    mockScheduledCollection.updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    await scheduledIntegrations.invalidateAppointmentReminder(648, {
+      integrationId: 'reminder-cfg', integrationName: 'Appointment reminder', appointmentId: '42',
+      revision: 101, eventType: 'APPOINTMENT_CANCELLED', action: 'CANCEL_PENDING',
+    });
+    expect(mockScheduledCollection.updateOne).toHaveBeenCalledWith(expect.objectContaining({
+      _id: expect.any(String), reminderRevision: 100, status: 'PENDING',
+    }), expect.objectContaining({ $set: expect.objectContaining({ reminderLifecycle: 'CANCEL_PENDING', status: 'CANCELLED' }) }));
+  });
+
+  it('authorizes dispatch only once for the active processing claim before appointment time', async () => {
+    mockScheduledCollection.updateOne = jest.fn().mockResolvedValueOnce({ matchedCount: 1 }).mockResolvedValueOnce({ matchedCount: 0 });
+    const claim = { id: 'scheduled-1', reminderRevision: 101, reminderAppointmentAt: Date.now() + 60000,
+      processingStartedAt: new Date(), processingLeaseToken: 'lease-1' };
+    await expect(scheduledIntegrations.authorizeAppointmentReminderDispatch(claim)).resolves.toBe(true);
+    await expect(scheduledIntegrations.authorizeAppointmentReminderDispatch(claim)).resolves.toBe(false);
+    expect(mockScheduledCollection.updateOne).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'PROCESSING', reminderRevision: 101, reminderDispatchAt: null,
+      reminderLifecycle: null, reminderAppointmentAt: expect.objectContaining({ $gt: expect.any(Number) }),
+      reminderDispatchedSlots: { $ne: claim.reminderAppointmentAt },
+    }), expect.objectContaining({ $set: expect.objectContaining({ reminderDispatchAt: expect.any(Date) }) }));
+  });
+
+  it('clears the old reminder slot when an appointment is rescheduled', async () => {
+    const existing = { _id: 'row-1', orgId: 648, integrationConfigId: 'oid:reminder-cfg',
+      reminderAppointmentId: '42', reminderRevision: 100, reminderLatestEvent: 100,
+      reminderAppointmentAt: 1900000000000, reminderLifecycle: 'RESCHEDULE_PENDING', status: 'CANCELLED' };
+    mockScheduledCollection.findOne.mockResolvedValue(existing);
+    mockScheduledCollection.updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    await scheduledIntegrations.createScheduledIntegration({
+      integrationConfigId: 'reminder-cfg', integrationName: 'Appointment reminder', orgId: 648,
+      eventType: 'APPOINTMENT_RESCHEDULED', scheduledFor: new Date(1900000000000 - 3600000), payload: {},
+      appointmentReminder: { reminderAppointmentId: '42', reminderAppointmentAt: 1900000000000,
+        reminderDueAt: 1899996400000, reminderRevision: 101 },
+    });
+    expect(mockScheduledCollection.updateOne).toHaveBeenCalledWith(expect.objectContaining({
+      reminderLifecycle: 'RESCHEDULE_PENDING', status: 'CANCELLED', reminderRevision: 100,
+    }), expect.objectContaining({
+      $set: expect.objectContaining({ reminderLifecycle: null, reminderRevision: 101, status: 'PENDING' }),
+      $unset: expect.objectContaining({ reminderDispatchAt: '' }),
+    }));
+  });
+
   it('uses the newest matching lifecycle tombstone when an appointment is rescheduled after cancellation', async () => {
     const cursor = { sort: jest.fn().mockReturnThis(), toArray: jest.fn().mockResolvedValue([
       {

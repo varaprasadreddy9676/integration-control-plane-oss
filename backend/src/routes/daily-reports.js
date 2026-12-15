@@ -13,6 +13,8 @@ const logger = require('../logger');
 const { getOrgIdFromRequest } = require('../utils/org-context');
 
 const router = express.Router();
+const config = require('../config');
+const { sendingPausedResponse } = require('../services/sending-guard');
 require('./route-authorization').authorizeRouter(router, {
   GET: 'analytics:view', POST: 'analytics:export', PUT: 'analytics:export', PATCH: 'analytics:export', DELETE: 'analytics:export',
 });
@@ -126,6 +128,7 @@ router.post(
   '/test',
   auth.requireEntity,
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const orgId = getOrgIdFromRequest(req);
     if (!orgId) {
       throw new APIError('orgId is required', 400);

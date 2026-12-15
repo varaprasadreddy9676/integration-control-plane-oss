@@ -1,4 +1,5 @@
 const express = require('express');
+// OIDC/GitHub requests authenticate a console user and are intentionally allowed while sending is paused.
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');

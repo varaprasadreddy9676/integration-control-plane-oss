@@ -1,4 +1,5 @@
 const express = require('express');
+const { sendingPausedResponse } = require('../services/sending-guard');
 const data = require('../data');
 const asyncHandler = require('../utils/async-handler');
 const emailService = require('../services/email-service');
@@ -38,6 +39,7 @@ router.get(
 router.post(
   '/send-email',
   asyncHandler(async (req, res) => {
+    if (config.sending?.paused) return sendingPausedResponse(res);
     const { recipients, days = 1, includePdf = false } = req.body;
     const orgId = req.orgId;
 

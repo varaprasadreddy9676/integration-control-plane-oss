@@ -16,6 +16,7 @@ const processLifecycle = require('../services/process-lifecycle');
 const { applyCursorHint } = require('../utils/index-hints');
 
 const router = express.Router();
+const config = require('../config');
 
 const LOG_DIR = path.join(__dirname, '..', '..', 'logs');
 const SENDER_PROFILE_COLLECTION = 'communication_sender_profiles';
@@ -695,6 +696,7 @@ router.get('/', assertViewAllowed('system_status'), async (req, res) => {
             timestamp: new Date().toISOString(),
             scope: 'org',
             orgId,
+            sending: { paused: config.sending.paused },
             overall: {
               status: formatStatus(healthStatus.status),
               alertCount: healthStatus.alertCount || {
@@ -820,6 +822,7 @@ router.get('/', assertViewAllowed('system_status'), async (req, res) => {
             timestamp: new Date().toISOString(),
             scope: 'global',
             orgId: null,
+            sending: { paused: config.sending.paused },
             overall: {
               status: deriveOverallStatus([...organizations.map((org) => org.status), checks.workers, checks.logs]),
               alertCount: {

@@ -47,6 +47,10 @@ function dependencyHealth({
       workerStates[name] = { status: 'disabled', enabled: false };
       continue;
     }
+    if (worker?.status === 'paused') {
+      workerStates[name] = { status: 'paused', enabled: true, alive: true };
+      continue;
+    }
     const alive = worker?.alive === true || worker?.status === 'healthy' || worker?.status === 'starting';
     const starting = worker?.status === 'starting';
     const status = alive ? (starting ? 'starting' : 'healthy') : 'critical';

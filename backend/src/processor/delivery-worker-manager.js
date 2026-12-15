@@ -298,6 +298,9 @@ class DeliveryWorkerManager {
           columnMapping: safeSourceConfig.columnMapping, // fully declared by org via admin UI
           pollIntervalMs: safeSourceConfig.pollIntervalMs || config.worker?.intervalMs,
           batchSize: safeSourceConfig.batchSize || config.worker?.batchSize,
+          concurrency: safeSourceConfig.concurrency,
+          alerts: safeSourceConfig.alerts,
+          sourceReadLagMs: safeSourceConfig.sourceReadLagMs,
           dbTimeoutMs: safeSourceConfig.dbTimeoutMs || config.worker?.dbOperationTimeoutMs,
         });
       }
@@ -368,6 +371,25 @@ class DeliveryWorkerManager {
   // ---------------------------------------------------------------------------
   // Status (for health endpoint)
   // ---------------------------------------------------------------------------
+
+  /**
+   * Start an org's MySQL source from its newest row, recorded as a cut-over.
+   * Works whether the source is running or not (for example while sending is
+   * paused during a migration): a stopped source gets a short-lived adapter.
+   */
+  async cutoverSourceToLatest(orgId, { reason, by } = {}) {
+    const running = this.adapters.get(orgId);
+    if (running && running.sourceType === 'mysql') return running.adapter.cutoverToLatest({ reason, by });
+    if (running) throw Object.assign(new Error(`Cut-over applies to MySQL sources; this org uses ${running.sourceType}`), { statusCode: 400 });
+    const saved = await eventSourceData.getConfigForOrg(orgId);
+    if (!saved || saved.type !== 'mysql') throw Object.assign(new Error('This org has no MySQL event source'), { statusCode: 404 });
+    const adapter = this._createAdapter(orgId, 'mysql', saved.config);
+    try {
+      return await adapter.cutoverToLatest({ reason, by });
+    } finally {
+      if (!adapter.poolProvider && adapter.pool && typeof adapter.pool.end === 'function') await adapter.pool.end().catch(() => {});
+    }
+  }
 
   async getStatus() {
     const adapters = await Promise.all(

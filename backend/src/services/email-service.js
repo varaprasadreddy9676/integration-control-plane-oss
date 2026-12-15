@@ -6,6 +6,7 @@
 const { log, logError } = require('../logger');
 const { isIntegrationMailConfigured, deliverEmail } = require('./notifications/integration-mailer');
 const { COMMUNICATION_SERVICE_URL, sendToCommunicationService } = require('./notifications/communication-service');
+const { assertSendingAllowed } = require('./sending-guard');
 
 
 class EmailService {
@@ -46,6 +47,7 @@ class EmailService {
    * @returns {Promise<Object>} Send result
    */
   async sendEmail({ to, subject, html, hospitalCode, corporateEntityCode, attachment, attachmentName }) {
+    assertSendingAllowed('email');
     if (!this.isConfigured) {
       log('warn', '[EmailService] Email service not configured - skipping email send');
       return { success: false, reason: 'Email service not configured' };

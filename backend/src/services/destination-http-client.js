@@ -5,6 +5,7 @@ const { request } = require('../stages/http/client');
 const net = require('net');
 const { Readable } = require('stream');
 const config = require('../config');
+const { assertSendingAllowed } = require('./sending-guard');
 
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i;
 
@@ -31,6 +32,7 @@ async function getOrgDestinationPolicy(orgId) {
 }
 
 async function requestForOrg(options, orgId) {
+  assertSendingAllowed('HTTP request');
   const orgPolicy = await getOrgDestinationPolicy(orgId);
   const extraPolicy = options.policy || {};
   return request({ ...options, policy: { ...orgPolicy, ...extraPolicy, allowHosts: [...new Set([...orgPolicy.allowHosts, ...normalizeAllowlist(extraPolicy.allowHosts)])] } });
@@ -57,7 +59,8 @@ async function requestAxiosForOrg(options, orgId) {
     if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
   }
   const wantsBinary = options.responseType === 'arraybuffer' || options.responseType === 'stream';
-  const demo = await require('../examples/demo-target').handleDemoRequest({ url: url.href, body, headers, method: options.method || 'GET' });
+  const demo = await require('../examples/demo-target').handleDemoRequest({ url: url.href, body, headers, method: options.method || 'GET' })
+    || await require('./self-check-target').handleSelfCheckRequest({ url: url.href, headers, method: options.method || 'GET' });
   if (demo) {
     return {
       status: demo.status,
@@ -89,7 +92,8 @@ async function requestFetchForOrg(url, options = {}, orgId) {
     body: options.body,
     headers: options.headers || {},
     method: options.method || 'GET',
-  });
+  })
+    || await require('./self-check-target').handleSelfCheckRequest({ url, headers: options.headers || {}, method: options.method || 'GET' });
   if (demo) {
     const headers = { get: (name) => demo.headers[String(name).toLowerCase()] || null };
     const text = async () => demo.body;

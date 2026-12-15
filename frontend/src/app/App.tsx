@@ -46,6 +46,8 @@ import { Typography } from '../components/common/LegacyTypography';
 import { LANDING_PUBLIC_MODE } from '../features/landing/landing-config';
 import { HeaderSystemStatus } from '../features/system-status/ServiceStatusStrip';
 import { DemoViewerBanner } from '../components/common/DemoViewerBanner';
+import { useGatewayHealth } from '../features/system-status/useGatewayHealth';
+import { SendingPausedBanner } from './SendingPausedBanner';
 
 // ── Lazy-loaded route chunks ────────────────────────────────────────────────
 // Each import() becomes a separate bundle chunk loaded only when first visited.
@@ -485,6 +487,7 @@ export const App = () => {
   }, [isAuthenticated, isSuperAdmin, location.pathname, navigate]);
 
   const realtimeConnected = useRealtimeIsConnected();
+  const { data: gatewayHealth } = useGatewayHealth(user?.role);
   const { data: adminOrgs = [] } = useQuery({
     queryKey: ['adminOrgsSummary'],
     queryFn: listAdminOrgSummaries,
@@ -722,6 +725,7 @@ export const App = () => {
   const renderShell = () => (
     <div className="app-shell">
       <ToastHost />
+      <SendingPausedBanner paused={gatewayHealth?.sending?.paused === true} />
       {cmdPaletteOpen && (
         <Suspense fallback={null}>
           <CommandPalette
