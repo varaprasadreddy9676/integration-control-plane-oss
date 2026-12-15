@@ -43,6 +43,8 @@ const demoLoginRouter = require('./routes/demo-login');
 const usersRouter = require('./routes/users');
 const adminRouter = require('./routes/admin');
 const instanceSettingsRouter = require('./routes/instance-settings');
+const { createBackupsRouter } = require('./routes/backups');
+const { createBackupScheduler } = require('./services/backups/scheduler');
 const componentsOpsRouter = require('./routes/components-ops').createComponentsOpsRouter();
 const internalRouter = require('./routes/internal');
 const rolesRouter = require('./routes/roles');
@@ -98,6 +100,7 @@ let server = null;
 // Grace period for a natural exit after the drain before it is forced.
 const FORCED_EXIT_AFTER_DRAIN_MS = 10000;
 let memoryMonitor = null;
+let backupScheduler = null;
 let stopDeliveryWorker = async () => {};
 let stopSchedulerWorker = () => {};
 let stopFailureEmailReportScheduler = () => {};
@@ -235,6 +238,7 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
     Promise.resolve().then(() => stopPendingDeliveriesWorker()),
     Promise.resolve().then(() => stopDLQWorker()),
     Promise.resolve().then(() => stopFollowUpWorker()),
+    Promise.resolve().then(() => backupScheduler && backupScheduler.stop()),
     Promise.resolve().then(() => stageJobWorker && stageJobWorker.stop()),
     Promise.resolve().then(() => stopStageRuntime()),
     Promise.resolve().then(() => stopDashboardAnalyticsRollupWorker()),
@@ -289,6 +293,10 @@ async function bootstrap() {
 
   await data.initDataLayer();
   await require('./services/instance-settings').initialize(mongodb.getDb());
+
+  // Nightly backups follow the Backups screen; they run even while sending is paused (they send nothing).
+  backupScheduler = createBackupScheduler({ getDb: () => mongodb.getDb() });
+  backupScheduler.arm().catch((error) => log('warn', 'Could not schedule backups', { error: error.message }));
 
   // Only emits the one-time bootstrap code while the database has no accounts.
   // The code is held as a hash by the setup route and is never logged again.
@@ -405,6 +413,7 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/admin/audit`, auth, auditRouter);
   app.use(`${config.api.basePrefix}/admin/roles`, auth, rolesRouter);
   app.use(`${config.api.basePrefix}/admin/instance-settings`, auth, instanceSettingsRouter);
+  app.use(`${config.api.basePrefix}/admin/backups`, auth, createBackupsRouter({ getScheduler: () => backupScheduler }));
   app.use(`${config.api.basePrefix}/admin/components`, auth, componentsOpsRouter);
   app.use(`${config.api.basePrefix}/api-keys`, auth, apiKeysRouter);
   app.use(`${config.api.basePrefix}/mcp-server`, auth, mcpServerRouter);

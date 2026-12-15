@@ -19,6 +19,7 @@
     "check:fix": "biome lint --write ./src",
     "seed:schemas": "node src/data/seed-event-schemas.js && node src/data/mark-inactive-events.js",
     "db:ensure-indexes": "node src/scripts/ensure-mongodb-indexes.js",
+    "backup:restore": "node src/scripts/restore-backup.js",
     "seed:clevertap-template": "node src/data/seed-clevertap-template.js",
     "seed:ui-config": "node src/data/seed-ui-config.js",
     "test": "cd test && npm install && npm test",

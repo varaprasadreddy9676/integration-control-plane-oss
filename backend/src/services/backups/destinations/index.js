@@ -1,0 +1,15 @@
+'use strict';
+
+const { createLocalDestination } = require('./local');
+
+// Add a new place to keep backups (for example S3) by adding one file here that returns
+// { type, describe, put, get, list, remove, test } and listing it below.
+const factories = { local: createLocalDestination };
+
+function createDestination(config) {
+  const factory = factories[config && config.type];
+  if (!factory) throw new Error(`Unsupported backup destination: ${config && config.type}`);
+  return factory(config);
+}
+
+module.exports = { createDestination, destinationTypes: Object.keys(factories) };

@@ -50,7 +50,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY . .
 
 # Create logs directory
-RUN mkdir -p logs && chown -R appuser:appuser /app
+RUN mkdir -p logs /backups && chown -R appuser:appuser /app /backups
 
 # Set Node.js memory limit (will be overridden by docker-compose)
 ENV NODE_OPTIONS="--max-old-space-size=4096 --max-semi-space-size=64"
