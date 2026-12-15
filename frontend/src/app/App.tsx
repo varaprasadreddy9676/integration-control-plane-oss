@@ -139,6 +139,7 @@ const EventSourceSettingsRoute = lazy(() =>
 const MysqlPoolSettingsRoute = lazy(() =>
   n(import('../features/settings/MysqlPoolSettingsRoute'), 'MysqlPoolSettingsRoute')
 );
+const BackupsRoute = lazy(() => n(import('../features/settings/BackupsRoute'), 'BackupsRoute'));
 const SenderProfilesRoute = lazy(() => n(import('../features/settings/SenderProfilesRoute'), 'SenderProfilesRoute'));
 const ProvidersRoute = lazy(() => n(import('../features/settings/ProvidersRoute'), 'ProvidersRoute'));
 const UserManagementRoute = lazy(() => n(import('../features/settings/UserManagementRoute'), 'UserManagementRoute'));
@@ -1073,6 +1074,7 @@ export const App = () => {
                     <Route path="/settings/appearance" element={<AppearanceRoute />} />
                     <Route path="/settings/event-source" element={<EventSourceSettingsRoute />} />
                     <Route path="/settings/mysql-pool" element={<MysqlPoolSettingsRoute />} />
+                    <Route path="/settings/backups" element={<BackupsRoute />} />
                     <Route path="/settings/sender-profiles" element={<SenderProfilesRoute />} />
                     <Route path="/settings/providers" element={<ProvidersRoute />} />
                     <Route path="/admin/users" element={<UserManagementRoute />} />

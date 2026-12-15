@@ -5041,3 +5041,55 @@ export interface CredentialProbe {
 
 export const probeIntegrationCredential = async (id: string): Promise<CredentialProbe> =>
   request<CredentialProbe>(`/outbound-integrations/${id}/canary`, { method: 'POST' });
+
+// ---------------------------------------------------------------------------
+// Backups (super admin)
+// ---------------------------------------------------------------------------
+
+export interface BackupSettings {
+  enabled: boolean;
+  timeOfDay: string;
+  destination: { type: string; path?: string };
+  keepStateCopies: number;
+  keepLogDays: number;
+  restoreCheck: boolean;
+}
+
+export interface BackupRunItem {
+  kind: 'state' | 'slice' | 'baseline';
+  name: string;
+  bytes: number;
+  check?: { ok: boolean; message: string };
+}
+
+export interface BackupRun {
+  _id: string;
+  startedAt: string;
+  finishedAt?: string;
+  trigger: 'schedule' | 'manual';
+  status: 'running' | 'ok' | 'warning' | 'failed' | 'skipped';
+  error?: string;
+  items: BackupRunItem[];
+}
+
+export interface BackupOverview {
+  settings: BackupSettings;
+  destinationTypes: string[];
+  running: boolean;
+  nextRunAt: string | null;
+  lastResult: { status: string; at: string; error?: string } | null;
+  runs: BackupRun[];
+}
+
+export const getBackups = async (): Promise<BackupOverview> => request('/admin/backups');
+
+export const updateBackupSettings = async (settings: Partial<BackupSettings>): Promise<{ settings: BackupSettings }> =>
+  request('/admin/backups/settings', { method: 'PUT', body: JSON.stringify(settings) });
+
+export const testBackupDestination = async (
+  destination: BackupSettings['destination']
+): Promise<{ ok: boolean; message: string; freeBytes?: number }> =>
+  request('/admin/backups/test-destination', { method: 'POST', body: JSON.stringify({ destination }) });
+
+export const runBackupNow = async (): Promise<{ started: boolean; message: string }> =>
+  request('/admin/backups/run', { method: 'POST' });

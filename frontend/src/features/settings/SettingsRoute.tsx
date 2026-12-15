@@ -834,6 +834,16 @@ export const SettingsRoute = () => {
                   MySQL Shared Pool
                 </Button>
               )}
+              {user?.role === 'SUPER_ADMIN' && (
+                <Button
+                  block
+                  icon={<GatewayIcon name="DatabaseOutlined" />}
+                  onClick={() => navigate('/settings/backups')}
+                  className="console-text-align-left"
+                >
+                  Backups
+                </Button>
+              )}
               <Button
                 block
                 icon={<GatewayIcon name="TeamOutlined" />}
