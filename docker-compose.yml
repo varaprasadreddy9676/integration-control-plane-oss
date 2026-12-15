@@ -161,6 +161,9 @@ services:
       - local_secrets:/run/icp-secrets:ro
       # The console's "Download MCP server" button zips this folder.
       - ./mcp-server:/app/mcp-server:ro
+      # Backups made from Settings, Backups. A named volume by default; set BACKUP_HOST_DIR to a folder
+      # (owned by the container user) or a mounted drive to keep them elsewhere.
+      - ${BACKUP_HOST_DIR:-backup_data}:/backups
     entrypoint: ["dumb-init", "--", "sh", "scripts/docker-entrypoint.sh"]
     command: ["node", "src/index.js"]
     networks:
@@ -247,6 +250,8 @@ volumes:
   mongodb_config:
     driver: local
   backend_logs:
+    driver: local
+  backup_data:
     driver: local
   stage_runner_socket:
     driver: local
