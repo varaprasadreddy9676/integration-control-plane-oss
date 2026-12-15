@@ -33,8 +33,7 @@ How to move a running install to a new server without losing events, sending any
 ## The switch
 
 1. Stop the old install. Take a final copy of the settings and the recent logs.
-2. On the new install, mark each MySQL event source's starting point on purpose, so nothing is skipped silently:
-   `POST /api/v1/event-sources/<orgId>/cutover` with a reason.
+2. Do **not** use the cut-over for this. Each event source's checkpoint is copied with the settings, so it continues exactly where the old install stopped, and events that arrived while you were switching are processed as soon as it starts. `POST /api/v1/event-sources/<orgId>/cutover` is only for skipping a backlog on purpose (it records what was skipped, who did it and why).
 3. Set `SENDING_PAUSED=false` and restart.
 4. Run the post-restart check again; it now also sends a synthetic event through the real delivery path.
-5. Keep the old install stopped, not deleted, until you are sure.
+5. Keep the old install stopped, not deleted, until you are sure. Rolling back soon after the switch is safe; later, the old install's checkpoints are behind the new one's, so copy `source_checkpoints` back first.
