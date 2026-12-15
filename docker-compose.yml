@@ -94,6 +94,10 @@ services:
       - "${API_PORT:-3545}:3545"
     environment:
       NODE_ENV: production
+      # Time zone the backend runs in: daily reports, the 2 AM cleanup, schedules
+      # without their own time zone, and how MySQL timestamps are compared.
+      # Set it to the time zone of the databases you read (for example Asia/Kolkata).
+      TZ: ${TZ:-UTC}
       SENDING_PAUSED: ${SENDING_PAUSED:-false}
       DEMO_TARGET_ENABLED: ${DEMO_TARGET_ENABLED:-true}
       REALTIME_SSE: ${REALTIME_SSE:-true}
@@ -144,6 +148,8 @@ services:
       - backend_logs:/app/logs
       - stage_runner_socket:/run/stage-runner
       - local_secrets:/run/icp-secrets:ro
+      # The console's "Download MCP server" button zips this folder.
+      - ./mcp-server:/app/mcp-server:ro
     entrypoint: ["dumb-init", "--", "sh", "scripts/docker-entrypoint.sh"]
     command: ["node", "src/index.js"]
     networks:

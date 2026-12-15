@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `SENDING_PAUSED=true`: an instance that receives and sends nothing, for moving a live install.
+- Duplicate protection owned by the gateway, response rules (`SUCCESS`/`RETRY`/`PERMANENT` by status and body), and permanent failures parked in the DLQ for a person.
+- MySQL sources: optional `concurrency`, `sourceReadLagMs`, recorded cut-overs (`POST /event-sources/:orgId/cutover`), and alerts when a source stalls, falls behind or runs at an unexpected concurrency.
+- Alert for events received but never finished; post-restart check (`node src/scripts/post-restart-gate.js`).
+- `node src/scripts/rewrite-script-job-env.js` rewrites addresses in script job environments after a move; `TZ` is passed through to the backend container; the console's MCP download works in Docker. See [Moving to a new server](docs/guides/MOVING-TO-A-NEW-SERVER.md).
 - Examples gallery with runnable integration patterns and detail guides.
 - First-run setup wizard for the initial administrator, organization, and event source; default Compose now creates persistent zero-file secrets and initializes MongoDB as a single-node replica set.
 - Super-admin instance settings for security, retention, and encrypted instance backup/restore.

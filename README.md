@@ -73,6 +73,7 @@ Controls are mapped to SOC 2, HIPAA, ISO/IEC 27001, GDPR, India DPDP and OWASP A
 - [VPS installation](docs/guides/VPS-INSTALL.md)
 - [Getting started](docs/guides/GETTING-STARTED.md)
 - [Docker deployment](docs/guides/DOCKER.md)
+- [Moving to a new server](docs/guides/MOVING-TO-A-NEW-SERVER.md)
 - [Deployment guide](docs/guides/DEPLOYMENT.md)
 - [Instance settings](docs/guides/instance-settings.md)
 - [Outbound delivery](frontend/src/features/landing/docs/outbound-delivery.md)
