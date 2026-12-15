@@ -172,23 +172,6 @@ class ExecutionLogger {
   }
 
   /**
-   * Put the output of a still-running job on its log so it can be watched live.
-   * Replaced by the final output when the run ends; a failure here is harmless.
-   */
-  async showLiveOutput(scriptLogs) {
-    if (!this.traceId) return;
-    try {
-      await executionLogsData.updateRunningExecutionLogMetadata(this.getLogReference(), {
-        scriptLogs,
-        live: true,
-        outputUpdatedAt: new Date(),
-      });
-    } catch (error) {
-      log('debug', 'Could not update live output', { traceId: this.traceId, error: error.message });
-    }
-  }
-
-  /**
    * Mark execution as successful
    */
   async success(options = {}) {
