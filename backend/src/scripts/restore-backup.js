@@ -14,6 +14,7 @@ const mongodb = require('../mongodb');
 const settingsStore = require('../services/backups/settings');
 const { createDestination } = require('../services/backups/destinations');
 const { restoreArchive } = require('../services/backups/archive');
+const { restorePlan } = require('../services/backups/restore');
 
 function readArgs(argv) {
   const args = { list: false, into: null, yes: false, path: null };
@@ -26,15 +27,6 @@ function readArgs(argv) {
   }
   if (!args.list && !args.into) throw new Error('Give --list or --into <database>');
   return args;
-}
-
-/** The files to restore, in order: newest baseline, slices from after it (oldest first), newest state. */
-function restorePlan(files) {
-  const newest = (kind) => files.filter((f) => f.name.startsWith(`${kind}-`)).sort((a, b) => (a.name < b.name ? 1 : -1));
-  const baseline = newest('baseline')[0];
-  const slices = newest('slice').sort((a, b) => (a.name > b.name ? 1 : -1));
-  const state = newest('state')[0];
-  return [baseline, ...slices, state].filter(Boolean);
 }
 
 async function main() {
@@ -64,4 +56,4 @@ if (require.main === module) {
   main().then(() => mongodb.close()).catch((error) => { console.error(error.message); process.exit(1); });
 }
 
-module.exports = { restorePlan, readArgs };
+module.exports = { readArgs };

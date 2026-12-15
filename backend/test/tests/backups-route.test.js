@@ -17,7 +17,16 @@ function app(scheduler) {
   a.use((err, req, res, _next) => res.status(err.statusCode || 500).json({ error: err.message }));
   return a;
 }
-const scheduler = () => ({ status: async () => ({ running: false, nextRunAt: null, lastResult: null }), arm: jest.fn(async () => {}), start: jest.fn(() => ({ started: true, done: Promise.resolve() })) });
+const scheduler = () => ({
+  status: async () => ({ running: false, nextRunAt: null, lastResult: null }),
+  arm: jest.fn(async () => {}),
+  start: jest.fn(() => ({ started: true, done: Promise.resolve() })),
+  restorePoints: jest.fn(async () => [{ name: 'baseline-1.icpbackup.gz', bytes: 5 }]),
+  startRestore: jest.fn(() => ({ started: true, done: Promise.resolve() })),
+  removePreview: jest.fn(async () => {}),
+  previewCleanup: jest.fn(async () => ({ total: 7, counts: { execution_logs: 7 } })),
+  cleanupNow: jest.fn(async () => ({ deleted: { execution_logs: 7 } })),
+});
 
 describe('backups routes', () => {
   beforeEach(() => { mockDb = createFakeDb(); mockDb.collection('backup_settings').findOne = async () => null; });
@@ -53,5 +62,32 @@ describe('backups routes', () => {
   it('tests a destination without saving it', async () => {
     const res = await request(app(scheduler())).post('/backups/test-destination').set('x-role', 'SUPER_ADMIN').send({ destination: { type: 'local', path: require('os').tmpdir() } }).expect(200);
     expect(res.body.ok).toBe(true);
+  });
+
+  it('lists what can be restored', async () => {
+    const res = await request(app(scheduler())).get('/backups').set('x-role', 'SUPER_ADMIN').expect(200);
+    expect(res.body.restorePoints[0].name).toBe('baseline-1.icpbackup.gz');
+  });
+
+  it('restores into a preview by default, and into live data only with a confirmation', async () => {
+    const sch = scheduler();
+    await request(app(sch)).post('/backups/restore').set('x-role', 'SUPER_ADMIN').send({}).expect(202);
+    expect(sch.startRestore).toHaveBeenLastCalledWith({ live: false });
+    await request(app(sch)).post('/backups/restore').set('x-role', 'SUPER_ADMIN').send({ live: true }).expect(400);
+    await request(app(sch)).post('/backups/restore').set('x-role', 'SUPER_ADMIN').send({ live: true, confirm: true }).expect(202);
+    expect(sch.startRestore).toHaveBeenLastCalledWith({ live: true });
+    sch.startRestore = jest.fn(() => ({ started: false, done: Promise.resolve() }));
+    await request(app(sch)).post('/backups/restore').set('x-role', 'SUPER_ADMIN').send({}).expect(409);
+  });
+
+  it('removes the preview copy, previews and runs the log cleanup', async () => {
+    const sch = scheduler();
+    await request(app(sch)).delete('/backups/restore/preview').set('x-role', 'SUPER_ADMIN').expect(200);
+    expect(sch.removePreview).toHaveBeenCalled();
+    const preview = await request(app(sch)).get('/backups/cleanup/preview').set('x-role', 'SUPER_ADMIN').expect(200);
+    expect(preview.body.preview.total).toBe(7);
+    const run = await request(app(sch)).post('/backups/cleanup/run').set('x-role', 'SUPER_ADMIN').expect(200);
+    expect(run.body.cleanup.deleted.execution_logs).toBe(7);
+    await request(app(sch)).post('/backups/cleanup/run').set('x-role', 'ADMIN').expect(403);
   });
 });

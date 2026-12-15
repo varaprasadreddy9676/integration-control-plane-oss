@@ -5053,6 +5053,30 @@ export interface BackupSettings {
   keepStateCopies: number;
   keepLogDays: number;
   restoreCheck: boolean;
+  logRetentionDays: number | null;
+}
+
+export interface BackupRestorePoint {
+  name: string;
+  bytes: number;
+  modifiedAt: string;
+}
+
+export interface BackupRestore {
+  _id: string;
+  startedAt: string;
+  target: string;
+  live: boolean;
+  status: 'running' | 'ok' | 'failed';
+  error?: string;
+  files: { name: string; docs: Record<string, number> }[];
+}
+
+export interface LogCleanupPreview {
+  days: number;
+  olderThan: string;
+  counts: Record<string, number>;
+  total: number;
 }
 
 export interface BackupRunItem {
@@ -5079,6 +5103,9 @@ export interface BackupOverview {
   nextRunAt: string | null;
   lastResult: { status: string; at: string; error?: string } | null;
   runs: BackupRun[];
+  restorePoints: BackupRestorePoint[];
+  restores: BackupRestore[];
+  cleanups: { _id: string; at: string; days: number; deleted: Record<string, number> }[];
 }
 
 export const getBackups = async (): Promise<BackupOverview> => request('/admin/backups');
@@ -5093,3 +5120,18 @@ export const testBackupDestination = async (
 
 export const runBackupNow = async (): Promise<{ started: boolean; message: string }> =>
   request('/admin/backups/run', { method: 'POST' });
+
+export const restoreBackup = async (options: { live: boolean }): Promise<{ started: boolean; message: string }> =>
+  request('/admin/backups/restore', {
+    method: 'POST',
+    body: JSON.stringify(options.live ? { live: true, confirm: true } : {}),
+  });
+
+export const removeRestorePreview = async (): Promise<{ removed: boolean }> =>
+  request('/admin/backups/restore/preview', { method: 'DELETE' });
+
+export const getLogCleanupPreview = async (): Promise<{ preview: LogCleanupPreview | null }> =>
+  request('/admin/backups/cleanup/preview');
+
+export const runLogCleanup = async (): Promise<{ cleanup: { deleted: Record<string, number> } }> =>
+  request('/admin/backups/cleanup/run', { method: 'POST' });

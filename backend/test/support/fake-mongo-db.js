@@ -8,6 +8,7 @@ function matches(doc, query) {
   const id = query && query._id;
   if (id === undefined) return true;
   if (id && typeof id === 'object' && id.$gte !== undefined) return String(doc._id) >= String(id.$gte);
+  if (id && typeof id === 'object' && id.$lt !== undefined) return String(doc._id) < String(id.$lt);
   return String(doc._id) === String(id);
 }
 
@@ -42,7 +43,12 @@ function makeCollection(store, name) {
       list.push({ v: 2, key, name: options.name || Object.keys(key).join('_'), ...options });
       store.indexes.set(name, list);
     },
-    async deleteMany() { store.data.set(name, []); },
+    async deleteMany(query = {}) {
+      const keep = docs().filter((doc) => !matches(doc, query));
+      const deletedCount = docs().length - keep.length;
+      store.data.set(name, keep);
+      return { deletedCount };
+    },
     async findOne(query = {}) { return docs().find((doc) => matches(doc, query)) || null; },
     async insertOne(doc) { docs().push(doc); return { insertedId: doc._id }; },
     async replaceOne(query, doc, options = {}) {

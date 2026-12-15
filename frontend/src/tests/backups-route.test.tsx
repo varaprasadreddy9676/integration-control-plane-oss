@@ -12,6 +12,10 @@ const api = vi.hoisted(() => ({
   updateBackupSettings: vi.fn(),
   testBackupDestination: vi.fn(),
   runBackupNow: vi.fn(),
+  restoreBackup: vi.fn(),
+  removeRestorePreview: vi.fn(),
+  getLogCleanupPreview: vi.fn(),
+  runLogCleanup: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ role: 'ORG_USER' }));
 
@@ -19,8 +23,11 @@ vi.mock('../services/api', () => api);
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
 
 const overview = {
-  settings: { enabled: false, timeOfDay: '02:30', destination: { type: 'local', path: '/backups' }, keepStateCopies: 14, keepLogDays: 35, restoreCheck: true },
+  settings: { enabled: false, timeOfDay: '02:30', destination: { type: 'local', path: '/backups' }, keepStateCopies: 14, keepLogDays: 35, restoreCheck: true, logRetentionDays: null },
   destinationTypes: ['local'],
+  restorePoints: [{ name: 'baseline-1.icpbackup.gz', bytes: 900_000_000, modifiedAt: '2026-12-01T00:00:00Z' }, { name: 'state-1.icpbackup.gz', bytes: 72_000_000, modifiedAt: '2026-12-15T00:00:00Z' }],
+  restores: [],
+  cleanups: [],
   running: false,
   nextRunAt: null,
   lastResult: null,
@@ -95,5 +102,46 @@ describe('Backups screen', () => {
     await screen.findByText('Done');
     await userEvent.click(screen.getByRole('button', { name: 'Back up now' }));
     await waitFor(() => expect(api.runBackupNow).toHaveBeenCalledTimes(1));
+  });
+
+  it('restores into a preview copy without asking, and tells the person where to look', async () => {
+    api.restoreBackup.mockResolvedValue({ started: true, message: 'Restore started' });
+    await renderRoute();
+    expect(await screen.findByText(/newest backup set has 2 files, 972 MB/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Restore into a preview copy' }));
+    await waitFor(() => expect(api.restoreBackup).toHaveBeenCalledWith({ live: false }));
+  });
+
+  it('asks before adding records back into live data, and says nothing existing is changed', async () => {
+    api.restoreBackup.mockResolvedValue({ started: true, message: 'Restore started' });
+    await renderRoute();
+    await screen.findByText('Done');
+    await userEvent.click(screen.getByRole('button', { name: 'Add missing records to live data' }));
+    expect(await screen.findByText(/left exactly as they are/)).toBeInTheDocument();
+    expect(api.restoreBackup).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Add them back' }));
+    await waitFor(() => expect(api.restoreBackup).toHaveBeenCalledWith({ live: true }));
+  });
+
+  it('shows how many old log rows would go, and removes them only after a confirmation', async () => {
+    api.getBackups.mockResolvedValue({ ...overview, settings: { ...overview.settings, logRetentionDays: 90 } });
+    api.getLogCleanupPreview.mockResolvedValue({ preview: { days: 90, olderThan: '2026-09-16T00:00:00Z', counts: { execution_logs: 1200 }, total: 1200 } });
+    api.runLogCleanup.mockResolvedValue({ cleanup: { deleted: { execution_logs: 1200 } } });
+    await renderRoute();
+    await screen.findByText(/Logs older than 90 days are removed/);
+    await userEvent.click(screen.getByRole('button', { name: 'See what would be removed' }));
+    expect(await screen.findByText('1,200 log rows are older than 90 days')).toBeInTheDocument();
+    expect(api.runLogCleanup).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove them now' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(api.runLogCleanup).toHaveBeenCalledTimes(1));
+  });
+
+  it('saves "never remove old logs" as null', async () => {
+    api.updateBackupSettings.mockResolvedValue({ settings: overview.settings });
+    await renderRoute();
+    await screen.findByText('Done');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateBackupSettings).toHaveBeenCalledWith(expect.objectContaining({ logRetentionDays: null })));
   });
 });

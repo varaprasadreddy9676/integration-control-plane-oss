@@ -14,6 +14,7 @@ function defaults(env = process.env) {
     keepStateCopies: 14,
     keepLogDays: 35,
     restoreCheck: true,
+    logRetentionDays: null, // null = never remove old logs
   };
 }
 
@@ -32,13 +33,15 @@ function validate(input, current = defaults()) {
   if (typeof next.timeOfDay !== 'string' || !TIME.test(next.timeOfDay)) throw bad('Time of day must look like 02:30');
   next.keepStateCopies = whole(next.keepStateCopies, 1, 365, 'Copies of settings and state to keep');
   next.keepLogDays = whole(next.keepLogDays, 1, 3650, 'Days of log copies to keep');
+  if (next.logRetentionDays !== null && next.logRetentionDays !== undefined) next.logRetentionDays = whole(next.logRetentionDays, 7, 3650, 'Days of logs to keep');
+  else next.logRetentionDays = null;
   const destination = next.destination || {};
   if (!destinationTypes.includes(destination.type)) throw bad('Choose where to keep backups from the list');
   if (destination.type === 'local') {
     if (typeof destination.path !== 'string' || !destination.path.startsWith('/')) throw bad('The backup folder must be a full path such as /backups');
     next.destination = { type: 'local', path: destination.path.replace(/\/+$/, '') || '/' };
   }
-  return { enabled: next.enabled, timeOfDay: next.timeOfDay, destination: next.destination, keepStateCopies: next.keepStateCopies, keepLogDays: next.keepLogDays, restoreCheck: next.restoreCheck };
+  return { enabled: next.enabled, timeOfDay: next.timeOfDay, destination: next.destination, keepStateCopies: next.keepStateCopies, keepLogDays: next.keepLogDays, restoreCheck: next.restoreCheck, logRetentionDays: next.logRetentionDays };
 }
 
 async function load(db) {

@@ -14,12 +14,15 @@ function createBackupsRouter({ getScheduler }) {
 
   async function overview() {
     const db = mongodb.getDb();
-    const [settings, status, runs] = await Promise.all([
+    const [settings, status, runs, restores, cleanups, restorePoints] = await Promise.all([
       settingsStore.load(db),
       getScheduler().status(),
       db.collection('backup_runs').find({}).sort({ startedAt: -1 }).limit(20).toArray(),
+      db.collection('backup_restores').find({}).sort({ startedAt: -1 }).limit(5).toArray(),
+      db.collection('backup_cleanups').find({}).sort({ at: -1 }).limit(5).toArray(),
+      getScheduler().restorePoints().catch(() => []),
     ]);
-    return { settings, destinationTypes, ...status, runs };
+    return { settings, destinationTypes, ...status, runs, restores, cleanups, restorePoints };
   }
 
   router.get('/', asyncHandler(async (_req, res) => res.json(await overview())));
@@ -40,6 +43,23 @@ function createBackupsRouter({ getScheduler }) {
     const { started } = getScheduler().start({ trigger: 'manual' });
     res.status(started ? 202 : 409).json({ started, message: started ? 'Backup started' : 'A backup is already running' });
   }));
+
+  // Restore: into a separate preview copy first, or (live) adding back what is missing. Never overwrites or deletes.
+  router.post('/restore', asyncHandler(async (req, res) => {
+    const live = req.body?.live === true;
+    if (live && req.body?.confirm !== true) return res.status(400).json({ error: 'Confirm that you want to add missing records back into live data' });
+    const { started } = getScheduler().startRestore({ live });
+    res.status(started ? 202 : 409).json({ started, message: started ? 'Restore started' : 'A backup or restore is already running' });
+  }));
+
+  router.delete('/restore/preview', asyncHandler(async (_req, res) => {
+    await getScheduler().removePreview();
+    res.json({ removed: true });
+  }));
+
+  router.get('/cleanup/preview', asyncHandler(async (_req, res) => res.json({ preview: await getScheduler().previewCleanup() })));
+
+  router.post('/cleanup/run', asyncHandler(async (_req, res) => res.json({ cleanup: await getScheduler().cleanupNow() })));
 
   router.get('/runs', asyncHandler(async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));

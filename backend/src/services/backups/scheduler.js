@@ -3,6 +3,8 @@
 const { createDueTimer } = require('../due-timer');
 const { createDestination } = require('./destinations');
 const { createRunner } = require('./runner');
+const { createRestorer } = require('./restore');
+const { previewCleanup, runCleanup } = require('./retention');
 const settingsStore = require('./settings');
 const { log } = require('../../logger');
 
@@ -31,6 +33,10 @@ function createBackupScheduler({ getDb, now = () => new Date() }) {
     const runner = createRunner({ db, scratchDb, destination, settings, now });
     const result = await runner.run({ trigger });
     lastResult = { status: result.status, at: now(), error: result.error };
+    if (result.status === 'ok' && trigger === 'schedule' && settings.logRetentionDays) {
+      await runCleanup(db, destination, { days: settings.logRetentionDays, now: now() })
+        .catch((error) => log('error', 'Removing old logs failed', { error: error.message }));
+    }
     if (result.status === 'failed' || result.status === 'warning') log('error', 'Backup did not complete cleanly', { status: result.status, error: result.error });
     else log('info', 'Backup finished', { status: result.status });
     return result;
@@ -47,8 +53,46 @@ function createBackupScheduler({ getDb, now = () => new Date() }) {
     return { started: true, done: running };
   }
 
+  function background(task, label) {
+    if (running) return { started: false, done: running };
+    running = task().catch((error) => {
+      log('error', `${label} failed`, { error: error.message });
+      return { status: 'failed', error: error.message };
+    }).finally(() => { running = null; });
+    return { started: true, done: running };
+  }
+
+  /** Puts the newest backups back: into a separate preview database, or (live) into the live one, adding only what is missing. */
+  async function restoreTarget(live) {
+    const db = getDb();
+    const settings = await settingsStore.load(db);
+    const restorer = createRestorer({ db, destination: createDestination(settings.destination), now });
+    const targetName = live ? db.databaseName : `${db.databaseName}_restore_preview`;
+    return restorer.run({ targetDb: live ? db : db.client.db(targetName), targetName, live });
+  }
+
+  async function restorePoints() {
+    const db = getDb();
+    const settings = await settingsStore.load(db);
+    return createRestorer({ db, destination: createDestination(settings.destination), now }).plan();
+  }
+
   return {
     start,
+    startRestore: ({ live = false } = {}) => background(() => restoreTarget(live), 'Restore'),
+    restorePoints,
+    async removePreview() { const db = getDb(); await db.client.db(`${db.databaseName}_restore_preview`).dropDatabase(); },
+    async previewCleanup() {
+      const db = getDb();
+      const { logRetentionDays } = await settingsStore.load(db);
+      return logRetentionDays ? previewCleanup(db, { days: logRetentionDays, now: now() }) : null;
+    },
+    async cleanupNow() {
+      const db = getDb();
+      const settings = await settingsStore.load(db);
+      if (!settings.logRetentionDays) throw Object.assign(new Error('Turn on removing old logs first'), { statusCode: 400 });
+      return runCleanup(db, createDestination(settings.destination), { days: settings.logRetentionDays, now: now() });
+    },
     arm: () => timer.arm(),
     stop: () => timer.stop(),
     async status() {
