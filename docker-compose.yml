@@ -1,3 +1,11 @@
+# Container logs are kept on disk for ever by default. Cap them: five files of
+# 20 MB per container (the application's own history lives in the database).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   secrets-init:
     image: alpine:3.21
@@ -21,6 +29,7 @@ services:
   mongodb:
     image: mongo:9.0
     restart: unless-stopped
+    logging: *default-logging
     # Not published: the backend reaches this single-node replica set on the
     # internal network. Auth is opt-in through MONGODB_AUTH_REQUIRED=true.
     environment:
@@ -54,6 +63,7 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.10-alpine
     restart: unless-stopped
+    logging: *default-logging
     # Kept small for laptops (the same limits as the demo server).
     mem_limit: ${CLICKHOUSE_MEMORY_LIMIT:-1024m}
     environment:
@@ -90,6 +100,7 @@ services:
       dockerfile: Dockerfile
     image: integration-control-plane-backend:${COMPOSE_PROJECT_NAME:-local}
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "${API_PORT:-3545}:3545"
     environment:
@@ -177,6 +188,7 @@ services:
       dockerfile: Dockerfile
     image: integration-control-plane-backend:${COMPOSE_PROJECT_NAME:-local}
     restart: unless-stopped
+    logging: *default-logging
     user: root
     network_mode: none
     read_only: true
@@ -211,6 +223,7 @@ services:
         VITE_APP_VERSION: ${VITE_APP_VERSION:-2.0.0}
     image: integration-control-plane-frontend:${COMPOSE_PROJECT_NAME:-local}
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "${HTTP_PORT:-80}:80"
     networks:
