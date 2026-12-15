@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { App, Card, Form, Table } from '@/components/common/LegacyAntdControls';
+import { App, Card, Form, Popconfirm, Table } from '@/components/common/LegacyAntdControls';
 import { Input, InputNumber, Select, Switch } from '@/components/common/LegacyAntdControls';
 import { PageHeader } from '../../components/common';
 import { PageTemplate } from '../../components/common/PageTemplate';
@@ -20,11 +20,17 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { useAuth } from '../../app/auth-context';
 import {
   getBackups,
+  getLogCleanupPreview,
+  removeRestorePreview,
+  restoreBackup,
   runBackupNow,
+  runLogCleanup,
   testBackupDestination,
   updateBackupSettings,
+  type BackupRestore,
   type BackupRun,
   type BackupSettings,
+  type LogCleanupPreview,
 } from '../../services/api';
 
 const PLACES: Record<string, string> = { local: 'A folder on this server' };
@@ -55,10 +61,12 @@ export const BackupsRoute = () => {
   const { user } = useAuth();
   const { message: messageApi } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm<BackupSettings & { place: string; folder: string }>();
+  const [form] = Form.useForm<BackupSettings & { place: string; folder: string; removeOldLogs: boolean }>();
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [cleanupPreview, setCleanupPreview] = useState<LogCleanupPreview | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string; freeBytes?: number } | null>(null);
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
@@ -79,6 +87,8 @@ export const BackupsRoute = () => {
       keepStateCopies: data.settings.keepStateCopies,
       keepLogDays: data.settings.keepLogDays,
       restoreCheck: data.settings.restoreCheck,
+      removeOldLogs: data.settings.logRetentionDays !== null,
+      logRetentionDays: data.settings.logRetentionDays ?? 90,
     });
   }, [data, form]);
 
@@ -146,6 +156,7 @@ export const BackupsRoute = () => {
         keepStateCopies: values.keepStateCopies,
         keepLogDays: values.keepLogDays,
         restoreCheck: values.restoreCheck,
+        logRetentionDays: values.removeOldLogs ? values.logRetentionDays : null,
       });
       messageApi.success('Backup settings saved');
       await queryClient.invalidateQueries({ queryKey: ['backups'] });
@@ -170,7 +181,38 @@ export const BackupsRoute = () => {
     }
   };
 
+  const act = async (work: () => Promise<string>) => {
+    setBusy(true);
+    try {
+      messageApi.success(await work());
+      await queryClient.invalidateQueries({ queryKey: ['backups'] });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : 'That did not work');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleRestore = (live: boolean) =>
+    act(async () => {
+      const result = await restoreBackup({ live });
+      return result.started ? 'Restore started. Refresh in a few minutes to see how it went.' : result.message;
+    });
+  const handlePreviewCleanup = () =>
+    act(async () => {
+      const { preview } = await getLogCleanupPreview();
+      setCleanupPreview(preview);
+      return preview ? 'Checked' : 'Removing old logs is off';
+    });
+  const handleCleanup = () =>
+    act(async () => {
+      const { cleanup } = await runLogCleanup();
+      setCleanupPreview(null);
+      const total = Object.values(cleanup.deleted).reduce((a, b) => a + b, 0);
+      return `Removed ${total.toLocaleString()} old log rows`;
+    });
+
   const settings = data?.settings;
+  const lastRestore: BackupRestore | undefined = data?.restores?.[0];
   const nextRun = data?.nextRunAt ? new Date(data.nextRunAt).toLocaleString() : null;
 
   return (
@@ -228,8 +270,81 @@ export const BackupsRoute = () => {
           <Form.Item name="restoreCheck" label="Check each backup by restoring it" valuePropName="checked" extra="Proves the copy can be read back. Takes a few extra minutes.">
             <Switch />
           </Form.Item>
+          <Form.Item name="removeOldLogs" label="Remove old logs" valuePropName="checked" extra="Only after a full backup of the logs has been saved and checked, so they can still be restored.">
+            <Switch />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.removeOldLogs !== b.removeOldLogs}>
+            {({ getFieldValue }) =>
+              getFieldValue('removeOldLogs') ? (
+                <Form.Item name="logRetentionDays" label="Keep logs for this many days (7 or more)">
+                  <InputNumber min={7} max={3650} />
+                </Form.Item>
+              ) : null
+            }
+          </Form.Item>
           <AstryxButton label="Save" variant="primary" isLoading={saving} onClick={() => void handleSave()} />
         </Form>
+      </Card>
+
+      {settings?.logRetentionDays ? (
+        <Card title="Old logs" className="console-margin-top-3">
+          <Text>
+            Logs older than {settings.logRetentionDays} days are removed after each successful nightly backup.
+          </Text>
+          <AstryxButton label="See what would be removed" variant="secondary" isLoading={busy} onClick={() => void handlePreviewCleanup()} />
+          {cleanupPreview && (
+            <Banner
+              status={cleanupPreview.total > 0 ? 'warning' : 'info'}
+              title={`${cleanupPreview.total.toLocaleString()} log rows are older than ${cleanupPreview.days} days`}
+              description={
+                cleanupPreview.total > 0
+                  ? 'They stay in the backups until those are replaced (about two months).'
+                  : 'Nothing to remove right now.'
+              }
+            />
+          )}
+          {cleanupPreview && cleanupPreview.total > 0 && (
+            <Popconfirm
+              title={`Remove ${cleanupPreview.total.toLocaleString()} log rows now?`}
+              description="They can be restored from the backups until those are replaced."
+              okText="Remove"
+              onConfirm={() => void handleCleanup()}
+            >
+              <AstryxButton label="Remove them now" variant="secondary" />
+            </Popconfirm>
+          )}
+        </Card>
+      ) : null}
+
+      <Card title="Restore" className="console-margin-top-3">
+        <Text>
+          {data?.restorePoints?.length
+            ? `The newest backup set has ${data.restorePoints.length} files, ${size(data.restorePoints.reduce((sum, f) => sum + f.bytes, 0))} in all.`
+            : 'There are no backups to restore yet.'}
+        </Text>
+        <AstryxButton
+          label="Restore into a preview copy"
+          variant="secondary"
+          isDisabled={!data?.restorePoints?.length}
+          isLoading={busy}
+          onClick={() => void handleRestore(false)}
+        />
+        <Popconfirm
+          title="Add missing records back into live data?"
+          description="Records that exist now are left exactly as they are. Only what is missing is added back."
+          okText="Add them back"
+          onConfirm={() => void handleRestore(true)}
+        >
+          <AstryxButton label="Add missing records to live data" variant="secondary" isDisabled={!data?.restorePoints?.length} />
+        </Popconfirm>
+        <AstryxButton label="Remove the preview copy" variant="ghost" isLoading={busy} onClick={() => void act(async () => { await removeRestorePreview(); return 'Preview copy removed'; })} />
+        {lastRestore && (
+          <Banner
+            status={lastRestore.status === 'ok' ? 'success' : lastRestore.status === 'running' ? 'info' : 'error'}
+            title={`${lastRestore.live ? 'Live restore' : 'Preview restore'}: ${lastRestore.status === 'ok' ? 'finished' : lastRestore.status === 'running' ? 'running' : 'failed'}`}
+            description={lastRestore.error ?? new Date(lastRestore.startedAt).toLocaleString()}
+          />
+        )}
       </Card>
 
       <Card
