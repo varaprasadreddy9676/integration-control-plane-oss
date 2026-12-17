@@ -1,5 +1,18 @@
 import http from 'node:http';
 import { createServer } from 'vite';
+import { buildScenario, checkSave, respondScenario, SCENARIOS } from './review-scenarios.mjs';
+
+// REVIEW_SCENARIO=quiet|busy|cases switches to deterministic scenario data;
+// unset keeps the original two-integration fixture. REVIEW_ROLE=viewer signs in
+// a user who can view but not replay or edit (cases scenario).
+const scenarioName = process.env.REVIEW_SCENARIO || '';
+if (scenarioName && !SCENARIOS.includes(scenarioName)) {
+  console.error(`Unknown REVIEW_SCENARIO "${scenarioName}". Use one of: ${SCENARIOS.join(', ')}`);
+  process.exit(1);
+}
+const scenario = scenarioName
+  ? buildScenario(scenarioName, { role: process.env.REVIEW_ROLE === 'viewer' ? 'viewer' : 'admin' })
+  : null;
 
 const orgId = 33;
 // Persisted across requests so the branding editor can be exercised in review.
@@ -430,6 +443,10 @@ const asArrayPage = (rows) => ({ data: rows, pagination: { page: 1, limit: 20, t
 const emptyStats = { total: 2, success: 1, failed: 1, queued: 0, successRate: 50, averageResponseTime: 1592 };
 
 function respond(pathname, searchParams) {
+  if (scenario) {
+    const answer = respondScenario(scenario, pathname, searchParams);
+    if (answer !== undefined) return answer;
+  }
   if (pathname === '/auth/portal/launch')
     return {
       accessToken: 'local-review-portal-access-token',
@@ -1263,6 +1280,29 @@ const api = http.createServer((req, res) => {
         'Cache-Control': 'no-store',
       });
       res.end(JSON.stringify({ config: { branding: brandingOverride } }));
+    });
+    return;
+  }
+
+  if (scenario && (req.method === 'PUT' || req.method === 'PATCH')) {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(raw || '{}');
+      } catch {
+        /* ignore malformed body in the fixture */
+      }
+      const refused = checkSave(scenario, pathname, req.method, parsed);
+      res.writeHead(refused?.status ?? 200, {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(refused?.body ?? respond(pathname, url.searchParams)));
     });
     return;
   }
