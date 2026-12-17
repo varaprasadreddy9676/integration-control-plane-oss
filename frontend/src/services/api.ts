@@ -5106,6 +5106,7 @@ export interface BackupOverview {
   restorePoints: BackupRestorePoint[];
   restores: BackupRestore[];
   cleanups: { _id: string; at: string; days: number; deleted: Record<string, number> }[];
+  alertOrgId?: number | null;
 }
 
 export const getBackups = async (): Promise<BackupOverview> => request('/admin/backups');

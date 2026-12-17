@@ -19,6 +19,8 @@ describe('alert types', () => {
       'SCHEDULED_JOB_RECOVERED',
       'DLQ_BACKLOG',
       'DLQ_BACKLOG_CLEARED',
+      'BACKUP_FAILED',
+      'BACKUP_RECOVERED',
     ]);
     for (const event of ALERT_EVENTS) expect(event.label).toEqual(expect.any(String));
   });
@@ -28,6 +30,8 @@ describe('alert types', () => {
     ['EVENT_SOURCE_RECOVERED', {}, 'resolved', '/settings/event-source?orgId=1'],
     ['SCHEDULED_JOB_FAILED', { jobId: 'j1', jobName: 'Nightly sync' }, 'critical', '/scheduled-jobs/j1?orgId=1'],
     ['DLQ_BACKLOG_CLEARED', {}, 'resolved', '/dlq?orgId=1'],
+    ['BACKUP_FAILED', {}, 'critical', '/settings/backups'],
+    ['BACKUP_RECOVERED', {}, 'resolved', '/settings/backups'],
   ])('%s links to the right console page', (type, payload, severity, path) => {
     const alert = toChannelAlert(1, { type, subject: 'S', payload }, { frontendUrl: 'https://c.example.com/' });
     expect(alert.severity).toBe(severity);

@@ -35,3 +35,10 @@ Order: newest baseline, log slices oldest to newest, newest state copy. Document
 ## Adding another destination (for example S3)
 Add `backend/src/services/backups/destinations/<type>.js` returning `{ type, describe, put, get, list, remove, test }`
 and register it in `destinations/index.js`.
+
+## Alerts
+
+If a scheduled backup fails, or a copy was saved but its restore check does not match, an alert is raised (**A scheduled backup fails or cannot be proven good**). When a good backup follows, an all-clear is sent (**Backups work again**). Each failed night alerts again. A failed backup you start by hand is not alerted: you see the result on the screen.
+
+Alerts live in an organization's Alert Center and alert channels (Slack, email, webhooks), so the gateway needs to pick one: the organization set in Instance settings (**Organization that receives instance alerts**), else the one that sends the gateway's own emails (`MAIL_VIA_INTEGRATION_ORG_ID`), else the lowest-numbered organization. The Backups screen says which one. A channel receives these alerts when it is subscribed to them (a channel that listens to all alerts does).
+

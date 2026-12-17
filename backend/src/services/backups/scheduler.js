@@ -12,7 +12,7 @@ const { log } = require('../../logger');
  * Runs the backup once a day at the time set on the Backups screen. One timer, armed for the
  * next run (never a fixed-interval poll); settings changes re-arm it.
  */
-function createBackupScheduler({ getDb, now = () => new Date() }) {
+function createBackupScheduler({ getDb, onFinished, now = () => new Date() }) {
   let running = null;
   let lastResult = null;
 
@@ -24,6 +24,15 @@ function createBackupScheduler({ getDb, now = () => new Date() }) {
       await timer.arm();
     },
   });
+
+  // Tells whoever asked (the alerter) how a run ended. Never lets a problem there break a backup.
+  async function finished(result, trigger) {
+    try {
+      await onFinished?.(result, trigger);
+    } catch (error) {
+      log('warn', 'Backup follow-up failed', { error: error.message });
+    }
+  }
 
   async function runNow(trigger) {
     const db = getDb();
@@ -39,16 +48,19 @@ function createBackupScheduler({ getDb, now = () => new Date() }) {
     }
     if (result.status === 'failed' || result.status === 'warning') log('error', 'Backup did not complete cleanly', { status: result.status, error: result.error });
     else log('info', 'Backup finished', { status: result.status });
+    await finished(result, trigger);
     return result;
   }
 
   /** Starts a run in the background; returns at once with a promise for the finished run. */
   function start({ trigger = 'manual' } = {}) {
     if (running) return { started: false, done: running };
-    running = runNow(trigger).catch((error) => {
+    running = runNow(trigger).catch(async (error) => {
       log('error', 'Backup could not start', { error: error.message });
       lastResult = { status: 'failed', at: now(), error: error.message };
-      return { status: 'failed', error: error.message };
+      const result = { status: 'failed', error: error.message };
+      await finished(result, trigger);
+      return result;
     }).finally(() => { running = null; });
     return { started: true, done: running };
   }
