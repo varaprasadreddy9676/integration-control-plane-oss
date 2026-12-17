@@ -47,6 +47,8 @@ const { createBackupsRouter } = require('./routes/backups');
 const { createUpdatesRouter } = require('./routes/updates');
 const { createUpdaterClient } = require('./services/updates/updater-client');
 const { createHealthCheckRouter } = require('./routes/health-check');
+const { createBackupAlerter } = require('./services/backups/alerts');
+const { resolveInstanceAlertOrg } = require('./services/instance-alert-org');
 const { createCheckRunner } = require('./services/health-check-runs');
 const { prepareActiveJobDependencies } = require('./services/script-job-dependencies');
 const { createBackupScheduler } = require('./services/backups/scheduler');
@@ -301,7 +303,15 @@ async function bootstrap() {
   if (config.sending.paused) log('warn', 'Sending is paused on this instance: no deliveries, jobs, polling or emails will run');
 
   // Nightly backups follow the Backups screen; they run even while sending is paused (they send nothing).
-  backupScheduler = createBackupScheduler({ getDb: () => mongodb.getDb() });
+  const backupAlerter = createBackupAlerter({
+    getDb: () => mongodb.getDb(),
+    raise: raiseAlert,
+    resolveOrg: async () => {
+      const values = await require('./services/instance-settings').getEffectiveValues(mongodb.getDb());
+      return resolveInstanceAlertOrg({ db: mongodb.getDb(), setting: values.instanceAlertOrgId });
+    },
+  });
+  backupScheduler = createBackupScheduler({ getDb: () => mongodb.getDb(), onFinished: (result, trigger) => backupAlerter.notify(result, trigger) });
   backupScheduler.arm().catch((error) => log('warn', 'Could not schedule backups', { error: error.message }));
   // Active script jobs need their npm packages on disk; install any that are missing (new server, rebuilt container).
   if (config.security.allowNodeProcessJobs) {

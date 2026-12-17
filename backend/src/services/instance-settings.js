@@ -14,6 +14,7 @@ const registry = {
   traceTruncationChars: { label: 'Trace body truncation length', path: 'limits.traceTruncationChars', type: 'integer', min: 100, max: 100000, applies: 'live', default: config.limits.traceTruncationChars },
   logLevel: { label: 'Log level', path: 'logging.level', type: 'enum', values: ['error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly'], applies: 'live', default: config.logging.level },
   sendingPaused: { label: 'Pause sending', path: 'sending.paused', type: 'boolean', applies: 'restart', default: Boolean(config.sending && config.sending.paused) },
+  instanceAlertOrgId: { label: 'Organization that receives instance alerts (backups)', path: 'instanceAlertOrgId', type: 'integer', min: 1, max: 1000000000, applies: 'live', default: null },
   rateLimitEnabled: { label: 'Global rate limit enabled', path: 'rateLimit.enabled', type: 'boolean', applies: 'live', default: config.rateLimit.enabled },
   rateLimitMaxRequests: { label: 'Global requests per window', path: 'rateLimit.maxRequests', type: 'integer', min: 1, max: 100000, applies: 'live', default: config.rateLimit.maxRequests },
   rateLimitWindowSeconds: { label: 'Global rate limit window (seconds)', path: 'rateLimit.windowSeconds', type: 'integer', min: 1, max: 86400, applies: 'live', default: config.rateLimit.windowSeconds },
@@ -42,7 +43,7 @@ function setPath(object, path, value) {
 function validate(key, value) {
   const spec = registry[key];
   if (!spec) throw Object.assign(new Error(`Unknown instance setting: ${key}`), { statusCode: 400 });
-  if (key === 'memoryHeapThresholdMB' && value === null) return null;
+  if ((key === 'memoryHeapThresholdMB' || key === 'instanceAlertOrgId') && value === null) return null;
   if (key === 'clickhouseUrl' && value === '') return '';
   if (spec.type === 'boolean' && typeof value !== 'boolean') throw Object.assign(new Error(`${key} must be true or false`), { statusCode: 400 });
   if (spec.type === 'integer' && (!Number.isInteger(Number(value)) || Number(value) < spec.min || Number(value) > spec.max)) throw Object.assign(new Error(`${key} must be an integer from ${spec.min} to ${spec.max}`), { statusCode: 400 });

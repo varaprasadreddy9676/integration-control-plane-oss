@@ -59,6 +59,19 @@ describe('Backups screen', () => {
     api.getBackups.mockResolvedValue(overview);
   });
 
+  it('says who is alerted when a backup fails, once backups are on', async () => {
+    api.getBackups.mockResolvedValue({ ...overview, settings: { ...overview.settings, enabled: true }, alertOrgId: 33 });
+    await renderRoute();
+    expect(await screen.findByText('You are alerted if a backup fails')).toBeInTheDocument();
+    expect(screen.getByText(/alert channels of organization 33/)).toBeInTheDocument();
+  });
+
+  it('warns when there is nobody to alert', async () => {
+    api.getBackups.mockResolvedValue({ ...overview, settings: { ...overview.settings, enabled: true }, alertOrgId: null });
+    await renderRoute();
+    expect(await screen.findByText('No one would be alerted if a backup fails')).toBeInTheDocument();
+  });
+
   it('is restricted to platform administrators and asks for nothing', async () => {
     auth.role = 'ADMIN';
     await renderRoute();

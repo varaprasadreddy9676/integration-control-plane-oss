@@ -228,6 +228,18 @@ export const BackupsRoute = () => {
         <Banner status="info" title={`Next backup: ${nextRun}`} description="Server time." />
       )}
 
+      {settings?.enabled && (
+        <Banner
+          status={data?.alertOrgId ? 'info' : 'warning'}
+          title={data?.alertOrgId ? 'You are alerted if a backup fails' : 'No one would be alerted if a backup fails'}
+          description={
+            data?.alertOrgId
+              ? `A failed backup, or a copy that cannot be proven good, goes to the Alert Center and alert channels of organization ${data.alertOrgId}. Change it in Instance settings.`
+              : 'No organization was found to send backup alerts to. Choose one in Instance settings.'
+          }
+        />
+      )}
+
       <Card title="When and where" loading={isLoading} className="console-margin-top-3">
         <Form form={form} layout="vertical" size="middle">
           <Form.Item name="enabled" label="Back up automatically every day" valuePropName="checked">

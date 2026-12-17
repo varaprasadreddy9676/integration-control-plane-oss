@@ -69,6 +69,7 @@ function consolePath(alert, orgId) {
   }
   if (type.startsWith('EVENT_SOURCE_')) return `/settings/event-source?orgId=${orgId}`;
   if (type.startsWith('DLQ_')) return `/dlq?orgId=${orgId}`;
+  if (type.startsWith('BACKUP_')) return '/settings/backups';
   return `/logs?orgId=${orgId}`;
 }
 

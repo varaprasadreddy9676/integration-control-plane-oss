@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Backup failure alerts**: a failed scheduled backup, or a copy whose restore check does not match, raises an alert (Alert Center and alert channels), and an all-clear follows when backups work again. The Backups screen says which organization receives them (Instance settings can change it).
 - **Health check in the console** (Settings, Health check): runs the post-restart check (workers, sources, credentials, unfinished events, a test delivery to the gateway's own destination) in about 20 seconds, shows each line in plain words, and keeps the results so they are still there after the restart.
 - **Pause and resume sending from the console** (Settings, Sending): saved in the database, applies when the gateway restarts, and starts that restart itself where the host updater is installed. `SENDING_PAUSED` remains the starting default.
 - **Restart the gateway from the console** (Settings, Updates): the host updater restarts the configured services and waits until they are healthy.

@@ -6,23 +6,36 @@ const auth = require('../middleware/auth');
 const mongodb = require('../mongodb');
 const settingsStore = require('../services/backups/settings');
 const { createDestination, destinationTypes } = require('../services/backups/destinations');
+const { resolveInstanceAlertOrg } = require('../services/instance-alert-org');
+const instanceSettings = require('../services/instance-settings');
 
 /** Backups screen: settings, "Back up now", recent runs. Instance-wide, so super admins only. */
+/** The organization whose Alert Center gets backup alerts; null when none can be found. */
+async function alertOrgOf(db) {
+  try {
+    const values = await instanceSettings.getEffectiveValues(db);
+    return await resolveInstanceAlertOrg({ db, setting: values.instanceAlertOrgId });
+  } catch (_error) {
+    return null;
+  }
+}
+
 function createBackupsRouter({ getScheduler }) {
   const router = express.Router();
   router.use(auth.requireRole(['SUPER_ADMIN']));
 
   async function overview() {
     const db = mongodb.getDb();
-    const [settings, status, runs, restores, cleanups, restorePoints] = await Promise.all([
+    const [settings, status, runs, restores, cleanups, restorePoints, alertOrgId] = await Promise.all([
       settingsStore.load(db),
       getScheduler().status(),
       db.collection('backup_runs').find({}).sort({ startedAt: -1 }).limit(20).toArray(),
       db.collection('backup_restores').find({}).sort({ startedAt: -1 }).limit(5).toArray(),
       db.collection('backup_cleanups').find({}).sort({ at: -1 }).limit(5).toArray(),
       getScheduler().restorePoints().catch(() => []),
+      alertOrgOf(db),
     ]);
-    return { settings, destinationTypes, ...status, runs, restores, cleanups, restorePoints };
+    return { settings, destinationTypes, ...status, runs, restores, cleanups, restorePoints, alertOrgId };
   }
 
   router.get('/', asyncHandler(async (_req, res) => res.json(await overview())));
