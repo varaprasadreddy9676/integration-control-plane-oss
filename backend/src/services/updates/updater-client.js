@@ -31,7 +31,7 @@ function createUpdaterClient({ dir = process.env.UPDATER_DIR || '/updater', now 
   }
 
   function classify(status) {
-    const working = status && (status.state === 'checking' || status.state === 'applying');
+    const working = status && ['checking', 'applying', 'restarting'].includes(status.state);
     const age = status?.heartbeatAt ? now() - Date.parse(status.heartbeatAt) : Infinity;
     const stalled = Boolean(working) && !(age < STALL_MS);
     return { busy: Boolean(working) && !stalled, stalled };

@@ -5,14 +5,14 @@
 #     --repo git@github.com:OWNER/REPO.git --branch main \
 #     --app-dir /srv/icp --state-dir /srv/icp-updater \
 #     --health-url http://127.0.0.1:3545/health --current <40-character commit now running> \
-#     [--user deploy] [--container-gid 1001]
+#     [--user deploy] [--container-gid 1001] [--restart-services "backend stage-runner"]
 #
 # What it sets up: a state folder shared with the backend container (request and status files),
 # a read-only git deploy key, and systemd units: one starts the updater when the console asks,
 # one checks for new versions daily. Safe to run again.
 set -euo pipefail
 
-REPO="" BRANCH="main" APP_DIR="" STATE_DIR="" HEALTH_URL="" CURRENT="" RUN_USER="${SUDO_USER:-}" CONTAINER_GID="1001"
+REPO="" BRANCH="main" APP_DIR="" STATE_DIR="" HEALTH_URL="" CURRENT="" RUN_USER="${SUDO_USER:-}" CONTAINER_GID="1001" RESTART_SERVICES="backend stage-runner"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -24,6 +24,7 @@ while [ $# -gt 0 ]; do
     --current) CURRENT="$2"; shift 2 ;;
     --user) RUN_USER="$2"; shift 2 ;;
     --container-gid) CONTAINER_GID="$2"; shift 2 ;;
+    --restart-services) RESTART_SERVICES="$2"; shift 2 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -53,6 +54,7 @@ APP_DIR=$APP_DIR
 STATE_DIR=$STATE_DIR
 HEALTH_URL=$HEALTH_URL
 HEALTH_TIMEOUT=240
+RESTART_SERVICES=$RESTART_SERVICES
 EOF
 chown "$RUN_USER" "$CONF"; chmod 640 "$CONF"
 

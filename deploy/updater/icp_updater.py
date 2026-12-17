@@ -31,7 +31,7 @@ SCRIPT_VERSION = 1
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 BY_RE = re.compile(r"[^A-Za-z0-9@._+-]")
-STEPS = ["fetch", "backup", "files", "build", "health"]
+STEPS = ["fetch", "backup", "files", "build", "restart", "health"]
 SKIP_IN_BACKUP = {".env", ".git", "node_modules"}
 KEEP_ROLLBACKS = 3
 LOG_MAX_BYTES = 200_000
@@ -60,6 +60,8 @@ class Config:
         self.state_dir = Path(values["STATE_DIR"])
         self.health_url = values.get("HEALTH_URL", "")
         self.health_timeout = int(values.get("HEALTH_TIMEOUT", "240"))
+        # Which services "Restart" restarts (space separated). Empty means the whole stack.
+        self.restart_services = values.get("RESTART_SERVICES", "").split()
         self.ssh_key = values.get("GIT_SSH_KEY", str(self.state_dir / "deploy_key"))
 
     @classmethod
@@ -102,8 +104,8 @@ def parse_request(text: str) -> dict[str, str]:
     request_id, action, target = values.get("id", ""), values.get("action", ""), values.get("target", "")
     if not ID_RE.match(request_id):
         raise UpdateError("Request has no valid id")
-    if action not in ("check", "apply"):
-        raise UpdateError("Request action must be check or apply")
+    if action not in ("check", "apply", "restart"):
+        raise UpdateError("Request action must be check, apply or restart")
     if target and not SHA_RE.match(target):
         raise UpdateError("Request target is not a full commit id")
     return {"id": request_id, "action": action, "target": target, "by": BY_RE.sub("", values.get("by", ""))[:80]}
@@ -291,6 +293,24 @@ class Updater:
         except Exception as error:  # never leave the screen stuck on "applying"
             self._fail(f"Unexpected error: {error}", rollback)
 
+    def restart(self, request_id: str):
+        """Restart the gateway and wait until it is healthy. Files and versions are not touched, so there is nothing to roll back."""
+        self._save_status(state="restarting", requestId=request_id, action="restart", startedAt=utc_now(), finishedAt=None,
+                          steps=[], error=None, message="Restarting the gateway")
+        try:
+            self._set_step("restart", "running")
+            self.shell.run(["docker", "compose", "restart", *self.cfg.restart_services, "--timeout", "30"],
+                           cwd=self.cfg.app_dir, timeout=600)
+            self._set_step("restart", "done")
+            self._set_step("health", "running")
+            self._wait_healthy()
+            self._set_step("health", "done")
+            self._finish("succeeded", "Restarted and healthy")
+        except Exception as error:  # UpdateError or anything else: never leave the screen stuck on "restarting"
+            self._log(f"RESTART FAILED: {error}")
+            self._set_step(self.status.get("step") or "restart", "failed")
+            self._finish("failed", "The restart did not finish cleanly: check the server", str(error))
+
     def _is_on_branch(self, sha: str) -> bool:
         if not self._has_commit(sha):
             return False
@@ -433,12 +453,14 @@ class Updater:
         except (OSError, UpdateError) as error:
             self._log(f"No usable request: {error}")
             return
-        if self.status.get("requestId") == request["id"] and self.status.get("state") not in (None, "checking", "applying"):
+        if self.status.get("requestId") == request["id"] and self.status.get("state") not in (None, "checking", "applying", "restarting"):
             return  # already handled (the file did not change since)
         self._log(f"Request {request['id']} ({request['action']}) from {request['by'] or 'unknown'}")
         self._save_status(requestId=request["id"], action=request["action"])
         if request["action"] == "check":
             self.check()
+        elif request["action"] == "restart":
+            self.restart(request["id"])
         else:
             self.apply(request["target"], request["id"])
 

@@ -1,6 +1,6 @@
-# Updates from the console
+# Updates and restart from the console
 
-Settings, Updates (super admins) shows the version that is running, whether a newer one exists, and installs it. You do not need SSH or a deploy script after the one-time setup below.
+Settings, Updates (super admins) shows the version that is running, whether a newer one exists, installs it, and can restart the gateway. You do not need SSH or a deploy script after the one-time setup below.
 
 ## How it works
 
@@ -31,6 +31,10 @@ Then:
 3. Open Settings, Updates and press "Check for updates".
 
 The installer also adds a daily check at 06:00 so the screen can show "N new changes" without anyone pressing a button.
+
+## Restart
+
+"Restart the gateway" asks the same host updater to run `docker compose restart` (about a minute) and waits until everything is healthy again. It changes no files and no version, so there is nothing to roll back; if it does not become healthy the screen says so. Which services restart is `RESTART_SERVICES` in `updater.conf` (the installer sets `backend stage-runner`; leave it empty to restart the whole stack, databases included). On an install made before this option existed, add the line by hand.
 
 ## What an update does and does not do
 

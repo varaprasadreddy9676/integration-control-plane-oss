@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   checkForUpdates: vi.fn(),
   applyUpdate: vi.fn(),
   getUpdateLog: vi.fn(),
+  restartGateway: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ role: 'ORG_USER' }));
 
@@ -109,6 +110,32 @@ describe('Updates screen', () => {
     expect(screen.getByText('Working')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update now' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', { name: 'Check for updates' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('asks before restarting the gateway, then requests the restart', async () => {
+    api.restartGateway.mockResolvedValue({ requested: true, id: 'x' });
+    await renderRoute();
+    await userEvent.click(await screen.findByRole('button', { name: 'Restart the gateway' }));
+    expect(await screen.findByText(/picks up where it left off/)).toBeInTheDocument();
+    expect(api.restartGateway).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    await waitFor(() => expect(api.restartGateway).toHaveBeenCalledTimes(1));
+  });
+
+  it('cannot restart while an update or restart is running', async () => {
+    api.getUpdates.mockResolvedValue({ ...behind, busy: true, state: 'restarting', action: 'restart', steps: [{ name: 'restart', status: 'running', at: 'x' }] });
+    await renderRoute();
+    expect(await screen.findByText('A restart is running')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart the gateway' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('Check it is healthy')).toBeInTheDocument(); // the restart's own steps
+    expect(screen.queryByText('Download the new version')).not.toBeInTheDocument(); // not the update's steps
+  });
+
+  it('says restarted (not updated) after a restart finished', async () => {
+    api.getUpdates.mockResolvedValue({ ...behind, state: 'succeeded', action: 'restart', message: 'Restarted and healthy' });
+    await renderRoute();
+    expect(await screen.findByText('Restarted')).toBeInTheDocument();
+    expect(screen.queryByText('Update installed')).not.toBeInTheDocument();
   });
 
   it('refreshes on request and never polls by itself', async () => {

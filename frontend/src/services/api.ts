@@ -5147,7 +5147,7 @@ export interface UpdateVersion {
 }
 
 export interface UpdateStep {
-  name: 'fetch' | 'backup' | 'files' | 'build' | 'health';
+  name: 'fetch' | 'backup' | 'files' | 'build' | 'restart' | 'health';
   status: 'running' | 'done' | 'failed';
   at: string;
 }
@@ -5156,7 +5156,8 @@ export interface UpdatesOverview {
   installed: boolean;
   busy: boolean;
   stalled: boolean;
-  state?: 'idle' | 'checking' | 'applying' | 'succeeded' | 'rolled_back' | 'failed';
+  state?: 'idle' | 'checking' | 'applying' | 'restarting' | 'succeeded' | 'rolled_back' | 'failed';
+  action?: 'check' | 'apply' | 'restart';
   step?: string | null;
   steps?: UpdateStep[];
   message?: string | null;
@@ -5178,5 +5179,8 @@ export const checkForUpdates = async (): Promise<{ requested: boolean; id: strin
 
 export const applyUpdate = async (target: string): Promise<{ requested: boolean; id: string }> =>
   request('/admin/updates/apply', { method: 'POST', body: JSON.stringify({ target }) });
+
+export const restartGateway = async (): Promise<{ requested: boolean; id: string }> =>
+  request('/admin/updates/restart', { method: 'POST', body: JSON.stringify({}) });
 
 export const getUpdateLog = async (): Promise<{ lines: string[] }> => request('/admin/updates/log');

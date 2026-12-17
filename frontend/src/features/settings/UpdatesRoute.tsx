@@ -24,6 +24,7 @@ import {
   checkForUpdates,
   getUpdateLog,
   getUpdates,
+  restartGateway,
   type UpdateStep,
   type UpdateVersion,
 } from '../../services/api';
@@ -33,9 +34,11 @@ const STEP_LABELS: Record<UpdateStep['name'], string> = {
   backup: 'Keep a copy to go back to',
   files: 'Install the new files',
   build: 'Build and restart',
+  restart: 'Restart the gateway',
   health: 'Check it is healthy',
 };
-const STEP_ORDER = Object.keys(STEP_LABELS) as UpdateStep['name'][];
+const UPDATE_STEPS: UpdateStep['name'][] = ['fetch', 'backup', 'files', 'build', 'health'];
+const RESTART_STEPS: UpdateStep['name'][] = ['restart', 'health'];
 
 const short = (sha?: string | null) => (sha ? sha.slice(0, 8) : 'unknown');
 
@@ -81,7 +84,7 @@ export const UpdatesRoute = () => {
   const header = (
     <PageHeader
       title="Updates"
-      description="Install a newer version of the gateway from here."
+      description="Install a newer version of the gateway, or restart it, from here."
       breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Updates' }]}
       compact
     />
@@ -137,6 +140,7 @@ export const UpdatesRoute = () => {
 
   const handleCheck = () => ask(() => checkForUpdates(), 'Looking for a new version…');
   const handleUpdate = () => ask(() => applyUpdate(data?.latest?.sha ?? ''), 'Update started. The gateway restarts in a moment.');
+  const handleRestart = () => ask(() => restartGateway(), 'Restart started. The gateway is back in about a minute.');
   const handleLog = async () => {
     try {
       setLogLines((await getUpdateLog()).lines);
@@ -164,10 +168,14 @@ export const UpdatesRoute = () => {
         <Banner status="info" title="Could not reach the gateway" description="It may be restarting for the update. Press Refresh in a moment." />
       )}
       {working && !unreachable && (
-        <Banner status="info" title="An update is running" description="The gateway restarts during it. Press Refresh to see how far it got." />
+        <Banner
+          status="info"
+          title={data?.state === 'restarting' ? 'A restart is running' : 'An update is running'}
+          description="The gateway is unavailable for a short while. Press Refresh to see how far it got."
+        />
       )}
       {!working && data?.state === 'succeeded' && (
-        <Banner status="success" title="Update installed" description={data.message ?? undefined} />
+        <Banner status="success" title={data.action === 'restart' ? 'Restarted' : 'Update installed'} description={data.message ?? undefined} />
       )}
       {!working && data?.state === 'rolled_back' && (
         <Banner
@@ -205,13 +213,25 @@ export const UpdatesRoute = () => {
         )}
       </Card>
 
-      {data?.state === 'applying' || (data?.steps?.length ?? 0) > 0 ? (
+      <Card title="Restart" className="console-margin-top-3">
+        <Text>Restarts the gateway without changing anything. It is back in about a minute.</Text>
+        <Popconfirm
+          title="Restart the gateway now?"
+          description="It stops for about a minute and picks up where it left off. Nothing is lost."
+          okText="Restart"
+          onConfirm={() => void handleRestart()}
+        >
+          <AstryxButton label="Restart the gateway" variant="secondary" isDisabled={working || asking} />
+        </Popconfirm>
+      </Card>
+
+      {data?.state === 'applying' || data?.state === 'restarting' || (data?.steps?.length ?? 0) > 0 ? (
         <Card title="Progress" className="console-margin-top-3">
           <Table<{ name: UpdateStep['name'] }>
             size="small"
             rowKey="name"
             pagination={false}
-            dataSource={STEP_ORDER.map((name) => ({ name }))}
+            dataSource={(data?.action === 'restart' ? RESTART_STEPS : UPDATE_STEPS).map((name) => ({ name }))}
             columns={[
               { title: 'Step', render: (_: unknown, row) => <Text>{STEP_LABELS[row.name]}</Text> },
               { title: 'Result', render: (_: unknown, row) => stepBadge(steps.get(row.name)) },
