@@ -190,6 +190,52 @@ class ApplyTests(UpdaterCase):
         self.assertEqual(len(list(roll.glob("code-*.tgz"))), up.KEEP_ROLLBACKS)
 
 
+class RestartTests(UpdaterCase):
+    def test_restart_restarts_only_the_listed_services_and_waits_for_health(self):
+        self.cfg.restart_services = ["backend", "stage-runner"]
+        self.request(action="restart")
+        self.updater.run_pending()
+        status = self.status()
+        self.assertEqual(status["state"], "succeeded", status)
+        self.assertEqual(status["action"], "restart")
+        self.assertEqual(status["message"], "Restarted and healthy")
+        self.assertEqual([(s["name"], s["status"]) for s in status["steps"]], [("restart", "done"), ("health", "done")])
+        self.assertTrue(self.docker.ran("docker", "compose", "restart", "backend", "stage-runner"))
+        self.assertFalse(self.docker.ran("--build"))
+
+    def test_restart_without_a_list_restarts_the_whole_stack(self):
+        self.request(action="restart")
+        self.updater.run_pending()
+        restart = [c for c in self.docker.calls if c[:3] == ["docker", "compose", "restart"]]
+        self.assertEqual(len(restart), 1)
+        self.assertEqual(restart[0][-2:], ["--timeout", "30"])
+
+    def test_restart_never_changes_files_or_the_running_version(self):
+        self.request(action="restart")
+        self.updater.run_pending()
+        self.assertEqual(self.app_text(), "v1")
+        self.assertEqual((self.app / ".deployed-sha").read_text().strip(), self.c1)
+        self.assertFalse((self.state / "rollback").exists())
+
+    def test_restart_that_does_not_become_healthy_is_reported_without_a_rollback(self):
+        (self.app / "app.txt").write_text("broken\n")  # the fake stack reports unhealthy
+        self.request(action="restart")
+        self.updater.run_pending()
+        status = self.status()
+        self.assertEqual(status["state"], "failed")
+        self.assertIn("healthy", status["error"])
+        self.assertEqual([s["name"] for s in status["steps"] if s["status"] == "failed"], ["health"])
+        self.assertFalse(self.docker.ran("--no-build", "--force-recreate"))
+
+    def test_restart_request_is_valid_and_not_run_twice(self):
+        self.assertEqual(up.parse_request("id=req-00001\naction=restart\n")["action"], "restart")
+        self.request(action="restart")
+        self.updater.run_pending()
+        calls = len(self.docker.calls)
+        self.make_updater().run_pending()
+        self.assertEqual(len(self.docker.calls), calls)
+
+
 class RequestAndSafetyTests(UpdaterCase):
     def test_bad_requests_are_ignored(self):
         for text in ("id=short\naction=apply\n", "id=req-00001\naction=rm -rf\n", "id=req-00001\naction=apply\ntarget=main\n"):

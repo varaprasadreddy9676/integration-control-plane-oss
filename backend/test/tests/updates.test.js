@@ -40,6 +40,7 @@ describe('updates API', () => {
     await request(app()).get('/updates').set('x-role', 'ADMIN').expect(403);
     await request(app()).post('/updates/check').set('x-role', 'ADMIN').expect(403);
     await request(app()).post('/updates/apply').set('x-role', 'ADMIN').expect(403);
+    await request(app()).post('/updates/restart').set('x-role', 'ADMIN').expect(403);
   });
 
   it('says the updater is not installed when there is no status file', async () => {
@@ -104,6 +105,28 @@ describe('updates API', () => {
     const overview = await asAdmin(request(app()).get('/updates')).expect(200);
     expect(overview.body).toMatchObject({ busy: false, stalled: true });
     await asAdmin(request(app()).post('/updates/check')).expect(202);
+  });
+
+  it('writes a restart request without needing a check first, and records who asked', async () => {
+    writeStatus({ state: 'idle', heartbeatAt: iso(1000) });
+    const res = await asAdmin(request(app()).post('/updates/restart')).expect(202);
+    expect(res.body.requested).toBe(true);
+    const text = readRequest();
+    expect(text).toMatch(/^action=restart$/m);
+    expect(text).toMatch(/^target=$/m);
+    expect(text).toMatch(/^by=admin@example.com$/m);
+  });
+
+  it('refuses a restart while an update or another restart is running', async () => {
+    writeStatus(idle({ state: 'restarting', heartbeatAt: iso(5000) }));
+    await asAdmin(request(app()).post('/updates/restart')).expect(409);
+    const overview = await asAdmin(request(app()).get('/updates')).expect(200);
+    expect(overview.body).toMatchObject({ busy: true });
+    expect(fs.existsSync(path.join(dir, 'request.txt'))).toBe(false);
+  });
+
+  it('says restart is not available when the updater is not installed', async () => {
+    await asAdmin(request(app()).post('/updates/restart')).expect(409);
   });
 
   it('returns the end of the update log', async () => {

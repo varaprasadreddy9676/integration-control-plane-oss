@@ -5,7 +5,7 @@ const asyncHandler = require('../utils/async-handler');
 const auth = require('../middleware/auth');
 const { log } = require('../logger');
 
-/** Settings, Updates: look for a new version and install it. Instance-wide, so super admins only. */
+/** Settings, Updates: look for a new version, install it, or restart the gateway. Instance-wide, so super admins only. */
 function createUpdatesRouter({ client }) {
   const router = express.Router();
   router.use(auth.requireRole(['SUPER_ADMIN']));
@@ -21,6 +21,7 @@ function createUpdatesRouter({ client }) {
   router.get('/log', asyncHandler(async (_req, res) => res.json(await client.log())));
   router.post('/check', handle('check'));
   router.post('/apply', handle('apply'));
+  router.post('/restart', handle('restart'));
 
   return router;
 }
