@@ -164,6 +164,9 @@ services:
       # Backups made from Settings, Backups. A named volume by default; set BACKUP_HOST_DIR to a folder
       # (owned by the container user) or a mounted drive to keep them elsewhere.
       - ${BACKUP_HOST_DIR:-backup_data}:/backups
+      # Settings, Updates talks to the host updater through this folder (see deploy/updater/install.sh).
+      # Set UPDATER_DIR to the folder the installer created; without the updater the screen says so.
+      - ${UPDATER_DIR:-updater_data}:/updater
     entrypoint: ["dumb-init", "--", "sh", "scripts/docker-entrypoint.sh"]
     command: ["node", "src/index.js"]
     networks:
@@ -252,6 +255,8 @@ volumes:
   backend_logs:
     driver: local
   backup_data:
+    driver: local
+  updater_data:
     driver: local
   stage_runner_socket:
     driver: local

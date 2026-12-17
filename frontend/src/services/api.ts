@@ -5135,3 +5135,48 @@ export const getLogCleanupPreview = async (): Promise<{ preview: LogCleanupPrevi
 
 export const runLogCleanup = async (): Promise<{ cleanup: { deleted: Record<string, number> } }> =>
   request('/admin/backups/cleanup/run', { method: 'POST' });
+
+// ---------------------------------------------------------------------------
+// Updates (super admin)
+// ---------------------------------------------------------------------------
+
+export interface UpdateVersion {
+  sha: string | null;
+  subject?: string | null;
+  date?: string | null;
+}
+
+export interface UpdateStep {
+  name: 'fetch' | 'backup' | 'files' | 'build' | 'health';
+  status: 'running' | 'done' | 'failed';
+  at: string;
+}
+
+export interface UpdatesOverview {
+  installed: boolean;
+  busy: boolean;
+  stalled: boolean;
+  state?: 'idle' | 'checking' | 'applying' | 'succeeded' | 'rolled_back' | 'failed';
+  step?: string | null;
+  steps?: UpdateStep[];
+  message?: string | null;
+  error?: string | null;
+  checkError?: string | null;
+  current?: UpdateVersion | null;
+  latest?: UpdateVersion | null;
+  behind?: number | null;
+  commits?: { sha: string; subject: string; date: string }[];
+  checkedAt?: string;
+  finishedAt?: string | null;
+  branch?: string;
+}
+
+export const getUpdates = async (): Promise<UpdatesOverview> => request('/admin/updates');
+
+export const checkForUpdates = async (): Promise<{ requested: boolean; id: string }> =>
+  request('/admin/updates/check', { method: 'POST', body: JSON.stringify({}) });
+
+export const applyUpdate = async (target: string): Promise<{ requested: boolean; id: string }> =>
+  request('/admin/updates/apply', { method: 'POST', body: JSON.stringify({ target }) });
+
+export const getUpdateLog = async (): Promise<{ lines: string[] }> => request('/admin/updates/log');

@@ -250,6 +250,8 @@ jobs:
           done < <(find deploy scripts tools -type f -name '*.sh' -print0)
           [[ -x install.sh ]] || { echo 'Missing executable bit: install.sh'; exit 1; }
           bash -n install.sh
+      - name: Test the host updater
+        run: python3 -m unittest deploy/updater/test_icp_updater.py
 
   clickhouse-demo-smoke:
     runs-on: ubuntu-latest

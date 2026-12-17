@@ -67,3 +67,4 @@ DOCKER_MIGRATION.md
 
 # Worktree symlinks to a shared install (a symlink is a file, so "node_modules/" does not match it)
 node_modules
+__pycache__/

@@ -844,6 +844,16 @@ export const SettingsRoute = () => {
                   Backups
                 </Button>
               )}
+              {user?.role === 'SUPER_ADMIN' && (
+                <Button
+                  block
+                  icon={<GatewayIcon name="SyncOutlined" />}
+                  onClick={() => navigate('/settings/updates')}
+                  className="console-text-align-left"
+                >
+                  Updates
+                </Button>
+              )}
               <Button
                 block
                 icon={<GatewayIcon name="TeamOutlined" />}
