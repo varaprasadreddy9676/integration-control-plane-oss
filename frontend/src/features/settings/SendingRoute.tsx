@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
@@ -28,6 +29,7 @@ export const SendingRoute = () => {
   const { user } = useAuth();
   const { message: messageApi } = App.useApp();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
@@ -181,6 +183,11 @@ export const SendingRoute = () => {
           </Popconfirm>
         )}
         <AstryxButton label="Refresh" variant="ghost" isLoading={health.isFetching || settings.isFetching} onClick={() => void refreshAll()} />
+      </Card>
+
+      <Card title="After a change" className="console-margin-top-3">
+        <Text>After pausing or resuming, run the health check to see that everything came back as it should.</Text>
+        <AstryxButton label="Open the health check" variant="secondary" onClick={() => navigate('/settings/health-check')} />
       </Card>
     </PageTemplate>
   );

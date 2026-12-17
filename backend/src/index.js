@@ -46,6 +46,8 @@ const instanceSettingsRouter = require('./routes/instance-settings');
 const { createBackupsRouter } = require('./routes/backups');
 const { createUpdatesRouter } = require('./routes/updates');
 const { createUpdaterClient } = require('./services/updates/updater-client');
+const { createHealthCheckRouter } = require('./routes/health-check');
+const { createCheckRunner } = require('./services/health-check-runs');
 const { prepareActiveJobDependencies } = require('./services/script-job-dependencies');
 const { createBackupScheduler } = require('./services/backups/scheduler');
 const componentsOpsRouter = require('./routes/components-ops').createComponentsOpsRouter();
@@ -428,6 +430,13 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/admin/instance-settings`, auth, instanceSettingsRouter);
   app.use(`${config.api.basePrefix}/admin/backups`, auth, createBackupsRouter({ getScheduler: () => backupScheduler }));
   app.use(`${config.api.basePrefix}/admin/updates`, auth, createUpdatesRouter({ client: createUpdaterClient() }));
+  app.use(
+    `${config.api.basePrefix}/admin/health-check`,
+    auth,
+    createHealthCheckRouter({
+      runner: createCheckRunner({ getDb: () => mongodb.getDb(), runGate: (options) => require('./services/post-restart-gate').runPostRestartGate(options) }),
+    })
+  );
   app.use(`${config.api.basePrefix}/admin/components`, auth, componentsOpsRouter);
   app.use(`${config.api.basePrefix}/api-keys`, auth, apiKeysRouter);
   app.use(`${config.api.basePrefix}/mcp-server`, auth, mcpServerRouter);

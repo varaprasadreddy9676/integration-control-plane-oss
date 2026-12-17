@@ -52,7 +52,7 @@ describe('OrgContextGuard', () => {
     expect(tenantState.setManualOrgId).toHaveBeenCalledWith(42);
   });
 
-  it.each(['/settings/appearance', '/settings/backups', '/settings/updates', '/settings/sending'])(
+  it.each(['/settings/appearance', '/settings/backups', '/settings/updates', '/settings/sending', '/settings/health-check'])(
     'lets %s open without an organization (it is not per-organization)',
     (path) => {
       authState.user = { role: 'SUPER_ADMIN' };

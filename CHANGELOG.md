@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Health check in the console** (Settings, Health check): runs the post-restart check (workers, sources, credentials, unfinished events, a test delivery to the gateway's own destination) in about 20 seconds, shows each line in plain words, and keeps the results so they are still there after the restart.
 - **Pause and resume sending from the console** (Settings, Sending): saved in the database, applies when the gateway restarts, and starts that restart itself where the host updater is installed. `SENDING_PAUSED` remains the starting default.
 - **Restart the gateway from the console** (Settings, Updates): the host updater restarts the configured services and waits until they are healthy.
 - **Updates from the console.** Settings, Updates shows the running and the latest version and installs a new one, going back by itself if the new version is not healthy. A small host updater does the work (`deploy/updater`); the app never controls Docker. See [Updates](docs/guides/UPDATES.md).
