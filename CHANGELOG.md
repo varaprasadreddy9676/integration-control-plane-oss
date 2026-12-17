@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Updates from the console.** Settings, Updates shows the running and the latest version and installs a new one, going back by itself if the new version is not healthy. A small host updater does the work (`deploy/updater`); the app never controls Docker. See [Updates](docs/guides/UPDATES.md).
 - Scheduled backups (API now; the Settings, Backups screen follows): nightly copy of settings and state, a small daily slice of the big log collections, and a monthly baseline, each restored into a scratch database to prove it works. Destinations are pluggable (a folder today). `npm run backup:restore` restores them. See [Backups](docs/guides/BACKUPS.md).
 - `SENDING_PAUSED=true`: an instance that receives and sends nothing, for moving a live install.
 - Duplicate protection owned by the gateway, response rules (`SUCCESS`/`RETRY`/`PERMANENT` by status and body), and permanent failures parked in the DLQ for a person.
@@ -39,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Write with AI" is removed; AI agents use the MCP tools and the authoring guide.
 
 ---
+
+### Fixed
+- Settings, Appearance and Backups open without choosing an organization first.
 
 ## [2.1.0] - 2026-02-24
 

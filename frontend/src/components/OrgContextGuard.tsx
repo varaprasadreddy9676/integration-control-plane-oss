@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { listAdminOrgSummaries } from '../services/api';
 
 // Pages that belong to the user or the whole gateway, not to one organization.
-const GLOBAL_PAGES = ['/settings/appearance', '/settings/backups'];
+const GLOBAL_PAGES = ['/settings/appearance', '/settings/backups', '/settings/updates'];
 
 export const OrgContextGuard = ({
   children,
