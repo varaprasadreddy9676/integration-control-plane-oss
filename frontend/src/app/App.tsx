@@ -142,6 +142,7 @@ const MysqlPoolSettingsRoute = lazy(() =>
 const BackupsRoute = lazy(() => n(import('../features/settings/BackupsRoute'), 'BackupsRoute'));
 const UpdatesRoute = lazy(() => n(import('../features/settings/UpdatesRoute'), 'UpdatesRoute'));
 const SendingRoute = lazy(() => n(import('../features/settings/SendingRoute'), 'SendingRoute'));
+const HealthCheckRoute = lazy(() => n(import('../features/settings/HealthCheckRoute'), 'HealthCheckRoute'));
 const SenderProfilesRoute = lazy(() => n(import('../features/settings/SenderProfilesRoute'), 'SenderProfilesRoute'));
 const ProvidersRoute = lazy(() => n(import('../features/settings/ProvidersRoute'), 'ProvidersRoute'));
 const UserManagementRoute = lazy(() => n(import('../features/settings/UserManagementRoute'), 'UserManagementRoute'));
@@ -1079,6 +1080,7 @@ export const App = () => {
                     <Route path="/settings/backups" element={<BackupsRoute />} />
                     <Route path="/settings/updates" element={<UpdatesRoute />} />
                     <Route path="/settings/sending" element={<SendingRoute />} />
+                    <Route path="/settings/health-check" element={<HealthCheckRoute />} />
                     <Route path="/settings/sender-profiles" element={<SenderProfilesRoute />} />
                     <Route path="/settings/providers" element={<ProvidersRoute />} />
                     <Route path="/admin/users" element={<UserManagementRoute />} />

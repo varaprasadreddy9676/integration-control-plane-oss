@@ -864,6 +864,16 @@ export const SettingsRoute = () => {
                   Sending
                 </Button>
               )}
+              {user?.role === 'SUPER_ADMIN' && (
+                <Button
+                  block
+                  icon={<GatewayIcon name="ReloadOutlined" />}
+                  onClick={() => navigate('/settings/health-check')}
+                  className="console-text-align-left"
+                >
+                  Health check
+                </Button>
+              )}
               <Button
                 block
                 icon={<GatewayIcon name="TeamOutlined" />}

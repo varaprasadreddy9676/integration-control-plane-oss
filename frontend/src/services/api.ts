@@ -5184,3 +5184,29 @@ export const restartGateway = async (): Promise<{ requested: boolean; id: string
   request('/admin/updates/restart', { method: 'POST', body: JSON.stringify({}) });
 
 export const getUpdateLog = async (): Promise<{ lines: string[] }> => request('/admin/updates/log');
+
+// ---------------------------------------------------------------------------
+// Health check (post-restart check, super admin)
+// ---------------------------------------------------------------------------
+
+export interface HealthCheckLine {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface HealthCheckRun {
+  _id: string;
+  startedAt: string;
+  finishedAt?: string;
+  status: 'passed' | 'failed';
+  paused?: boolean;
+  by?: string;
+  checks: HealthCheckLine[];
+}
+
+export const getHealthCheckRuns = async (): Promise<{ running: boolean; runs: HealthCheckRun[] }> =>
+  request('/admin/health-check');
+
+export const runHealthCheck = async (): Promise<{ run?: HealthCheckRun; running?: boolean; id?: string }> =>
+  request('/admin/health-check/run', { method: 'POST', body: JSON.stringify({}) });
