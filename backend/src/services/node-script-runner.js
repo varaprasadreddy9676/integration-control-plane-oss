@@ -119,6 +119,30 @@ function writeJobFiles(jobConfig) {
   return dir;
 }
 
+// A job's npm packages live on disk next to its script. This file records which packages were installed
+// there, so a job whose folder is missing or stale (new server, rebuilt container) is noticed and fixed.
+const DEPS_MARKER = '.deps-installed';
+
+function dependencyFingerprint(dependencies) {
+  return Object.entries(dependencies)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, version]) => `${name}@${version}`)
+    .join('\n');
+}
+
+/** True when the job needs no packages, or exactly the packages it declares are installed. */
+function dependenciesReady(jobConfig) {
+  const wanted = normalizeDependencies(jobConfig.dependencies);
+  if (Object.keys(wanted).length === 0) return true;
+  const dir = getJobDir(jobConfig._id);
+  try {
+    return fs.readFileSync(path.join(dir, DEPS_MARKER), 'utf8') === dependencyFingerprint(wanted)
+      && fs.existsSync(path.join(dir, 'node_modules'));
+  } catch (_error) {
+    return false;
+  }
+}
+
 function runCommandCaptured(command, args, options) {
   return new Promise((resolve) => {
     const { spawn } = require('child_process');
@@ -179,8 +203,22 @@ async function installDependencies(jobConfig) {
       success: result.success,
     });
 
+    const marker = path.join(dir, DEPS_MARKER);
+    if (result.success) fs.writeFileSync(marker, dependencyFingerprint(normalizeDependencies(jobConfig.dependencies)));
+    else fs.rmSync(marker, { force: true });
+
     return result;
   });
+}
+
+/**
+ * Makes sure a job's packages are installed before it runs. Installing happens only when something is
+ * missing or changed, so normal runs pay nothing.
+ */
+async function ensureDependencies(jobConfig, installer = installDependencies) {
+  if (dependenciesReady(jobConfig)) return { success: true, skipped: true, output: '' };
+  log('info', 'Node Script Job packages are missing; installing before the run', { jobId: String(jobConfig._id) });
+  return installer(jobConfig);
 }
 
 // ── Environment resolution ──────────────────────────────────────────────────
@@ -277,6 +315,15 @@ async function runNodeScriptJob(jobConfig, options = {}) {
     return { status: 'FAILED', error: 'NODE_PROCESS scheduled jobs are disabled' };
   }
   return enqueueExecution(async () => {
+    const ready = await ensureDependencies(jobConfig);
+    if (!ready.success) {
+      return {
+        status: 'FAILED',
+        error: `Dependencies could not be installed: ${String(ready.output || 'no output').trim().slice(-500)}`,
+        exitCode: null,
+        scriptLogs: [],
+      };
+    }
     const dir = writeJobFiles(jobConfig);
     const env = await resolveEnvironmentVariables(jobConfig, jobConfig.orgId);
     const timeoutMs = jobConfig.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -391,6 +438,8 @@ module.exports = {
   getJobDir,
   writeJobFiles,
   installDependencies,
+  ensureDependencies,
+  dependenciesReady,
   validateDependencies,
   runNodeScriptJob,
   createLiveOutputReporter,

@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 ### Fixed
+- Script jobs no longer fail after a move or a rebuilt container because their npm packages are missing: a run installs missing packages first, active jobs are checked at startup, and the packages live on a persistent volume.
 - Settings, Appearance and Backups open without choosing an organization first.
 
 ## [2.1.0] - 2026-02-24
