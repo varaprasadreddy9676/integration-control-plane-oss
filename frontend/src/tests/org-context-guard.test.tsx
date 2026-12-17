@@ -15,12 +15,12 @@ vi.mock('../app/tenant-context', () => ({ useTenant: () => tenantState }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => authState }));
 vi.mock('../services/api', () => ({ listAdminOrgSummaries: listOrgsMock }));
 
-const renderGuard = () => {
+const renderGuard = (path = '/dashboard') => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <MemoryRouter initialEntries={['/dashboard']}>
+        <MemoryRouter initialEntries={[path]}>
           <OrgContextGuard><div>Protected workspace</div></OrgContextGuard>
         </MemoryRouter>
       </ThemeProvider>
@@ -50,5 +50,20 @@ describe('OrgContextGuard', () => {
     fireEvent.click(continueButton);
     await waitFor(() => expect(tenantState.setManualOrgId).toHaveBeenCalledTimes(1));
     expect(tenantState.setManualOrgId).toHaveBeenCalledWith(42);
+  });
+
+  it.each(['/settings/appearance', '/settings/backups'])(
+    'lets %s open without an organization (it is not per-organization)',
+    (path) => {
+      authState.user = { role: 'SUPER_ADMIN' };
+      renderGuard(path);
+      expect(screen.getByText('Protected workspace')).toBeInTheDocument();
+    }
+  );
+
+  it('still asks for an organization on a per-organization page', () => {
+    authState.user = { role: 'SUPER_ADMIN' };
+    renderGuard('/settings/providers');
+    expect(screen.queryByText('Protected workspace')).not.toBeInTheDocument();
   });
 });

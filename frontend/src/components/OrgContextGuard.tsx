@@ -12,6 +12,9 @@ import { StatePanel } from './common/StatePanel';
 import { useQuery } from '@tanstack/react-query';
 import { listAdminOrgSummaries } from '../services/api';
 
+// Pages that belong to the user or the whole gateway, not to one organization.
+const GLOBAL_PAGES = ['/settings/appearance', '/settings/backups'];
+
 export const OrgContextGuard = ({
   children,
   requireOrgSelectionOnAdminRoute = false,
@@ -29,6 +32,7 @@ export const OrgContextGuard = ({
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
   const isAdminRoute = location.pathname.startsWith('/admin');
   const isPortalLaunchRoute = location.pathname.startsWith('/portal/launch');
+  const isGlobalPage = GLOBAL_PAGES.some((page) => location.pathname === page || location.pathname.startsWith(`${page}/`));
 
   const {
     data: adminOrgs = [],
@@ -66,7 +70,7 @@ export const OrgContextGuard = ({
     [inputValue, handleSetOrgId]
   );
 
-  if (orgId > 0 || isPortalLaunchRoute || (isAdminRoute && isAdmin && !requireOrgSelectionOnAdminRoute)) {
+  if (orgId > 0 || isPortalLaunchRoute || isGlobalPage || (isAdminRoute && isAdmin && !requireOrgSelectionOnAdminRoute)) {
     return <>{children}</>;
   }
 
