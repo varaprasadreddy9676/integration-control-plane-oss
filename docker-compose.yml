@@ -167,6 +167,8 @@ services:
       # Settings, Updates talks to the host updater through this folder (see deploy/updater/install.sh).
       # Set UPDATER_DIR to the folder the installer created; without the updater the screen says so.
       - ${UPDATER_DIR:-updater_data}:/updater
+      # Script jobs keep their npm packages here, so they survive a rebuilt or replaced container.
+      - script_jobs_data:/app/node-script-jobs
     entrypoint: ["dumb-init", "--", "sh", "scripts/docker-entrypoint.sh"]
     command: ["node", "src/index.js"]
     networks:
@@ -257,6 +259,8 @@ volumes:
   backup_data:
     driver: local
   updater_data:
+    driver: local
+  script_jobs_data:
     driver: local
   stage_runner_socket:
     driver: local

@@ -46,6 +46,7 @@ const instanceSettingsRouter = require('./routes/instance-settings');
 const { createBackupsRouter } = require('./routes/backups');
 const { createUpdatesRouter } = require('./routes/updates');
 const { createUpdaterClient } = require('./services/updates/updater-client');
+const { prepareActiveJobDependencies } = require('./services/script-job-dependencies');
 const { createBackupScheduler } = require('./services/backups/scheduler');
 const componentsOpsRouter = require('./routes/components-ops').createComponentsOpsRouter();
 const internalRouter = require('./routes/internal');
@@ -299,6 +300,15 @@ async function bootstrap() {
   // Nightly backups follow the Backups screen; they run even while sending is paused (they send nothing).
   backupScheduler = createBackupScheduler({ getDb: () => mongodb.getDb() });
   backupScheduler.arm().catch((error) => log('warn', 'Could not schedule backups', { error: error.message }));
+  // Active script jobs need their npm packages on disk; install any that are missing (new server, rebuilt container).
+  if (config.security.allowNodeProcessJobs) {
+    prepareActiveJobDependencies(mongodb.getDb(), {
+      trigger: require('./routes/scheduled-jobs').triggerDependencyInstall,
+      isReady: require('./services/node-script-runner').dependenciesReady,
+    })
+      .then((result) => result.installing && log('info', 'Installing missing script job packages', result))
+      .catch((error) => log('warn', 'Could not check script job packages', { error: error.message }));
+  }
 
   // Only emits the one-time bootstrap code while the database has no accounts.
   // The code is held as a hash by the setup route and is never logged again.
