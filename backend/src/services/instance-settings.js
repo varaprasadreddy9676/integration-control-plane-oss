@@ -13,6 +13,7 @@ const registry = {
   jsonBodyLimitMb: { label: 'JSON request body limit (MB)', path: 'http.jsonBodyLimitMb', type: 'integer', min: 1, max: 50, applies: 'restart', default: config.http.jsonBodyLimitMb },
   traceTruncationChars: { label: 'Trace body truncation length', path: 'limits.traceTruncationChars', type: 'integer', min: 100, max: 100000, applies: 'live', default: config.limits.traceTruncationChars },
   logLevel: { label: 'Log level', path: 'logging.level', type: 'enum', values: ['error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly'], applies: 'live', default: config.logging.level },
+  sendingPaused: { label: 'Pause sending', path: 'sending.paused', type: 'boolean', applies: 'restart', default: Boolean(config.sending && config.sending.paused) },
   rateLimitEnabled: { label: 'Global rate limit enabled', path: 'rateLimit.enabled', type: 'boolean', applies: 'live', default: config.rateLimit.enabled },
   rateLimitMaxRequests: { label: 'Global requests per window', path: 'rateLimit.maxRequests', type: 'integer', min: 1, max: 100000, applies: 'live', default: config.rateLimit.maxRequests },
   rateLimitWindowSeconds: { label: 'Global rate limit window (seconds)', path: 'rateLimit.windowSeconds', type: 'integer', min: 1, max: 86400, applies: 'live', default: config.rateLimit.windowSeconds },

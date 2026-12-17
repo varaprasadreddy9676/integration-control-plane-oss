@@ -277,7 +277,6 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
 }
 
 async function bootstrap() {
-  if (config.sending.paused) log('warn', 'Sending is paused on this instance: no deliveries, jobs, polling or emails will run');
   config.validateProductionSecrets(process.env);
   const lifecycleInfo = await processLifecycle.markProcessStart({
     status: 'starting',
@@ -296,6 +295,8 @@ async function bootstrap() {
 
   await data.initDataLayer();
   await require('./services/instance-settings').initialize(mongodb.getDb());
+  // The Sending screen's choice (saved in the database) wins over SENDING_PAUSED, which is only the default.
+  if (config.sending.paused) log('warn', 'Sending is paused on this instance: no deliveries, jobs, polling or emails will run');
 
   // Nightly backups follow the Backups screen; they run even while sending is paused (they send nothing).
   backupScheduler = createBackupScheduler({ getDb: () => mongodb.getDb() });
