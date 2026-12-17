@@ -12,7 +12,7 @@ Instance settings are global to one gateway process/database. The browser pages 
 | `COMMUNICATION_SERVICE_URL` | must stay file/server-level | Integration endpoint wiring belongs to deployment configuration. |
 | `MAIL_VIA_INTEGRATION_ID` | must stay file/server-level | Global email routing uses this environment override at startup. |
 | `MAIL_VIA_INTEGRATION_ORG_ID` | must stay file/server-level | Global email routing scope uses this environment override at startup. |
-| `SENDING_PAUSED` | must stay file/server-level | Set `true` before starting a copied production instance to keep deliveries, polling, jobs, and emails stopped while preserving queued work. Restart with `false` to resume normal processing. |
+| `SENDING_PAUSED` | made UI-manageable here (Settings, Sending) | The environment value is only the starting default. Pausing or resuming in Settings, Sending is saved in the database, wins over the environment from then on, and takes effect when the gateway restarts (the screen starts the restart where the host updater is installed). While paused nothing is delivered, polled, run or emailed, and queued work is preserved. |
 | `FRONTEND_URL` | made UI-manageable here | General page; validated URL, applies to portal URL generation immediately. |
 | `CORS_ALLOWED_ORIGINS` | made UI-manageable here | Security & access page; validated exact origins apply through the live CORS callback. |
 | `MONGODB_URI` | must stay file/server-level | Database credentials and destination are secrets and infrastructure-level. |

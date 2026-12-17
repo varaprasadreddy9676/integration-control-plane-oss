@@ -1,5 +1,7 @@
 'use strict';
 
+jest.mock('../../src/services/realtime', () => ({ configureInstanceSettings: jest.fn() }));
+
 const settings = require('../../src/services/instance-settings');
 const config = require('../../src/config');
 const backupCrypto = require('../../src/utils/instance-backup-crypto');
@@ -72,3 +74,52 @@ describe('instance settings registry', () => {
     await expect(backupCrypto.decryptBackup(backup, 'wrong passphrase')).rejects.toThrow();
   });
 });
+
+describe('pause and resume sending setting', () => {
+  const fakeDb = (rows) => ({ collection: () => ({ find: () => ({ toArray: async () => rows }) }) });
+
+  beforeEach(() => settings.clearCache());
+  afterEach(() => { settings.clearCache(); });
+
+  test('is a yes/no setting that takes effect after a restart', () => {
+    expect(settings.registry.sendingPaused).toMatchObject({ type: 'boolean', applies: 'restart', path: 'sending.paused' });
+    expect(settings.validate('sendingPaused', true)).toBe(true);
+    expect(() => settings.validate('sendingPaused', 'yes')).toThrow(/true or false/);
+  });
+
+  test('saving it does not change the running process', () => {
+    const before = config.sending.paused;
+    settings.applyRuntime('sendingPaused', !before);
+    expect(config.sending.paused).toBe(before);
+  });
+
+  test('at startup the saved choice wins over the environment default, in both directions', async () => {
+    const before = config.sending.paused;
+    try {
+      config.sending.paused = false;
+      await settings.initialize(fakeDb([{ _id: 'sendingPaused', value: true }]));
+      expect(config.sending.paused).toBe(true);
+      await settings.initialize(fakeDb([{ _id: 'sendingPaused', value: false }]));
+      expect(config.sending.paused).toBe(false);
+    } finally {
+      config.sending.paused = before;
+    }
+  });
+
+  test('with nothing saved, SENDING_PAUSED from the environment stays the default', async () => {
+    const previous = process.env.SENDING_PAUSED;
+    process.env.SENDING_PAUSED = 'true';
+    let fresh;
+    jest.isolateModules(() => {
+      fresh = { settings: require('../../src/services/instance-settings'), config: require('../../src/config') };
+    });
+    try {
+      expect(fresh.settings.registry.sendingPaused.default).toBe(true);
+      await fresh.settings.initialize(fakeDb([]));
+      expect(fresh.config.sending.paused).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env.SENDING_PAUSED; else process.env.SENDING_PAUSED = previous;
+    }
+  });
+});
+

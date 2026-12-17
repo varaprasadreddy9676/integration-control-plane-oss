@@ -854,6 +854,16 @@ export const SettingsRoute = () => {
                   Updates
                 </Button>
               )}
+              {user?.role === 'SUPER_ADMIN' && (
+                <Button
+                  block
+                  icon={<GatewayIcon name="SyncOutlined" />}
+                  onClick={() => navigate('/settings/sending')}
+                  className="console-text-align-left"
+                >
+                  Sending
+                </Button>
+              )}
               <Button
                 block
                 icon={<GatewayIcon name="TeamOutlined" />}
