@@ -31,7 +31,7 @@ function Row({ label, fields }: { label: string; fields: Record<string, ReactNod
       }}
     >
       {Object.entries(fields).map(([name, value]) => (
-        <div key={name}>
+        <div key={name} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)' }}>
           <Text as="div" type="supporting" color="secondary">
             {name}
           </Text>
@@ -76,15 +76,21 @@ export function ConfigurationRow({ name, nameContent, description, volume, evide
 type MonitoringProps = State & {
   time: string;
   subject: string;
+  subjectContent?: ReactNode;
+  attemptsContent?: ReactNode;
+  actions?: ReactNode;
   destination: string;
   layer: 'Gateway' | 'Partner' | 'Recipient';
   attempts: number;
-  elapsedMs: number;
+  elapsedMs: number | null;
 };
 
 export function MonitoringRow({
   time,
   subject,
+  subjectContent,
+  attemptsContent,
+  actions,
   destination,
   layer,
   attempts,
@@ -97,11 +103,12 @@ export function MonitoringRow({
       label={subject}
       fields={{
         Time: time,
-        Subject: subject,
+        Subject: subjectContent ?? subject,
         Destination: destination,
         [layer]: <RowState state={state} tone={tone} />,
-        Attempts: `${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}`,
-        Elapsed: `${elapsedMs} ms`,
+        Attempts: attemptsContent ?? `${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}`,
+        Elapsed: elapsedMs == null ? 'Not recorded' : `${elapsedMs} ms`,
+        ...(actions ? { Actions: actions } : {}),
       }}
     />
   );

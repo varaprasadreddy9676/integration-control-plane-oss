@@ -1499,15 +1499,25 @@ export const retryLog = async (
 };
 
 /** May this delivery be sent again? Read only: sends nothing, writes nothing. */
+/** A verdict always carries its lists, so screens never crash on a partial answer. An answer without a verdict is treated as blocked. */
+const completeEligibility = (raw: Partial<ReplayEligibility> | null | undefined): ReplayEligibility =>
+  ({
+    ...(raw ?? {}),
+    eligible: Boolean(raw?.eligible),
+    verdict: raw?.verdict ?? 'blocked',
+    reasons: Array.isArray(raw?.reasons) ? raw.reasons : [],
+    requires: Array.isArray(raw?.requires) ? raw.requires : [],
+  }) as ReplayEligibility;
+
 export const getReplayEligibility = async (logId: string): Promise<ReplayEligibility> =>
-  request(`/logs/${logId}/replay-eligibility`);
+  completeEligibility(await request(`/logs/${logId}/replay-eligibility`));
 
 /** Read the current state of an operation receipt by operationId. Read only: never triggers a send. */
 export const getOperationReceipt = async (logId: string, operationId: string): Promise<ReplayResponse> =>
   request(`/logs/${encodeURIComponent(logId)}/receipts/${encodeURIComponent(operationId)}`);
 
 export const getDlqReplayEligibility = async (dlqId: string): Promise<ReplayEligibility> =>
-  request(`/dlq/${dlqId}/replay-eligibility`);
+  completeEligibility(await request(`/dlq/${dlqId}/replay-eligibility`));
 
 // Bulk operations for logs
 export interface SkippedRetry {

@@ -540,7 +540,20 @@ function respond(pathname, searchParams) {
         value?.toLowerCase().includes(search)))
     ));
   }
-  if (pathname === '/logs/review-log-2/replay') return { message: 'Fixture replay queued', status: 'queued' };
+  // The honest replay contract (#17) and the eligibility policy (#18), so the recovery path (#31) can be walked.
+  if (pathname === '/logs/review-log-2/replay-eligibility')
+    return {
+      logId: 'review-log-2', eligible: true, verdict: 'safe', reasons: [], reasonCodes: [], requires: [],
+      original: { target: 'analytics.example.test', revision: null },
+      current: { destination: { id: 'act_reviewdest01', name: 'Default destination' }, target: 'analytics.example.test', revision: null },
+    };
+  if (pathname === '/logs/review-log-1/replay-eligibility')
+    return { logId: 'review-log-1', eligible: false, verdict: 'blocked', reasons: ['The partner already accepted this delivery'], reasonCodes: ['ALREADY_ACCEPTED'], requires: [] };
+  if (pathname === '/logs/review-log-2/replay')
+    return {
+      operationId: 'op_reviewfixture1', state: 'completed',
+      result: { partner: 'accepted', httpStatus: 200, logId: 'review-log-2', destination: { id: 'act_reviewdest01', name: 'Default destination', target: 'analytics.example.test' }, revision: null },
+    };
   if (pathname === '/logs/stats/summary') return { ...emptyStats, byStatus: { SUCCESS: 1, FAILED: 1 } };
   if (pathname === '/logs/stats/delivery-follow-up') return { total: 0, pending: 0, completed: 0, failed: 0 };
   if (pathname === '/logs/review-log-1' || pathname === '/logs/review-log-2')

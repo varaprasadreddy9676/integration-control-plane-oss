@@ -1,3 +1,10 @@
+import { Button as Action } from '@astryxdesign/core/Button';
+import { MonitoringRow } from '../../../components/common/ConsoleRows';
+import { LoadingState, PartialState, UnknownOutcomeState } from '../../../components/common/ConsoleStates';
+import { DeliveryRecord } from '../components/DeliveryRecord';
+import { ReplayVerdict } from '../components/ReplayVerdict';
+import { matchesStatus, replayCandidate, stopsReplay } from '../utils/recovery';
+import { readSafeConvenience, writeSafeConvenience } from '../../../utils/workspace-storage';
 import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import {
   App,
@@ -6,8 +13,6 @@ import {
   Input,
   Select,
   Space,
-  Timeline,
-  Divider,
   Grid,
   Dropdown,
   Modal,
@@ -16,7 +21,7 @@ import {
   Drawer,
 } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { logsCountLabel } from '../utils/countLabel';
 import { exportDoneMessage, unitLabel } from '../utils/countUnits';
@@ -38,12 +43,13 @@ import { buildStageTabItems, StageSummaryTags } from '../../stages/components/De
 import { DeliveryFlow } from '../../stages/components/DeliveryFlow';
 import { isLiveStatus } from '../utils/liveRun';
 import { LiveRunNotice } from '../../../components/common/LiveRunNotice';
-import { getDeliveryStages, type StageRun, type StageState } from '../../../services/stages-api';
+import { checkAndReplay, getDeliveryStages, type StageRun, type StageState } from '../../../services/stages-api';
 import { DeliveryFollowUpSummary } from '../components/DeliveryFollowUpSummary';
 import { FollowUpChecks } from '../components/FollowUpChecks';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { SearchInput } from '../../../components/common/ListControls';
 import {
+  getReplayEligibility,
   getLogs,
   getIntegrations,
   exportLogsToCsv,
@@ -64,7 +70,7 @@ import {
   getInboundIntegrationCredentials,
 } from '../../../services/api';
 import type { DeliveryLog } from '../../../mocks/types';
-import { formatDateTime, formatDateTimeWithSeconds } from '../../../utils/format';
+import { formatDateTimeWithSeconds } from '../../../utils/format';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { getCallerInfo } from '../../../utils/caller';
 import { CallerCard } from '../components/CallerCard';
@@ -343,6 +349,12 @@ const TraceWaterfall = ({ spans }: { spans: ExecutionSpan[] }) => {
 };
 
 export const LogsRoute = () => {
+  const { orgId } = useTenant();
+  const { user } = useAuth();
+  return <DeliveryWorkspace key={`${orgId}-${user?.id}-${user?.role}`} />;
+};
+
+const DeliveryWorkspace = () => {
   const { spacing, token } = useDesignTokens();
   const { retryDLQ, isSuperAdmin } = usePermissions();
   const { orgId } = useTenant();
@@ -440,6 +452,7 @@ export const LogsRoute = () => {
   const [stageDetails, setStageDetails] = useState<Record<string, { states: StageState[]; runs: StageRun[] }>>({});
   const [loadingDetails, setLoadingDetails] = useState<Record<string, boolean>>({});
   const [retryingLogs, setRetryingLogs] = useState<Record<string, boolean>>({});
+  const [showColumns, setShowColumns] = useState(false);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [exportLoading, setExportLoading] = useState(false);
   const [showMoreFilters, setShowMoreFilters] = useState(
@@ -1057,13 +1070,17 @@ export const LogsRoute = () => {
   // made comparing two deliveries a collapse-scroll-expand loop; the inspector
   // keeps the list in view and binds to the URL so Back/Escape returns to the row.
   const objectLink = useObjectLink(orgId);
+  const queryClient = useQueryClient();
   const {
     receipts: operationReceipts,
     checkingIds: checkingReceiptIds,
     recordReceipt,
     checkReceipt,
     dismissReceipt,
-  } = useOperationReceipts({ userId: user?.id, orgId, onSettled: () => void refetchLogs() });
+  } = useOperationReceipts({ userId: user?.id, orgId, onSettled: receipt => {
+    void refetchLogs();
+    if (detailRecord?.id === receipt.logId) void handleRowExpand(true, detailRecord, true);
+  } });
   const urlLogId = searchParams.get('logId') || undefined;
   const urlAttemptRaw = searchParams.get('attempt');
   const urlAttempt =
@@ -1177,6 +1194,42 @@ export const LogsRoute = () => {
   }, [urlLogId, urlAttempt, filtered, expandedLogDetails, loadingDetails]);
 
   const inspectedFullLog = detailRecord ? expandedLogDetails[detailRecord.id] || detailRecord : null;
+  const canOperate = !isPortalSession && Boolean(user && ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN', 'INTEGRATION_EDITOR'].includes(user.role));
+  const [notices, setNotices] = useState<Record<string, string>>({});
+  const [checkedLogs, setCheckedLogs] = useState<Record<string, boolean>>({});
+  const sending = useRef(new Set<string>());
+  const lockKey = (id: string) => `delivery-recovery.${user?.id}.${orgId}.${id}`;
+  const checkLockKey = (id: string) => `delivery-recovery-check.${user?.id}.${orgId}.${id}`;
+  const noticeFor = (id: string) => notices[id] || (user?.id && readSafeConvenience<boolean>(lockKey(id)) ? 'Outcome unknown' : '');
+  const receiptFor = (id: string) => operationReceipts.find(item => item.logId === id);
+  const locked = (id: string) => Boolean(noticeFor(id)) || stopsReplay(receiptFor(id));
+  const checkLocked = (id: string) =>
+    Boolean(checkedLogs[id]) ||
+    (user?.id ? Boolean(readSafeConvenience<boolean>(checkLockKey(id))) : false) ||
+    receiptFor(id)?.state === 'running' ||
+    receiptFor(id)?.result?.partner === 'accepted';
+  const policy = useQuery({
+    queryKey: ['delivery-policy', orgId, user?.id, inspectedFullLog?.id],
+    queryFn: () => getReplayEligibility(inspectedFullLog!.id),
+    enabled: Boolean(canOperate && inspectedFullLog && expandedLogDetails[inspectedFullLog.id] &&
+      replayCandidate(inspectedFullLog) && !isScriptJobLogLike(inspectedFullLog)),
+    retry: false,
+  });
+  const selected = filtered.filter(row => selectedRowKeys.includes(row.id));
+  const selectionChecks = useQueries({
+    queries: selected.map(row => ({
+      queryKey: ['delivery-policy', orgId, user?.id, row.id],
+      queryFn: () => getReplayEligibility(row.id),
+      enabled: canOperate && replayCandidate(row) && !locked(row.id) && !isScriptJobLogLike(row),
+      retry: false,
+    })),
+  });
+  const canRetrySelection = canOperate && selected.length === selectedRowKeys.length && selected.every((row, i) => {
+    const check = selectionChecks[i];
+    return replayCandidate(row) && !isScriptJobLogLike(row) && !locked(row.id) && !retryingLogs[row.id] &&
+      row.partnerOutcome !== 'unknown' && !check.isFetching && !check.isError &&
+      check.data?.eligible && check.data.verdict === 'safe' && check.data.requires.length === 0;
+  });
   const inspectedIntegrationId = inspectedFullLog?.integrationConfigId
     ? String(inspectedFullLog.integrationConfigId)
     : '';
@@ -1188,7 +1241,7 @@ export const LogsRoute = () => {
       )
     : null;
   const revisionsQuery = useQuery({
-    queryKey: ['integration-history', inspectedIntegrationId],
+    queryKey: ['integration-history', orgId, inspectedIntegrationId],
     queryFn: () =>
       typeof getIntegrationRevisions === 'function'
         ? getIntegrationRevisions(inspectedIntegrationId)
@@ -1239,14 +1292,14 @@ export const LogsRoute = () => {
     if (next) void openDeliveryDetail(next);
   };
 
-  const handleRowExpand = async (expanded: boolean, record: DeliveryLog) => {
-    if (expanded && !expandedLogDetails[record.id]) {
+  const handleRowExpand = async (expanded: boolean, record: DeliveryLog, refresh = false) => {
+    if (expanded && (refresh || !expandedLogDetails[record.id])) {
       setLoadingDetails((prev) => ({ ...prev, [record.id]: true }));
       try {
         const [fullLog, stages] = await Promise.all([
           getLogById(record.id),
           // Stage runs are extra detail: a failure here must not hide the log.
-          getDeliveryStages(record.id).catch(() => null),
+          isPortalSession ? null : getDeliveryStages(record.id).catch(() => null),
         ]);
         if (fullLog) {
           setExpandedLogDetails((prev) => ({ ...prev, [record.id]: fullLog }));
@@ -1262,50 +1315,75 @@ export const LogsRoute = () => {
     }
   };
 
-  const handleRetry = async (record: DeliveryLog, options: { force?: boolean; confirmChangedTarget?: boolean } = {}) => {
-    const forceRetry = Boolean(options.force);
-    setRetryingLogs((prev) => ({ ...prev, [record.id]: true }));
+  const refreshRecord = (record: DeliveryLog) => {
+    void queryClient.invalidateQueries({ queryKey: ['delivery-trace', orgId, record.id] });
+    void handleRowExpand(true, record, true);
+    void refetchLogs();
+    void refetchStats();
+    if (inspectedFullLog?.id === record.id) void policy.refetch();
+  };
+
+  const [replayAsk, setReplayAsk] = useState<{ record: DeliveryLog; force: boolean; verify?: boolean } | null>(null);
+
+  const handleRetry = async (record: DeliveryLog, options: {
+    force: boolean; confirmChangedTarget?: boolean; verify?: boolean; payload?: unknown; reason?: string;
+  }) => {
+    const { id } = record;
+    // Lock synchronously, before React renders a disabled button. A transport
+    // failure has no receipt id, so keep the block across navigation as well.
+    const isBlocked = options.verify ? checkLocked(id) : locked(id);
+    if (!canOperate || sending.current.has(id) || isBlocked || !replayCandidate(record)) return;
+    sending.current.add(id);
+    setRetryingLogs(prev => ({ ...prev, [id]: true }));
+    const remember = (message: string, { verifiedCheck = false }: { verifiedCheck?: boolean } = {}) => {
+      setNotices(prev => ({ ...prev, [id]: message }));
+      if (user?.id) writeSafeConvenience(lockKey(id), true);
+      if (verifiedCheck) {
+        setCheckedLogs(prev => ({ ...prev, [id]: true }));
+        if (user?.id) writeSafeConvenience(checkLockKey(id), true);
+      }
+    };
     try {
-      const response = await retryLog(record.id, {
-        force: forceRetry,
-        reason: forceRetry ? 'Force retry from UI' : 'Manual retry from UI',
-        operationKey: newOperationKey(),
-        confirmChangedTarget: options.confirmChangedTarget,
-      });
-      recordReceipt(record.id, response);
-      const { tone, text } = describeReplay(response);
-      msgApi[tone](text);
-      refetchLogs();
+      if (options.verify) {
+        const check = await checkAndReplay(id, {
+          reason: 'Check partner status before replay',
+          confirmChangedTarget: options.confirmChangedTarget,
+        });
+        // This endpoint returns a verification run, not a partner acceptance or replay receipt.
+        remember(
+          check.replayed
+            ? `Partner check passed. Replay ran. ${check.runId ? `Check reference ${check.runId}.` : ''}`
+            : 'Outcome unknown',
+          { verifiedCheck: true }
+        );
+      } else {
+        const response = await retryLog(id, {
+          force: options.force,
+          reason: options.reason || (options.force ? 'Force retry from UI' : 'Manual retry from UI'),
+          operationKey: newOperationKey(),
+          confirmChangedTarget: options.confirmChangedTarget,
+          payload: options.payload,
+        });
+        recordReceipt(id, response);
+        const { tone, text } = describeReplay(response);
+        msgApi[tone](text);
+      }
+      refreshRecord(record);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to retry delivery';
-      msgApi.error(errorMessage);
+      const refusal = error as { code?: string; message?: string };
+      if (refusal.code === 'PROVIDER_HAS_MESSAGE' || refusal.code === 'UNVERIFIED') {
+        remember(refusal.message || 'Partner status could not be confirmed. Nothing was sent.', {
+          verifiedCheck: Boolean(options.verify),
+        });
+      } else {
+        remember('Outcome unknown', { verifiedCheck: Boolean(options.verify) });
+      }
     } finally {
-      setRetryingLogs((prev) => ({ ...prev, [record.id]: false }));
+      sending.current.delete(id);
+      setRetryingLogs(prev => ({ ...prev, [id]: false }));
     }
   };
 
-  const handleReplayWithPayload = async (
-    record: DeliveryLog,
-    options: { payload: unknown; reason: string; force: boolean }
-  ) => {
-    setRetryingLogs((prev) => ({ ...prev, [record.id]: true }));
-    try {
-      const response = await retryLog(record.id, { ...options, operationKey: newOperationKey() });
-      recordReceipt(record.id, response);
-      const { tone, text } = describeReplay(response);
-      msgApi[tone](text);
-      refetchLogs();
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to replay delivery';
-      msgApi.error(errorMessage);
-      throw error;
-    } finally {
-      setRetryingLogs((prev) => ({ ...prev, [record.id]: false }));
-    }
-  };
-
-  // Retry and force retry both go through the same confirm step, which asks the server's replay policy first.
-  const [replayAsk, setReplayAsk] = useState<{ record: DeliveryLog; force: boolean } | null>(null);
   const confirmForceRetry = (record: DeliveryLog) => setReplayAsk({ record, force: true });
 
   // Bulk retry handler
@@ -1317,7 +1395,7 @@ export const LogsRoute = () => {
 
     modal.confirm({
       title: 'Bulk Retry Logs',
-      content: `Retry ${selectedRowKeys.length} selected delivery log(s)? Only FAILED logs will be retried.`,
+      content: `Retry ${selectedRowKeys.length} selected deliveries? Only FAILED logs will be retried.`,
       okText: 'Retry',
       cancelText: 'Cancel',
       onOk: async () => {
@@ -1351,7 +1429,7 @@ export const LogsRoute = () => {
 
     modal.confirm({
       title: 'Force retry logs?',
-      content: `Force retry ${selectedRowKeys.length} selected delivery log(s)? This bypasses the circuit breaker and sends immediately. Only FAILED logs will be retried.`,
+      content: `Force retry ${selectedRowKeys.length} selected deliveries? This bypasses the circuit breaker and sends immediately. Only FAILED logs will be retried.`,
       okText: 'Force retry',
       okType: 'danger',
       cancelText: 'Cancel',
@@ -1492,7 +1570,13 @@ export const LogsRoute = () => {
   };
 
   // Row selection config
+  useEffect(() => {
+    const visible = new Set(filtered.map(row => row.id));
+    setSelectedRowKeys(keys => keys.every(key => visible.has(String(key))) ? keys : keys.filter(key => visible.has(String(key))));
+  }, [logsResponse]);
+
   const rowSelection = {
+    getTitleCheckboxProps: () => ({ 'aria-label': 'Select this page' }),
     selectedRowKeys,
     onChange: (newSelectedRowKeys: React.Key[]) => {
       setSelectedRowKeys(newSelectedRowKeys);
@@ -1513,6 +1597,7 @@ export const LogsRoute = () => {
   const handleManualRefresh = async () => {
     setManualRefreshPending(true);
     try {
+      if (detailRecord) void handleRowExpand(true, detailRecord, true);
       await Promise.all([refetchLogs(), refetchStats()]);
     } finally {
       setManualRefreshPending(false);
@@ -1523,7 +1608,40 @@ export const LogsRoute = () => {
   // drawer reuses it verbatim so the two can never drift apart in what they
   // can show (cURL, response, HL7, provider, script logs, replay).
   const renderDeliveryDetail = (record: DeliveryLog) => {
-    const fullLog = expandedLogDetails[record.id] || record;
+    const loaded = expandedLogDetails[record.id];
+    if (!loaded) return loadingDetails[record.id] ? <LoadingState /> : (
+      <Action label="Reload delivery" onClick={() => void handleRowExpand(true, record)} />
+    );
+    const notice = noticeFor(record.id);
+    const receipt = receiptFor(record.id);
+    const noMatch = statusFilter && (!matchesStatus(loaded, statusFilter) ||
+      (statusFilter === 'FAILED' && receipt?.result?.partner === 'accepted' && detailIndex < 0 && !logsFetching && !logsError));
+    const nextFailure = filtered.find(item => item.id !== record.id && matchesStatus(item, 'FAILED'));
+    const summary = <>
+      {noMatch && <div role="status" className="delivery-record__filter-banner">
+        <Text>No longer matches this filter</Text>
+        {statusFilter === 'FAILED' && nextFailure && <Action size="sm" label="Next failure"
+          onClick={() => void openDeliveryDetail(nextFailure)} />}
+      </div>}
+      {receipt && <OperationReceipt receipt={receipt} checking={Boolean(checkingReceiptIds[receipt.operationId])}
+        onCheckStatus={() => void checkReceipt(receipt)} />}
+      {notice === 'Outcome unknown' && loaded.status !== 'SUCCESS' && loaded.partnerOutcome !== 'accepted'
+        ? <UnknownOutcomeState onCheckStatus={() => refreshRecord(record)} />
+        : notice && notice !== 'Outcome unknown' && <Text role="status">{notice}</Text>}
+      <DeliveryRecord log={loaded} orgId={orgId} runs={stageDetails[record.id]?.runs} restricted={isPortalSession}
+        revision={matchedInspectorRevision?.revision ?? (typeof inspectedRevisionStamp === 'number' ? inspectedRevisionStamp : undefined)}
+        hasRevisionLink={Boolean(!isPortalSession && matchedInspectorRevision && loaded.integrationConfigId)}
+        attempt={urlAttempt}
+        onCopy={() => void copyToClipboard(new URL(objectLink({ type: 'delivery', id: record.id, attempt: urlAttempt }), window.location.href).href)} />
+      {canOperate && replayCandidate(loaded) && !isScriptJobLogLike(loaded) && !checkLocked(record.id) && (
+        policy.isError || policy.data?.verdict === 'blocked' || (policy.isFetching && !locked(record.id))
+          ? <ReplayVerdict eligibility={policy.data} failed={policy.isError} loading={policy.isFetching}
+              confirmed={false} onConfirmChange={() => undefined} />
+          : null
+      )}
+    </>;
+    if (isPortalSession) return summary;
+    const fullLog = loaded;
     const isLoading = loadingDetails[record.id];
     const integrationConfig = fullLog.integrationConfig;
     const isScriptJobLog = isScriptJobLogLike(fullLog);
@@ -1659,9 +1777,8 @@ export const LogsRoute = () => {
 
     return (
       <div className="console-padding-0">
-        {isLoading ? (
-          <StatePanel glyph="connecting" tone="busy" title="Loading delivery details" size="compact" />
-        ) : (
+        {summary}
+        <LoadingState pending={Boolean(isLoading)}>
           <Card
             variant="outlined"
             className="logs-detail-card"
@@ -1785,6 +1902,14 @@ export const LogsRoute = () => {
 
             {isLiveRun && <LiveRunNotice startedAt={fullLog.createdAt} lines={scriptLogs.length} />}
 
+            <details key={record.id} open={showScriptTab || isSkippedLog}>
+              <summary>{showScriptTab || isSkippedLog ? 'Delivery details' : 'Request and response'}</summary>
+              {!showScriptTab && !isSkippedLog && <>
+              <Text weight="semibold">Request</Text>
+              <pre className="console-code-wrap">{formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body)}</pre>
+              <Text weight="semibold">Response</Text>
+              <pre className="console-code-wrap">{formattedResponseBody}</pre>
+              </>}
             {(curlCommand ||
               hasResponseBody ||
               fullLog.errorMessage ||
@@ -1911,8 +2036,8 @@ export const LogsRoute = () => {
                                 originalPayload={(fullLog as any).originalPayload}
                                 requestPayload={fullLog.requestPayload}
                                 responseBody={fullLog.responseBody}
-                                canReplay={!isPortalSession && ['FAILED', 'ABANDONED'].includes(fullLog.status)}
-                                onReplayPayload={isPortalSession ? undefined : (options) => handleReplayWithPayload(fullLog, options)}
+                                canReplay={Boolean(canRetryDetail && !verify && policy.data?.verdict === 'safe')}
+                                onReplayPayload={isPortalSession ? undefined : (options) => handleRetry(fullLog, options)}
                               />
                             ),
                           },
@@ -2108,128 +2233,27 @@ export const LogsRoute = () => {
               />
             )}
 
-            {fullLog.retryAttempts &&
-              fullLog.retryAttempts.length > 0 &&
-              (() => {
-                // Only the most recent attempt is persisted for some
-                // records, so retryAttempts.length can read "(1 attempt)"
-                // while that single entry is labeled "Attempt #3" —
-                // confirmed live and confusing, since it reads as if only
-                // one retry ever happened. Use the highest attemptNumber
-                // seen, not the array length, so the header and the
-                // per-attempt label always agree.
-                const totalAttempts = Math.max(
-                  fullLog.retryAttempts.length,
-                  ...fullLog.retryAttempts.map((attempt) => attempt.attemptNumber || 0)
-                );
-                const onlyLastAttemptShown = totalAttempts > fullLog.retryAttempts.length;
-                return (
-                  <>
-                    <Divider className="console-margin-y-2" />
-                    <Text weight="semibold">
-                      {onlyLastAttemptShown
-                        ? `Retry History (last of ${totalAttempts} attempts)`
-                        : `Retry History (${totalAttempts} ${totalAttempts === 1 ? 'attempt' : 'attempts'})`}
-                    </Text>
-                    <Timeline
-                      className="console-margin-top-2"
-                      items={fullLog.retryAttempts.map((attempt) => ({
-                        color:
-                          attempt.status === 'SUCCESS'
-                            ? colors.success[600]
-                            : attempt.status === 'FAILED'
-                              ? colors.error[600]
-                              : colors.warning[600],
-                        dot:
-                          attempt.status === 'SUCCESS' ? (
-                            <GatewayIcon size="xsm" name="CheckCircleOutlined" />
-                          ) : attempt.status === 'FAILED' ? (
-                            <GatewayIcon size="xsm" name="CloseCircleOutlined" />
-                          ) : (
-                            <GatewayIcon size="xsm" name="ClockCircleOutlined" />
-                          ),
-                        children: (
-                          <div>
-                            <div className="console-margin-bottom-1">
-                              <Space size={spacingToNumber(spacing[2])}>
-                                <StatusBadge status={attempt.status} size="small" />
-                                <Text type="code">Attempt #{attempt.attemptNumber}</Text>
-                                <Text type="supporting" size="sm" color="secondary">
-                                  {formatDateTime(attempt.attemptedAt)}
-                                </Text>
-                                {attempt.responseStatus && (
-                                  <Text
-                                    type="code"
-                                    style={{
-                                      color: attempt.responseStatus >= 400 ? cssVar.error.text : undefined,
-                                    }}
-                                  >
-                                    HTTP {attempt.responseStatus}
-                                  </Text>
-                                )}
-                                {attempt.responseTimeMs && (
-                                  <Text type="supporting" size="sm" color="secondary">
-                                    {attempt.responseTimeMs}ms
-                                  </Text>
-                                )}
-                              </Space>
-                            </div>
-                            {attempt.retryReason && (
-                              <Text
-                                type="supporting"
-                                size="sm"
-                                color="secondary"
-                                className="console-caption-block console-margin-bottom-1 console-text-secondary"
-                              >
-                                Reason: {attempt.retryReason}
-                              </Text>
-                            )}
-                            {attempt.errorMessage &&
-                              (attempt.errorMessage === fullLog.errorMessage ? (
-                                // Already shown verbatim in the "Error Details" box above —
-                                // repeating it here just doubles the same text on screen.
-                                <Text
-                                  type="supporting"
-                                  size="sm"
-                                  color="secondary"
-                                  className="console-display-block console-margin-top-2 console-font-style-italic"
-                                >
-                                  Same error as shown in Error Details above.
-                                </Text>
-                              ) : (
-                                <pre className="logs-attempt-error-code">{attempt.errorMessage}</pre>
-                              ))}
-                            {attempt.responseBody && (
-                              <pre className="logs-attempt-response-code">
-                                {formatForCodeBlock(attempt.responseBody)}
-                              </pre>
-                            )}
-                          </div>
-                        ),
-                      }))}
-                    />
-                  </>
-                );
-              })()}
+            </details>
           </Card>
-        )}
+        </LoadingState>
       </div>
     );
   };
 
-  const detailTitle = detailRecord && (
+  const detailTitle = inspectedFullLog && (
     <section className="logs-drawer-title">
-      <Text weight="semibold" className="logs-drawer-title-name">{detailRecord.integrationName || 'Delivery'}</Text>
-      <StatusBadge status={detailRecord.status as any} size="default" />
-      <Text type="supporting" size="sm" color="secondary" textWrap="nowrap">
-        {formatDateTimeWithSeconds(detailRecord.createdAt)}
-      </Text>
+      <Text weight="semibold" className="logs-drawer-title-name">{inspectedFullLog.integrationName || 'Delivery'}</Text>
+      {inspectedFullLog.status && <StatusBadge status={inspectedFullLog.status} />}
     </section>
   );
-  const originalEvent = detailRecord && expandedLogDetails[detailRecord.id]?.originalPayload;
-  const canRetryDetail = detailRecord && ['FAILED', 'ABANDONED'].includes(detailRecord.status) &&
-    !isScriptJobLogLike(detailRecord) && !isPortalSession;
-  const detailFullPageUrl = detailRecord
+  const originalEvent = inspectedFullLog?.originalPayload;
+  const verify = Boolean(policy.data?.requires?.includes('partner_check') || inspectedFullLog?.partnerOutcome === 'unknown' || inspectedFullLog?.outcomeUnknown);
+  const canCheckReplay = Boolean(policy.data?.verdict === 'check_first' && policy.data?.requires?.includes('partner_check'));
+  const canRetryDetail = inspectedFullLog && replayCandidate(inspectedFullLog) && !isScriptJobLogLike(inspectedFullLog)
+    && canOperate && (canCheckReplay ? !checkLocked(inspectedFullLog.id) : !locked(inspectedFullLog.id))
+    && !policy.isFetching && !policy.isError && policy.data?.eligible
+    && policy.data.verdict !== 'blocked';
+  const detailFullPageUrl = detailRecord && !isPortalSession
     ? objectLink(
         {
           type: 'delivery',
@@ -2252,7 +2276,7 @@ export const LogsRoute = () => {
             disabled={detailIndex >= filtered.length - 1} onClick={() => stepDetail(1)} />
         </>
       )}
-      {canRetryDetail && detailRecord.direction === 'OUTBOUND' && originalEvent && typeof originalEvent === 'object' ? (
+      {canRetryDetail && !verify && policy.data?.verdict === 'safe' && inspectedFullLog?.direction === 'OUTBOUND' && originalEvent && typeof originalEvent === 'object' ? (
         <Button size="small" onClick={() => setCorrection({ record: detailRecord, payload: originalEvent })}>
           Edit payload
         </Button>
@@ -2260,17 +2284,60 @@ export const LogsRoute = () => {
       {canRetryDetail && (
         <Button size="small" icon={<GatewayIcon name="ReloadOutlined" />}
           loading={retryingLogs[detailRecord.id]}
-          onClick={() => confirmRetry(detailRecord)}>
-          Retry
+          onClick={() => setReplayAsk({ record: inspectedFullLog!, force: false, verify })}>
+          {verify ? 'Check status, then replay' : 'Retry'}
         </Button>
       )}
     </Space>
   );
 
+  const monitoring = !showColumns || isNarrow || (splitInspector && Boolean(detailRecord));
+  const renderMonitoringRow = (record: DeliveryLog) => {
+    const subject = record.integrationName || record.eventType || 'Delivery';
+    const count = record.attemptCount ?? 0;
+    const notice = noticeFor(record.id);
+    const retry = canOperate && replayCandidate(record) && !isScriptJobLogLike(record) && record.id !== detailRecord?.id;
+    const review = locked(record.id) || record.partnerOutcome === 'unknown' || Boolean(record.outcomeUnknown);
+    const tone = record.status === 'SUCCESS' || record.partnerOutcome === 'accepted'
+      ? 'success'
+      : record.partnerOutcome === 'unknown' || matchesStatus(record, 'PENDING_OR_RETRYING')
+        ? 'warning'
+        : matchesStatus(record, 'FAILED')
+          ? 'error'
+          : 'neutral';
+    return <MonitoringRow
+      time={formatDateTimeWithSeconds(record.createdAt)}
+      subject={subject}
+      subjectContent={<>
+        <Action label={subject} variant="ghost" size="sm" className="logs-open-delivery"
+          aria-current={record.id === detailRecord?.id ? 'true' : undefined}
+          onClick={() => void openDeliveryDetail(record)} />
+        {record.eventType && record.eventType !== subject && workspacePrefs.columns.visibility?.eventType !== false &&
+          <Text as="div" type="supporting">{record.eventType}</Text>}
+        {record.triggerType === 'TEST' && <Text>Test</Text>}
+      </>}
+      destination={record.actionName || 'Default destination'}
+      layer={record.gatewayOutcome === 'sent' || (!record.gatewayOutcome && record.status === 'SUCCESS') ? 'Partner' : 'Gateway'}
+      state={outcomeLabel(record) || getStatusLabel(record.status)}
+      tone={tone}
+      attempts={count}
+      attemptsContent={count > 0 ? <Link to={objectLink({ type: 'attempt', deliveryId: record.id, attempt: count },
+        { preserveFilters: true })} aria-label={`Attempt ${count}`} data-log-anchor={record.id}
+        onClick={event => { openerRef.current = event.currentTarget; }}>{count}</Link> : undefined}
+      elapsedMs={record.responseTimeMs}
+      actions={notice && record.id !== detailRecord?.id ? <Text role="status">{notice}</Text>
+        : isScriptJobLogLike(record) ? <Text>Script job</Text>
+        : retry ? <fieldset disabled={retryingLogs[record.id]} className="delivery-row-action">
+          <Action size="sm" variant="ghost" label={review ? 'Review' : 'Retry'} isDisabled={retryingLogs[record.id]}
+            onClick={() => review ? void openDeliveryDetail(record) : confirmRetry(record)} />
+        </fieldset> : undefined}
+    />;
+  };
+
   return (
     <PageTemplate
       className="delivery-logs-workspace"
-      title="Delivery logs"
+      title="Deliveries"
       description={
         <>
           {logsCountLabel({
@@ -2394,24 +2461,24 @@ export const LogsRoute = () => {
             <div className="logs-selection-content">
               <div>
                 <Text weight="semibold" className="console-margin-right-2 console-text-primary">
-                  {selectedRowKeys.length} selected
+                  {selectedRowKeys.length} selected on this page
                 </Text>
                 <Button size="small" type="text" onClick={() => setSelectedRowKeys([])}>
                   Clear selection
                 </Button>
               </div>
               <Space size={spacingToNumber(spacing[2])} wrap>
-                {!isPortalSession && (
+                {canRetrySelection && (
                   <Button size="small" icon={<GatewayIcon name="RedoOutlined" />} onClick={handleBulkRetry}>
                     Retry
                   </Button>
                 )}
-                {!isPortalSession && (
+                {canRetrySelection && (
                   <Button size="small" danger icon={<GatewayIcon name="RedoOutlined" />} onClick={handleBulkForceRetry}>
                     Force retry
                   </Button>
                 )}
-                {!isPortalSession && <BulkRecoveryPanel orgId={orgId} logIds={selectedRowKeys.map(String)} isReadOnly={!retryDLQ()} />}
+                {canRetrySelection && <BulkRecoveryPanel orgId={orgId} logIds={selectedRowKeys.map(String)} isReadOnly={!retryDLQ()} />}
                 <Dropdown
                   trigger={['click']}
                   disabled={exportLoading}
@@ -2498,6 +2565,9 @@ export const LogsRoute = () => {
           Filters
         </Button>
         {!isNarrow && !(splitInspector && detailRecord) && (
+          <>
+          <Action size="sm" variant="ghost" label={showColumns ? 'Monitoring rows' : 'Detailed table'}
+            onClick={() => setShowColumns(value => !value)} />
           <ColumnPreferencesButton
             columns={LOG_COLUMN_OPTIONS}
             preferences={workspacePrefs.columns}
@@ -2506,6 +2576,7 @@ export const LogsRoute = () => {
             onChangeOrder={setColumnOrder}
             onReset={() => saveWorkspaceColumns({ visibility: {}, order: [], widths: {} })}
           />
+          </>
         )}
         <Tooltip title={manualRefreshPending ? 'Refreshing' : 'Refresh delivery logs'}>
           <Button size="small" aria-label="Refresh delivery logs"
@@ -2645,21 +2716,22 @@ export const LogsRoute = () => {
       )}
       {operationReceipts.length > 0 && (
         <div className="operation-receipt-list console-margin-bottom-3">
-          {operationReceipts.map((receipt) => (
+          {operationReceipts.filter(item => item !== (detailRecord && receiptFor(detailRecord.id))).map((receipt) => (
             <OperationReceipt
               key={receipt.operationId}
               receipt={receipt}
               checking={Boolean(checkingReceiptIds[receipt.operationId])}
               onCheckStatus={() => void checkReceipt(receipt)}
-              onDismiss={() => dismissReceipt(receipt.operationId)}
+              onDismiss={stopsReplay(receipt) ? undefined : () => dismissReceipt(receipt.operationId)}
             />
           ))}
         </div>
       )}
+      {logsError && logsResponse && <PartialState detail="The latest deliveries could not be loaded." />}
       <section className="logs-results-layout" data-split={splitInspector && Boolean(detailRecord)}
         style={{ '--logs-inspector-width': `${inspectorWidth}%` } as React.CSSProperties}>
       <div className="logs-table-wrapper">
-        <div className="logs-table-surface">
+        <div className={`logs-table-surface${monitoring ? ' logs-monitoring' : ''}`}>
           {logsError && !logsResponse ? (
             <StatePanel title="Could not load delivery logs" actions={
               <Button onClick={handleManualRefresh}>Try again</Button>
@@ -2698,6 +2770,8 @@ export const LogsRoute = () => {
           ) : (
             <ModernTable<DeliveryLog>
               dataSource={filtered}
+              renderSummary={monitoring ? renderMonitoringRow : undefined}
+              showHeader={!monitoring || (!isNarrow && !isPortalSession)}
               rowKey="id"
               rowSelection={user?.role === 'VIEWER' ? undefined : rowSelection}
               size="small"
@@ -2717,7 +2791,7 @@ export const LogsRoute = () => {
                 onClick: (event) => {
                   // Leave the checkbox, links and action buttons alone.
                   const target = event.target as HTMLElement;
-                  if (target.closest('button, a, input, .ant-checkbox-wrapper, .ant-dropdown-trigger')) return;
+                  if (target.closest('button, a, input, label, .ant-checkbox-wrapper, .ant-dropdown-trigger')) return;
                   void openDeliveryDetail(record);
                 },
                 style: { cursor: 'pointer' },
@@ -2928,7 +3002,8 @@ export const LogsRoute = () => {
                     // of a Failed-filtered view. The replay endpoint accepts both
                     // (routes/logs.js: replayableStatuses), and the replay tab in the
                     // expanded row already offered both.
-                    const canRetry = ['FAILED', 'ABANDONED'].includes(record.status) && !isScriptJob;
+                    const canRetry = canOperate && replayCandidate(record) && !isScriptJob && !locked(record.id) &&
+                      record.partnerOutcome !== 'unknown' && !record.outcomeUnknown && record.id !== detailRecord?.id;
                     const isRetrying = retryingLogs[record.id];
 
                     if (!canRetry || isPortalSession) {
@@ -3057,13 +3132,17 @@ export const LogsRoute = () => {
         {detailRecord && renderDeliveryDetail(detailRecord)}
       </Drawer>}
       <ReplayConfirmModal
+        key={replayAsk?.record.id ?? 'closed'}
         open={replayAsk !== null}
+        verifyPartner={replayAsk?.verify}
         id={replayAsk ? replayAsk.record.id : null}
-        title={replayAsk?.force ? 'Force retry delivery?' : 'Retry this delivery?'}
-        okText={replayAsk?.force ? 'Force retry' : 'Retry live'}
+        title={replayAsk?.verify ? 'Check status, then replay?' : replayAsk?.force ? 'Force retry delivery?' : 'Retry this delivery?'}
+        okText={replayAsk?.verify ? 'Check and replay' : replayAsk?.force ? 'Force retry' : 'Retry live'}
         danger={replayAsk?.force}
         description={
-          replayAsk?.force
+          replayAsk?.verify
+            ? 'This checks the partner and sends a live request only if the check confirms the message is missing.'
+            : replayAsk?.force
             ? 'This bypasses the circuit breaker and sends a live request now. Use only if the destination is healthy.'
             : 'This sends a live request using the current integration configuration.'
         }
@@ -3071,16 +3150,16 @@ export const LogsRoute = () => {
         onCancel={() => setReplayAsk(null)}
         onConfirm={async ({ confirmChangedTarget }) => {
           if (!replayAsk) return;
-          const { record, force } = replayAsk;
+          const { record, force, verify } = replayAsk;
           setReplayAsk(null);
-          await handleRetry(record, { force, confirmChangedTarget });
+          await handleRetry(record, { force, confirmChangedTarget, verify });
         }}
       />
       {correction && (
         <ReplayPayloadModal open validateFirst initialPayload={correction.payload}
           submitting={retryingLogs[correction.record.id]} onCancel={() => setCorrection(null)}
           onSubmit={async (options) => {
-            await handleReplayWithPayload(correction.record, options);
+            await handleRetry(correction.record, options);
             setCorrection(null);
           }} />
       )}
