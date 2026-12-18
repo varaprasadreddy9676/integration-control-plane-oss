@@ -202,6 +202,8 @@ function convertOutboundEventFlow(
     payload.actions = multiActionData.actions
       .filter((a) => a.enabled)
       .map((a) => ({
+        // Only a destination the server already knows has an id; a new one gets its id on save.
+        ...(a.destinationId ? { id: a.destinationId } : {}),
         name: a.name,
         targetUrl: a.url,
         httpMethod: a.method,
@@ -281,6 +283,8 @@ function convertOutboundScheduledFlow(
     payload.actions = multiActionData.actions
       .filter((a) => a.enabled)
       .map((a) => ({
+        // Only a destination the server already knows has an id; a new one gets its id on save.
+        ...(a.destinationId ? { id: a.destinationId } : {}),
         name: a.name,
         targetUrl: a.url,
         httpMethod: a.method,

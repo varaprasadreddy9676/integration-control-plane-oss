@@ -115,6 +115,7 @@ function mapIntegrationFromMongo(doc) {
     transformMode: doc.transformationMode || 'NONE',
     transformConfig: doc.transformation || null,
     actions: doc.actions, // Multi-action integrations support
+    primaryActionId: doc.primaryActionId || null,
     resourceType: doc.resourceType || null,
     subjectExtraction,
     lifecycleRules,
@@ -246,6 +247,7 @@ function mapLogFromMongo(doc) {
     triggerType: doc.triggerType || 'EVENT',
     actionName: doc.actionName || null,
     actionIndex: Number.isFinite(doc.actionIndex) ? doc.actionIndex : null,
+    actionId: doc.actionId || null,
     status: doc.status,
     errorCategory: doc.errorCategory || doc.error?.category || null,
     // Set when field-level redaction changed what was stored (replay must not resend it).

@@ -366,6 +366,8 @@ function convertOutboundEventPayload(payload: BackendIntegrationPayload, flowSta
         continueOnError: true,
         actions: payload.actions.map((action, index) => ({
           id: `action-${index + 1}`,
+          // The server's permanent destination id, handed back unchanged on save.
+          destinationId: action.id,
           name: action.name,
           enabled: true,
           url: action.targetUrl || action.url,
@@ -553,6 +555,8 @@ function convertOutboundScheduledPayload(payload: BackendIntegrationPayload, flo
         continueOnError: true,
         actions: payload.actions.map((action, index) => ({
           id: `action-${index + 1}`,
+          // The server's permanent destination id, handed back unchanged on save.
+          destinationId: action.id,
           name: action.name,
           enabled: true,
           url: action.targetUrl || action.url,

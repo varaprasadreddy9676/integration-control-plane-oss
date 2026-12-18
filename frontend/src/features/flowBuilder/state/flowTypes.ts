@@ -221,6 +221,8 @@ export interface MultiActionNodeData extends BaseNodeData {
 
   actions: Array<{
     id: string;
+    /** The server's permanent destination id (absent for a destination not saved yet). */
+    destinationId?: string;
     name: string;
     enabled: boolean;
     url: string;
@@ -512,6 +514,8 @@ export interface BackendIntegrationPayload {
 
   // Multi-action delivery
   actions?: Array<{
+    /** Permanent destination id, assigned by the server; send it back unchanged. */
+    id?: string;
     name: string;
     targetUrl?: string;
     httpMethod?: HttpMethod;

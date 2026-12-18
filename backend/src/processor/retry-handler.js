@@ -22,7 +22,8 @@ async function abandonAndQueueDlq(logEntry, integration, reason) {
     direction: 'OUTBOUND',
     payload: logEntry.originalPayload || logEntry.requestPayload || {},
     error: { message: reason, code: 'RETRY_ABANDONED', statusCode: logEntry.responseStatus || null },
-    metadata: { logId: logEntry.id, eventType: logEntry.eventType, integrationName: integration?.name || null },
+    actionId: logEntry.actionId || null,
+    metadata: { logId: logEntry.id, actionIndex: logEntry.actionIndex ?? null, eventType: logEntry.eventType, integrationName: integration?.name || null },
   });
 }
 
@@ -151,6 +152,7 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
                 message: 'Action index not found for retry',
                 code: 'ACTION_NOT_FOUND',
               },
+              actionId: logEntry.actionId || null,
               metadata: {
                 logId: logEntry.id,
                 actionIndex: logEntry.actionIndex,

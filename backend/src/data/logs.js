@@ -1298,6 +1298,9 @@ async function recordLog(orgId, logPayload) {
         if (logPayload.actionIndex !== undefined) {
           updateDoc.actionIndex = logPayload.actionIndex;
         }
+        if (logPayload.actionId) {
+          updateDoc.actionId = logPayload.actionId;
+        }
         updateDoc.logKey = buildLogKey(logPayload);
 
         const actionScopedQuery = {};
@@ -1438,6 +1441,7 @@ async function recordLog(orgId, logPayload) {
         eventType: eventType,
         actionName: logPayload.actionName || null,
         actionIndex: Number.isFinite(logPayload.actionIndex) ? logPayload.actionIndex : null,
+        actionId: logPayload.actionId || null,
         logKey: buildLogKey(logPayload),
         status: normalizeStatus(logPayload.status),
         responseStatus: logPayload.responseStatus,

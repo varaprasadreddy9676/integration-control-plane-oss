@@ -53,6 +53,8 @@ async function verifyDelivery(orgId, logDoc, integration, deps) {
       orgId,
       deliveryId,
       integrationId: String(integration._id || integration.id),
+      actionId: logDoc.actionId || (targetOf(integration, actionIndex) || {}).actionId || null,
+      actionIndex,
       definitionHash,
       seq,
       executionAttempt: 1,

@@ -39,6 +39,8 @@ function makeTarget(owner, actionIndex) {
   const protocol = protocolOf(owner);
   return {
     actionIndex,
+    // The destination's permanent id (an action's own id; the integration's primaryActionId for a single send).
+    actionId: (actionIndex === null ? owner.primaryActionId : owner.id) || null,
     path: actionIndex === null ? '' : `actions[${actionIndex}].`,
     name: actionIndex === null ? null : owner.name || `Action ${actionIndex + 1}`,
     protocol,

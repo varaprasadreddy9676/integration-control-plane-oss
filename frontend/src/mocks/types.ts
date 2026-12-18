@@ -110,6 +110,8 @@ export interface ScheduledIntegration {
 }
 
 export interface IntegrationAction {
+  /** Permanent destination id, assigned by the server; send it back unchanged. */
+  id?: string;
   name: string;
   kind?: 'HTTP' | 'COMMUNICATION' | string;
   condition?: string;
@@ -199,6 +201,8 @@ export interface IntegrationConfig {
   } | null;
   customHeaders?: Record<string, string> | null;
   actions?: IntegrationAction[]; // Multi-action integration support
+  /** Permanent id of the destination of an integration that sends once (assigned by the server). */
+  primaryActionId?: string | null;
   /** Explicitly opts this integration into the durable actions-as-steps engine. */
   useStepsForActions?: boolean;
   isInherited?: boolean;

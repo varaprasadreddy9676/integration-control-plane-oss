@@ -119,6 +119,8 @@ function createAttemptStages({ integration, actionIndex = null, evt = {}, orgId,
     deliveryId,
     traceId,
     integrationId: String(integration.id || integration._id || ''),
+    actionId: target ? target.actionId : null,
+    actionIndex: Number.isInteger(actionIndex) ? actionIndex : null,
     integrationRevision: integration.updatedAt ? new Date(integration.updatedAt).toISOString() : null,
     deliveryAttempt: attempt,
   };
