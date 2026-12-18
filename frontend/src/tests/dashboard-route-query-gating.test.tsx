@@ -306,7 +306,7 @@ describe('DashboardRoute query gating', () => {
         'Today starts at midnight. The last 24 hours had 15 deliveries; widen the range to see them.'
       )
     ).toBeInTheDocument();
-    expect(screen.getByText('Delivery health · last 24 hours')).toBeInTheDocument();
+    expect(screen.getByText('Live delivery health · last 24 hours')).toBeInTheDocument();
   });
 
   it('scopes dashboard analytics to the active tab when integrations exist', async () => {

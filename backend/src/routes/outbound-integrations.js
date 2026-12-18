@@ -57,7 +57,8 @@ require('./route-authorization').authorizeRouter(router, {
   GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
 }, { permissionForPath(method, path, fallback) {
   if (method === 'POST' && path.indexOf('test') !== -1) return 'integration:test';
-  if (method === 'POST' && (path.endsWith('/hold') || path.endsWith('/resume'))) return 'integrations:write';
+  if (method === 'POST' && (path.endsWith('/hold') || path.endsWith('/resume') || path.endsWith('/disable') || path.endsWith('/enable'))) return 'integrations:write';
+  if (method === 'POST' && path.endsWith('/held/cancel')) return 'ops:replay';
   if (method === 'POST' && path.includes('/resume/') && path.endsWith('/cancel')) return 'ops:replay';
   if (method === 'POST' && (path.indexOf('replay') !== -1 || path.indexOf('retry') !== -1)) return 'ops:replay';
   if (method === 'GET' && path.indexOf('credentials') !== -1) return 'credentials:view';
@@ -65,6 +66,10 @@ require('./route-authorization').authorizeRouter(router, {
 }, pathPermissions: [
   { method: 'POST', path: '/:id/hold', permission: 'integrations:write' },
   { method: 'POST', path: '/:id/resume', permission: 'integrations:write' },
+  { method: 'POST', path: '/:id/disable', permission: 'integrations:write' },
+  { method: 'POST', path: '/:id/enable', permission: 'integrations:write' },
+  { method: 'GET', path: '/:id/held', permission: 'ops:read' },
+  { method: 'POST', path: '/:id/held/cancel', permission: 'ops:replay' },
   { method: 'GET', path: '/:id/resume/:jobId', permission: 'ops:read' },
   { method: 'POST', path: '/:id/resume/:jobId/cancel', permission: 'ops:replay' },
   { method: 'GET', path: '/:id/actions-to-steps/preview', permission: 'integration:view' },
@@ -92,19 +97,73 @@ router.put('/:id/actions-to-steps/opt-in', assertPortalNotReadOnly, asyncHandler
   return res.json({ integrationId: req.params.id, useStepsForActions: enabled });
 }));
 
+/**
+ * A narrow state change checks the version the person was looking at. If the integration changed since
+ * (`updatedAt` differs from `expectedUpdatedAt`), nothing is changed and the caller is told to reload.
+ */
+function staleVersion(req, res, integration) {
+  const expected = req.body?.expectedUpdatedAt;
+  if (expected === undefined || expected === null) return false;
+  const current = integration.updatedAt ? new Date(integration.updatedAt).toISOString() : null;
+  if (current && new Date(expected).toISOString() === current) return false;
+  res.status(409).json({ error: 'This integration changed since you loaded it. Reload and try again.', code: 'STALE_VERSION', updatedAt: current });
+  return true;
+}
+
 router.post('/:id/hold', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
   const integration = await data.getOrgIntegration(req.orgId, req.params.id);
   if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  if (staleVersion(req, res, integration)) return undefined;
   await data.updateIntegration(req.orgId, req.params.id, { holdPaused: true });
   await require('../stages/store/jobs').holdJobs(req.orgId, req.params.id);
-  const heldCount = await require('../stages/integration-hold').count(req.orgId, req.params.id);
+  const held = await require('../stages/integration-hold').summary(req.orgId, req.params.id);
   await auditIntegration.updated(req, req.params.id, { holdPaused: { before: Boolean(integration.holdPaused), after: true } }, { operation: 'hold' });
-  return res.json({ integrationId: req.params.id, held: true, queuedCount: heldCount });
+  return res.json({ integrationId: req.params.id, held: true, queuedCount: held.waiting, ...held });
+}));
+
+// Stop and drop is its own, explicit action: new events for a disabled integration are not stored.
+router.post('/:id/disable', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  if (staleVersion(req, res, integration)) return undefined;
+  await data.updateIntegration(req.orgId, req.params.id, { isActive: false });
+  const held = await require('../stages/integration-hold').summary(req.orgId, req.params.id);
+  await auditIntegration.updated(req, req.params.id, { isActive: { before: integration.isActive !== false, after: false } }, { operation: 'disable' });
+  return res.json({ integrationId: req.params.id, isActive: false, heldWaiting: held.waiting });
+}));
+
+router.post('/:id/enable', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  if (staleVersion(req, res, integration)) return undefined;
+  await data.updateIntegration(req.orgId, req.params.id, { isActive: true });
+  await auditIntegration.updated(req, req.params.id, { isActive: { before: integration.isActive !== false, after: true } }, { operation: 'enable' });
+  return res.json({ integrationId: req.params.id, isActive: true });
+}));
+
+// What is waiting, against the cap and time to live, and what cancelling would discard.
+router.get('/:id/held', asyncHandler(async (req, res) => {
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  return res.json({ integrationId: req.params.id, holding: Boolean(integration.holdPaused), ...(await require('../stages/integration-hold').preview(req.orgId, req.params.id)) });
+}));
+
+// Cancel held: discards what the preview showed (expectedCount), and keeps a record of it.
+router.post('/:id/held/cancel', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const integration = await data.getOrgIntegration(req.orgId, req.params.id);
+  if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  const expectedCount = req.body?.expectedCount;
+  if (!Number.isInteger(expectedCount) || expectedCount < 0) return res.status(400).json({ error: 'expectedCount must be the number shown in the preview', code: 'VALIDATION_ERROR' });
+  const result = await require('../stages/integration-hold').discard({ orgId: req.orgId, integrationId: req.params.id, actor: req.user?.id, expectedCount });
+  if (!result.ok) return res.status(409).json({ error: 'The held events changed since the preview. Review them again.', code: 'HELD_CHANGED', waiting: result.waiting });
+  await auditIntegration.updated(req, req.params.id, { heldEvents: { before: result.cancelled, after: 0 } }, { operation: 'cancel-held', cancelled: result.cancelled });
+  return res.json({ integrationId: req.params.id, cancelled: result.cancelled });
 }));
 
 router.post('/:id/resume', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
   const integration = await data.getOrgIntegration(req.orgId, req.params.id);
   if (!integration) return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
+  if (staleVersion(req, res, integration)) return undefined;
   const ratePerSecond = req.body?.ratePerSecond === undefined ? 5 : Number(req.body.ratePerSecond);
   if (!Number.isInteger(ratePerSecond) || ratePerSecond < 1 || ratePerSecond > 100) return res.status(400).json({ error: 'ratePerSecond must be an integer from 1 to 100', code: 'VALIDATION_ERROR' });
   let result;
@@ -160,7 +219,11 @@ router.get(
     // Use the summary projection — skips scripts, auth configs, signing secrets, etc.
     // Full document (listIntegrations) is only needed when opening the detail/edit page.
     const integrations = await data.listIntegrationsSummary(req.orgId);
-    res.json(filterIntegrationScope(req, integrations).map(maskIntegrationSecrets));
+    const holding = require('../stages/integration-hold');
+    const visible = filterIntegrationScope(req, integrations).map(maskIntegrationSecrets);
+    // Say how many events a holding integration has waiting.
+    const withHeld = await Promise.all(visible.map(async (integration) => (integration.holdPaused ? { ...integration, heldWaiting: (await holding.summary(req.orgId, integration.id)).waiting } : integration)));
+    res.json(withHeld);
   })
 );
 

@@ -35,7 +35,8 @@ function createHoldReleaseJobs({ jobsCollection, heldCollection, integrationsCol
     const integrationId = String(integration.id || integration._id);
     const rate = Number(ratePerSecond);
     if (!Number.isInteger(rate) || rate < 1 || rate > 100) throw new Error('ratePerSecond must be an integer from 1 to 100');
-    const db = await mongodb.getDbSafe();
+    // Events past their time to live are not sent.
+    await require('./integration-hold').expireDue(org, integrationId, clock);
     const held = await (await collection(heldCollection, HELD)).find({
       orgId: org, integrationId,
       $or: [{ state: 'HELD' }, { state: 'RELEASING', 'lease.until': { $lte: clock() } }],

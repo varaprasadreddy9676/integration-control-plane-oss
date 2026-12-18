@@ -138,6 +138,10 @@ export interface IntegrationAction {
 
 export interface IntegrationConfig {
   id: string;
+  /** The integration is holding new sends instead of sending them (issue #33). */
+  holdPaused?: boolean;
+  /** How many events a holding integration has waiting. */
+  heldWaiting?: number;
   type?: string;
   name: string;
   eventType: string;

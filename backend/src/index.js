@@ -95,6 +95,7 @@ const dlqRouter = require('./routes/dlq');
 const portalProfilesRouter = require('./routes/portal-profiles');
 const connectionProfilesRouter = require('./routes/connection-profiles');
 const gatewaySecretsRouter = require('./routes/gateway-secrets');
+const workspacePreferencesRouter = require('./routes/workspace-preferences');
 const setupRouter = require('./routes/setup');
 const { createRealtimeRouter } = require('./services/realtime');
 const healthMonitor = require('./services/health-monitor');
@@ -496,6 +497,7 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/portal-profiles`, portalProfilesRouter);
   app.use(`${config.api.basePrefix}/connection-profiles`, auth, connectionProfilesRouter);
   app.use(`${config.api.basePrefix}/gateway-secrets`, auth, gatewaySecretsRouter);
+  app.use(`${config.api.basePrefix}/workspace-preferences`, auth, workspacePreferencesRouter);
 
   // Internal routes — no auth, localhost-only use by transform scripts
   // Callable only from this machine: it answers questions about patient

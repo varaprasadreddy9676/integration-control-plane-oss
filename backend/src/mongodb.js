@@ -797,6 +797,12 @@ async function ensureIndexes() {
       { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: 'expires_ttl_idx' },
     ]);
 
+    // workspace_preferences — remembered workspace per (userId, orgId, view)
+    await safeCreateIndexes(db.collection('workspace_preferences'), [
+      { key: { userId: 1, orgId: 1, view: 1 }, name: 'user_org_view_unique_idx', unique: true },
+      { key: { orgId: 1 }, name: 'org_idx' },
+    ]);
+
     await primeAllIndexCaches();
 
     log('info', 'MongoDB indexes created/verified');
