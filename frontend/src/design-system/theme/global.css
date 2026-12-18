@@ -10,7 +10,7 @@
   --border-warning: 1px solid var(--color-warning-500);
   --border-error: 1px solid var(--color-error-500);
   --border-info: 1px solid var(--color-info-500);
-  --border-focus: 1px solid var(--color-primary-400);
+  --border-focus: 1px solid var(--color-focus-ring);
   --border-hover: 1px solid var(--color-border-strong);
   --shadow-xs: none;
   --shadow-sm: none;
@@ -79,10 +79,10 @@ body {
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 0.875rem;
+  font-size: var(--console-type-body);
   color: var(--color-neutral-900);
   background: var(--color-bg-base);
-  line-height: 1.5;
+  line-height: var(--console-leading-body);
 }
 
 html[data-theme="dark"] body {
@@ -108,12 +108,12 @@ a:hover {
 
 /* Keyboard focus must be easy to see: a solid accent ring (the old 12% blue tint was close to invisible). */
 *:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
 .event-card:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
@@ -261,38 +261,19 @@ html[data-theme="dark"] .content-stack {
   }
 }
 
-.density-compact .content-shell {
-  padding: 1rem 1.25rem 1.5rem;
+[data-astryx-theme] {
+  font-variant-numeric: tabular-nums;
+  --size-element-md: var(--console-control-height);
+  --color-background-row-hover: var(--color-background-muted);
 }
 
-.density-compact .ant-card-body {
-  padding: 12px !important;
-}
-
-.density-compact .ant-card-head {
-  padding: 10px 12px !important;
-  min-height: 40px;
-}
-
-.density-compact .ant-table-cell,
-.density-compact .ant-table-thead > tr > th {
-  padding: 8px 10px !important;
-}
-
-.density-compact .content-shell {
-  gap: 1rem;
-}
-
-.density-compact .panel {
-  padding: 0.75rem;
-}
-
-.density-compact .page-header {
-  padding: 0.75rem 1rem;
+.ant-table-tbody > tr.ant-table-row {
+  height: var(--console-row-height);
+  line-height: var(--console-leading-table);
 }
 
 .table-modern .ant-table-tbody > tr:hover > td {
-  background: rgba(91, 141, 239, 0.04);
+  background: var(--color-row-hover);
 }
 
 .live-pulse-dot {
@@ -720,7 +701,7 @@ html[data-theme="dark"] .dashboard-section-title {
 }
 
 html[data-theme="dark"] .table-modern .ant-table-tbody > tr:hover > td {
-  background: rgba(91, 141, 239, 0.10);
+  background: var(--color-row-hover);
 }
 
 .table-modern .ant-table-row {
@@ -816,7 +797,7 @@ html[data-theme="dark"] .ant-table-tbody > tr > td {
 }
 
 html[data-theme="dark"] .ant-table-tbody > tr:hover > td {
-  background: rgba(64, 150, 255, 0.12) !important;
+  background: var(--color-row-hover) !important;
 }
 
 .ant-message-notice-content {
@@ -1525,7 +1506,7 @@ html[data-theme="dark"] .ant-pagination-item-active a {
     background: rgba(91, 141, 239, 0.02);
   }
   to {
-    background: rgba(91, 141, 239, 0.10);
+    background: var(--color-row-hover);
   }
 }
 

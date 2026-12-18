@@ -21,7 +21,6 @@ import './design-system/theme/global.css';
 import './components/common/primitives.css';
 import './design-system/theme/motion.css';
 import './design-system/theme/surfaces.css';
-import './design-system/theme/corners.css';
 import './design-system/theme/product-foundations.css';
 import './design-system/extracted-static-styles.css';
 import { dissolve } from './design-system/delight';

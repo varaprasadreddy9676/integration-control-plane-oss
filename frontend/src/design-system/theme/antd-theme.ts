@@ -12,8 +12,7 @@ const resolvedTokens = (mode: ThemeMode, theme: DefinedTheme) =>
 
 export const getAntdTheme = (
   mode: ThemeMode,
-  theme: DefinedTheme = integrationConsoleTheme,
-  accent?: { primary: string; hover: string; active: string; on: string } | null
+  theme: DefinedTheme = integrationConsoleTheme
 ): ThemeConfig => {
   const tokens = resolvedTokens(mode, theme);
   const localTokens = theme.localTokens ?? {};
@@ -28,10 +27,10 @@ export const getAntdTheme = (
 
   return {
     token: {
-      colorPrimary: accent?.primary ?? token('--color-accent'),
-      colorPrimaryHover: accent?.hover ?? token('--color-icon-accent'),
-      colorPrimaryActive: accent?.active ?? token('--color-text-accent'),
-      colorTextLightSolid: accent ? accent.on : token('--color-on-accent'),
+      colorPrimary: token('--color-accent'),
+      colorPrimaryHover: token('--color-icon-accent'),
+      colorPrimaryActive: token('--color-text-accent'),
+      colorTextLightSolid: token('--color-on-accent'),
       colorSuccess: token('--color-success'),
       colorWarning: token('--color-warning'),
       colorError: token('--color-error'),
@@ -39,9 +38,9 @@ export const getAntdTheme = (
       colorBgBase: token('--color-background-body'),
       colorBgContainer: surface,
       colorBgElevated: token('--color-background-popover'),
-      colorLink: accent?.primary ?? token('--color-accent'),
-      colorLinkHover: accent?.hover ?? token('--color-text-accent'),
-      colorLinkActive: accent?.active ?? token('--color-text-accent'),
+      colorLink: token('--color-accent'),
+      colorLinkHover: token('--color-text-accent'),
+      colorLinkActive: token('--color-text-accent'),
       colorBorder: border,
       colorBorderSecondary: border,
       colorTextBase: text,
@@ -54,12 +53,11 @@ export const getAntdTheme = (
       colorTextPlaceholder: secondaryText,
       fontFamily: token('--font-family-body'),
       fontSize: pixels('--font-size-control'),
-      lineHeight: 1.5,
-      // Same measurements as the Astryx controls (32px high, 8px corners) so old and new forms look alike.
-      controlHeight: 32,
-      borderRadius: 8,
-      borderRadiusLG: 8,
-      borderRadiusSM: 6,
+      lineHeight: pixels('--console-leading-control') / pixels('--font-size-control'),
+      controlHeight: pixels('--console-control-height'),
+      borderRadius: pixels('--radius-control'),
+      borderRadiusLG: pixels('--radius-surface'),
+      borderRadiusSM: pixels('--radius-control'),
       padding: pixels('--space-4'),
       paddingLG: pixels('--space-6'),
       paddingSM: pixels('--space-2'),
@@ -76,7 +74,7 @@ export const getAntdTheme = (
         itemSelectedColor: text,
         trackBg: token('--color-background-muted'),
       },
-      Button: { controlHeight: 32, primaryShadow: 'none', borderRadius: 8 },
+      Button: { controlHeight: pixels('--console-control-height'), primaryShadow: 'none', borderRadius: pixels('--radius-control') },
       // Input borders use the Astryx field border, a step stronger than card and table borders.
       Input: { colorBorder: inputBorder },
       InputNumber: { colorBorder: inputBorder },
@@ -86,13 +84,16 @@ export const getAntdTheme = (
       // 16px body, 44px header, 14px header title, transparent header.
       Card: {
         boxShadow: 'none',
-        borderRadiusLG: 8,
+        borderRadiusLG: pixels('--radius-surface'),
         bodyPadding: 16,
         headerHeight: 44,
         headerBg: 'transparent',
         headerFontSize: 14,
       },
       Table: {
+        cellFontSize: pixels('--console-type-table'),
+        cellPaddingBlock: 8,
+        rowSelectedBg: token('--color-background-row-active'),
         headerBg: surface,
         headerColor: secondaryText,
         rowHoverBg: token('--color-background-row-hover'),

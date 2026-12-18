@@ -8,7 +8,6 @@ import { Panel } from '../../design-system/primitives';
 import { App, Input } from '@/components/common/LegacyAntdControls';
 import { useThemeMode } from '../../app/theme-provider';
 import { useBranding } from '../../app/branding-provider';
-import { ACCENTS, ACCENT_OPTIONS, type AccentChoice } from '../../design-system/theme/accents';
 import { DEFAULT_BRANDING } from '../../app/branding';
 import {
   THEME_PACK_LIST,
@@ -58,8 +57,7 @@ const colorsFor = (packId: ThemePackId, mode: Mode) => {
 };
 
 export const AppearanceRoute = () => {
-  const { pack, setPack, mode, setMode, density, setDensity, corners, setCorners, accent, setAccent } =
-    useThemeMode();
+  const { pack, setPack, mode, setMode } = useThemeMode();
   const { branding, updateBranding, isSaving } = useBranding();
   const { message } = App.useApp();
   const [draft, setDraft] = useState({
@@ -90,7 +88,7 @@ export const AppearanceRoute = () => {
   return (
     <PageTemplate
       title="Appearance"
-      description="Choose how the console looks. Every theme keeps the same layout, the same status colours and the same controls — only values change."
+      description="Choose a theme and mode for this browser."
       breadcrumb={[{ label: 'Settings' }, { label: 'Appearance' }]}
       contentClassName="appearance-page"
     >
@@ -146,11 +144,7 @@ export const AppearanceRoute = () => {
         </div>
       </Panel>
 
-      <Panel
-        title="Mode and density"
-        description="Structure never changes between options; spacing and colour do."
-      >
-
+      <Panel title="Display mode">
         <div className="appearance-row">
           <Text as="div" display="block" className="console-type-body">
             Mode
@@ -168,76 +162,6 @@ export const AppearanceRoute = () => {
           </div>
         </div>
 
-        <div className="appearance-row">
-          <Text as="div" display="block" className="console-type-body">
-            Corners
-          </Text>
-          <div className="appearance-seg" role="group" aria-label="Corners">
-            <Button
-              label="Soft"
-              variant={corners === 'soft' ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => setCorners('soft')}
-            />
-            <Button
-              label="Sharp"
-              variant={corners === 'sharp' ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => setCorners('sharp')}
-            />
-          </div>
-        </div>
-
-        <div className="appearance-row">
-          <Text as="div" display="block" className="console-type-body">
-            Action colour
-          </Text>
-          <div className="appearance-seg appearance-swatches" role="group" aria-label="Action colour">
-            {ACCENT_OPTIONS.map((option) => {
-              const swatch =
-                option.id === 'theme'
-                  ? 'var(--color-accent)'
-                  : ACCENTS[option.id as Exclude<AccentChoice, 'theme'>][mode];
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  className="appearance-swatch"
-                  aria-label={option.label}
-                  aria-pressed={accent === option.id}
-                  title={option.label}
-                  style={{ background: swatch }}
-                  onClick={() => setAccent(option.id)}
-                />
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="appearance-row">
-          <Text as="div" display="block" className="console-type-body">
-            Density
-          </Text>
-          <div className="appearance-seg" role="group" aria-label="Density">
-            <Button
-              label="Comfortable"
-              variant={density === 'middle' ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => setDensity('middle')}
-            />
-            <Button
-              label="Compact"
-              variant={density === 'small' ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => setDensity('small')}
-            />
-          </div>
-        </div>
-
-        <Text as="p" display="block" type="supporting" color="secondary" className="appearance-note">
-          The choice is stored per user. It does not change layout, data, permissions or delivery behaviour,
-          and it is never sent with integration configuration.
-        </Text>
       </Panel>
 
       <Panel
