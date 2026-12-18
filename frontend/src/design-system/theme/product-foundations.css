@@ -3640,7 +3640,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .product-top-nav {
-  min-height: 64px;
+  min-height: var(--console-header-height);
   background: var(--color-bg-surface);
   border-bottom: 1px solid var(--color-border-subtle);
   box-shadow: none;
@@ -3660,7 +3660,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
   display: flex;
   width: 100%;
   min-width: 0;
-  min-height: 64px;
+  min-height: var(--console-header-height);
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-4);
@@ -3703,14 +3703,14 @@ html[data-theme="dark"] .dashboard-metric-tile {
   color: var(--color-sidebar-active-text);
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 48rem) {
   /* Keep the Astryx shell's sticky rail, but let it start beside the header. */
   .product-app-shell:has(.app-sidebar) {
-    --product-rail-width: 18rem;
+    --product-rail-width: var(--console-sidebar-width);
   }
 
   .product-app-shell:has(.app-sidebar--collapsed) {
-    --product-rail-width: var(--spacing-12);
+    --product-rail-width: var(--console-rail-width);
   }
 
   .product-app-shell:has(.app-sidebar) > [data-height] > div > [role="banner"] {
@@ -4152,19 +4152,69 @@ html[data-theme="dark"] .dashboard-metric-tile {
   color: inherit;
 }
 
-.app-sidebar .app-sidebar__group-toggle {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
+.app-sidebar__destination .app-sidebar__group-toggle {
+  width: 100%;
+  min-height: var(--console-row-height);
+  justify-content: flex-start;
   color: var(--color-sidebar-item) !important;
-  opacity: 0.72;
 }
 
-.app-sidebar .app-sidebar__group-toggle:hover,
-.app-sidebar .app-sidebar__group-toggle:focus-visible {
+.app-sidebar__group-toggle > :last-child {
+  margin-inline-start: auto;
+}
+
+.app-sidebar__destination .app-sidebar__group-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--color-sidebar-hover-text) !important;
   background: var(--color-sidebar-hover) !important;
-  opacity: 1;
+}
+
+.app-sidebar__section {
+  margin-block: var(--spacing-3) var(--spacing-1);
+  padding-inline: var(--spacing-2);
+  font-size: var(--console-type-caption);
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-sidebar__links {
+  padding-inline-start: var(--spacing-4);
+  margin-block: var(--spacing-1);
+}
+
+.shell-organization {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+.shell-environment,
+.shell-connection {
+  color: var(--color-text-secondary);
+  font-size: var(--console-type-caption);
+}
+
+.shell-organization-name,
+.shell-environment {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-mobile-context {
+  display: grid;
+  min-width: 0;
+  max-width: min(32vw, var(--console-sidebar-width));
+}
+
+.shell-mobile-context .mobile-org-switcher,
+.shell-mobile-context .mobile-tenant-name {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.shell-connection {
+  padding-inline: var(--console-content-inset);
 }
 
 .integration-page-header-actions {
@@ -6086,24 +6136,6 @@ body .ant-switch-inner-unchecked {
 
 .quick-setup-card__actions {
   margin-top: auto;
-}
-
-/* Phones: the user menu shows only the avatar, so the organization name has room instead of both truncating. */
-@media (max-width: 30rem) {
-  .global-user-menu-trigger > span > span > .astryx-text,
-  .global-logout-trigger--mobile .global-logout-label {
-    display: none;
-  }
-
-  /* The ellipsis sets an inline display, so this one needs the override. */
-  .mobile-account-name {
-    display: none !important;
-  }
-
-  /* The room freed above goes to the organization name. */
-  .mobile-org-switcher {
-    width: clamp(5.5rem, 40vw, 10rem);
-  }
 }
 
 /* Step section headers: the "Add a step" button keeps its full label in a narrow destination card. */
