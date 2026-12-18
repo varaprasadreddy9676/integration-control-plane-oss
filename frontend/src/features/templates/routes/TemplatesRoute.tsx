@@ -1,38 +1,63 @@
 import { useMemo, useState } from 'react';
-import {
-  App,
-  Modal,
-  Space,
-  Input,
-  Select,
-  Tooltip,
-  Divider,
-  Collapse,
-} from '@/components/common/LegacyAntdControls';
+import { Button } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Divider } from '@astryxdesign/core/Divider';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { QuickSetupSection } from '../components/QuickSetupSection';
 import { FilterBar } from '../../../components/common/FilterBar';
 import { SearchInput } from '../../../components/common/ListControls';
 import { StatusBadge } from '../../../components/common/StatusBadge';
+import { LoadingState } from '../../../components/common/ConsoleStates';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { getTemplates, createIntegrationFromTemplate } from '../../../services/api';
 import type { IntegrationTemplate } from '../../../mocks/types';
-import { cssVar, useDesignTokens, spacingToNumber } from '../../../design-system/utils';
+import { useNotify } from '../../../hooks/useNotify';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { markMorphSource } from '../../../design-system/view-transition';
 import { prefetchDetailRoute } from '../../../app/route-prefetch';
-import { Button } from '../../../components/common/LegacyButton';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { RowTable } from '../../../components/common/RowTable';
 
-const { TextArea } = Input;
+interface BodyParam {
+  field: string;
+  default: string;
+}
+
+/** The first thing to fix before an integration can be made from a template, or null when it is ready. */
+export function firstTemplateProblem(
+  template: IntegrationTemplate,
+  overrides: Record<string, any>,
+  placeholderValues: Record<string, string>,
+  bodyParams: BodyParam[]
+): string | null {
+  if (!overrides.name?.trim()) return 'Please provide a integration name.';
+
+  const placeholders = template.metadata?.placeholders;
+  if (placeholders?.BODY_PARAMS) {
+    if (bodyParams.length === 0) return 'Please add at least one body parameter';
+    if (bodyParams.some((p) => !p.field?.trim())) return 'All body parameters must have a field name';
+  }
+
+  // BODY_PARAMS is handled by the parameter builder above.
+  const missing = Object.keys(placeholders || {}).filter((key) => key !== 'BODY_PARAMS' && !placeholderValues[key]?.trim());
+  if (missing.length > 0) return `Please fill in all required placeholders: ${missing.join(', ')}`;
+
+  const urlPattern = /^https?:\/\/.+/i;
+  if (overrides.targetUrl && !overrides.targetUrl.includes('{{') && !urlPattern.test(overrides.targetUrl)) return 'Enter a valid HTTP/HTTPS target URL.';
+  if (overrides.timeoutMs && (overrides.timeoutMs < 500 || overrides.timeoutMs > 60000)) return 'Timeout must be between 500 and 60000 ms.';
+  if (overrides.retryCount !== undefined && (overrides.retryCount < 0 || overrides.retryCount > 10)) return 'Retry count must be between 0 and 10.';
+  return null;
+}
 
 export const TemplatesRoute = () => {
   const navigate = useNavigateWithParams();
-  const { spacing, token } = useDesignTokens();
   const {
     data: templates = [],
     isLoading,
@@ -47,7 +72,7 @@ export const TemplatesRoute = () => {
   const [overrides, setOverrides] = useState<Record<string, any>>({});
   const [placeholderValues, setPlaceholderValues] = useState<Record<string, string>>({});
   const [bodyParams, setBodyParams] = useState<Array<{ field: string; default: string }>>([]);
-  const { message: msgApi } = App.useApp();
+  const notify = useNotify();
 
   const categories = useMemo(() => {
     if (!Array.isArray(templates)) return [];
@@ -127,58 +152,9 @@ export const TemplatesRoute = () => {
   const handleCreateIntegration = async () => {
     if (!selectedTemplate) return;
 
-    // Validate required fields
-    if (!overrides.name?.trim()) {
-      msgApi.warning('Please provide a integration name.');
-      return;
-    }
-
-    // Validate placeholders
-    const missingPlaceholders: string[] = [];
-    if (selectedTemplate.metadata?.placeholders) {
-      Object.keys(selectedTemplate.metadata.placeholders).forEach((key) => {
-        // Skip BODY_PARAMS as it's handled separately
-        if (key === 'BODY_PARAMS') return;
-
-        if (!placeholderValues[key]?.trim()) {
-          missingPlaceholders.push(key);
-        }
-      });
-    }
-
-    // Validate body params if template has BODY_PARAMS
-    if (selectedTemplate.metadata?.placeholders?.BODY_PARAMS) {
-      if (bodyParams.length === 0) {
-        msgApi.warning('Please add at least one body parameter');
-        return;
-      }
-
-      const invalidParams = bodyParams.some((p) => !p.field?.trim());
-      if (invalidParams) {
-        msgApi.warning('All body parameters must have a field name');
-        return;
-      }
-    }
-
-    if (missingPlaceholders.length > 0) {
-      msgApi.warning(`Please fill in all required placeholders: ${missingPlaceholders.join(', ')}`);
-      return;
-    }
-
-    // Validate URL if not using placeholder
-    const urlPattern = /^https?:\/\/.+/i;
-    if (overrides.targetUrl && !overrides.targetUrl.includes('{{') && !urlPattern.test(overrides.targetUrl)) {
-      msgApi.warning('Enter a valid HTTP/HTTPS target URL.');
-      return;
-    }
-
-    if (overrides.timeoutMs && (overrides.timeoutMs < 500 || overrides.timeoutMs > 60000)) {
-      msgApi.warning('Timeout must be between 500 and 60000 ms.');
-      return;
-    }
-
-    if (overrides.retryCount !== undefined && (overrides.retryCount < 0 || overrides.retryCount > 10)) {
-      msgApi.warning('Retry count must be between 0 and 10.');
+    const problem = firstTemplateProblem(selectedTemplate, overrides, placeholderValues, bodyParams);
+    if (problem) {
+      notify.warning(problem);
       return;
     }
 
@@ -204,7 +180,7 @@ export const TemplatesRoute = () => {
 
       const integration = await createIntegrationFromTemplate(payload);
 
-      msgApi.success('Integration created successfully from template');
+      notify.success('Integration created successfully from template');
       setCreateModalVisible(false);
       setSelectedTemplate(null);
       setOverrides({});
@@ -213,86 +189,61 @@ export const TemplatesRoute = () => {
       navigate(`/integrations/${integration.id}`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-      msgApi.error(`Failed to create integration: ${errorMessage}`);
+      notify.error(`Failed to create integration: ${errorMessage}`);
     } finally {
       setCreateLoading(false);
     }
   };
 
+  const closeCreate = () => {
+    setCreateModalVisible(false);
+    setSelectedTemplate(null);
+    setOverrides({});
+    setPlaceholderValues({});
+    setBodyParams([]);
+  };
+
   const templateColumns = [
     {
-      title: 'Template',
-      dataIndex: 'name',
       key: 'name',
-      width: 360,
-      render: (_: string, template: IntegrationTemplate) => (
-        <Space direction="vertical" size={2}>
-          <strong>{template.name}</strong>
-          <AstryxText type="supporting" color="secondary">
-            {template.description}
-          </AstryxText>
-          {template.metadata?.vendor && (
-            <AstryxText type="supporting" color="secondary">
-              {template.metadata.vendor}
-            </AstryxText>
-          )}
-        </Space>
+      header: 'Template',
+      width: 'minmax(0, 2fr)',
+      render: (template: IntegrationTemplate) => (
+        <Stack gap={0}>
+          <strong data-template-name>{template.name}</strong>
+          <AstryxText type="supporting" color="secondary">{template.description}</AstryxText>
+          {template.metadata?.vendor && <AstryxText type="supporting" color="secondary">{template.metadata.vendor}</AstryxText>}
+        </Stack>
       ),
     },
+    { key: 'category', header: 'Category', render: (template: IntegrationTemplate) => <StatusBadge label={template.category} variant="info" showIcon={false} /> },
+    { key: 'eventType', header: 'Event', render: (template: IntegrationTemplate) => (template.eventType ? <code className="console-font-mono console-type-body">{template.eventType}</code> : <AstryxText>—</AstryxText>) },
+    { key: 'status', header: 'Status', width: '6rem', render: (template: IntegrationTemplate) => (template.isActive ? <StatusBadge label="Active" variant="success" /> : <AstryxText>—</AstryxText>) },
     {
-      title: 'Category',
-      dataIndex: 'category',
-      key: 'category',
-      width: 150,
-      render: (_: string, template: IntegrationTemplate) => (
-        <StatusBadge label={template.category} variant="info" showIcon={false} />
-      ),
-    },
-    {
-      title: 'Event',
-      dataIndex: 'eventType',
-      key: 'eventType',
-      width: 190,
-      render: (eventType: string | undefined) =>
-        eventType ? <code className="console-font-mono console-type-body">{eventType}</code> : '—',
-    },
-    {
-      title: 'Status',
-      dataIndex: 'isActive',
-      key: 'status',
-      width: 120,
-      render: (isActive: boolean) => (isActive ? <StatusBadge label="Active" variant="success" /> : '—'),
-    },
-    {
-      title: 'Actions',
       key: 'actions',
-      width: 220,
-      render: (_: unknown, template: IntegrationTemplate) => (
-        <Space size="small">
-          <Button
-            type="text"
-            size="small"
-            aria-label={`Edit ${template.name}`}
-            onMouseEnter={() => prefetchDetailRoute('template')}
-            onFocus={() => prefetchDetailRoute('template')}
-            onClick={(event) => {
-              markMorphSource(event.currentTarget.closest('tr')?.querySelector<HTMLElement>('strong') ?? null);
-              navigate(`/templates/${template.id}`, { state: { title: template.name } });
-            }}
-          >
-            Edit
-          </Button>
-          <Button
-            size="small"
-            aria-label={`Use ${template.name}`}
-            onClick={() => handleCreateFromTemplate(template)}
-          >
-            Use template
-          </Button>
-        </Space>
+      header: 'Actions',
+      width: '11rem',
+      render: (template: IntegrationTemplate) => (
+        <Stack direction="horizontal" gap={1}>
+          <span onMouseEnter={() => prefetchDetailRoute('template')} onFocus={() => prefetchDetailRoute('template')}>
+            <Button
+              label="Edit"
+              variant="ghost"
+              size="sm"
+              aria-label={`Edit ${template.name}`}
+              onClick={(event) => {
+                markMorphSource(event.currentTarget.closest('[role="row"]')?.querySelector<HTMLElement>('[data-template-name]') ?? null);
+                navigate(`/templates/${template.id}`, { state: { title: template.name } });
+              }}
+            />
+          </span>
+          <Button label="Use template" variant="secondary" size="sm" aria-label={`Use ${template.name}`} onClick={() => handleCreateFromTemplate(template)} />
+        </Stack>
       ),
     },
   ];
+
+  const placeholderEntries = Object.entries(selectedTemplate?.metadata?.placeholders || {});
 
   return (
     <PageTemplate
@@ -301,62 +252,30 @@ export const TemplatesRoute = () => {
       description="Connect a common service in one step, or start from your organization's own templates."
       compact
       actions={
-        <Space>
-          <Button size="middle" onClick={() => refetch()}>
-            Refresh Templates
-          </Button>
-          <Button
-            type="primary"
-            size="middle"
-            icon={<GatewayIcon name="PlusOutlined" />}
-            onClick={() => navigate('/templates/new')}
-          >
-            Create Template
-          </Button>
-        </Space>
+        <Stack direction="horizontal" gap={2}>
+          <Button label="Refresh templates" variant="secondary" onClick={() => refetch()} />
+          <Button label="Create template" variant="primary" onClick={() => navigate('/templates/new')} />
+        </Stack>
       }
     >
       <QuickSetupSection />
 
       <FilterBar
         rightSlot={
-          <Space>
-            <AstryxText type="supporting" color="secondary">
-              {filteredTemplates.length} of {templates.length} templates
-            </AstryxText>
-            <Button
-              icon={<GatewayIcon name="FilterOutlined" />}
-              type="text"
-              onClick={() => {
-                setSearchTerm('');
-                setCategoryFilter(undefined);
-              }}
-            >
-              Reset
-            </Button>
-          </Space>
+          <Stack direction="horizontal" gap={2} align="center">
+            <AstryxText type="supporting" color="secondary">{filteredTemplates.length} of {templates.length} templates</AstryxText>
+            <Button label="Reset" variant="ghost" onClick={() => { setSearchTerm(''); setCategoryFilter(undefined); }} />
+          </Stack>
         }
       >
-        <SearchInput
-          value={searchTerm}
-          onChange={setSearchTerm}
-          label="Search templates"
-          placeholder="Search templates..."
-          width={250}
-        />
-        <Select
-          aria-label="Filter templates by category"
-          placeholder="Category"
-          value={categoryFilter}
-          onChange={setCategoryFilter}
-          className="template-category-filter"
-          allowClear
-          options={categories.map((cat) => ({ value: cat, label: cat }))}
-        />
+        <SearchInput value={searchTerm} onChange={setSearchTerm} label="Search templates" placeholder="Search templates..." width={250} />
+        <Selector label="Filter templates by category" isLabelHidden placeholder="Category" hasClear value={categoryFilter ?? null} onChange={(value) => setCategoryFilter(value ?? undefined)} options={categories.map((cat) => ({ value: cat, label: cat }))} />
       </FilterBar>
 
       <div className="console-padding-y-3">
-        {filteredTemplates.length === 0 ? (
+        {isLoading ? (
+          <LoadingState />
+        ) : filteredTemplates.length === 0 ? (
           <StatePanel
             size="compact"
             glyph="searching"
@@ -364,340 +283,122 @@ export const TemplatesRoute = () => {
             description={templates.length === 0 ? undefined : 'Adjust the search or category filter.'}
           />
         ) : (
-          <ModernTable
-            columns={templateColumns}
-            dataSource={filteredTemplates}
-            rowKey="id"
-            pagination={false}
-            size="small"
-          />
+          <RowTable<IntegrationTemplate> label="Templates" columns={templateColumns} rows={filteredTemplates} rowKey={(t) => String(t.id)} />
         )}
       </div>
 
-      {/* Create Integration from Template Modal */}
-      <Modal
-        title={`Create Event Rule from: ${selectedTemplate?.name}`}
-        open={createModalVisible}
-        onOk={handleCreateIntegration}
-        onCancel={() => {
-          setCreateModalVisible(false);
-          setSelectedTemplate(null);
-          setOverrides({});
-          setPlaceholderValues({});
-          setBodyParams([]);
-        }}
-        confirmLoading={createLoading}
-        width={700}
-      >
+      {/* Create integration from template */}
+      <Dialog isOpen={createModalVisible} onOpenChange={(open) => { if (!open && !createLoading) closeCreate(); }} aria-label={`Create event rule from ${selectedTemplate?.name ?? 'template'}`} purpose="form" width={700}>
         {selectedTemplate && (
-          <Space direction="vertical" size="middle" className="console-width-full">
-            {/* Template Information */}
-            <div>
-              <AstryxText weight="semibold">Template Information</AstryxText>
-              <div className="console-margin-top-2">
-                <AstryxText as="p" display="block">
-                  {selectedTemplate.description}
+          <Stack gap={3} padding={4}>
+            <AstryxText type="large">{`Create event rule from: ${selectedTemplate.name}`}</AstryxText>
+
+            <Stack gap={2}>
+              <AstryxText weight="semibold">Template information</AstryxText>
+              <AstryxText as="p" display="block">{selectedTemplate.description}</AstryxText>
+              <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
+                <StatusBadge label={selectedTemplate.category} variant="info" showIcon={false} />
+                {selectedTemplate.metadata?.vendor && <AstryxText type="supporting" color="secondary">{selectedTemplate.metadata.vendor}</AstryxText>}
+                {selectedTemplate.transformationMode && <AstryxText type="code">{selectedTemplate.transformationMode}</AstryxText>}
+                {selectedTemplate.actions && selectedTemplate.actions.length > 0 && <AstryxText type="supporting" color="secondary">{selectedTemplate.actions.length} actions</AstryxText>}
+              </Stack>
+              {selectedTemplate.metadata?.documentation && (
+                <AstryxText type="supporting" color="secondary">
+                  <a href={selectedTemplate.metadata.documentation} target="_blank" rel="noopener noreferrer">View documentation</a>
                 </AstryxText>
-                <Space wrap>
-                  <StatusBadge label={selectedTemplate.category} variant="info" showIcon={false} />
-                  {selectedTemplate.metadata?.vendor && (
-                    <AstryxText type="supporting" color="secondary">
-                      {selectedTemplate.metadata.vendor}
-                    </AstryxText>
-                  )}
-                  {selectedTemplate.transformationMode && (
-                    <AstryxText type="code">
-                      <GatewayIcon name="CodeOutlined" aria-hidden="true" /> {selectedTemplate.transformationMode}
-                    </AstryxText>
-                  )}
-                  {selectedTemplate.actions && selectedTemplate.actions.length > 0 && (
-                    <AstryxText type="supporting" color="secondary">
-                      {selectedTemplate.actions.length} actions
-                    </AstryxText>
-                  )}
-                </Space>
-                {selectedTemplate.metadata?.documentation && (
-                  <div className="console-margin-top-2">
-                    <AstryxText type="supporting" color="secondary">
-                      <GatewayIcon name="InfoCircleOutlined" />{' '}
-                      <a href={selectedTemplate.metadata.documentation} target="_blank" rel="noopener noreferrer">
-                        View Documentation
-                      </a>
-                    </AstryxText>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <Divider className="console-margin-y-2" />
-
-            {/* Placeholder Configuration */}
-            {selectedTemplate.metadata?.placeholders &&
-              Object.keys(selectedTemplate.metadata.placeholders).length > 0 && (
-                <>
-                  <div>
-                    <AstryxText weight="semibold">Template Placeholders *</AstryxText>
-                    <AstryxText
-                      type="supporting"
-                      color="secondary"
-                      className="console-display-block console-margin-top-1 console-margin-bottom-2"
-                    >
-                      Fill in the required values below to customize this template.
-                    </AstryxText>
-                    <Space direction="vertical" size="small" className="console-width-full">
-                      {Object.entries(selectedTemplate.metadata.placeholders).map(([key, description]) => {
-                        // Special handling for BODY_PARAMS - render dynamic parameter builder
-                        if (key === 'BODY_PARAMS') {
-                          return (
-                            <div key={key}>
-                              <div className="template-body-params-heading">
-                                <AstryxText weight="semibold">Body Parameters *</AstryxText>
-                                <Button
-                                  type="dashed"
-                                  size="small"
-                                  icon={<GatewayIcon name="PlusCircleOutlined" />}
-                                  onClick={() => setBodyParams([...bodyParams, { field: '', default: '' }])}
-                                >
-                                  Add Parameter
-                                </Button>
-                              </div>
-                              <AstryxText
-                                type="supporting"
-                                color="secondary"
-                                className="console-type-caption console-display-block console-margin-bottom-2"
-                              >
-                                {description as string}
-                              </AstryxText>
-                              <Space direction="vertical" size="small" className="console-width-full">
-                                {bodyParams.map((param, idx) => (
-                                  <div key={idx} className="template-body-param-row">
-                                    <div className="console-flex-fill">
-                                      <AstryxText className="console-caption-secondary">Field Name</AstryxText>
-                                      <Input
-                                        size="small"
-                                        value={param.field}
-                                        onChange={(e) => {
-                                          const newParams = [...bodyParams];
-                                          newParams[idx].field = e.target.value;
-                                          setBodyParams(newParams);
-                                        }}
-                                        placeholder="e.g., name"
-                                      />
-                                    </div>
-                                    <div className="console-flex-fill">
-                                      <AstryxText className="console-caption-secondary">Default Value</AstryxText>
-                                      <Input
-                                        size="small"
-                                        value={param.default}
-                                        onChange={(e) => {
-                                          const newParams = [...bodyParams];
-                                          newParams[idx].default = e.target.value;
-                                          setBodyParams(newParams);
-                                        }}
-                                        placeholder="e.g., Guest"
-                                      />
-                                    </div>
-                                    <Button
-                                      type="text"
-                                      danger
-                                      size="small"
-                                      icon={<GatewayIcon name="DeleteOutlined" />}
-                                      onClick={() => {
-                                        const newParams = bodyParams.filter((_, i) => i !== idx);
-                                        setBodyParams(newParams);
-                                      }}
-                                      className="ui-extracted-d495312882"
-                                    />
-                                  </div>
-                                ))}
-                              </Space>
-                            </div>
-                          );
-                        }
-
-                        // Regular placeholder input
-                        return (
-                          <div key={key}>
-                            <AstryxText>{key} *</AstryxText>
-                            <Tooltip title={description}>
-                              <Input
-                                value={placeholderValues[key] || ''}
-                                onChange={(e) => setPlaceholderValues((prev) => ({ ...prev, [key]: e.target.value }))}
-                                placeholder={description as string}
-                                suffix={<GatewayIcon name="InfoCircleOutlined" className="console-text-muted" />}
-                              />
-                            </Tooltip>
-                          </div>
-                        );
-                      })}
-                    </Space>
-                  </div>
-                  <Divider className="console-margin-y-2" />
-                </>
               )}
+            </Stack>
 
-            {/* Basic Configuration */}
-            <div>
-              <AstryxText weight="semibold">Integration Configuration</AstryxText>
-              <Space direction="vertical" size="small" className="console-width-full-margin-top-2">
-                <div>
-                  <AstryxText>Integration Name *</AstryxText>
-                  <Input
-                    value={overrides.name}
-                    onChange={(e) => setOverrides((prev) => ({ ...prev, name: e.target.value }))}
-                    placeholder="Enter integration name"
-                  />
-                </div>
+            <Divider />
 
-                <div>
-                  <AstryxText>Event Type</AstryxText>
-                  <Input
-                    value={overrides.eventType}
-                    onChange={(e) => setOverrides((prev) => ({ ...prev, eventType: e.target.value }))}
-                    placeholder={selectedTemplate.eventType || 'Enter event type or use * for all events'}
-                    disabled={!!selectedTemplate.metadata?.placeholders?.EVENT_TYPE}
-                  />
-                  {selectedTemplate.metadata?.placeholders?.EVENT_TYPE && (
-                    <AstryxText type="supporting" color="secondary" className="console-type-caption">
-                      This will be set from the EVENT_TYPE placeholder above
-                    </AstryxText>
-                  )}
-                </div>
-
-                <div>
-                  <Space className="console-width-full">
-                    <div className="console-flex-fill">
-                      <AstryxText>Timeout (ms)</AstryxText>
-                      <Input
-                        type="number"
-                        value={overrides.timeoutMs}
-                        onChange={(e) =>
-                          setOverrides((prev) => ({ ...prev, timeoutMs: parseInt(e.target.value) || 30000 }))
-                        }
-                        min="1000"
-                        max="60000"
-                      />
-                    </div>
-                    <div className="console-flex-fill">
-                      <AstryxText>Retry Count</AstryxText>
-                      <Input
-                        type="number"
-                        value={overrides.retryCount}
-                        onChange={(e) =>
-                          setOverrides((prev) => ({ ...prev, retryCount: parseInt(e.target.value) || 3 }))
-                        }
-                        min="0"
-                        max="10"
-                      />
-                    </div>
-                  </Space>
-                </div>
-              </Space>
-            </div>
-
-            {/* Advanced Details (Collapsible) */}
-            <Collapse
-              items={[
-                {
-                  key: 'advanced',
-                  label: 'Advanced Details',
-                  children: (
-                    <Space direction="vertical" size="small" className="console-width-full">
-                      {/* Multi-Action Display */}
-                      {selectedTemplate.actions && selectedTemplate.actions.length > 0 && (
-                        <div>
-                          <AstryxText weight="semibold">Actions ({selectedTemplate.actions.length})</AstryxText>
-                          {selectedTemplate.actions.map((action, idx) => (
-                            <div
-                              key={idx}
-                              style={{
-                                marginTop: spacing[2],
-                                padding: spacing[2],
-                                background: cssVar.bg.subtle,
-                                borderRadius: token.borderRadius,
-                              }}
-                            >
-                              <AstryxText weight="semibold">
-                                {idx + 1}. {action.name}
-                              </AstryxText>
-                              {action.condition && (
-                                <div className="console-margin-top-1">
-                                  <AstryxText type="supporting" color="secondary" className="console-type-caption">
-                                    Condition: <code>{action.condition}</code>
-                                  </AstryxText>
-                                </div>
-                              )}
-                              {action.transformationMode && (
-                                <div className="console-margin-top-1">
-                                  <AstryxText type="supporting" color="secondary">
-                                    <GatewayIcon name="CodeOutlined" aria-hidden="true" /> {action.transformationMode}
-                                  </AstryxText>
-                                </div>
-                              )}
-                            </div>
+            {placeholderEntries.length > 0 && (
+              <>
+                <Stack gap={2}>
+                  <AstryxText weight="semibold">Template placeholders</AstryxText>
+                  <AstryxText type="supporting" color="secondary">Fill in the required values below to customize this template.</AstryxText>
+                  {placeholderEntries.map(([key, description]) => {
+                    if (key === 'BODY_PARAMS') {
+                      return (
+                        <Stack key={key} gap={2}>
+                          <Stack direction="horizontal" justify="between" align="center">
+                            <AstryxText weight="semibold">Body parameters</AstryxText>
+                            <Button label="Add parameter" variant="secondary" size="sm" onClick={() => setBodyParams([...bodyParams, { field: '', default: '' }])} />
+                          </Stack>
+                          <AstryxText type="supporting" color="secondary">{description as string}</AstryxText>
+                          {bodyParams.map((param, idx) => (
+                            <Stack key={idx} direction="horizontal" gap={2} align="end" wrap="wrap">
+                              <TextInput label={`Parameter ${idx + 1} field name`} placeholder="e.g., name" value={param.field} onChange={(value) => setBodyParams(bodyParams.map((p, i) => (i === idx ? { ...p, field: value } : p)))} />
+                              <TextInput label={`Parameter ${idx + 1} default value`} placeholder="e.g., Guest" value={param.default} onChange={(value) => setBodyParams(bodyParams.map((p, i) => (i === idx ? { ...p, default: value } : p)))} />
+                              <Button label="Remove" variant="destructive" size="sm" aria-label={`Remove parameter ${idx + 1}`} onClick={() => setBodyParams(bodyParams.filter((_, i) => i !== idx))} />
+                            </Stack>
                           ))}
-                        </div>
-                      )}
+                        </Stack>
+                      );
+                    }
+                    return <TextInput key={key} label={key} isRequired description={description as string} placeholder={description as string} value={placeholderValues[key] || ''} onChange={(value) => setPlaceholderValues((prev) => ({ ...prev, [key]: value }))} />;
+                  })}
+                </Stack>
+                <Divider />
+              </>
+            )}
 
-                      {/* Transformation Script Preview */}
-                      {selectedTemplate.transformationMode === 'SCRIPT' && selectedTemplate.transformation?.script && (
-                        <div>
-                          <AstryxText weight="semibold">Transformation Script</AstryxText>
-                          <TextArea
-                            value={selectedTemplate.transformation.script}
-                            readOnly
-                            rows={6}
-                            style={{
-                              marginTop: spacing[1],
-                              fontFamily: 'monospace',
-                              fontSize: 'var(--console-type-caption)',
-                              background: cssVar.table.codeBg,
-                            }}
-                          />
-                        </div>
-                      )}
+            <Stack gap={2}>
+              <AstryxText weight="semibold">Integration configuration</AstryxText>
+              <TextInput label="Integration name" isRequired placeholder="Enter integration name" value={overrides.name ?? ''} onChange={(value) => setOverrides((prev) => ({ ...prev, name: value }))} />
+              <TextInput
+                label="Event type"
+                isOptional
+                placeholder={selectedTemplate.eventType || 'Enter event type or use * for all events'}
+                description={selectedTemplate.metadata?.placeholders?.EVENT_TYPE ? 'This will be set from the EVENT_TYPE placeholder above' : undefined}
+                isDisabled={!!selectedTemplate.metadata?.placeholders?.EVENT_TYPE}
+                value={overrides.eventType ?? ''}
+                onChange={(value) => setOverrides((prev) => ({ ...prev, eventType: value }))}
+              />
+              <Stack direction="horizontal" gap={2} wrap="wrap">
+                <NumberInput label="Timeout (ms)" min={500} max={60000} value={overrides.timeoutMs ?? null} onChange={(value) => setOverrides((prev) => ({ ...prev, timeoutMs: value ?? 30000 }))} />
+                <NumberInput label="Retry count" min={0} max={10} value={overrides.retryCount ?? null} onChange={(value) => setOverrides((prev) => ({ ...prev, retryCount: value ?? 3 }))} />
+              </Stack>
+            </Stack>
 
-                      {/* Examples */}
-                      {selectedTemplate.metadata?.examples && selectedTemplate.metadata.examples.length > 0 && (
-                        <div>
-                          <AstryxText weight="semibold">Usage Examples</AstryxText>
-                          {selectedTemplate.metadata.examples.map((example, idx) => (
-                            <div
-                              key={idx}
-                              style={{
-                                marginTop: spacing[1],
-                                padding: spacing[2],
-                                background: cssVar.bg.subtle,
-                                borderRadius: token.borderRadius,
-                              }}
-                            >
-                              <AstryxText>{example.name}</AstryxText>
-                              {example.eventType && (
-                                <div>
-                                  <AstryxText type="supporting" color="secondary" className="console-type-caption">
-                                    Event: {example.eventType}
-                                  </AstryxText>
-                                </div>
-                              )}
-                              {example.params && (
-                                <div>
-                                  <AstryxText type="supporting" color="secondary" className="console-type-caption">
-                                    Params: {example.params.join(', ')}
-                                  </AstryxText>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </Space>
-                  ),
-                },
-              ]}
-            />
-          </Space>
+            <Collapsible trigger={<AstryxText weight="semibold">Advanced details</AstryxText>}>
+              <Stack gap={2}>
+                {selectedTemplate.actions && selectedTemplate.actions.length > 0 && (
+                  <Stack gap={1}>
+                    <AstryxText weight="semibold">Actions ({selectedTemplate.actions.length})</AstryxText>
+                    {selectedTemplate.actions.map((action, idx) => (
+                      <Stack key={idx} gap={0}>
+                        <AstryxText weight="semibold">{idx + 1}. {action.name}</AstryxText>
+                        {action.condition && <AstryxText type="supporting" color="secondary">Condition: <code>{action.condition}</code></AstryxText>}
+                        {action.transformationMode && <AstryxText type="supporting" color="secondary">{action.transformationMode}</AstryxText>}
+                      </Stack>
+                    ))}
+                  </Stack>
+                )}
+                {selectedTemplate.transformationMode === 'SCRIPT' && selectedTemplate.transformation?.script && (
+                  <TextArea label="Transformation script" isReadOnly value={selectedTemplate.transformation.script} onChange={() => {}} />
+                )}
+                {selectedTemplate.metadata?.examples && selectedTemplate.metadata.examples.length > 0 && (
+                  <Stack gap={1}>
+                    <AstryxText weight="semibold">Usage examples</AstryxText>
+                    {selectedTemplate.metadata.examples.map((example, idx) => (
+                      <Stack key={idx} gap={0}>
+                        <AstryxText>{example.name}</AstryxText>
+                        {example.eventType && <AstryxText type="supporting" color="secondary">Event: {example.eventType}</AstryxText>}
+                        {example.params && <AstryxText type="supporting" color="secondary">Params: {example.params.join(', ')}</AstryxText>}
+                      </Stack>
+                    ))}
+                  </Stack>
+                )}
+              </Stack>
+            </Collapsible>
+
+            <Stack direction="horizontal" gap={2} justify="end">
+              <Button label="Cancel" variant="secondary" isDisabled={createLoading} onClick={closeCreate} />
+              <Button label="Create" variant="primary" isLoading={createLoading} onClick={() => void handleCreateIntegration()} />
+            </Stack>
+          </Stack>
         )}
-      </Modal>
+      </Dialog>
     </PageTemplate>
   );
 };
