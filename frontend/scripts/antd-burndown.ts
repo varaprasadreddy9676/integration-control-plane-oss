@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const budget = 179;
+const budget = 165;
 
 // Existing exceptions are pinned to their exact imports so they cannot grow.
 const exceptions = new Map([
