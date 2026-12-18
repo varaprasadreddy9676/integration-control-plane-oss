@@ -2247,8 +2247,8 @@ const DeliveryWorkspace = () => {
     </section>
   );
   const originalEvent = inspectedFullLog?.originalPayload;
-  const verify = Boolean(policy.data?.requires.includes('partner_check') || inspectedFullLog?.partnerOutcome === 'unknown' || inspectedFullLog?.outcomeUnknown);
-  const canCheckReplay = Boolean(policy.data?.verdict === 'check_first' && policy.data?.requires.includes('partner_check'));
+  const verify = Boolean(policy.data?.requires?.includes('partner_check') || inspectedFullLog?.partnerOutcome === 'unknown' || inspectedFullLog?.outcomeUnknown);
+  const canCheckReplay = Boolean(policy.data?.verdict === 'check_first' && policy.data?.requires?.includes('partner_check'));
   const canRetryDetail = inspectedFullLog && replayCandidate(inspectedFullLog) && !isScriptJobLogLike(inspectedFullLog)
     && canOperate && (canCheckReplay ? !checkLocked(inspectedFullLog.id) : !locked(inspectedFullLog.id))
     && !policy.isFetching && !policy.isError && policy.data?.eligible

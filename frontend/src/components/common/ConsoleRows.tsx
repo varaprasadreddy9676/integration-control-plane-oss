@@ -31,7 +31,7 @@ function Row({ label, fields }: { label: string; fields: Record<string, ReactNod
       }}
     >
       {Object.entries(fields).map(([name, value]) => (
-        <div key={name}>
+        <div key={name} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)' }}>
           <Text as="div" type="supporting" color="secondary">
             {name}
           </Text>
