@@ -66,7 +66,7 @@ export const useIntegrationImportExport = ({
       const exportData = isCreate ? form.getFieldsValue() : existingIntegration;
 
       if (!exportData) {
-        messageApi.warning?.('No data to export');
+        messageApi.warning?.('The integration is unavailable for export.');
         return;
       }
 

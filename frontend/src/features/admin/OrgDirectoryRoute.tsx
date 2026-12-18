@@ -1,3 +1,4 @@
+import { LoadingState } from '@/components/common/ConsoleStates';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Card,
@@ -1387,7 +1388,7 @@ export const OrgDirectoryRoute = () => {
                   label: i.name,
                   title: `${i.direction === 'inbound' ? '↓ ' : '↑ '}${i.name} (${i.id})`,
                 }))}
-                notFoundContent={orgIntegrationsLoading ? 'Loading…' : 'No integrations found'}
+                notFoundContent={orgIntegrationsLoading ? <LoadingState /> : 'No integrations found'}
                 maxTagCount="responsive"
               />
               <Select
@@ -1398,7 +1399,7 @@ export const OrgDirectoryRoute = () => {
                 onChange={(vals: string[]) => setProfileForm((prev) => ({ ...prev, allowedTags: vals }))}
                 showSearch
                 options={orgTags.map((t) => ({ value: t, label: t }))}
-                notFoundContent={orgIntegrationsLoading ? 'Loading…' : 'No tags found for this org'}
+                notFoundContent={orgIntegrationsLoading ? <LoadingState /> : 'No tags found for this org'}
                 maxTagCount="responsive"
               />
               <div>
