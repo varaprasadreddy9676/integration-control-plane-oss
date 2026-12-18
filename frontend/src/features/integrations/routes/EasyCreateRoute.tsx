@@ -1,4 +1,5 @@
 import { PageTemplate } from '../../../components/common/PageTemplate';
+import { sendLiveTestTo } from '../../testing/testLabels';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Card } from '@astryxdesign/core/Card';
@@ -28,6 +29,15 @@ import './easy-create.css';
 import { confirmAction } from '../../../utils/confirm-action';
 
 /** One plain line for a test delivery: what happened, the answer code and how long it took. */
+/** The host a live test goes to, named in the button so it is clear where it sends. */
+const targetHost = (url: string): string | null => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+};
+
 export const summarizeTestResult = (raw: string): string => {
   try {
     const result = JSON.parse(raw) as { status?: string; responseStatus?: number; responseTimeMs?: number; errorMessage?: string | null };
@@ -453,7 +463,7 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
             {codeMode && <Heading level={3}>Live message preview</Heading>}
             {codeMode && <pre className="easy-create__sample">{JSON.stringify(codePreview, null, 2)}</pre>}
             <Button
-              label="Send a test"
+              label={sendLiveTestTo(targetUrl ? targetHost(targetUrl) : null)}
               variant="secondary"
               isDisabled={readonly || !targetUrl || testing}
               isLoading={testing}

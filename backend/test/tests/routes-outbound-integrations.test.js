@@ -202,6 +202,30 @@ describe('Outbound Integrations Routes', () => {
     mockCollection.findOne.mockResolvedValue(mockIntegrationDoc);
   });
 
+  describe('POST /api/v1/outbound-integrations/:id/test-schedule (issue #22)', () => {
+    const { executeSchedulingScript } = require('../../src/services/scheduler');
+
+    it('runs only the scheduling script on a sample; the script on screen is "unsaved"', async () => {
+      executeSchedulingScript.mockResolvedValueOnce(Date.now() + 3600000);
+      const res = await request(app)
+        .post('/api/v1/outbound-integrations/integration-id-123/test-schedule')
+        .send({ script: 'return Date.now() + 3600000;', deliveryMode: 'DELAYED' });
+      expect(res.status).toBe(200);
+      expect(res.body.declaration).toEqual({
+        kind: 'simulation', target: 'unsaved', stepsRun: ['scheduling script'], stubbed: [], omitted: ['sending the delivery', 'creating a schedule'], networkEffects: 'none',
+      });
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('a failed run still says what it was', async () => {
+      const res = await request(app)
+        .post('/api/v1/outbound-integrations/integration-id-123/test-schedule')
+        .send({ deliveryMode: 'IMMEDIATE', script: 'x' });
+      expect(res.status).toBe(400);
+      expect(res.body.declaration).toMatchObject({ kind: 'simulation', networkEffects: 'none' });
+    });
+  });
+
   describe('hold, disable and cancel held (issue #33)', () => {
     const holdModule = require('../../src/stages/integration-hold');
     const data = require('../../src/data');
@@ -435,6 +459,10 @@ describe('Outbound Integrations Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('success');
       expect(res.body.actionResults).toHaveLength(2);
+      // A live send of the saved revision to both destinations (issue #22).
+      expect(res.body.declaration).toMatchObject({ kind: 'live', networkEffects: 'live_partner', destinations: { tested: 2, total: 2 } });
+      expect(res.body.declaration.target).toEqual(expect.any(String));
+      expect(res.body.declaration.target).not.toBe('unsaved');
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(applyTransform).toHaveBeenCalledTimes(2);
       expect(applyTransform.mock.calls[0][0].transformationMode).toBe('SCRIPT');
@@ -538,6 +566,8 @@ describe('Outbound Integrations Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('success');
       expect(res.body.responseStatus).toBe(200);
+      // Unsaved settings are sent live, and the answer says they are unsaved (issue #22).
+      expect(res.body.declaration).toMatchObject({ kind: 'live', target: 'unsaved', networkEffects: 'live_partner' });
       expect(fetch).toHaveBeenCalledWith('https://example.com/draft-hook', expect.objectContaining({ method: 'POST' }));
       expect(recordLog).not.toHaveBeenCalled();
       expect(mockCollection.insertOne).not.toHaveBeenCalled();

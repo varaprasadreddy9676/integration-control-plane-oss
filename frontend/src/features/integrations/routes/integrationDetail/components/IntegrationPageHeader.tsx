@@ -1,3 +1,4 @@
+import { sendLiveTestTo } from '../../../../testing/testLabels';
 import { Dropdown, Form, Switch } from '@/components/common/LegacyAntdControls';
 import { Button } from '../../../../../components/common/LegacyButton';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
@@ -150,7 +151,7 @@ export const IntegrationPageHeader = ({
                 onImport={onImport}
                 saveText={isCreate ? 'Create Integration' : 'Save Changes'}
                 editText="Edit Integration"
-                testText="Test Integration"
+                testText={sendLiveTestTo(existingIntegration?.name)}
                 testDisabledTooltip="Enable the integration to test it"
                 testEnabledTooltip="Send a test event to this integration"
                 spacing={spacing}
