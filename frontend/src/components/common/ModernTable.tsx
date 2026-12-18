@@ -57,7 +57,7 @@ export function preserveResizedColumnWidths<T>(
 }
 
 const ResizableTitle = (props: any) => {
-  const { onResize, width, ...restProps } = props;
+  const { onResize, onResizeStop, width, ...restProps } = props;
 
   if (!width || !onResize) {
     return <th {...restProps} />;
@@ -74,6 +74,7 @@ const ResizableTitle = (props: any) => {
         />
       }
       onResize={onResize}
+      onResizeStop={onResizeStop}
       draggableOpts={{ enableUserSelectHack: false }}
     >
       <th {...restProps} />
@@ -84,6 +85,7 @@ const ResizableTitle = (props: any) => {
 interface ModernTableProps<T> extends TableProps<T> {
   columns: ResizableColumnType<T>[];
   enableResize?: boolean;
+  onColumnResize?: (columnKey: string, width: number) => void;
   stickyHeader?: boolean;
   emptyState?: {
     icon?: ReactNode;
@@ -96,6 +98,7 @@ interface ModernTableProps<T> extends TableProps<T> {
 export function ModernTable<T extends object>({
   columns: initialColumns,
   enableResize = true,
+  onColumnResize,
   stickyHeader = true,
   emptyState,
   ...tableProps
@@ -177,6 +180,14 @@ export function ModernTable<T extends object>({
       onHeaderCell: (column: ResizableColumnType<T>) => ({
         width: column.width,
         onResize: enableResize && col.resizable !== false ? handleResize(index) : undefined,
+        onResizeStop:
+          enableResize && col.resizable !== false && onColumnResize
+            ? (_: any, { size }: ResizeCallbackData) => {
+                const colKey =
+                  col.key !== undefined ? String(col.key) : typeof col.dataIndex === 'string' ? col.dataIndex : '';
+                if (colKey) onColumnResize(colKey, Math.round(size.width));
+              }
+            : undefined,
       }),
       onCell: (record: T, rowIndex?: number) => {
         const cellProps = col.onCell?.(record, rowIndex) || {};

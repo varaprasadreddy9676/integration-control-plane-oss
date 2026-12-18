@@ -72,6 +72,9 @@ import activityTracker, { ACTIVITY_EVENTS } from '../../../services/activity-tra
 import { DeliveryTraceTimeline } from '../components/DeliveryTraceTimeline';
 import { SourceEventPanel, hasSourceEvent } from '../components/SourceEventPanel';
 import { usePaginatedTable } from '../../../hooks/usePaginatedTable';
+import { useWorkspacePreferences } from '../../../hooks/useWorkspacePreferences';
+import { applyColumnPreferences, type WorkspaceFilters } from '../../../services/workspace-preferences';
+import { ColumnPreferencesButton, type ColumnPreferenceOption } from '../../../components/common/ColumnPreferencesButton';
 import { useAuth } from '../../../app/auth-context';
 import { useTenant } from '../../../app/tenant-context';
 import { Hl7LogPanel, isHl7LogLike } from '../components/Hl7LogPanel';
@@ -124,6 +127,19 @@ const LIVE_OUTPUT_POLL_MS = 3000;
 
 const DAY_OF_WEEK_OPTIONS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const SCHEDULED_TRIGGER_TYPES = new Set(['SCHEDULE', 'SCHEDULED']);
+const LOG_COLUMN_OPTIONS: ColumnPreferenceOption[] = [
+  { key: 'createdAt', label: 'Time' },
+  { key: 'integrationName', label: 'Integration' },
+  { key: 'direction', label: 'Flow' },
+  { key: 'eventType', label: 'Event' },
+  { key: 'status', label: 'Status' },
+  { key: 'errorCategory', label: 'Category' },
+  { key: 'responseStatus', label: 'HTTP Status' },
+  { key: 'responseTimeMs', label: 'Latency' },
+  { key: 'attemptCount', label: 'Attempts' },
+  { key: 'actions', label: 'Actions' },
+];
+const PINNED_LOG_COLUMNS = ['createdAt', 'integrationName'];
 
 const isScriptJobLogLike = (log: Partial<DeliveryLog> | null | undefined): boolean => {
   if (!log) return false;
@@ -435,6 +451,72 @@ export const LogsRoute = () => {
   // Ref to read current searchParams in sync effect without subscribing to changes
   const searchParamsRef = useRef(searchParams);
   searchParamsRef.current = searchParams;
+  const hasInitialUrlFiltersRef = useRef(
+    Boolean(
+      searchParams.get('status') ||
+        searchParams.get('integrationId') ||
+        searchParams.get('provider') ||
+        searchParams.get('eventType') ||
+        searchParams.get('direction') ||
+        searchParams.get('triggerType') ||
+        searchParams.get('errorCategory') ||
+        searchParams.get('clientIp') ||
+        searchParams.get('hour') ||
+        searchParams.get('dayOfWeek') ||
+        searchParams.get('dateRange') ||
+        searchParams.get('startDate') ||
+        searchParams.get('endDate') ||
+        searchParams.get('days')
+    )
+  );
+  const {
+    preferences: workspacePrefs,
+    isReady: workspacePrefsReady,
+    updateFilters: saveWorkspaceFilters,
+    updateColumns: saveWorkspaceColumns,
+    setColumnVisibility,
+    setColumnOrder,
+    setColumnWidth,
+    updateInspector: saveWorkspaceInspector,
+    recordRecentlyViewed,
+  } = useWorkspacePreferences('logs');
+  const restoredWorkspacePrefsRef = useRef(false);
+  const lastSavedFiltersRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!workspacePrefsReady || restoredWorkspacePrefsRef.current) return;
+    restoredWorkspacePrefsRef.current = true;
+    const saved = workspacePrefs.filters;
+    lastSavedFiltersRef.current = JSON.stringify(saved);
+    if (hasInitialUrlFiltersRef.current) return;
+    if (typeof saved.status === 'string') setStatusFilter(saved.status);
+    if (typeof saved.flow === 'string') setFlowFilter(saved.flow);
+    if (typeof saved.provider === 'string') setProviderFilter(saved.provider);
+    if (typeof saved.errorCategory === 'string') setErrorCategoryFilter(saved.errorCategory);
+    if (typeof saved.hour === 'string') setHourFilter(normalizeHourFilter(saved.hour));
+    if (typeof saved.dayOfWeek === 'string') setDayOfWeekFilter(normalizeDayOfWeekFilter(saved.dayOfWeek));
+    if (saved.showMoreFilters === true) setShowMoreFilters(true);
+  }, [workspacePrefs.filters, workspacePrefsReady]);
+
+  const compatibleWorkspaceFilters = useMemo<WorkspaceFilters>(() => {
+    const next: WorkspaceFilters = {};
+    if (statusFilter) next.status = statusFilter;
+    if (flowFilter) next.flow = flowFilter;
+    if (providerFilter) next.provider = providerFilter;
+    if (errorCategoryFilter) next.errorCategory = errorCategoryFilter;
+    if (hourFilter) next.hour = hourFilter;
+    if (dayOfWeekFilter) next.dayOfWeek = dayOfWeekFilter;
+    if (showMoreFilters) next.showMoreFilters = true;
+    return next;
+  }, [statusFilter, flowFilter, providerFilter, errorCategoryFilter, hourFilter, dayOfWeekFilter, showMoreFilters]);
+
+  useEffect(() => {
+    if (!workspacePrefsReady || !restoredWorkspacePrefsRef.current) return;
+    const serialized = JSON.stringify(compatibleWorkspaceFilters);
+    if (serialized === lastSavedFiltersRef.current) return;
+    lastSavedFiltersRef.current = serialized;
+    saveWorkspaceFilters(compatibleWorkspaceFilters);
+  }, [compatibleWorkspaceFilters, saveWorkspaceFilters, workspacePrefsReady]);
 
   const setDateRangeWithUrl = useCallback((nextRange: [string, string] | null) => {
     // dateRange is the single source of truth. The state-to-URL effect below
@@ -972,6 +1054,15 @@ export const LogsRoute = () => {
   const [detailRecord, setDetailRecord] = useState<DeliveryLog | null>(null);
   const [correction, setCorrection] = useState<{ record: DeliveryLog; payload: unknown } | null>(null);
   const [inspectorWidth, setInspectorWidth] = useState(50);
+  const restoredInspectorSizeRef = useRef(false);
+  useEffect(() => {
+    if (!workspacePrefsReady || restoredInspectorSizeRef.current) return;
+    restoredInspectorSizeRef.current = true;
+    const savedSize = workspacePrefs.inspector.size;
+    if (typeof savedSize === 'number' && savedSize >= 40 && savedSize <= 65) {
+      setInspectorWidth(savedSize);
+    }
+  }, [workspacePrefs.inspector.size, workspacePrefsReady]);
   const inspectorRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const splitInspector = Boolean(screens.xl);
@@ -991,6 +1082,13 @@ export const LogsRoute = () => {
   const openDeliveryDetail = async (record: DeliveryLog) => {
     if (!detailRecord) openerRef.current = document.activeElement as HTMLElement | null;
     setDetailRecord(record);
+    recordRecentlyViewed({
+      id: String(record.id),
+      type: 'delivery',
+      title: record.integrationName || 'Delivery',
+      subtitle: record.eventType || getStatusLabel(record.status),
+      path: `/logs/${encodeURIComponent(String(record.id))}`,
+    });
     if (!expandedLogDetails[record.id]) {
       await handleRowExpand(true, record);
     }
@@ -1545,6 +1643,8 @@ export const LogsRoute = () => {
                 key={String(fullLog.id)}
                 ariaLabel="Delivery details"
                 idPrefix={`delivery-${String(fullLog.id)}`}
+                value={workspacePrefs.inspector.section}
+                onChange={(section) => saveWorkspaceInspector({ section })}
                 initialKey={
                   isSkippedLog && showSourceEvent
                     ? 'source-event'
@@ -2229,6 +2329,16 @@ export const LogsRoute = () => {
           onClick={() => setShowMoreFilters((prev) => !prev)}>
           Filters
         </Button>
+        {!isNarrow && !(splitInspector && detailRecord) && (
+          <ColumnPreferencesButton
+            columns={LOG_COLUMN_OPTIONS}
+            preferences={workspacePrefs.columns}
+            pinnedKeys={PINNED_LOG_COLUMNS}
+            onToggleVisibility={setColumnVisibility}
+            onChangeOrder={setColumnOrder}
+            onReset={() => saveWorkspaceColumns({ visibility: {}, order: [], widths: {} })}
+          />
+        )}
         <Tooltip title={manualRefreshPending ? 'Refreshing' : 'Refresh delivery logs'}>
           <Button size="small" aria-label="Refresh delivery logs"
             icon={<GatewayIcon name="ReloadOutlined" spin={manualRefreshPending} />}
@@ -2411,6 +2521,7 @@ export const LogsRoute = () => {
               rowSelection={user?.role === 'VIEWER' ? undefined : rowSelection}
               size="small"
               enableResize={true}
+              onColumnResize={setColumnWidth}
               stickyHeader={true}
               loading={isInitialLogsLoading}
               pagination={{
@@ -2430,9 +2541,10 @@ export const LogsRoute = () => {
                 },
                 style: { cursor: 'pointer' },
               })}
-              columns={([
-                {
-                  title: 'Time',
+              columns={(() => {
+                const baseColumns = ([
+                  {
+                    title: 'Time',
                   dataIndex: 'createdAt',
                   key: 'createdAt',
                   className: 'logs-cell-time',
@@ -2679,11 +2791,21 @@ export const LogsRoute = () => {
                     );
                   },
                 },
-              ] satisfies NonNullable<ComponentProps<typeof ModernTable<DeliveryLog>>['columns']>).filter((column) => {
-                if (isNarrow) return ['createdAt', 'integrationName', 'status', 'actions'].includes(String(column.key));
-                if (splitInspector && detailRecord) return ['createdAt', 'integrationName', 'status'].includes(String(column.key));
-                return true;
-              })}
+              ] satisfies NonNullable<ComponentProps<typeof ModernTable<DeliveryLog>>['columns']>);
+                if (isNarrow) {
+                  return baseColumns.filter((column) =>
+                    ['createdAt', 'integrationName', 'status', 'actions'].includes(String(column.key))
+                  );
+                }
+                if (splitInspector && detailRecord) {
+                  return baseColumns.filter((column) =>
+                    ['createdAt', 'integrationName', 'status'].includes(String(column.key))
+                  );
+                }
+                return applyColumnPreferences(baseColumns, workspacePrefs.columns, {
+                  pinnedKeys: PINNED_LOG_COLUMNS,
+                });
+              })()}
             />
           )}
         </div>
@@ -2699,7 +2821,11 @@ export const LogsRoute = () => {
             <label className="logs-split-resize">
               <Text size="sm" color="secondary">Inspector width</Text>
               <input type="range" min={40} max={65} value={inspectorWidth} aria-valuetext={`${inspectorWidth} percent`}
-                onChange={(event) => setInspectorWidth(Number(event.target.value))} />
+                onChange={(event) => {
+                  const nextSize = Number(event.target.value);
+                  setInspectorWidth(nextSize);
+                  saveWorkspaceInspector({ size: nextSize });
+                }} />
             </label>
             <section className="logs-inspector-body" key={detailRecord.id}>
               {renderDeliveryDetail(detailRecord)}

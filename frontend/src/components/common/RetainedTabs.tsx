@@ -14,6 +14,8 @@ export interface RetainedTabItem {
 interface RetainedTabsProps {
   items: RetainedTabItem[];
   initialKey: string;
+  value?: string;
+  onChange?: (key: string) => void;
   ariaLabel: string;
   idPrefix: string;
   className?: string;
@@ -23,28 +25,32 @@ interface RetainedTabsProps {
 export function RetainedTabs({
   items,
   initialKey,
+  value,
+  onChange,
   ariaLabel,
   idPrefix,
   className,
   wrap = false,
 }: RetainedTabsProps) {
-  const [activeKey, setActiveKey] = useState(initialKey);
-  const [visitedKeys, setVisitedKeys] = useState(() => new Set([initialKey]));
+  const [activeKey, setActiveKey] = useState(value ?? initialKey);
+  const [visitedKeys, setVisitedKeys] = useState(() => new Set([value ?? initialKey]));
+  const currentKey = value ?? activeKey;
   const selectedItem =
-    items.find((item) => item.key === activeKey && !item.disabled) ??
+    items.find((item) => item.key === currentKey && !item.disabled) ??
     items.find((item) => item.key === initialKey && !item.disabled) ??
     items.find((item) => !item.disabled);
   const selectedKey = selectedItem?.key ?? '';
   const safePrefix = idPrefix.replace(/[^A-Za-z0-9_-]/g, '-');
 
   useEffect(() => {
-    if (selectedKey && selectedKey !== activeKey) setActiveKey(selectedKey);
+    if (selectedKey && selectedKey !== activeKey && value === undefined) setActiveKey(selectedKey);
     if (selectedKey) setVisitedKeys((current) => new Set(current).add(selectedKey));
-  }, [activeKey, selectedKey]);
+  }, [activeKey, selectedKey, value]);
 
   const selectTab = (key: string) => {
     setActiveKey(key);
     setVisitedKeys((current) => new Set(current).add(key));
+    onChange?.(key);
   };
 
   return (

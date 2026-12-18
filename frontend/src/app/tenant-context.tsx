@@ -1,11 +1,12 @@
 import { createContext, useContext, useMemo, useState, useEffect, useCallback, startTransition } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { getTenantInfo, setCurrentOrgId } from '../services/api';
 import type { TenantInfo } from '../mocks/types';
 import { useAuth } from './auth-context';
 import { retryTenantLoad } from '../utils/tenant-error';
+import { getOrgSwitchDestination, sanitizeOrgSwitchSearchParams } from '../utils/navigation';
 
 interface TenantContextValue {
   tenant?: TenantInfo;
@@ -82,6 +83,7 @@ const saveOrgId = (orgId: number) => {
 export const TenantProvider = ({ children }: { children: ReactNode }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const [orgId, setOrgId] = useState(() => {
     const resolvedOrgId = resolveOrgIdFromContext();
@@ -110,10 +112,11 @@ export const TenantProvider = ({ children }: { children: ReactNode }) => {
     }
 
     if (orgId !== nextOrgId) {
+      void queryClient.cancelQueries({ predicate: (q) => q.queryKey[0] !== 'adminOrgsSummary' });
       saveOrgId(nextOrgId);
       setOrgId(nextOrgId);
     }
-  }, [location.pathname, location.search, navigate, orgId, user?.orgId]);
+  }, [location.pathname, location.search, navigate, orgId, queryClient, user?.orgId]);
 
   // If user is org-scoped, ensure orgId matches their user.orgId
   // This prevents stale orgId from localStorage when switching users
@@ -151,12 +154,23 @@ export const TenantProvider = ({ children }: { children: ReactNode }) => {
   const setManualOrgId = useCallback(
     (nextOrgId: number, destination?: string) => {
       if (Number.isFinite(nextOrgId) && nextOrgId > 0) {
+        const isOrgSwitch = orgId > 0 && nextOrgId !== orgId;
+        if (isOrgSwitch) {
+          void queryClient.cancelQueries({ predicate: (q) => q.queryKey[0] !== 'adminOrgsSummary' });
+          queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'adminOrgsSummary' });
+        }
         saveOrgId(nextOrgId);
 
-        const [nextPathname, destinationSearch = ''] = destination
-          ? destination.split('?', 2)
+        const resolvedDestination =
+          destination ?? (isOrgSwitch ? getOrgSwitchDestination(location.pathname) ?? undefined : undefined);
+
+        const [nextPathname, destinationSearch = ''] = resolvedDestination
+          ? resolvedDestination.split('?', 2)
           : [location.pathname, location.search];
-        const params = new URLSearchParams(destinationSearch);
+        const params =
+          isOrgSwitch && !destination
+            ? sanitizeOrgSwitchSearchParams(destinationSearch)
+            : new URLSearchParams(destinationSearch);
         params.set('orgId', nextOrgId.toString());
         navigate(`${nextPathname}?${params.toString()}`, { replace: true });
         // Same transition as the navigation (see clearOrgId): set on its own, the
@@ -165,17 +179,19 @@ export const TenantProvider = ({ children }: { children: ReactNode }) => {
         startTransition(() => setOrgId(nextOrgId));
       }
     },
-    [location.search, location.pathname, navigate]
+    [location.search, location.pathname, navigate, orgId, queryClient]
   );
 
   const clearOrgId = useCallback((destination?: string) => {
+    void queryClient.cancelQueries({ predicate: (q) => q.queryKey[0] !== 'adminOrgsSummary' });
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'adminOrgsSummary' });
     sessionStorage.removeItem(STORAGE_KEY);
     sessionStorage.removeItem(LEGACY_STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setCurrentOrgId(null);
 
-    const params = new URLSearchParams(location.search);
+    const params = sanitizeOrgSwitchSearchParams(location.search);
     params.delete('orgId');
     const query = params.toString();
     navigate(destination ?? (query ? `${location.pathname}?${query}` : location.pathname), { replace: true });
@@ -183,7 +199,7 @@ export const TenantProvider = ({ children }: { children: ReactNode }) => {
     // same transition makes both land in one render; otherwise the URL-sync
     // effect sees orgId=0 next to the old URL and restores the old org.
     startTransition(() => setOrgId(0));
-  }, [location.search, location.pathname, navigate]);
+  }, [location.search, location.pathname, navigate, queryClient]);
 
   // Load tenant info when orgId is set (for all roles, including SUPER_ADMIN when they switch orgs)
   const shouldFetchTenant = orgId > 0;

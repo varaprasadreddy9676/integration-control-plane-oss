@@ -154,6 +154,7 @@ const templateCrud = require('./template-crud');
 const lookups = require('./lookups');
 const users = require('./users');
 const organizations = require('./organizations');
+const workspacePreferences = require('./workspace-preferences');
 
 // ─── Legacy webhook aliases (backward compatibility) ─────────────────────────
 
@@ -336,4 +337,7 @@ module.exports = {
 
   // Organizations
   ...organizations,
+
+  // Workspace preferences
+  ...workspacePreferences,
 };
