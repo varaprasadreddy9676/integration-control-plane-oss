@@ -13,6 +13,7 @@ const { resolveReplayCustomHeaders } = require('../utils/custom-headers');
 const { generateSignatureHeaders } = require('../services/integration-signing');
 const { withTimeout } = require('../utils/timeout');
 const { createExecutionLogger } = require('../utils/execution-logger');
+const { classifySendError } = require('./replay-outcome');
 const { checkRateLimit } = require('../middleware/rate-limiter');
 const dlqData = require('../data/dlq');
 const { evaluateCondition } = require('./condition-evaluator');
@@ -672,7 +673,7 @@ async function deliverSingleActionUnguarded(
             .updateStatus('success')
             .catch((err) => log('warn', 'Failed to update HL7 execution status', { error: err.message }));
         }
-        return { status: 'SUCCESS', logId };
+        return { status: 'SUCCESS', logId, protocol: 'hl7' };
       }
 
       await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: false });
@@ -682,7 +683,7 @@ async function deliverSingleActionUnguarded(
           .updateStatus('failed')
           .catch((err) => log('warn', 'Failed to update HL7 execution status', { error: err.message }));
       }
-      return { status: 'FAILED', logId };
+      return { status: 'FAILED', logId, protocol: 'hl7' };
     } catch (error) {
       const responseTimeMs = Date.now() - hl7Start;
       const isConfigOrMessageError =
@@ -931,6 +932,8 @@ async function deliverSingleActionUnguarded(
   let timestamp = null;
   let signatureHeaders = null;
   let acceptedResponseStatus = null;
+  // True from the moment the request is handed to the network: after that a lost answer means the partner may have it.
+  let requestDispatched = false;
   try {
     const controller = new AbortController();
     linkAbortSignal(controller, options.signal || evt.signal);
@@ -1014,6 +1017,7 @@ async function deliverSingleActionUnguarded(
       }
     }
 
+    requestDispatched = true;
     const resp = await requestFetchForOrg(requestUrl, {
       method: httpMethod,
       headers,
@@ -1264,7 +1268,7 @@ async function deliverSingleActionUnguarded(
       });
     }
 
-    return { status: finalStatus, logId };
+    return { status: finalStatus, logId, responseStatus: resp.status };
   } catch (err) {
     if (acceptedResponseStatus !== null) {
       log('error', 'Post-accept action processing failed; preserving accepted delivery outcome', {
@@ -1282,7 +1286,7 @@ async function deliverSingleActionUnguarded(
         shouldRetry: false,
         errorMessage: null,
       }).catch(() => null);
-      return { status: 'SUCCESS', logId };
+      return { status: 'SUCCESS', logId, responseStatus: acceptedResponseStatus };
     }
     const catchErrorMessage = `${prefix}${actionName} delivery failed: ${err.message}`;
     log('error', catchErrorMessage, {
@@ -1365,7 +1369,9 @@ async function deliverSingleActionUnguarded(
       });
     }
 
-    return { status: finalStatus, logId };
+    // Whether the request may have reached the partner (timeout, reset) or never left (refused, DNS).
+    const sendFailure = isSigningFailure || !requestDispatched ? 'no_answer' : classifySendError(err);
+    return { status: finalStatus, logId, ...(sendFailure === 'outcome_unknown' ? { outcomeUnknown: true } : { noAnswer: true }) };
   }
   } finally {
     if (actionLeaseLogger) await Promise.resolve(actionLeaseLogger.releaseDeliveryLease?.()).catch(() => {});
@@ -2034,6 +2040,8 @@ async function deliverToIntegrationUnguarded(
   let timestamp = null;
   let signatureHeaders = null;
   let acceptedResponseStatus = null;
+  // True from the moment the request is handed to the network (see deliverSingleAction).
+  let requestDispatched = false;
   const isTest = isTestEvent(evt);
 
   try {
@@ -2111,6 +2119,7 @@ async function deliverToIntegrationUnguarded(
     }
 
     const httpStart = Date.now();
+    requestDispatched = true;
     const resp = await requestFetchForOrg(legacyRequestUrl, {
       method: httpMethod,
       headers,
@@ -2365,7 +2374,7 @@ async function deliverToIntegrationUnguarded(
         });
       }
 
-      return buildResult('SUCCESS', logId);
+      return buildResult('SUCCESS', logId, null, { responseStatus: resp.status });
     } else {
       // Only trip circuit breaker on infrastructure failures (5xx errors), not business logic failures (4xx errors)
       const shouldTripCircuit = resp.status >= 500 || resp.status === 429; // 5xx or rate limit
@@ -2389,9 +2398,9 @@ async function deliverToIntegrationUnguarded(
       }
 
       if (shouldRetry) {
-        return buildResult('RETRYING', logId);
+        return buildResult('RETRYING', logId, null, { responseStatus: resp.status });
       } else {
-        return buildResult('FAILED', logId);
+        return buildResult('FAILED', logId, null, { responseStatus: resp.status });
       }
     }
   } catch (err) {
@@ -2403,7 +2412,7 @@ async function deliverToIntegrationUnguarded(
         error: err.message,
       });
       await executionLogger.success({ response: { statusCode: acceptedResponseStatus } }).catch(() => {});
-      return buildResult('SUCCESS', logIdForUpdates);
+      return buildResult('SUCCESS', logIdForUpdates, null, { responseStatus: acceptedResponseStatus });
     }
     const catchErrorMessage = `${prefix}${err.message}`;
     log('error', catchErrorMessage, {
@@ -2478,7 +2487,8 @@ async function deliverToIntegrationUnguarded(
       await executionLogger.updateStatus('retrying').catch(() => {});
     }
 
-    return buildResult(finalStatus, logId);
+    const sendFailure = isSigningFailure || !requestDispatched ? 'no_answer' : classifySendError(err);
+    return buildResult(finalStatus, logId, null, sendFailure === 'outcome_unknown' ? { outcomeUnknown: true } : { noAnswer: true });
   }
   } finally {
     await Promise.resolve(executionLogger.releaseDeliveryLease?.()).catch(() => {});

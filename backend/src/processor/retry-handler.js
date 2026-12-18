@@ -11,6 +11,19 @@ const { deliverSingleAction, deliverToIntegration } = require('./delivery-engine
 const { checkCircuitState } = require('../data/delivery');
 const { assertReplayPayloadSafe } = require('../utils/replay-payload-safety');
 const { resolveDestination, DestinationChangedError } = require('./resolve-destination');
+const { replayOutcome } = require('./replay-outcome');
+
+/** { id, name, target }: which destination a replay went to, with the host only (never the full URL). */
+function describeDestination(integration, action) {
+  const owner = action || integration;
+  let target = null;
+  try {
+    target = owner.targetUrl ? new URL(owner.targetUrl).host : null;
+  } catch (_error) {
+    target = null;
+  }
+  return { id: (action ? action.id : integration.primaryActionId) || null, name: owner.name || integration.name || null, target };
+}
 
 async function abandonAndQueueDlq(logEntry, integration, reason) {
   await data.markLogAsAbandoned(logEntry.id, reason);
@@ -308,7 +321,7 @@ async function replayEvent(logId, orgId, options = {}) {
         retryReason: manualReason,
       });
     } else {
-      result = await deliverToIntegration(integration, replayEvent, true, 0, logId, replayCorrelationId, false, {
+      result = await deliverToIntegration(integration, replayEvent, true, 0, logId, replayCorrelationId, true, {
         forceDelivery,
         retryReason: manualReason,
       });
@@ -323,13 +336,25 @@ async function replayEvent(logId, orgId, options = {}) {
       actionIndex,
     });
 
+    const raw = typeof result === 'string' ? { status: result } : result || {};
+    const outcome = replayOutcome(raw);
+    if (outcome.state === 'outcome_unknown') {
+      // The request may have reached the partner: no automatic re-send until someone has checked.
+      await data.markOutcomeUnknown(logId, outcome.reason).catch((err) => {
+        log('warn', 'Could not mark the delivery as outcome unknown', { logId, error: err.message });
+      });
+    }
+
     return {
-      success: (typeof result === 'string' ? result : result?.status) === 'SUCCESS',
+      success: raw.status === 'SUCCESS',
       logId,
       integrationId: integration.id,
       integrationName: integration.name,
       eventType: replayEvent.event_type,
-      result: typeof result === 'string' ? result : result?.status,
+      result: raw.status,
+      outcome,
+      destination: describeDestination(integration, action),
+      revision: integration.updatedAt ? new Date(integration.updatedAt).toISOString() : null,
     };
   } catch (error) {
     // A refusal is an answer, not a failed delivery: nothing was sent, so nothing is logged as failed.

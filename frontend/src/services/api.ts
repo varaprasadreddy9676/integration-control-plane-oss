@@ -15,6 +15,7 @@ import type {
 } from '../mocks/types';
 import { getAuthToken, clearAuthStorage } from '../utils/auth-storage';
 import { resolveApiBase } from '../utils/api-base';
+import { newOperationKey, type ReplayResponse } from '../features/logs/utils/replayOutcome';
 import { isRealtimeConnected, subscribeRealtimeEvents, waitForRealtimeConnection } from './realtime-events';
 
 const _resolveApiBaseUrl = (): string => {
@@ -1415,13 +1416,31 @@ export const testFollowUpScript = async (
 
 export const retryLog = async (
   logId: string,
-  options: { reason?: string; force?: boolean; payload?: unknown; eventType?: string; targetUrl?: string } = {}
-): Promise<{ message: string; replayId: string; status: string }> => {
+  options: {
+    reason?: string;
+    force?: boolean;
+    payload?: unknown;
+    eventType?: string;
+    targetUrl?: string;
+    /** Sent as the Idempotency-Key. Give one per user action; the same key never sends twice. */
+    operationKey?: string;
+  } = {}
+): Promise<ReplayResponse> => {
   const { reason = 'Manual retry from UI', force = false, payload, eventType, targetUrl } = options;
-  return request(`/logs/${logId}/replay`, {
-    method: 'POST',
-    body: JSON.stringify({ reason, force, payload, eventType, targetUrl }),
-  });
+  const operationKey = options.operationKey ?? newOperationKey();
+  try {
+    return await request<ReplayResponse>(`/logs/${logId}/replay`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': operationKey },
+      body: JSON.stringify({ reason, force, payload, eventType, targetUrl }),
+    });
+  } catch (error) {
+    // A refusal is an answer (nothing was sent), not a failure of the request.
+    if (error instanceof APIError && (error.details as ReplayResponse | undefined)?.state === 'refused') {
+      return error.details as ReplayResponse;
+    }
+    throw error;
+  }
 };
 
 // Bulk operations for logs
