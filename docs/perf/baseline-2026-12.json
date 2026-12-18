@@ -1,0 +1,380 @@
+{
+  "meta": {
+    "name": "baseline-2026-12",
+    "commit": "99c9328",
+    "measuredAt": "2026-12-18T03:28:14.110Z",
+    "quick": false,
+    "machine": {
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12400",
+      "cpuCount": 12,
+      "memoryGB": 15.7,
+      "platform": "Windows_NT 10.0.26300 (x64)",
+      "node": "v26.13.1"
+    },
+    "browser": "159.0.8154.58 at C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "networkProfile": "none: loopback, no throttling, no added latency (relative comparisons only)",
+    "cpuSlowdown": 1,
+    "scenario": "busy",
+    "scenarioSummary": "12 integrations, 4,800 deliveries in 24 h",
+    "buildSeconds": 15.8,
+    "settings": {
+      "coldRuns": 5,
+      "warmRuns": 15,
+      "typingRounds": 5,
+      "idleMinutes": 30,
+      "cycles": 100
+    }
+  },
+  "cold": {
+    "dashboard": {
+      "firstUsefulDataMs": {
+        "runs": 5,
+        "p50": 780.7,
+        "p75": 818.7,
+        "max": 879.8,
+        "values": [
+          710.4,
+          818.7,
+          780.7,
+          879.8,
+          716.8
+        ]
+      },
+      "longTasksOver50ms": {
+        "runs": 5,
+        "median": 4,
+        "values": [
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "totalBlockingTimeMs": {
+        "runs": 5,
+        "p50": 184,
+        "p75": 195,
+        "max": 260,
+        "values": [
+          153,
+          195,
+          184,
+          260,
+          126
+        ]
+      },
+      "requests": {
+        "median": 60,
+        "values": [
+          60,
+          60,
+          60,
+          60,
+          60
+        ]
+      },
+      "transferredKB": {
+        "median": 1008,
+        "values": [
+          1008,
+          1008,
+          1008,
+          1008,
+          1008
+        ]
+      },
+      "apiRequests": {
+        "median": 28,
+        "values": [
+          28,
+          28,
+          28,
+          28,
+          28
+        ]
+      },
+      "apiTransferredKB": {
+        "median": 17,
+        "values": [
+          17,
+          17,
+          17,
+          17,
+          17
+        ]
+      }
+    },
+    "integrations": {
+      "firstUsefulDataMs": {
+        "runs": 5,
+        "p50": 723.1,
+        "p75": 723.8,
+        "max": 826.3,
+        "values": [
+          695.8,
+          826.3,
+          723.8,
+          723.1,
+          697.2
+        ]
+      },
+      "longTasksOver50ms": {
+        "runs": 5,
+        "median": 5,
+        "values": [
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      },
+      "totalBlockingTimeMs": {
+        "runs": 5,
+        "p50": 176,
+        "p75": 190,
+        "max": 315,
+        "values": [
+          176,
+          315,
+          168,
+          190,
+          160
+        ]
+      },
+      "requests": {
+        "median": 52,
+        "values": [
+          52,
+          52,
+          52,
+          52,
+          52
+        ]
+      },
+      "transferredKB": {
+        "median": 890.9,
+        "values": [
+          890.9,
+          890.9,
+          890.9,
+          890.9,
+          890.9
+        ]
+      },
+      "apiRequests": {
+        "median": 22,
+        "values": [
+          22,
+          22,
+          22,
+          22,
+          22
+        ]
+      },
+      "apiTransferredKB": {
+        "median": 8.2,
+        "values": [
+          8.2,
+          8.2,
+          8.2,
+          8.2,
+          8.2
+        ]
+      }
+    },
+    "logs": {
+      "firstUsefulDataMs": {
+        "runs": 5,
+        "p50": 704.1,
+        "p75": 754.2,
+        "max": 817.4,
+        "values": [
+          754.2,
+          696.5,
+          704.1,
+          817.4,
+          693.5
+        ]
+      },
+      "longTasksOver50ms": {
+        "runs": 5,
+        "median": 5,
+        "values": [
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      },
+      "totalBlockingTimeMs": {
+        "runs": 5,
+        "p50": 192,
+        "p75": 206,
+        "max": 214,
+        "values": [
+          214,
+          183,
+          192,
+          206,
+          178
+        ]
+      },
+      "requests": {
+        "median": 69,
+        "values": [
+          69,
+          69,
+          69,
+          69,
+          69
+        ]
+      },
+      "transferredKB": {
+        "median": 1037.7,
+        "values": [
+          1037.7,
+          1037.7,
+          1037.7,
+          1037.7,
+          1037.7
+        ]
+      },
+      "apiRequests": {
+        "median": 24,
+        "values": [
+          24,
+          24,
+          24,
+          24,
+          24
+        ]
+      },
+      "apiTransferredKB": {
+        "median": 12.7,
+        "values": [
+          12.7,
+          12.7,
+          12.7,
+          12.7,
+          12.7
+        ]
+      }
+    }
+  },
+  "typing": {
+    "keystrokes": 50,
+    "keyEventsSlowerThan16ms": 174,
+    "inputResponseMs": {
+      "p50": 40,
+      "p75": 72,
+      "max": 336
+    },
+    "perSearch": [
+      {
+        "apiRequests": 36,
+        "apiKB": 42.5
+      },
+      {
+        "apiRequests": 4,
+        "apiKB": 4.7
+      },
+      {
+        "apiRequests": 4,
+        "apiKB": 4.7
+      },
+      {
+        "apiRequests": 10,
+        "apiKB": 9.7
+      },
+      {
+        "apiRequests": 4,
+        "apiKB": 4.8
+      }
+    ],
+    "requestsPerSearch": 4
+  },
+  "openRow": {
+    "warmListToDetailUsableMs": {
+      "runs": 15,
+      "p50": 148.6,
+      "p75": 167.8,
+      "max": 632.1,
+      "values": [
+        166.1,
+        632.1,
+        148.6,
+        151,
+        141.3,
+        154.6,
+        196,
+        167.8,
+        127.6,
+        99.3,
+        142,
+        280.7,
+        109.4,
+        134.5,
+        106.3
+      ]
+    },
+    "openRowInputResponseMs": {
+      "p50": 48,
+      "p75": 64,
+      "max": 104
+    }
+  },
+  "dashboardUpdate": {
+    "perUpdate": [
+      {
+        "apiRequests": 14,
+        "apiKB": 13.8
+      },
+      {
+        "apiRequests": 12,
+        "apiKB": 13.5
+      },
+      {
+        "apiRequests": 12,
+        "apiKB": 13.5
+      },
+      {
+        "apiRequests": 14,
+        "apiKB": 13.8
+      },
+      {
+        "apiRequests": 12,
+        "apiKB": 13.5
+      }
+    ],
+    "requestsPerUpdate": 12
+  },
+  "memory": {
+    "start": {
+      "jsHeapUsedMB": 19.65,
+      "domNodes": 1831,
+      "eventListeners": 1311
+    },
+    "after100OpenCloseCycles": {
+      "cycles": 100,
+      "jsHeapUsedMB": 23.24,
+      "domNodes": 6841,
+      "eventListeners": 1711
+    },
+    "afterIdle": {
+      "idleMinutes": 30,
+      "idleSecondsMeasured": 1800.1,
+      "apiRequestsWhileIdle": 120,
+      "apiRequestsWhileIdleByPath": {
+        "/realtime/ticket": 120
+      },
+      "jsHeapUsedMB": 23.24,
+      "domNodes": 6841,
+      "eventListeners": 1711
+    },
+    "heapGrowthCyclesMB": 3.59,
+    "heapGrowthIdleMB": 0
+  }
+}
