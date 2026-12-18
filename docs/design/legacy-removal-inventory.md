@@ -56,3 +56,22 @@ Deep links that carry state must also survive: `/logs?...` filters, `/logs/:id`,
 ## Performance baseline
 
 `docs/perf/baseline-2026-12.json` is the phase 0 baseline. A fresh run on current main (`PERF_NAME=pre-removal-2026-12`) was started with the default settings, which include 30 minutes idle, so it takes about 35 minutes. Its result is written next to the baseline when it finishes, and #40 reruns it after removal to publish the comparison.
+
+## Performance baseline before removal
+
+Measured on main at `3451c49` (after #26 and #29, before any family move) with the same method as `baseline-2026-12`: `docs/perf/pre-removal-2026-12.md` and `.json`.
+
+| Measure | baseline-2026-12 | pre-removal-2026-12 |
+|---|---|---|
+| Cold first useful data, p50 (dashboard / integrations / logs, ms) | 781 / 723 / 704 | 784 / 880 / 876 |
+| Requests per route load (dashboard / integrations / logs) | 60 / 52 / 69 | 61 / 53 / 78 |
+| Typing in logs search, p75 (ms) | 72 | 112 |
+| Opening a row, p75 (ms) | 64 | 176 |
+| Warm list to detail usable, p75 (ms) | 168 | 406 |
+| Heap after first load (MB) | 19.65 | 19.75 |
+| Heap change over 100 open/close cycles (MB) | 3.59 | 4.96 |
+| Browser requests while idle for 30 min | 120 (realtime ticket) | 120 (realtime ticket) |
+
+**Read with care.** I ran tests, type checks and branch switches on the same machine while this run was in progress, so the interaction and long-task figures are probably inflated. Memory, request counts and idle behaviour are not sensitive to that and look unchanged. Rerun on a quiet machine before #40 starts, and compare #40's result with that rerun, not with this one.
+
+Still true: the cold targets (< 2000 ms) are met on every route, and the idle requests are reconnect attempts to a fixture with no realtime stream, not data polling.
