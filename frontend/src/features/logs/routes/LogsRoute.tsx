@@ -17,13 +17,16 @@ import {
 } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { logsCountLabel } from '../utils/countLabel';
 import { exportDoneMessage, unitLabel } from '../utils/countUnits';
 import { describeReplay, newOperationKey, summariseReplays } from '../utils/replayOutcome';
+import { extractIntegrationRevisionStamp, matchIntegrationRevision } from '../utils/revisionMatch';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
 import { outcomeLabel } from '../utils/outcomeLabel';
 import { PageTemplate } from '../../../components/common/PageTemplate';
+import { ObjectInspector } from '../../../components/common/ObjectInspector';
+import { OperationReceipt, useOperationReceipts } from '../../../components/common/OperationReceipt';
 import { RetainedTabs, type RetainedTabItem } from '../../../components/common/RetainedTabs';
 import { ModernTable } from '../../../components/common/ModernTable';
 import type { ComponentProps } from 'react';
@@ -55,6 +58,7 @@ import {
   getUIConfigOverride,
   getLogStatsSummary,
   getDeliveryFollowUpStats,
+  getIntegrationRevisions,
   type PaginatedResponse,
   getIntegrationCredentials,
   getInboundIntegrationCredentials,
@@ -84,6 +88,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { Button } from '../../../components/common/LegacyButton';
 import { Text } from '@astryxdesign/core/Text';
 import { BulkRecoveryPanel } from '../components/BulkRecoveryPanel';
+import { useObjectLink } from '../../../utils/object-links';
 
 const { RangePicker } = DatePicker;
 
@@ -1049,8 +1054,22 @@ export const LogsRoute = () => {
   };
 
   // One inspect surface. Expanding in place pushed the table off screen and
-  // made comparing two deliveries a collapse-scroll-expand loop; the drawer
-  // keeps the list in view so you can walk down a failure run.
+  // made comparing two deliveries a collapse-scroll-expand loop; the inspector
+  // keeps the list in view and binds to the URL so Back/Escape returns to the row.
+  const objectLink = useObjectLink(orgId);
+  const {
+    receipts: operationReceipts,
+    checkingIds: checkingReceiptIds,
+    recordReceipt,
+    checkReceipt,
+    dismissReceipt,
+  } = useOperationReceipts({ userId: user?.id, orgId, onSettled: () => void refetchLogs() });
+  const urlLogId = searchParams.get('logId') || undefined;
+  const urlAttemptRaw = searchParams.get('attempt');
+  const urlAttempt =
+    urlAttemptRaw && Number.isFinite(Number(urlAttemptRaw)) && Number(urlAttemptRaw) > 0
+      ? Number(urlAttemptRaw)
+      : undefined;
   const [detailRecord, setDetailRecord] = useState<DeliveryLog | null>(null);
   const [correction, setCorrection] = useState<{ record: DeliveryLog; payload: unknown } | null>(null);
   const [inspectorWidth, setInspectorWidth] = useState(50);
@@ -1065,11 +1084,49 @@ export const LogsRoute = () => {
   }, [workspacePrefs.inspector.size, workspacePrefsReady]);
   const inspectorRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const lastAnchoredLogIdRef = useRef<string | null>(null);
+  const lastAnchorKindRef = useRef<'attempt' | 'row'>('row');
+  const pendingFocusRestoreRef = useRef<{ id: string; kind: 'attempt' | 'row' } | null>(null);
+  const attemptedUrlInspectRef = useRef<Set<string>>(new Set());
   const splitInspector = Boolean(screens.xl);
   const closeDetail = () => {
+    const anchoredId = detailRecord?.id || urlLogId || lastAnchoredLogIdRef.current;
+    const anchorKind = urlAttempt ? 'attempt' : lastAnchorKindRef.current;
+    if (anchoredId) {
+      pendingFocusRestoreRef.current = { id: anchoredId, kind: anchorKind };
+    }
     setDetailRecord(null);
-    requestAnimationFrame(() => openerRef.current?.focus());
+    if (searchParamsRef.current.has('logId') || searchParamsRef.current.has('attempt')) {
+      const nextParams = new URLSearchParams(searchParamsRef.current);
+      nextParams.delete('logId');
+      nextParams.delete('attempt');
+      setSearchParams(nextParams);
+    }
   };
+  useEffect(() => {
+    if (detailRecord || !pendingFocusRestoreRef.current) return;
+    const { id, kind } = pendingFocusRestoreRef.current;
+    if (openerRef.current && openerRef.current.isConnected) {
+      pendingFocusRestoreRef.current = null;
+      openerRef.current.focus();
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (!pendingFocusRestoreRef.current) return;
+      const anchors = Array.from(document.querySelectorAll<HTMLElement>('[data-log-anchor]'));
+      const attemptEl = anchors.find((el) => el.getAttribute('data-log-anchor') === id);
+      const rowEl = Array.from(document.querySelectorAll<HTMLElement>('[data-row-key]')).find(
+        (el) => el.getAttribute('data-row-key') === id
+      );
+      const rowButton = rowEl?.querySelector<HTMLElement>('.logs-open-delivery') ?? null;
+      const target = kind === 'attempt' ? (attemptEl ?? rowButton) : (rowButton ?? attemptEl);
+      if (target) {
+        pendingFocusRestoreRef.current = null;
+        target.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   useEffect(() => {
     if (detailRecord && splitInspector) inspectorRef.current?.focus();
   }, [Boolean(detailRecord), splitInspector]);
@@ -1081,7 +1138,15 @@ export const LogsRoute = () => {
 
   const openDeliveryDetail = async (record: DeliveryLog) => {
     if (!detailRecord) openerRef.current = document.activeElement as HTMLElement | null;
+    lastAnchoredLogIdRef.current = record.id;
+    lastAnchorKindRef.current = 'row';
     setDetailRecord(record);
+    if (searchParamsRef.current.get('logId') !== record.id || searchParamsRef.current.has('attempt')) {
+      const nextParams = new URLSearchParams(searchParamsRef.current);
+      nextParams.set('logId', record.id);
+      nextParams.delete('attempt');
+      setSearchParams(nextParams);
+    }
     recordRecentlyViewed({
       id: String(record.id),
       type: 'delivery',
@@ -1093,6 +1158,51 @@ export const LogsRoute = () => {
       await handleRowExpand(true, record);
     }
   };
+
+  useEffect(() => {
+    if (!urlLogId) {
+      setDetailRecord((current) => (current ? null : current));
+      return;
+    }
+    lastAnchoredLogIdRef.current = urlLogId;
+    lastAnchorKindRef.current = urlAttempt ? 'attempt' : 'row';
+    const fromPage = filtered.find((item) => item.id === urlLogId);
+    const fromExpanded = expandedLogDetails[urlLogId];
+    const resolved = fromExpanded || fromPage || ({ id: urlLogId } as DeliveryLog);
+    setDetailRecord((current) => (current?.id === urlLogId ? current : resolved));
+    if (!fromExpanded && !loadingDetails[urlLogId] && !attemptedUrlInspectRef.current.has(urlLogId)) {
+      attemptedUrlInspectRef.current.add(urlLogId);
+      void handleRowExpand(true, resolved);
+    }
+  }, [urlLogId, urlAttempt, filtered, expandedLogDetails, loadingDetails]);
+
+  const inspectedFullLog = detailRecord ? expandedLogDetails[detailRecord.id] || detailRecord : null;
+  const inspectedIntegrationId = inspectedFullLog?.integrationConfigId
+    ? String(inspectedFullLog.integrationConfigId)
+    : '';
+  const inspectedRevisionStamp = detailRecord
+    ? extractIntegrationRevisionStamp(
+        stageDetails[detailRecord.id]?.runs,
+        (inspectedFullLog as { integrationRevision?: string | number | null } | null)?.integrationRevision,
+        urlAttempt
+      )
+    : null;
+  const revisionsQuery = useQuery({
+    queryKey: ['integration-history', inspectedIntegrationId],
+    queryFn: () =>
+      typeof getIntegrationRevisions === 'function'
+        ? getIntegrationRevisions(inspectedIntegrationId)
+        : Promise.resolve(null),
+    enabled: Boolean(
+      detailRecord &&
+        inspectedIntegrationId &&
+        inspectedRevisionStamp !== null &&
+        inspectedRevisionStamp !== undefined &&
+        typeof getIntegrationRevisions === 'function'
+    ),
+    retry: false,
+  });
+  const matchedInspectorRevision = matchIntegrationRevision(revisionsQuery.data?.revisions, inspectedRevisionStamp);
 
   // Triage is rarely one delivery — it is walking a run of them. Stepping
   // through the loaded page from inside the drawer beats closing, finding your
@@ -1106,12 +1216,12 @@ export const LogsRoute = () => {
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
       if (event.defaultPrevented || correction || !el?.closest('.logs-inspector, .logs-detail-drawer')) return;
-      if (el.closest('input, textarea, select, [role="tablist"], [role="slider"], [contenteditable="true"]')) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape' && splitInspector) {
         closeDetail();
         return;
       }
+      if (el.closest('input, textarea, select, [role="tablist"], [role="slider"], [contenteditable="true"]')) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'j' || event.key === 'ArrowDown') {
         event.preventDefault();
         stepDetail(1);
@@ -1162,6 +1272,7 @@ export const LogsRoute = () => {
         operationKey: newOperationKey(),
         confirmChangedTarget: options.confirmChangedTarget,
       });
+      recordReceipt(record.id, response);
       const { tone, text } = describeReplay(response);
       msgApi[tone](text);
       refetchLogs();
@@ -1180,6 +1291,7 @@ export const LogsRoute = () => {
     setRetryingLogs((prev) => ({ ...prev, [record.id]: true }));
     try {
       const response = await retryLog(record.id, { ...options, operationKey: newOperationKey() });
+      recordReceipt(record.id, response);
       const { tone, text } = describeReplay(response);
       msgApi[tone](text);
       refetchLogs();
@@ -1627,6 +1739,50 @@ export const LogsRoute = () => {
 
             <DeliveryFollowUpPanel followUp={fullLog.followUp} />
 
+            {(fullLog.integrationConfigId ||
+              (matchedInspectorRevision && fullLog.integrationConfigId) ||
+              (showSourceEvent && fullLog.messageId)) && (
+              <nav aria-label="Related records" className="logs-object-links">
+                {fullLog.integrationConfigId && (
+                  <Link
+                    to={objectLink({
+                      type: 'integration',
+                      id: String(fullLog.integrationConfigId),
+                      direction: fullLog.direction,
+                    })}
+                    className="logs-object-link"
+                  >
+                    {fullLog.integrationName || 'Integration'}
+                  </Link>
+                )}
+                {matchedInspectorRevision && fullLog.integrationConfigId && (
+                  <Link
+                    to={objectLink({
+                      type: 'revision',
+                      integrationId: String(fullLog.integrationConfigId),
+                      revision: matchedInspectorRevision.revision,
+                      direction: fullLog.direction,
+                    })}
+                    className="logs-object-link"
+                  >
+                    Revision {matchedInspectorRevision.revision}
+                  </Link>
+                )}
+                {showSourceEvent && fullLog.messageId && (
+                  <Link
+                    to={objectLink({
+                      type: 'event',
+                      eventId: String(fullLog.messageId),
+                      eventType: fullLog.eventType || undefined,
+                    })}
+                    className="logs-object-link"
+                  >
+                    Source event
+                  </Link>
+                )}
+              </nav>
+            )}
+
             {isLiveRun && <LiveRunNotice startedAt={fullLog.createdAt} lines={scriptLogs.length} />}
 
             {(curlCommand ||
@@ -2073,6 +2229,18 @@ export const LogsRoute = () => {
   const originalEvent = detailRecord && expandedLogDetails[detailRecord.id]?.originalPayload;
   const canRetryDetail = detailRecord && ['FAILED', 'ABANDONED'].includes(detailRecord.status) &&
     !isScriptJobLogLike(detailRecord) && !isPortalSession;
+  const detailFullPageUrl = detailRecord
+    ? objectLink(
+        {
+          type: 'delivery',
+          id: detailRecord.id,
+          integrationId: integrationFilter ?? (detailRecord.integrationConfigId || undefined),
+          attempt: urlAttempt ?? null,
+          mode: 'full',
+        },
+        { preserveFilters: true }
+      )
+    : undefined;
   const detailActions = detailRecord && (
     <Space className="logs-inspector-actions" size={spacingToNumber(spacing[1])} wrap>
       {detailIndex >= 0 && (
@@ -2475,6 +2643,19 @@ export const LogsRoute = () => {
           </Space>
         </div>
       )}
+      {operationReceipts.length > 0 && (
+        <div className="operation-receipt-list console-margin-bottom-3">
+          {operationReceipts.map((receipt) => (
+            <OperationReceipt
+              key={receipt.operationId}
+              receipt={receipt}
+              checking={Boolean(checkingReceiptIds[receipt.operationId])}
+              onCheckStatus={() => void checkReceipt(receipt)}
+              onDismiss={() => dismissReceipt(receipt.operationId)}
+            />
+          ))}
+        </div>
+      )}
       <section className="logs-results-layout" data-split={splitInspector && Boolean(detailRecord)}
         style={{ '--logs-inspector-width': `${inspectorWidth}%` } as React.CSSProperties}>
       <div className="logs-table-wrapper">
@@ -2702,9 +2883,28 @@ export const LogsRoute = () => {
                   render: (val: number, record) => (
                     <Space size={spacingToNumber(spacing[1])} className="console-flex-end-full">
                       <GatewayIcon name="HistoryOutlined" className="console-text-secondary" />
-                      <Text size="base" weight="semibold" color="secondary">
+                      <Link
+                        to={objectLink(
+                          {
+                            type: 'attempt',
+                            deliveryId: record.id,
+                            attempt: val || 1,
+                            integrationId: integrationFilter ?? (record.integrationConfigId || undefined),
+                            mode: 'inspector',
+                          },
+                          { preserveFilters: true }
+                        )}
+                        data-log-anchor={record.id}
+                        aria-label={`Attempt ${val}`}
+                        className="logs-attempt-link"
+                        onClick={(event) => {
+                          openerRef.current = event.currentTarget;
+                          lastAnchoredLogIdRef.current = record.id;
+                          lastAnchorKindRef.current = 'attempt';
+                        }}
+                      >
                         {val}
-                      </Text>
+                      </Link>
                       {record.status === 'RETRYING' && (
                         <GatewayIcon name="ReloadOutlined" spin className="console-text-warning" />
                       )}
@@ -2811,26 +3011,21 @@ export const LogsRoute = () => {
         </div>
       </div>
       {splitInspector && detailRecord && (
-          <aside className="logs-inspector" aria-label="Delivery inspector" tabIndex={-1} ref={inspectorRef}>
-            <header className="logs-inspector-header">
-              <Button size="small" type="text" aria-label="Close delivery inspector"
-                icon={<GatewayIcon name="CloseOutlined" />} onClick={closeDetail} />
-              {detailTitle}
-              {detailActions}
-            </header>
-            <label className="logs-split-resize">
-              <Text size="sm" color="secondary">Inspector width</Text>
-              <input type="range" min={40} max={65} value={inspectorWidth} aria-valuetext={`${inspectorWidth} percent`}
-                onChange={(event) => {
-                  const nextSize = Number(event.target.value);
-                  setInspectorWidth(nextSize);
-                  saveWorkspaceInspector({ size: nextSize });
-                }} />
-            </label>
-            <section className="logs-inspector-body" key={detailRecord.id}>
-              {renderDeliveryDetail(detailRecord)}
-            </section>
-          </aside>
+        <ObjectInspector
+          ariaLabel="Delivery inspector"
+          inspectorRef={inspectorRef}
+          title={detailTitle}
+          width={inspectorWidth}
+          onWidthChange={(nextSize) => {
+            setInspectorWidth(nextSize);
+            saveWorkspaceInspector({ size: nextSize });
+          }}
+          fullPageTo={detailFullPageUrl}
+          actions={detailActions}
+          onClose={closeDetail}
+        >
+          <div key={detailRecord.id}>{renderDeliveryDetail(detailRecord)}</div>
+        </ObjectInspector>
       )}
       </section>
 
@@ -2848,7 +3043,16 @@ export const LogsRoute = () => {
           wrapper: { top: `${topNavHeight}px`, height: `calc(100dvh - ${topNavHeight}px)` },
           body: { padding: spacing[3] },
         }}
-        extra={detailActions}
+        extra={
+          <Space size={spacingToNumber(spacing[2])}>
+            {detailFullPageUrl ? (
+              <Link to={detailFullPageUrl} className="object-inspector__full-page">
+                Full page
+              </Link>
+            ) : null}
+            {detailActions}
+          </Space>
+        }
       >
         {detailRecord && renderDeliveryDetail(detailRecord)}
       </Drawer>}

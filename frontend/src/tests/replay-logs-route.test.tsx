@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { ThemeProvider } from '../app/theme-provider';
@@ -35,6 +35,10 @@ const mockApi = {
   getLogStatsSummary: vi.fn(),
   getIntegrations: vi.fn(),
   getEventTypes: vi.fn(),
+  getLogById: vi.fn(),
+  getIntegrationRevisions: vi.fn(),
+  getIntegrationRevisionDiff: vi.fn(),
+  getOperationReceipt: vi.fn(),
   retryLog: vi.fn(),
   getReplayEligibility: vi.fn(),
   forceRetryLog: vi.fn(),
@@ -43,6 +47,9 @@ const mockApi = {
   exportSelectedLogs: vi.fn(),
 };
 vi.mock('../services/api', () => mockApi);
+
+const stages = vi.hoisted(() => vi.fn());
+vi.mock('../services/stages-api', () => ({ getDeliveryStages: stages }));
 
 const row = (id: string, status: string) => ({
   id,
@@ -85,6 +92,75 @@ describe('Delivery logs: Retry reports what happened', () => {
     mockApi.getEventTypes.mockResolvedValue([]);
     mockApi.getReplayEligibility.mockResolvedValue(SAFE);
     mockApi.getLogs.mockResolvedValue({ data: [row('a', 'FAILED')], pagination: { total: 1, page: 1, limit: 15, totalPages: 1 } });
+  });
+
+  it.each([
+    ['running', 'Pending'], ['completed', 'Completed'], ['failed', 'Failed'],
+    ['refused', 'Refused'], ['outcome_unknown', 'Outcome unknown'],
+  ])('keeps a %s receipt with its operation id', async (state, label) => {
+    mockApi.retryLog.mockResolvedValue({ operationId: 'op_7', state });
+    await clickRetry();
+    const receipt = await screen.findByRole('region', { name: 'Operation receipt' });
+    await waitFor(() => expect(receipt).toHaveTextContent('op_7'));
+    expect(receipt).toHaveTextContent(label);
+  });
+
+  it('reloads a pending receipt and reconciles on focus and reconnect without sending again', async () => {
+    localStorage.setItem('integration_gateway_user', JSON.stringify({ id: 'reader' }));
+    const pending = { operationId: 'op_8', state: 'running' };
+    mockApi.retryLog.mockResolvedValue(pending);
+    mockApi.getOperationReceipt.mockResolvedValue(pending);
+    await clickRetry();
+    await screen.findByText('op_8');
+    cleanup();
+    await renderRoute('/logs');
+    await waitFor(() => expect(mockApi.getOperationReceipt).toHaveBeenCalledWith('a', 'op_8'));
+    fireEvent.focus(window);
+    await waitFor(() => expect(mockApi.getOperationReceipt).toHaveBeenCalledTimes(2));
+    mockApi.getOperationReceipt.mockResolvedValue({ ...pending, state: 'completed', result: { partner: 'accepted' } });
+    fireEvent(window, new Event('online'));
+    await screen.findByText('Completed');
+    expect(mockApi.retryLog).toHaveBeenCalledTimes(1);
+    localStorage.removeItem('integration_gateway_user');
+  });
+
+  it('links an integration to filtered deliveries, the attempt and its exact revision, then restores the anchored row', async () => {
+    const { LogsRoute } = await import('../features/logs/routes/LogsRoute');
+    const { IntegrationContextRail } = await import('../features/integrations/components/IntegrationContextRail');
+    const stamp = '2025-01-01T00:00:00.000Z';
+    mockApi.getLogById.mockResolvedValue(row('a', 'FAILED'));
+    stages.mockResolvedValue({ states: [], runs: [{ deliveryAttempt: 1, integrationRevision: stamp,
+      stage: { id: 'check', name: 'Check' }, calls: [], logs: [] }] });
+    mockApi.getIntegrationRevisions.mockResolvedValue({ revisions: [{ revision: 9, configUpdatedAt: stamp }, { revision: 10 }] });
+    mockApi.getIntegrationRevisionDiff.mockResolvedValue({ changes: [] });
+    function Back() {
+      const navigate = useNavigate();
+      return <button type="button" onClick={() => navigate(-1)}>Browser back</button>;
+    }
+    render(<ThemeProvider><QueryClientProvider client={new QueryClient()}><App>
+      <MemoryRouter initialEntries={['/integrations/cfg-a?orgId=33']}>
+        <Back />
+        <Routes>
+          <Route path="/integrations/:id" element={<IntegrationContextRail integration={{ id: 'cfg-a' } as any} />} />
+          <Route path="/logs" element={<LogsRoute />} />
+        </Routes>
+      </MemoryRouter>
+    </App></QueryClientProvider></ThemeProvider>);
+    fireEvent.click(screen.getByRole('link', { name: 'All logs' }));
+    const attempt = await screen.findByRole('link', { name: 'Attempt 1' });
+    expect(attempt.getAttribute('href')).toContain('orgId=33');
+    expect(attempt.getAttribute('href')).toContain('integrationId=cfg-a');
+    expect(mockApi.getLogs).toHaveBeenCalledWith(expect.objectContaining({ integrationId: 'cfg-a', page: 1 }));
+    fireEvent.click(attempt);
+    expect(await screen.findByRole('slider', { name: 'Inspector width' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Full page' })).toHaveAttribute('href', expect.stringContaining('/logs/a?'));
+    fireEvent.click(await screen.findByRole('link', { name: 'Revision 9' }));
+    await waitFor(() => expect(mockApi.getIntegrationRevisionDiff).toHaveBeenCalledWith('cfg-a', 9, 'current'));
+    fireEvent.click(screen.getByText('Browser back'));
+    expect(await screen.findByRole('link', { name: 'Revision 9' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('complementary', { name: 'Delivery inspector' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Attempt 1' })).toHaveFocus());
+    expect(screen.getByRole('link', { name: 'Attempt 1' }).getAttribute('href')).toContain('integrationId=cfg-a');
   });
 
   const clickRetry = async () => {

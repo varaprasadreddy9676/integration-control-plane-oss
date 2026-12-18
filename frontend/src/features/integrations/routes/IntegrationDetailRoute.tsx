@@ -1070,10 +1070,7 @@ const firstTime = addHours(now(), 1);
               )}
             </div>
             {!isCreate && existingIntegration && (
-              <IntegrationContextRail
-                integration={existingIntegration}
-                onOpenLogs={() => navigate(`/logs?integrationId=${encodeURIComponent(existingIntegration.id)}`)}
-              />
+              <IntegrationContextRail integration={existingIntegration} />
             )}
           </div>
           </IntegrationPageHeader>

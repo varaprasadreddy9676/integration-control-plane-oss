@@ -6,7 +6,8 @@ import { Link } from 'react-router-dom';
 import type { EventAuditRecord } from '../../../mocks/types';
 import { cssVar, useDesignTokens, spacingToNumber } from '../../../design-system/utils';
 import { formatDateTime, formatDateTimeWithSeconds } from '../../../utils/format';
-import { useNavigateWithParams, buildUrlWithOrgId } from '../../../utils/navigation';
+import { useNavigateWithParams } from '../../../utils/navigation';
+import { useObjectLink } from '../../../utils/object-links';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { Button } from '../../../components/common/LegacyButton';
 import { getStatusLabel, StatusBadge } from '../../../components/common/StatusBadge';
@@ -23,6 +24,7 @@ export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps
   const { spacing } = useDesignTokens();
   const colors = cssVar.legacy;
   const navigate = useNavigateWithParams();
+  const objectLink = useObjectLink();
 
   const formatDuration = (ms: number) => {
     if (ms < 1000) return `${ms}ms`;
@@ -209,7 +211,7 @@ export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps
                     {delivery.deliveryLogIds.map((logId) => (
                       <Link
                         key={logId}
-                        to={buildUrlWithOrgId(`/logs/${logId}`)}
+                        to={objectLink({ type: 'delivery', id: logId, mode: 'full' })}
                         target="_blank"
                         rel="noreferrer"
                         className="console-type-caption"

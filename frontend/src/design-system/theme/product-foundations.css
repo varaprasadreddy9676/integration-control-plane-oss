@@ -2079,6 +2079,52 @@ html[data-theme="dark"] body {
   font-weight: 600;
 }
 
+.logs-attempt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.logs-attempt-link:hover {
+  text-decoration: underline;
+}
+
+.logs-attempt-link:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+.logs-object-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.logs-object-link {
+  color: var(--color-text-accent);
+  font-size: var(--console-type-table);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.logs-object-link:hover {
+  text-decoration: underline;
+}
+
+.logs-object-link:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
 .delivery-logs-workspace tr[data-inspected='true'] > td {
   background: color-mix(in srgb, var(--color-info-bg) 45%, var(--color-bg-surface));
 }
