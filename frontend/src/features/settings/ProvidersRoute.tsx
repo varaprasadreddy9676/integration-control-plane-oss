@@ -1,183 +1,115 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Form, Input, Modal, Select, Space, Switch, Tooltip, message } from "@/components/common/LegacyAntdControls";
 import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from '../../components/common/Icon';
-import { PageTemplate } from '../../components/common/PageTemplate';
-import { FilterBar } from '../../components/common/FilterBar';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { createProvider, deleteProvider, listProviders, updateProvider, type Provider } from '../../services/api';
-import { useDesignTokens } from '../../design-system/utils';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useTenant } from '../../app/tenant-context';
-import { ModernTable } from '../../components/common/ModernTable';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { ConfigurationRow } from '../../components/common/ConsoleRows';
+import { LoadingState } from '../../components/common/ConsoleStates';
+import { FilterBar } from '../../components/common/FilterBar';
+import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
-import { Button } from '../../components/common/LegacyButton';
+import { useNotify } from '../../hooks/useNotify';
+import { createProvider, deleteProvider, listProviders, updateProvider, type Provider } from '../../services/api';
+
+type StatusFilter = 'all' | 'active' | 'inactive';
+
+const whenText = (value?: string | null) => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'Not recorded';
+};
 
 export const ProvidersRoute = () => {
-  const { token } = useDesignTokens();
   const { orgId } = useTenant();
-  const [messageApi, contextHolder] = message.useMessage();
+  const notify = useNotify();
   const queryClient = useQueryClient();
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
+  const [form, setForm] = useState({ name: '', description: '', isActive: true });
+  const [nameError, setNameError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Provider | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [searchText, setSearchText] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
-  const [form] = Form.useForm();
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  const {
-    data: providers = [],
-    isLoading,
-    error,
-    refetch,
-  } = useQuery({
+  const { data: providers = [], isLoading, error, refetch } = useQuery({
     queryKey: ['providers', orgId],
     queryFn: () => listProviders(),
     enabled: !!orgId,
     staleTime: 30_000,
   });
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['providers'] });
-  };
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['providers'] });
+  const clearFilters = () => { setSearchText(''); setStatusFilter('all'); };
 
-  const handleOpenCreate = () => {
+  const openCreate = () => {
     setEditing(null);
-    form.resetFields();
-    form.setFieldsValue({ name: '', description: '', isActive: true });
+    setForm({ name: '', description: '', isActive: true });
+    setNameError(undefined);
     setOpen(true);
   };
-
-  const handleOpenEdit = (provider: Provider) => {
+  const openEdit = (provider: Provider) => {
     setEditing(provider);
-    form.setFieldsValue({
-      name: provider.name,
-      description: provider.description,
-      isActive: provider.isActive,
-    });
+    setForm({ name: provider.name, description: provider.description || '', isActive: provider.isActive });
+    setNameError(undefined);
     setOpen(true);
   };
 
   const handleSave = async () => {
-    let values: { name: string; description?: string; isActive?: boolean };
-    try {
-      values = await form.validateFields();
-    } catch {
-      return;
-    }
-
+    if (!form.name.trim()) { setNameError('Name is required'); return; }
     setSaving(true);
     try {
+      const values = { name: form.name.trim(), description: form.description, isActive: form.isActive };
       if (editing) {
         await updateProvider(editing.id, values);
-        messageApi.success('Provider updated');
+        notify.success('Provider updated');
       } else {
-        await createProvider(values);
-        messageApi.success('Provider created');
+        await createProvider({ name: values.name, description: values.description });
+        notify.success('Provider created');
       }
-      invalidate();
+      await invalidate();
       setOpen(false);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to save provider';
-      messageApi.error(msg);
+      notify.error(err instanceof Error ? err.message : 'Failed to save provider');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = (provider: Provider) => {
-    Modal.confirm({
-      title: 'Delete provider?',
-      content: (
-        <span>
-          Remove <strong>{provider.name}</strong>? Existing integrations that reference this provider will keep their
-          tag, but it will no longer appear as a suggestion.
-        </span>
-      ),
-      okText: 'Delete',
-      okButtonProps: { danger: true },
-      cancelText: 'Cancel',
-      onOk: async () => {
-        setDeletingId(provider.id);
-        try {
-          await deleteProvider(provider.id);
-          messageApi.success('Provider deleted');
-          invalidate();
-        } catch {
-          messageApi.error('Failed to delete provider');
-        } finally {
-          setDeletingId(null);
-        }
-      },
-    });
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await deleteProvider(deleting.id);
+      notify.success('Provider deleted');
+      await invalidate();
+      setDeleting(null);
+    } catch {
+      notify.error('Failed to delete provider');
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   const filteredProviders = providers.filter((provider) => {
     const search = searchText.trim().toLowerCase();
-    const matchesSearch =
-      !search ||
-      provider.name.toLowerCase().includes(search) ||
-      (provider.description || '').toLowerCase().includes(search);
-    const matchesStatus =
-      statusFilter === 'all' || (statusFilter === 'active' ? provider.isActive : !provider.isActive);
+    const matchesSearch = !search || provider.name.toLowerCase().includes(search) || (provider.description || '').toLowerCase().includes(search);
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? provider.isActive : !provider.isActive);
     return matchesSearch && matchesStatus;
   });
-
-  const columns = [
-    {
-      title: 'Name',
-      dataIndex: 'name',
-      key: 'name',
-      render: (name: string, record: Provider) => (
-        <Space direction="vertical" size={0}>
-          <Text weight="semibold">{name}</Text>
-          {record.description && (
-            <Text color="secondary" className="console-type-caption">
-              {record.description}
-            </Text>
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: 'Status',
-      dataIndex: 'isActive',
-      key: 'isActive',
-      width: 100,
-      render: (isActive: boolean) => (
-        <StatusBadge
-          label={isActive ? 'Active' : 'Inactive'}
-          variant={isActive ? 'success' : 'neutral'}
-          showIcon={false}
-          size="small"
-        />
-      ),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 100,
-      render: (_: unknown, record: Provider) => (
-        <Space>
-          <Tooltip title="Edit">
-            <Button size="small" icon={<GatewayIcon name="EditOutlined" />} onClick={() => handleOpenEdit(record)} />
-          </Tooltip>
-          <Tooltip title="Delete">
-            <Button
-              size="small"
-              danger
-              icon={<GatewayIcon name="DeleteOutlined" />}
-              loading={deletingId === record.id}
-              onClick={() => handleDelete(record)}
-            />
-          </Tooltip>
-        </Space>
-      ),
-    },
-  ];
+  // Inactive ones first: they are the ones that may need attention.
+  const rows = [...filteredProviders].sort((a, b) => Number(a.isActive) - Number(b.isActive));
 
   return (
     <PageTemplate
@@ -187,137 +119,118 @@ export const ProvidersRoute = () => {
       title="Providers"
       description="Manage the list of provider names used to tag and filter integrations."
       actions={
-        <Space>
-          <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()} loading={isLoading}>
-            Refresh
-          </Button>
-          <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleOpenCreate}>
-            Add Provider
-          </Button>
-        </Space>
+        <Stack direction="horizontal" gap={2}>
+          <Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />
+          <Button label="Add provider" variant="primary" onClick={openCreate} />
+        </Stack>
       }
     >
-      {contextHolder}
-
-      <FilterBar
-        rightSlot={
-          searchText || statusFilter !== 'all' ? (
-            <Button
-              size="small"
-              onClick={() => {
-                setSearchText('');
-                setStatusFilter('all');
-              }}
-            >
-              Clear filters
-            </Button>
-          ) : null
-        }
-      >
-        <div className="provider-filter-grid">
-          <label className="provider-filter-field">
-            <span>Search providers</span>
-            <Input
-              aria-label="Search providers"
+      <Stack gap={4}>
+        <FilterBar rightSlot={searchText || statusFilter !== 'all' ? <Button label="Clear filters" variant="secondary" size="sm" onClick={clearFilters} /> : null}>
+          <Grid columns={{ minWidth: 240, max: 2 }} gap={4} width="100%">
+            <TextInput
+              label="Search providers"
               placeholder="Provider name or description"
               value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              allowClear
+              onChange={setSearchText}
             />
-          </label>
-          <label className="provider-filter-field">
-            <span>Status</span>
-            <Select aria-label="Filter providers by status" value={statusFilter} onChange={setStatusFilter}>
-              <Select.Option value="all">All statuses</Select.Option>
-              <Select.Option value="active">Active</Select.Option>
-              <Select.Option value="inactive">Inactive</Select.Option>
-            </Select>
-          </label>
-        </div>
-      </FilterBar>
+            <Selector
+              label="Status"
+              value={statusFilter}
+              options={[
+                { label: 'All statuses', value: 'all' },
+                { label: 'Active', value: 'active' },
+                { label: 'Inactive', value: 'inactive' },
+              ]}
+              onChange={(value) => setStatusFilter(value as StatusFilter)}
+            />
+          </Grid>
+        </FilterBar>
 
-      {error && (
-        <Banner
-          status="error"
-          title="Could not load providers"
-          description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
-          endContent={
-            <Button size="small" onClick={() => refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      )}
-
-      <section className="provider-table-section" aria-label="Provider directory">
-        <div className="provider-table-heading">
-          <Text weight="semibold">Provider directory</Text>
-          <Text color="secondary">
-            Showing {filteredProviders.length} of {providers.length}
-          </Text>
-        </div>
-
-        {!isLoading && filteredProviders.length === 0 ? (
-          <StatePanel
-            glyph="searching"
-            size="regular"
-            title={providers.length ? 'No providers match these filters' : 'No providers yet'}
-            description={
-              providers.length
-                ? 'Change or clear a filter to see the full directory.'
-                : 'Add providers to create a controlled list for tagging integrations.'
-            }
-            actions={
-              providers.length ? (
-                <Button
-                  onClick={() => {
-                    setSearchText('');
-                    setStatusFilter('all');
-                  }}
-                >
-                  Clear filters
-                </Button>
-              ) : (
-                <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleOpenCreate}>
-                  Add your first provider
-                </Button>
-              )
-            }
-          />
-        ) : (
-          <ModernTable
-            dataSource={filteredProviders}
-            columns={columns}
-            rowKey="id"
-            loading={isLoading}
-            pagination={{ pageSize: 20, hideOnSinglePage: true }}
+        {error && (
+          <Banner
+            status="error"
+            title="Could not load providers"
+            description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
+            endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />}
           />
         )}
-      </section>
 
-      <Modal
-        title={editing ? 'Edit Provider' : 'New Provider'}
-        open={open}
-        onOk={handleSave}
-        onCancel={() => setOpen(false)}
-        okText={editing ? 'Save' : 'Create'}
-        confirmLoading={saving}
-        destroyOnHidden
-      >
-        <Form form={form} layout="vertical" className="console-margin-top-4">
-          <Form.Item name="name" label="Provider Name" rules={[{ required: true, message: 'Name is required' }]}>
-            <Input placeholder="e.g. QikChat WhatsApp" size="large" />
-          </Form.Item>
-          <Form.Item name="description" label="Description">
-            <Input.TextArea placeholder="Optional — describe what this provider is used for" rows={2} />
-          </Form.Item>
-          {editing && (
-            <Form.Item name="isActive" label="Active" valuePropName="checked">
-              <Switch />
-            </Form.Item>
+        <section className="provider-table-section" aria-label="Provider directory">
+          <Stack direction="horizontal" gap={3} justify="between" align="center">
+            <Text weight="semibold">Provider directory</Text>
+            <Text color="secondary">Showing {filteredProviders.length} of {providers.length}</Text>
+          </Stack>
+
+          {isLoading ? (
+            <LoadingState />
+          ) : rows.length === 0 ? (
+            <StatePanel
+              glyph="searching"
+              size="regular"
+              title={providers.length ? 'No providers match these filters' : 'No providers yet'}
+              description={providers.length ? 'Change or clear a filter to see the full directory.' : 'Add providers to create a controlled list for tagging integrations.'}
+              actions={providers.length
+                ? <Button label="Clear filters" variant="secondary" onClick={clearFilters} />
+                : <Button label="Add your first provider" variant="primary" onClick={openCreate} />}
+            />
+          ) : (
+            <Stack gap={1}>
+              {rows.map((provider) => (
+                <Stack key={provider.id} gap={1}>
+                  <ConfigurationRow
+                    name={provider.name}
+                    description={provider.description || 'No description'}
+                    evidence={provider.slug || '—'}
+                    lastChange={whenText(provider.updatedAt || provider.createdAt)}
+                    state={provider.isActive ? 'Active' : 'Inactive'}
+                    tone={provider.isActive ? 'success' : 'neutral'}
+                  />
+                  <Stack direction="horizontal" gap={2}>
+                    <Button label={`Edit ${provider.name}`} variant="secondary" size="sm" onClick={() => openEdit(provider)} />
+                    <Button label={`Delete ${provider.name}`} variant="destructive" size="sm" onClick={() => setDeleting(provider)} />
+                  </Stack>
+                </Stack>
+              ))}
+            </Stack>
           )}
-        </Form>
-      </Modal>
+        </section>
+      </Stack>
+
+      <Dialog isOpen={open} onOpenChange={setOpen} aria-label={editing ? 'Edit provider' : 'New provider'} purpose="form" width={520} padding={5}>
+        <Stack gap={4}>
+          <Heading level={2}>{editing ? 'Edit provider' : 'New provider'}</Heading>
+          <TextInput
+            label="Provider name"
+            value={form.name}
+            placeholder="e.g. Example Messaging"
+            status={nameError ? { type: 'error', message: nameError } : undefined}
+            onChange={(value) => { setForm((prev) => ({ ...prev, name: value })); setNameError(undefined); }}
+          />
+          <TextArea
+            label="Description"
+            value={form.description}
+            placeholder="Optional. Describe what this provider is used for."
+            onChange={(value) => setForm((prev) => ({ ...prev, description: value }))}
+          />
+          {editing && <Switch label="Active" value={form.isActive} onChange={(value) => setForm((prev) => ({ ...prev, isActive: value }))} />}
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" onClick={() => setOpen(false)} />
+            <Button label={editing ? 'Save' : 'Create'} variant="primary" isLoading={saving} onClick={() => void handleSave()} />
+          </Stack>
+        </Stack>
+      </Dialog>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        title="Delete provider?"
+        description={deleting ? `Remove ${deleting.name}? Integrations that already use this provider keep their tag, but it will no longer appear as a suggestion.` : ''}
+        actionLabel="Delete"
+        destructive
+        isBusy={deleteBusy}
+        onConfirm={confirmDelete}
+      />
     </PageTemplate>
   );
 };

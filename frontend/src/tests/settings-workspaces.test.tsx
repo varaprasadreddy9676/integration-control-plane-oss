@@ -108,7 +108,7 @@ describe('settings workspaces', () => {
     expect(screen.getByText('Example Diagnostics')).toBeInTheDocument();
     expect(document.querySelector('.ant-typography')).toBeNull();
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search providers' }), { target: { value: 'diagnostics' } });
+    fireEvent.change(screen.getByLabelText(/^Search providers/), { target: { value: 'diagnostics' } });
 
     expect(screen.queryByText('Nova Health')).not.toBeInTheDocument();
     expect(screen.getByText('Example Diagnostics')).toBeInTheDocument();
@@ -128,9 +128,9 @@ describe('settings workspaces', () => {
     const { container } = await renderRoute('sender-profiles');
 
     expect(await screen.findByText('Billing sender')).toBeInTheDocument();
-    expect(screen.getByText('invoices@example.test')).toBeInTheDocument();
-    expect(screen.getByText('SMTP')).toBeInTheDocument();
-    expect(screen.getByText('Default')).toBeInTheDocument();
+    expect(screen.getByText(/invoices@example\.test/)).toBeInTheDocument();
+    expect(screen.getByText('SMTP · default')).toBeInTheDocument();
+
     expect(screen.getByText('Inactive')).toBeInTheDocument();
     expect(container.querySelector('.ant-tag')).toBeNull();
     expect(container.querySelector('.ant-typography')).toBeNull();
