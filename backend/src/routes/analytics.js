@@ -961,6 +961,9 @@ router.get(
             end: end?.toISOString?.() || null,
             days: parsedDays,
           },
+          // What a count means (issue #19): `successful` is the partner accepting the delivery
+          // (partnerOutcome 'accepted', which is exactly status SUCCESS), not a gateway or HTTP code.
+          unit: 'partner_accepted',
           summary: {
             total,
             successful,
@@ -1063,6 +1066,7 @@ router.get(
             end: end?.toISOString?.() || null,
             interval,
           },
+          unit: 'partner_accepted',
           data: timeseries,
         };
       }, { shouldCache: (value) => value.data.length > 0 });

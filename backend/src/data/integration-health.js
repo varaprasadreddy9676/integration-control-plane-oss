@@ -72,9 +72,11 @@ function buildHealthPipeline(orgId, now = new Date()) {
 async function lastResponseStatus(collection, orgId, integrationConfigId) {
   const doc = await collection.findOne(
     { orgId, integrationConfigId },
-    { sort: { createdAt: -1 }, projection: { responseStatus: 1, 'response.statusCode': 1 }, maxTimeMS: QUERY_MAX_TIME_MS }
+    { sort: { createdAt: -1 }, projection: { responseStatus: 1, 'response.statusCode': 1, partnerEvidence: 1 }, maxTimeMS: QUERY_MAX_TIME_MS }
   );
   if (!doc) return null;
+  // Only a real HTTP answer counts: an HL7 acknowledgement or an adapter result is not an HTTP status (issue #19).
+  if (doc.partnerEvidence && doc.partnerEvidence.kind && doc.partnerEvidence.kind !== 'http') return null;
   return doc.responseStatus !== undefined && doc.responseStatus !== null
     ? doc.responseStatus
     : (doc.response && doc.response.statusCode) || null;

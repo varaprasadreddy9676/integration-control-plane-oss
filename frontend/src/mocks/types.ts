@@ -338,7 +338,12 @@ export interface DeliveryLog {
   actionIndex?: number | null;
   status: DeliveryStatus;
   errorCategory?: string | null;
+  /** A real HTTP answer from the partner; null for held, skipped, HL7, adapters and lost answers. */
   responseStatus: number | null;
+  gatewayOutcome?: 'sent' | 'held' | 'skipped' | 'failed_before_send' | null;
+  partnerOutcome?: 'accepted' | 'rejected' | 'no_answer' | 'unknown' | 'not_applicable' | null;
+  partnerEvidence?: { kind: 'http' | 'hl7_ack' | 'adapter'; httpStatus?: number; ackCode?: string; adapterCode?: string } | null;
+  recipientOutcome?: 'confirmed' | 'not_confirmed' | 'unavailable' | null;
   responseTimeMs: number;
   attemptCount: number;
   createdAt: string;

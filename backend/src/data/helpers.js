@@ -256,7 +256,12 @@ function mapLogFromMongo(doc) {
     errorCategory: doc.errorCategory || doc.error?.category || null,
     // Set when field-level redaction changed what was stored (replay must not resend it).
     redaction: doc.redaction || null,
+    // The status is a real HTTP answer only; what the gateway did and what the partner said are separate (issue #19).
     responseStatus,
+    gatewayOutcome: doc.gatewayOutcome || null,
+    partnerOutcome: doc.partnerOutcome || null,
+    partnerEvidence: doc.partnerEvidence || null,
+    recipientOutcome: doc.recipientOutcome || null,
     responseTimeMs: doc.responseTimeMs,
     attemptCount: doc.attemptCount,
     lastAttemptAt: doc.lastAttemptAt?.toISOString?.() || doc.lastAttemptAt || null,

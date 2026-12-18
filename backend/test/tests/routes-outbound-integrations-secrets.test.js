@@ -411,6 +411,6 @@ describe('GET /outbound-integrations/health', () => {
     const res = await request(buildApp()).get('/api/v1/outbound-integrations/health');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ integrations: [] });
+    expect(res.body).toEqual({ unit: 'partner_accepted', integrations: [] });
   });
 });

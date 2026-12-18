@@ -16,6 +16,7 @@ const {
 const { redactBase64 } = require('../utils/payload-sanitizer');
 const { applyCursorHint } = require('../utils/index-hints');
 const { AppError } = require('../utils/errors');
+const { normaliseLogRow, outcomeFields } = require('../utils/delivery-outcome');
 
 const ONE_MINUTE_MS = 60 * 1000;
 const ONE_HOUR_MS = 60 * ONE_MINUTE_MS;
@@ -1130,6 +1131,8 @@ async function recordLog(orgId, logPayload) {
   logPayload = redactSecrets(logPayload, { authHeaders, credentialValues });
   delete logPayload._redactionAuthHeaders;
   delete logPayload._redactionCredentialValues;
+  // The three outcome layers, whatever wrote the row (issue #19). responseStatus stays only for a real HTTP answer.
+  logPayload = normaliseLogRow(logPayload);
 
   // Field-level redaction (organisation default + integration policy) before any
   // copy is made: the log, its attempt rows and its search text all derive from
@@ -1226,6 +1229,7 @@ async function recordLog(orgId, logPayload) {
           'response.statusCode': logPayload.responseStatus,
           'response.body': logPayload.responseBody || null,
           responseStatus: logPayload.responseStatus,
+          ...outcomeFields(logPayload),
           responseBody: logPayload.responseBody || null,
           responseTimeMs: logPayload.responseTimeMs || null,
           attemptCount,
@@ -1445,6 +1449,7 @@ async function recordLog(orgId, logPayload) {
         logKey: buildLogKey(logPayload),
         status: normalizeStatus(logPayload.status),
         responseStatus: logPayload.responseStatus,
+        ...outcomeFields(logPayload),
         responseBody: logPayload.responseBody || null,
         responseTimeMs: logPayload.responseTimeMs || null,
         attemptCount: logPayload.attemptCount || 1,

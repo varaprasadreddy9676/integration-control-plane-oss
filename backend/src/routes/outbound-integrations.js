@@ -216,7 +216,8 @@ router.get(
     // cannot differ between them.
     const store = require('../log-store').getLogsStore();
     const rows = store.kind === 'clickhouse' ? await store.health(req.orgId) : await integrationHealth(req.orgId);
-    res.json({ integrations: rows.filter((row) => allowed.has(row.integrationId)) });
+    // Attempt, failure and last-success counts are in partner terms: a delivery counts as delivered when the partner accepted it (issue #19).
+    res.json({ unit: 'partner_accepted', integrations: rows.filter((row) => allowed.has(row.integrationId)) });
   })
 );
 

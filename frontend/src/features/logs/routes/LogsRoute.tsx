@@ -21,6 +21,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { logsCountLabel } from '../utils/countLabel';
 import { describeReplay, newOperationKey, summariseReplays } from '../utils/replayOutcome';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
+import { outcomeLabel } from '../utils/outcomeLabel';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { RetainedTabs, type RetainedTabItem } from '../../../components/common/RetainedTabs';
 import { ModernTable } from '../../../components/common/ModernTable';
@@ -1484,7 +1485,7 @@ export const LogsRoute = () => {
                       : fullLog.status === 'ABANDONED'
                         ? 'Delivery abandoned'
                         : 'Delivery failed'}
-                    {!isSkippedLog && fullLog.responseStatus ? ` · HTTP ${fullLog.responseStatus}` : ''}
+                    {!isSkippedLog && outcomeLabel(fullLog) ? ` · ${outcomeLabel(fullLog)}` : !isSkippedLog && fullLog.responseStatus ? ` · HTTP ${fullLog.responseStatus}` : ''}
                   </Text>
                   {fullLog.status === 'ABANDONED' && (
                     <Text type="supporting" size="sm" color="secondary">

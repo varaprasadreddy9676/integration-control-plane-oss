@@ -112,7 +112,8 @@ describe('condition processing', () => {
       1,
       expect.objectContaining({
         status: 'PENDING',
-        responseStatus: 202,
+        gatewayOutcome: 'held',
+        partnerOutcome: 'not_applicable',
         errorMessage: 'Held until condition rules release this payload',
       })
     );

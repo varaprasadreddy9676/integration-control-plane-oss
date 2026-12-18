@@ -34,6 +34,7 @@ import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { describeReplay, newOperationKey } from '../utils/replayOutcome';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
+import { outcomeLabel, recipientLabel } from '../utils/outcomeLabel';
 
 const { Panel } = Collapse;
 const { Text, Title } = Typography;
@@ -683,6 +684,8 @@ export const LogDetailRoute = () => {
               <Descriptions.Item label="Response status">
                 {hasResponseStatus ? renderHttpStatus(responseStatus) : '—'}
               </Descriptions.Item>
+              {outcomeLabel(data) && <Descriptions.Item label="Outcome">{outcomeLabel(data)}</Descriptions.Item>}
+              {recipientLabel(data) && <Descriptions.Item label="Recipient">{recipientLabel(data)}</Descriptions.Item>}
               <Descriptions.Item label="Response time">
                 {data.responseTimeMs ? `${data.responseTimeMs} ms` : '—'}
               </Descriptions.Item>

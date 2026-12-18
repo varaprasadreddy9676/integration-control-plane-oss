@@ -122,7 +122,9 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
             eventType: evt.event_type,
             status: 'SKIPPED',
             errorCategory: 'TRANSFORMATION_RETURNED_NULL',
-            responseStatus: 204,
+            // Nothing was sent, so there is no HTTP status (issue #19).
+            gatewayOutcome: 'skipped',
+            partnerOutcome: 'not_applicable',
             responseTimeMs: 0,
             attemptCount: 1,
             originalPayload: evt.payload,
@@ -191,7 +193,9 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
               eventType: evt.event_type,
               status: 'SKIPPED',
               errorCategory: 'SCHEDULED_TIME_PASSED',
-              responseStatus: 204,
+              // Nothing was sent, so there is no HTTP status (issue #19).
+              gatewayOutcome: 'skipped',
+              partnerOutcome: 'not_applicable',
               responseTimeMs: 0,
               attemptCount: 1,
               originalPayload: evt.payload,
@@ -280,7 +284,9 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
               eventType: evt.event_type,
               status: 'SKIPPED',
               errorCategory: 'SCHEDULED_TIME_PASSED',
-              responseStatus: 204,
+              // Nothing was sent, so there is no HTTP status (issue #19).
+              gatewayOutcome: 'skipped',
+              partnerOutcome: 'not_applicable',
               responseTimeMs: 0,
               attemptCount: 1,
               originalPayload: evt.payload,
@@ -363,7 +369,8 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
             eventType: evt.event_type,
             status: 'FAILED',
             errorCategory: 'INVALID_SCHEDULED_TIME',
-            responseStatus: 400,
+            gatewayOutcome: 'failed_before_send',
+            partnerOutcome: 'not_applicable',
             responseTimeMs: 0,
             attemptCount: 1,
             originalPayload: evt.payload,
@@ -386,7 +393,7 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
           await require('../stages/integration-hold').enqueue({ orgId, integration, event: evt });
           const logId = await data.recordLog(orgId, {
             integrationConfigId: integration.id, integrationName: integration.name, eventId: evt.id || null,
-            eventType: evt.event_type, status: 'HELD', responseStatus: 202, responseTimeMs: 0, attemptCount: 1,
+            eventType: evt.event_type, status: 'HELD', gatewayOutcome: 'held', partnerOutcome: 'not_applicable', responseTimeMs: 0, attemptCount: 1,
             originalPayload: evt.payload, requestPayload: null, errorMessage: 'Queued while integration is held',
             targetUrl: integration.targetUrl, httpMethod: integration.httpMethod || 'POST', correlationId, traceId: correlationId,
           });
@@ -422,7 +429,9 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
             eventType: evt.event_type,
             status: 'SKIPPED',
             errorCategory: 'TRANSFORMATION_RETURNED_NULL',
-            responseStatus: 204,
+            // Nothing was sent, so there is no HTTP status (issue #19).
+            gatewayOutcome: 'skipped',
+            partnerOutcome: 'not_applicable',
             responseTimeMs: 0,
             attemptCount: 1,
             originalPayload: evt.payload,
@@ -476,7 +485,8 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
           eventId: evt.id || null,
           eventType: evt.event_type,
           status: 'PENDING',
-          responseStatus: 202,
+          gatewayOutcome: 'held',
+          partnerOutcome: 'not_applicable',
           responseTimeMs: 0,
           attemptCount: 1,
           originalPayload: evt.payload,

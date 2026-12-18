@@ -359,7 +359,9 @@ describe('delivery-engine', () => {
       expect.objectContaining({
         id: 'exec-log-1',
         status: 'RETRYING',
-        responseStatus: 429,
+        responseStatus: null, // the gateway's own limit, not a partner answer (#19)
+        gatewayOutcome: 'failed_before_send',
+        partnerOutcome: 'not_applicable',
       })
     );
   });
@@ -503,7 +505,9 @@ describe('delivery-engine', () => {
       812,
       expect.objectContaining({
         status: 'SKIPPED',
-        responseStatus: 204,
+        responseStatus: null,
+        gatewayOutcome: 'skipped',
+        partnerOutcome: 'not_applicable',
         errorMessage: 'Skipping delivery: visit.reasonName "Endo Prep" is not eligible; only "New Patient" is allowed',
         requestPayload: null,
       })
@@ -561,7 +565,10 @@ describe('delivery-engine', () => {
       812,
       expect.objectContaining({
         status: 'SUCCESS',
-        responseStatus: 200,
+        responseStatus: null,
+        gatewayOutcome: 'sent',
+        partnerOutcome: 'accepted',
+        partnerEvidence: expect.objectContaining({ kind: 'hl7_ack', ackCode: 'AA' }),
         targetUrl: 'mllp://127.0.0.1:2575',
         httpMethod: 'HL7_MLLP',
         metadata: expect.objectContaining({
@@ -624,7 +631,10 @@ describe('delivery-engine', () => {
       812,
       expect.objectContaining({
         status: 'FAILED',
-        responseStatus: 422,
+        responseStatus: null,
+        gatewayOutcome: 'sent',
+        partnerOutcome: 'rejected',
+        partnerEvidence: expect.objectContaining({ kind: 'hl7_ack', ackCode: 'AE' }),
         errorMessage: expect.stringContaining('Missing patient id'),
       })
     );
