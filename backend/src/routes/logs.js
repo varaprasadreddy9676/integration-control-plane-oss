@@ -508,6 +508,9 @@ router.post(
         status: 'queued',
       });
     } catch (error) {
+      if (error && error.code === 'DESTINATION_CHANGED') {
+        return res.status(409).json({ error: error.message, code: 'DESTINATION_CHANGED' });
+      }
       log('error', 'Replay failed', { error: error.message, scope: 'replay-event' });
       res.status(500).json({
         error: 'Replay failed',

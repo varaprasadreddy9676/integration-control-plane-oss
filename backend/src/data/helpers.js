@@ -248,6 +248,8 @@ function mapLogFromMongo(doc) {
     actionName: doc.actionName || null,
     actionIndex: Number.isFinite(doc.actionIndex) ? doc.actionIndex : null,
     actionId: doc.actionId || null,
+    // Set when the delivery's destination can no longer be identified: { required, reason, at }
+    destinationReview: doc.destinationReview || null,
     status: doc.status,
     errorCategory: doc.errorCategory || doc.error?.category || null,
     // Set when field-level redaction changed what was stored (replay must not resend it).

@@ -68,7 +68,7 @@ async function run(ctx) {
       url: resolveTemplate(target.url, scopes), method: String(target.method || 'POST').toUpperCase(), headers, body,
       auth: target.auth || { type: 'NONE' }, timeoutMs: target.timeoutMs ?? 15000, retries: target.retries ?? 0,
       idempotencyKey: key, parentDeliveryId: ctx.meta.deliveryId, stageId: ctx.stage.id,
-      actionIndex: config.actionIndex, triggerType: config.triggerType || 'EVENT',
+      actionIndex: config.actionIndex, actionId: config.actionId, actionName: ctx.stage.name, triggerType: config.triggerType || 'EVENT',
     });
     return { outcome: 'ok', value: { status: response.status === 'SUCCESS' ? 'SENT' : 'FAILED', done: true, data: { deliveryLogId: response.logId || null, deliveryStatus: response.status || 'FAILED' } }, logs: [] };
   } catch (error) {

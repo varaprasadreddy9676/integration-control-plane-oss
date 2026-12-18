@@ -32,6 +32,7 @@ const { deliveryResponse } = require('../stages/delivery-shape');
 const { preDeliveryDecision } = require('../stages/migration/legacy-decisions');
 const { scheduledIdempotencyKey } = require('../utils/scheduled-idempotency-key');
 const mongodb = require('../mongodb');
+const { successfulDestinations } = require('./resolve-destination');
 const { applyTransform } = transformer;
 const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
@@ -388,9 +389,23 @@ function startSchedulerWorker() {
             dbTimeout,
             'getSuccessfulScheduledExecutions'
           );
+          // Which destinations already succeeded: matched by permanent id, not by stored position.
+          const done = successfulDestinations(integration, successfulExecutions.executions);
+          if (done.held && !successfulExecutions.rowSucceeded) {
+            // An older record cannot be matched to a destination safely: send nothing, say why.
+            await withTimeout(
+              updateStatus('FAILED', { errorMessage: done.held }),
+              dbTimeout,
+              'updateScheduledIntegrationStatus'
+            ).catch((err) => {
+              log('warn', `Failed to update scheduled integration status: ${err.message}`, { scheduledId: scheduled.id });
+            });
+            failedCount++;
+            return;
+          }
           const actionCount = Array.isArray(integration.actions) ? integration.actions.length : 0;
           const allActionsSucceeded = actionCount > 0 && Array.from({ length: actionCount }, (_unused, index) => index)
-            .every((index) => successfulExecutions.actionIndexes.includes(index));
+            .every((index) => done.indexes.includes(index));
           if (successfulExecutions.rowSucceeded || allActionsSucceeded) {
             const statusUpdated = await updateStatus('SENT', {
               deliveredAt: new Date().toISOString(),
@@ -408,7 +423,8 @@ function startSchedulerWorker() {
             });
             return;
           }
-          scheduled.successfulActionIndexes = successfulExecutions.actionIndexes;
+          // Positions in the integration as it is now, found through the destinations' ids.
+          scheduled.successfulActionIndexes = done.indexes;
           scheduled.successfulActionIds = successfulExecutions.actionIds || [];
 
           // Check if integration is still active

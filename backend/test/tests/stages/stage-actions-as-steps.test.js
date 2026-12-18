@@ -65,4 +65,44 @@ describe('legacy actions mapped to steps', () => {
     expect(result.status).toBe('SUCCESS');
     expect(deliverSingleAction).toHaveBeenCalledWith(integration, action, expect.objectContaining({ payload: { text: 'same payload' } }), 0, 0, 'trace-1', null, expect.objectContaining({ parentDeliveryId: 'parent-1', extraHeaders: { 'Idempotency-Key': 'stable-key' } }));
   });
+
+  // Issue #16: a deferred send step names its destination by id, so a reorder cannot redirect it.
+  describe('destination ids in actions-as-steps', () => {
+    const a = { id: 'act_aaaaaaaaaaaa', name: 'A', targetUrl: 'https://a.example.test', httpMethod: 'POST' };
+    const b = { id: 'act_bbbbbbbbbbbb', name: 'B', targetUrl: 'https://b.example.test', httpMethod: 'POST' };
+    const send = (integration, extra) => executeDeps().sendDelivery({
+      integration, url: 'https://a.example.test', method: 'POST', body: {}, orgId: 4, eventId: 'e1', eventType: 'REMINDER',
+      traceId: 'trace-1', parentDeliveryId: 'parent-1', triggerType: 'EVENT', ...extra,
+    });
+
+    it('generated send steps carry the destination id', () => {
+      const stages = mapActionsToStages({ actions: [a, b] });
+      expect(stages.map((stage) => stage.runner.config.actionId)).toEqual([a.id, b.id]);
+    });
+
+    it('sends to the destination named by the step after a reorder, and logs its new position', async () => {
+      deliverSingleAction.mockClear();
+      await send({ id: 'i1', orgId: 4, actions: [b, a] }, { actionIndex: 0, actionId: a.id });
+      expect(deliverSingleAction.mock.calls[0][1]).toBe(a);
+      expect(deliverSingleAction.mock.calls[0][4]).toBe(1);
+    });
+
+    it('does not send when the destination was removed', async () => {
+      deliverSingleAction.mockClear();
+      await expect(send({ id: 'i1', orgId: 4, actions: [b] }, { actionIndex: 0, actionId: a.id })).rejects.toMatchObject({ code: 'ACTION_MISSING', message: 'Destination was removed' });
+      expect(deliverSingleAction).not.toHaveBeenCalled();
+    });
+
+    it('a step saved before ids existed is blocked when two destinations cannot be told apart', async () => {
+      deliverSingleAction.mockClear();
+      await expect(send({ id: 'i1', orgId: 4, actions: [b, a] }, { actionIndex: 0 })).rejects.toMatchObject({ code: 'ACTION_MISSING' });
+      expect(deliverSingleAction).not.toHaveBeenCalled();
+    });
+
+    it('a step saved before ids existed still resolves by unique name and unchanged URL', async () => {
+      deliverSingleAction.mockClear();
+      await send({ id: 'i1', orgId: 4, actions: [b, a] }, { actionIndex: 0, actionName: 'A' });
+      expect(deliverSingleAction.mock.calls[0][1]).toBe(a);
+    });
+  });
 });

@@ -763,7 +763,7 @@ async function refreshScheduledProcessingHeartbeat(id, processingLeaseToken, now
 }
 
 async function getSuccessfulScheduledExecutions(id, orgId) {
-  if (!useMongo()) return { rowSucceeded: false, actionIndexes: [], actionIds: [], logId: null };
+  if (!useMongo()) return { rowSucceeded: false, actionIndexes: [], actionIds: [], executions: [], logId: null };
   try {
     const db = await mongodb.getDbSafe();
     const scheduledId = String(id);
@@ -771,17 +771,17 @@ async function getSuccessfulScheduledExecutions(id, orgId) {
       orgId: normalizeOrgId(orgId),
       status: 'SUCCESS',
       $or: [{ scheduledIntegrationId: scheduledId }, { messageId: scheduledId }, { eventId: scheduledId }],
-    }, { projection: { _id: 1, messageId: 1, eventId: 1, direction: 1, triggerType: 1, scheduledIntegrationId: 1, actionIndex: 1, actionId: 1 } }).toArray();
+    }, { projection: { _id: 1, messageId: 1, eventId: 1, direction: 1, triggerType: 1, scheduledIntegrationId: 1, actionIndex: 1, actionId: 1, actionName: 1, targetUrl: 1 } }).toArray();
     const parent = logs.find((entry) => entry.scheduledIntegrationId === scheduledId && entry.direction === 'SCHEDULED')
       || logs.find((entry) => entry.messageId === scheduledId && entry.direction === 'SCHEDULED');
     const actionIndexes = logs
       .filter((entry) => entry.eventId === scheduledId && entry.triggerType === 'SCHEDULED' && Number.isInteger(entry.actionIndex))
       .map((entry) => entry.actionIndex);
     const sentLogs = logs.filter((entry) => entry.eventId === scheduledId && entry.triggerType === 'SCHEDULED' && Number.isInteger(entry.actionIndex));
-    return { rowSucceeded: Boolean(parent), actionIndexes, actionIds: scheduledActionIds(sentLogs), logId: parent?._id || null };
+    return { rowSucceeded: Boolean(parent), actionIndexes, actionIds: scheduledActionIds(sentLogs), executions: sentLogs.map((entry) => ({ actionId: entry.actionId || null, actionIndex: entry.actionIndex, actionName: entry.actionName || null, targetUrl: entry.targetUrl || null })), logId: parent?._id || null };
   } catch (err) {
     logError(err, { scope: 'getSuccessfulScheduledExecutions', id });
-    return { rowSucceeded: false, actionIndexes: [], actionIds: [], logId: null };
+    return { rowSucceeded: false, actionIndexes: [], actionIds: [], executions: [], logId: null };
   }
 }
 

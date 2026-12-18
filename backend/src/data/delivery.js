@@ -143,6 +143,37 @@ async function deferRetryLease(logId, owner, reason) {
   return result.matchedCount === 1;
 }
 
+/**
+ * A delivery whose destination can no longer be identified (it was removed, or an
+ * old record cannot be matched safely): stop automatic retries and leave the reason
+ * where people see it. The status stays as it was, so it can still be replayed once
+ * someone has checked where it should go.
+ */
+async function markDestinationNeedsReview(logId, reason) {
+  try {
+    if (useMongo()) {
+      const db = await mongodb.getDbSafe();
+      await db.collection('execution_logs').updateOne(
+        { _id: mongodb.toObjectId(logId) },
+        {
+          $set: {
+            shouldRetry: false,
+            destinationReview: { required: true, reason, at: new Date() },
+            updatedAt: new Date(),
+          },
+          $unset: { deliveryLeaseOwner: '', deliveryLeaseUntil: '' },
+        }
+      );
+    } else {
+      return fallbackDisabledError('markDestinationNeedsReview:fallback');
+    }
+    log('info', 'Delivery marked for destination review', { logId, reason });
+  } catch (err) {
+    logError(err, { scope: 'markDestinationNeedsReview', logId });
+    throw err;
+  }
+}
+
 async function markLogAsAbandoned(logId) {
   try {
     if (useMongo()) {
@@ -526,6 +557,7 @@ module.exports = {
   releaseRetryLease,
   deferRetryLease,
   markLogAsAbandoned,
+  markDestinationNeedsReview,
   cleanupOldData,
   cleanupStuckRetryingLogs,
   checkCircuitState,

@@ -10,6 +10,7 @@ const { generateCorrelationId } = require('../utils/event-utils');
 const { deliverSingleAction, deliverToIntegration } = require('./delivery-engine');
 const { checkCircuitState } = require('../data/delivery');
 const { assertReplayPayloadSafe } = require('../utils/replay-payload-safety');
+const { resolveDestination, DestinationChangedError } = require('./resolve-destination');
 
 async function abandonAndQueueDlq(logEntry, integration, reason) {
   await data.markLogAsAbandoned(logEntry.id, reason);
@@ -126,48 +127,24 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
 
         const prefix = pollCount > 0 ? `[POLL #${pollCount}] ` : '';
         const traceId = logEntry.correlationId || generateCorrelationId();
-        const hasActionIndex = Number.isFinite(logEntry.actionIndex);
-        const action =
-          hasActionIndex && Array.isArray(integration.actions) ? integration.actions[logEntry.actionIndex] : null;
+        // Which destination failed: by its permanent id, never by where it sits now.
+        const destination = resolveDestination(integration, logEntry);
 
-        if (hasActionIndex && !action) {
-          log('warn', `${prefix}Retry skipped - action index not found`, {
+        if (destination.ambiguous) {
+          log('warn', `${prefix}Retry skipped - destination cannot be identified`, {
             logId: logEntry.id,
             integrationId: integration.id,
-            actionIndex: logEntry.actionIndex,
+            actionId: logEntry.actionId || null,
+            reason: destination.reason,
           });
-          await withTimeout(data.markLogAsAbandoned(logEntry.id), dbTimeout, 'markLogAsAbandoned').catch((err) => {
-            log('warn', `Failed to mark log as abandoned: ${err.message}`, { logId: logEntry.id });
+          // Never send automatically: stop retrying and leave a visible reason on the delivery.
+          await withTimeout(data.markDestinationNeedsReview(logEntry.id, destination.reason), dbTimeout, 'markDestinationNeedsReview').catch((err) => {
+            log('warn', `Failed to mark delivery for review: ${err.message}`, { logId: logEntry.id });
           });
-
-          await dlqData
-            .createDLQEntry({
-              traceId,
-              messageId: logEntry.eventId || logEntry.id,
-              integrationConfigId: integration.id,
-              orgId: integration.orgId,
-              direction: 'OUTBOUND',
-              payload: retryEvent.payload,
-              error: {
-                message: 'Action index not found for retry',
-                code: 'ACTION_NOT_FOUND',
-              },
-              actionId: logEntry.actionId || null,
-              metadata: {
-                logId: logEntry.id,
-                actionIndex: logEntry.actionIndex,
-                eventType: logEntry.eventType,
-                integrationName: integration.name,
-              },
-            })
-            .catch((err) => {
-              log('warn', 'Failed to create DLQ entry for missing action', {
-                logId: logEntry.id,
-                error: err.message,
-              });
-            });
           continue;
         }
+        const action = destination.action;
+        const actionIndex = destination.index;
 
         // Skip retry if circuit breaker is open
         const circuit = await checkCircuitState(integration.id);
@@ -205,13 +182,14 @@ async function processRetries(pollCount = 0, dbTimeout = 30000) {
           logId: logEntry.id,
           integrationId: integration.id,
           attemptCount: logEntry.attemptCount,
-          actionIndex: hasActionIndex ? logEntry.actionIndex : undefined,
+          actionIndex: actionIndex === null ? undefined : actionIndex,
+          actionId: logEntry.actionId || undefined,
           pollCount,
         });
 
         if (action) {
           // eslint-disable-next-line no-await-in-loop
-          await deliverSingleAction(integration, action, retryEvent, pollCount, logEntry.actionIndex, traceId, null, {
+          await deliverSingleAction(integration, action, retryEvent, pollCount, actionIndex, traceId, null, {
             existingLogId: logEntry.id,
             triggerType: logEntry.triggerType || 'EVENT',
             signal: retryAbortController?.signal,
@@ -316,15 +294,14 @@ async function replayEvent(logId, orgId, options = {}) {
 
     // Deliver replayed event (replays are outside poll context, pollCount = 0)
     const replayCorrelationId = generateCorrelationId();
-    const actionIndex = Number.isFinite(originalLog.actionIndex) ? originalLog.actionIndex : null;
-    const action = actionIndex !== null && Array.isArray(integration.actions) ? integration.actions[actionIndex] : null;
+    const destination = resolveDestination(integration, originalLog);
+    if (destination.ambiguous) throw new DestinationChangedError(destination.reason);
+    const action = destination.action;
+    const actionIndex = destination.index;
 
     const manualReason = options.reason || options.retryReason || 'Manual replay';
     let result;
-    if (actionIndex !== null) {
-      if (!action) {
-        throw new Error(`Action index ${actionIndex} not found for integration ${integration.id}`);
-      }
+    if (action) {
       result = await deliverSingleAction(integration, action, replayEvent, 0, actionIndex, replayCorrelationId, null, {
         existingLogId: logId,
         triggerType: 'REPLAY',
@@ -355,6 +332,11 @@ async function replayEvent(logId, orgId, options = {}) {
       result: typeof result === 'string' ? result : result?.status,
     };
   } catch (error) {
+    // A refusal is an answer, not a failed delivery: nothing was sent, so nothing is logged as failed.
+    if (error instanceof DestinationChangedError) {
+      log('warn', 'Event replay refused: destination cannot be identified', { logId, reason: error.message });
+      throw error;
+    }
     log('error', 'Event replay failed', {
       logId,
       error: error.message,
