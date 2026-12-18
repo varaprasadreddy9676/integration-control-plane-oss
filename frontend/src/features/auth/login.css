@@ -197,13 +197,10 @@
   color: var(--color-text-secondary);
 }
 
-.login-form .ant-form-item {
-  margin-bottom: var(--space-3);
-}
-
-.login-form .ant-form-item-label > label {
-  font-size: var(--console-type-caption);
-  color: var(--color-text-secondary);
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 .login-sso {

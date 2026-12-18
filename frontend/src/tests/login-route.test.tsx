@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { LoginRoute } from '../features/auth/LoginRoute';
+import { LoginRoute, validateLogin } from '../features/auth/LoginRoute';
 import { ThemeProvider } from '../app/theme-provider';
 
 const { loginMock, navigateMock, ssoConfigMock, ssoStartUrlMock } = vi.hoisted(() => ({
@@ -42,6 +42,21 @@ describe('LoginRoute', () => {
 
     expect(await screen.findByText('Account is disabled')).toBeInTheDocument();
     expect(loginMock).toHaveBeenCalledWith('operator@example.com', 'incorrect-password');
+  });
+
+  it('asks for an email and password before signing in', async () => {
+    const user = userEvent.setup();
+    render(<ThemeProvider><LoginRoute /></ThemeProvider>);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Enter your email address')).toBeInTheDocument();
+    expect(screen.getByText('Enter your password')).toBeInTheDocument();
+    expect(loginMock).not.toHaveBeenCalled();
+  });
+
+  it('checks the email format', () => {
+    expect(validateLogin({ email: 'nope', password: 'x' })).toEqual({ email: 'Enter a valid email address' });
+    expect(validateLogin({ email: ' a@example.test ', password: 'x' })).toEqual({});
+    expect(validateLogin({ email: '', password: '' })).toEqual({ email: 'Enter your email address', password: 'Enter your password' });
   });
 
   it('clears stale entity scope and returns to the stored redirect after login', async () => {
