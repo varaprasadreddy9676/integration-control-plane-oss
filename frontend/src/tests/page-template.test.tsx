@@ -33,11 +33,12 @@ describe('PageTemplate', () => {
     );
   });
 
-  it('supports a route-owned header while keeping the shared content boundary', () => {
+  it('supports embedded controls while keeping the shared content boundary', () => {
     render(
       <MemoryRouter>
         <ThemeProvider>
-          <PageTemplate header={<header>Live dashboard controls</header>} contentClassName="dashboard-template-content">
+          <PageTemplate as="div" contentClassName="dashboard-template-content">
+            <header>Live dashboard controls</header>
             <div>Dashboard content</div>
           </PageTemplate>
         </ThemeProvider>

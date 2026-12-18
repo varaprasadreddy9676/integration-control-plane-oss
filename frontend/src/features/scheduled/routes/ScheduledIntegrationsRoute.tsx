@@ -18,7 +18,6 @@ import {
 import { Tab, TabList } from '@astryxdesign/core';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ModernTable } from '../../../components/common/ModernTable';
 import { StatPillRow } from '../../../components/common/StatPillRow';
@@ -758,33 +757,29 @@ export const ScheduledIntegrationsRoute = () => {
   return (
     <PageTemplate
       className="scheduled-deliveries-template"
-      header={
-        <PageHeader
-          title="Delayed Deliveries"
-          description={`Individual deliveries held until a specific future time by a real-time event (e.g. an appointment reminder). For recurring cron-based batch jobs, see Scheduled Jobs. ${filtered.length} shown${failureCount > 0 ? `, ${failureCount} need attention` : ''}. Click any row to inspect details.`}
-          compact
-          actions={
-            <Space>
-              <Button
-                icon={<GatewayIcon name="DownloadOutlined" />}
-                onClick={handleExportCsv}
-                loading={exportLoading}
-                disabled={scheduledFetching}
-                size="small"
-              >
-                Export
-              </Button>
-              <Button
-                icon={<GatewayIcon name="ReloadOutlined" />}
-                loading={scheduledFetching}
-                onClick={() => refetchScheduled()}
-                size="small"
-              >
-                Refresh
-              </Button>
-            </Space>
-          }
-        />
+      title="Delayed Deliveries"
+      description={`Individual deliveries held until a specific future time by a real-time event (e.g. an appointment reminder). For recurring cron-based batch jobs, see Scheduled Jobs. ${filtered.length} shown${failureCount > 0 ? `, ${failureCount} need attention` : ''}. Click any row to inspect details.`}
+      compact
+      actions={
+        <Space>
+          <Button
+            icon={<GatewayIcon name="DownloadOutlined" />}
+            onClick={handleExportCsv}
+            loading={exportLoading}
+            disabled={scheduledFetching}
+            size="small"
+          >
+            Export
+          </Button>
+          <Button
+            icon={<GatewayIcon name="ReloadOutlined" />}
+            loading={scheduledFetching}
+            onClick={() => refetchScheduled()}
+            size="small"
+          >
+            Refresh
+          </Button>
+        </Space>
       }
     >
       {/* Stats strip */}

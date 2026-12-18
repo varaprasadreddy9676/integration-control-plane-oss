@@ -3,7 +3,6 @@ import { Form, Input, InputNumber, Modal, Select, Space, Switch, message } from 
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../app/auth-context';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { FilterBar } from '../../components/common/FilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -153,30 +152,27 @@ export const UserManagementRoute = () => {
 
   return (
     <PageTemplate
+      breadcrumb={[{ label: 'Administration' }]}
       as="main"
       className="user-management-page"
       contentClassName="user-management-page__content"
-      header={
-        <PageHeader
-          title="User Management"
-          description="Create and manage admins and org-scoped users."
-          actions={
-            isAdmin ? (
-              <Button
-                type="primary"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => {
-                  setAdminEditUser(null);
-                  adminUserForm.resetFields();
-                  adminUserForm.setFieldsValue({ role: 'ORG_ADMIN', isActive: true });
-                  setAdminUserModalOpen(true);
-                }}
-              >
-                Create user
-              </Button>
-            ) : null
-          }
-        />
+      title="User Management"
+      description="Create and manage admins and org-scoped users."
+      actions={
+        isAdmin ? (
+          <Button
+            type="primary"
+            icon={<GatewayIcon name="PlusOutlined" />}
+            onClick={() => {
+              setAdminEditUser(null);
+              adminUserForm.resetFields();
+              adminUserForm.setFieldsValue({ role: 'ORG_ADMIN', isActive: true });
+              setAdminUserModalOpen(true);
+            }}
+          >
+            Create user
+          </Button>
+        ) : null
       }
     >
       {contextHolder}

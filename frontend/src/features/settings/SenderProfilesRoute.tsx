@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Form, Input, InputNumber, Modal, Select, Space, Switch, message } from "@/components/common/LegacyAntdControls";
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from "../../components/common/Icon";
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { InlineHint } from '../../components/common/InlineHint';
 import {
@@ -156,13 +155,12 @@ export const SenderProfilesRoute = () => {
 
   return (
     <PageTemplate
+      breadcrumb={[{ label: 'Settings', path: '/settings' }]}
       as="main"
       className="sender-profile-workspace"
       contentClassName="sender-profile-workspace__content"
-      header={<PageHeader
-        title="Sender Profiles"
-        description="Manage reusable email sender credentials per organization. Generic inbound email routing resolves one of these profiles at runtime."
-      />}
+      title="Sender Profiles"
+      description="Manage reusable email sender credentials per organization. Generic inbound email routing resolves one of these profiles at runtime."
     >
       {contextHolder}
 

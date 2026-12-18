@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { Heading } from '@astryxdesign/core/Heading';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { StatePanel } from '../../components/common/StatePanel';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { exchangePortalLaunchCredential } from '../../services/api';
@@ -114,10 +112,8 @@ export const PortalLaunchRoute = () => {
 
   if (isLoading) {
     return (
-      <PageTemplate as="main" className="portal-launch-page" contentClassName="portal-launch-page__content">
-        <VisuallyHidden>
-          <Heading level={1}>Portal session</Heading>
-        </VisuallyHidden>
+      <PageTemplate as="main" className="portal-launch-page" contentClassName="portal-launch-page__content"
+        title="Portal session" breadcrumb={[{ label: 'Portal' }]}>
         <StatePanel
           glyph="connecting"
           tone="busy"
@@ -131,10 +127,8 @@ export const PortalLaunchRoute = () => {
 
   if (error) {
     return (
-      <PageTemplate as="main" className="portal-launch-page" contentClassName="portal-launch-page__content">
-        <VisuallyHidden>
-          <Heading level={1}>Portal access unavailable</Heading>
-        </VisuallyHidden>
+      <PageTemplate as="main" className="portal-launch-page" contentClassName="portal-launch-page__content"
+        title="Portal access unavailable" breadcrumb={[{ label: 'Portal' }]}>
         <StatePanel
           glyph="disrupted"
           tone="critical"

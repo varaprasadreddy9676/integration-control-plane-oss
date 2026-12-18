@@ -18,7 +18,6 @@ import {
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { FilterBar } from '../../components/common/FilterBar';
 import { MetaTag } from '../../components/common/MetaTag';
@@ -658,31 +657,28 @@ export const OrgDirectoryRoute = () => {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader
-          title="Organization directory"
-          description="Manage organizations, units, and portal access."
-          actions={
-            isAdmin ? (
-              <Space wrap>
-                <Button
-                  icon={<GatewayIcon name="ReloadOutlined" />}
-                  onClick={() => refetchAdminOrgs()}
-                  loading={adminOrgsLoading}
-                >
-                  Refresh
-                </Button>
-                <Button
-                  type="primary"
-                  icon={<GatewayIcon name="PlusOutlined" />}
-                  onClick={() => setCreateOrgVisible(true)}
-                >
-                  Create organization
-                </Button>
-              </Space>
-            ) : null
-          }
-        />
+      breadcrumb={[{ label: 'Administration' }]}
+      title="Organization directory"
+      description="Manage organizations, units, and portal access."
+      actions={
+        isAdmin ? (
+          <Space wrap>
+            <Button
+              icon={<GatewayIcon name="ReloadOutlined" />}
+              onClick={() => refetchAdminOrgs()}
+              loading={adminOrgsLoading}
+            >
+              Refresh
+            </Button>
+            <Button
+              type="primary"
+              icon={<GatewayIcon name="PlusOutlined" />}
+              onClick={() => setCreateOrgVisible(true)}
+            >
+              Create organization
+            </Button>
+          </Space>
+        ) : null
       }
     >
       {contextHolder}

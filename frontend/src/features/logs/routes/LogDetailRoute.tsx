@@ -14,7 +14,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { getLogById, retryLog, getApiBaseUrl } from '../../../services/api';
 import { getDeliveryStages } from '../../../services/stages-api';
@@ -588,38 +587,34 @@ export const LogDetailRoute = () => {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader
-          title="Delivery log"
-          breadcrumb={[
-            { label: 'Logs', path: '/logs' },
-            { label: integration?.name || data?.integrationName || data?.eventType || 'Delivery log' },
-          ]}
-          compact
-          actions={
-            <Space size="small" wrap>
-              {canReplay && !isRedacted && data?.direction === 'OUTBOUND' && originalPayload && typeof originalPayload === 'object' ? (
-                <Button size="small" onClick={() => setReplayPayloadOpen(true)}>
-                  Edit payload
-                </Button>
-              ) : null}
-              {canReplay && (
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<GatewayIcon name="ReloadOutlined" />}
-                  disabled={isRedacted || replaying}
-                  loading={replaying}
-                  title={isRedacted ? 'Cannot replay: this delivery contains protected values' : 'Replay this delivery'}
-                  onClick={() => setReplayConfirmOpen(true)}
-                >
-                  Replay
-                </Button>
-              )}
-              <Link to="/logs">Back to logs</Link>
-            </Space>
-          }
-        />
+      title="Delivery log"
+      breadcrumb={[
+        { label: 'Logs', path: '/logs' },
+        { label: integration?.name || data?.integrationName || data?.eventType || 'Delivery log' },
+      ]}
+      compact
+      actions={
+        <Space size="small" wrap>
+          {canReplay && !isRedacted && data?.direction === 'OUTBOUND' && originalPayload && typeof originalPayload === 'object' ? (
+            <Button size="small" onClick={() => setReplayPayloadOpen(true)}>
+              Edit payload
+            </Button>
+          ) : null}
+          {canReplay && (
+            <Button
+              size="small"
+              type="primary"
+              icon={<GatewayIcon name="ReloadOutlined" />}
+              disabled={isRedacted || replaying}
+              loading={replaying}
+              title={isRedacted ? 'Cannot replay: this delivery contains protected values' : 'Replay this delivery'}
+              onClick={() => setReplayConfirmOpen(true)}
+            >
+              Replay
+            </Button>
+          )}
+          <Link to="/logs">Back to logs</Link>
+        </Space>
       }
     >
       {isLoading && !data ? (

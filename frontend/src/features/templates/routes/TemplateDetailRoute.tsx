@@ -18,7 +18,6 @@ import { Panel } from '../../../design-system/primitives';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MonacoEditorInput } from '../../integrations/components/MonacoEditorInput';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { getTemplateById, createTemplate, updateTemplate } from '../../../services/api';
 import { useDesignTokens, spacingToNumber, withAlpha, cssVar } from '../../../design-system/utils';
@@ -181,34 +180,30 @@ export const TemplateDetailRoute = () => {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader
-          title={isCreate ? 'Create Template' : template?.name || passedTitle || 'Edit Template'}
-          morphTitle={!isCreate}
-          description="Define a reusable integration template for common integrations"
-          breadcrumb={[{ label: 'Templates', path: '/templates' }, { label: isCreate ? 'Create' : 'Edit' }]}
-          compact
-          actions={
-            <Space>
-              <Button
-                size="middle"
-                icon={<GatewayIcon name="ArrowLeftOutlined" />}
-                onClick={() => navigate('/templates')}
-              >
-                Back to Templates
-              </Button>
-              <Button
-                type="primary"
-                size="middle"
-                icon={<GatewayIcon name="SaveOutlined" />}
-                onClick={() => form.submit()}
-                loading={isSaving}
-              >
-                {isCreate ? 'Create Template' : 'Save Changes'}
-              </Button>
-            </Space>
-          }
-        />
+      title={isCreate ? 'Create Template' : template?.name || passedTitle || 'Edit Template'}
+      morphTitle={!isCreate}
+      description="Define a reusable integration template for common integrations"
+      breadcrumb={[{ label: 'Templates', path: '/templates' }, { label: isCreate ? 'Create' : 'Edit' }]}
+      compact
+      actions={
+        <Space>
+          <Button
+            size="middle"
+            icon={<GatewayIcon name="ArrowLeftOutlined" />}
+            onClick={() => navigate('/templates')}
+          >
+            Back to Templates
+          </Button>
+          <Button
+            type="primary"
+            size="middle"
+            icon={<GatewayIcon name="SaveOutlined" />}
+            onClick={() => form.submit()}
+            loading={isSaving}
+          >
+            {isCreate ? 'Create Template' : 'Save Changes'}
+          </Button>
+        </Space>
       }
     >
       <Form

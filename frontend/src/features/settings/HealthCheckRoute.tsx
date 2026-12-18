@@ -13,7 +13,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { App, Card, Table } from '@/components/common/LegacyAntdControls';
-import { PageHeader } from '../../components/common';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -48,18 +47,16 @@ export const HealthCheckRoute = () => {
     staleTime: 10_000,
   });
 
-  const header = (
-    <PageHeader
-      title="Health check"
-      description="Check that the gateway really works after a restart, an update or resuming sending."
-      breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Health check' }]}
-      compact
-    />
-  );
+  const header = {
+    title: 'Health check',
+    description: 'Check that the gateway really works after a restart, an update or resuming sending.',
+    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Health check' }],
+    compact: true,
+  };
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can run the health check." />
       </PageTemplate>
     );
@@ -67,7 +64,7 @@ export const HealthCheckRoute = () => {
 
   if (isError && !data) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel
           glyph="disrupted"
           tone="critical"
@@ -100,7 +97,7 @@ export const HealthCheckRoute = () => {
   const busy = running || Boolean(data?.running);
 
   return (
-    <PageTemplate as="main" header={header}>
+    <PageTemplate as="main" {...header}>
       {stillRunning && <Banner status="info" title="The check is still running" description="Press Refresh in a moment to see the result." />}
       {latest && !busy && (
         <Banner

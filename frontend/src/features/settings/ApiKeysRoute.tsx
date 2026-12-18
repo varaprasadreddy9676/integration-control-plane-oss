@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Modal, Form, Input, Select, Space, Popconfirm, message, Collapse, Tooltip, Radio } from "@/components/common/LegacyAntdControls";
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { FilterBar } from '../../components/common/FilterBar';
 import { ModernTable } from '../../components/common/ModernTable';
@@ -238,37 +237,34 @@ export const ApiKeysRoute = () => {
 
   return (
     <PageTemplate
+      breadcrumb={[{ label: 'Administration' }]}
       as="main"
       className="api-key-workspace"
       contentClassName="api-key-workspace__content"
-      header={
-        <PageHeader
-          title="API Keys"
-          description="Personal access tokens for scripts, CI pipelines, or MCP clients. A key authenticates as you — same role and org access — and can be revoked at any time."
-          actions={
-            <Space wrap>
-              <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()} loading={isLoading}>
-                Refresh
-              </Button>
-              <Tooltip title="Get the MCP server package (zip) to run with Claude Code, Codex, or any MCP client — pair it with an API key from this page">
-                <Button
-                  icon={<GatewayIcon name="DownloadOutlined" />}
-                  loading={isDownloadingMcp}
-                  onClick={handleDownloadMcpServer}
-                >
-                  Download MCP Server
-                </Button>
-              </Tooltip>
-              <Button
-                type="primary"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => setIsCreateModalOpen(true)}
-              >
-                Create API Key
-              </Button>
-            </Space>
-          }
-        />
+      title="API Keys"
+      description="Personal access tokens for scripts, CI pipelines, or MCP clients. A key authenticates as you — same role and org access — and can be revoked at any time."
+      actions={
+        <Space wrap>
+          <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()} loading={isLoading}>
+            Refresh
+          </Button>
+          <Tooltip title="Get the MCP server package (zip) to run with Claude Code, Codex, or any MCP client — pair it with an API key from this page">
+            <Button
+              icon={<GatewayIcon name="DownloadOutlined" />}
+              loading={isDownloadingMcp}
+              onClick={handleDownloadMcpServer}
+            >
+              Download MCP Server
+            </Button>
+          </Tooltip>
+          <Button
+            type="primary"
+            icon={<GatewayIcon name="PlusOutlined" />}
+            onClick={() => setIsCreateModalOpen(true)}
+          >
+            Create API Key
+          </Button>
+        </Space>
       }
     >
       <FilterBar

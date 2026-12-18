@@ -8,7 +8,6 @@ import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigateWithParams } from '../../../utils/navigation';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
@@ -403,13 +402,9 @@ export const VersionsRoute = () => {
         as="main"
         className="version-management-workspace"
         contentClassName="version-management-workspace__content"
-        header={
-          <PageHeader
-            title={`Versions: ${integrationName}`}
-            breadcrumb={[{ label: 'Integrations', path: '/integrations' }, { label: 'Versions' }]}
-            compact
-          />
-        }
+        title={`Versions: ${integrationName}`}
+        breadcrumb={[{ label: 'Integrations', path: '/integrations' }, { label: 'Versions' }]}
+        compact
       >
         <StatePanel
           glyph="disrupted"
@@ -427,31 +422,28 @@ export const VersionsRoute = () => {
       as="main"
       className="version-management-workspace"
       contentClassName="version-management-workspace__content"
-      header={
-        <PageHeader
-          title={`Version Management: ${integrationName}`}
-          description={`Manage integration versions and compatibility. ${versions.length.toLocaleString()} ${versions.length === 1 ? 'version' : 'versions'}, ${versions.filter((v) => v.isActive).length} active, ${versions.filter((v) => v.isPrerelease).length} pre-release.`}
-          compact
-          actions={
-            <Space>
-              <Button
-                size="middle"
-                icon={<GatewayIcon name="HistoryOutlined" />}
-                onClick={() => setCompatibilityModalVisible(true)}
-              >
-                Compatibility Matrix
-              </Button>
-              <Button
-                type="primary"
-                size="middle"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={handleCreateVersion}
-              >
-                Create Version
-              </Button>
-            </Space>
-          }
-        />
+      breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}
+      title={`Version Management: ${integrationName}`}
+      description={`Manage integration versions and compatibility. ${versions.length.toLocaleString()} ${versions.length === 1 ? 'version' : 'versions'}, ${versions.filter((v) => v.isActive).length} active, ${versions.filter((v) => v.isPrerelease).length} pre-release.`}
+      compact
+      actions={
+        <Space>
+          <Button
+            size="middle"
+            icon={<GatewayIcon name="HistoryOutlined" />}
+            onClick={() => setCompatibilityModalVisible(true)}
+          >
+            Compatibility Matrix
+          </Button>
+          <Button
+            type="primary"
+            size="middle"
+            icon={<GatewayIcon name="PlusOutlined" />}
+            onClick={handleCreateVersion}
+          >
+            Create Version
+          </Button>
+        </Space>
       }
     >
       <TabList

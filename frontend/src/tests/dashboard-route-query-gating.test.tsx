@@ -62,7 +62,9 @@ vi.mock('../design-system/utils', async () => ({
 }));
 
 vi.mock('../features/dashboard/components', () => ({
-  DashboardHeader: ({ onRefresh }: { onRefresh: () => void }) => <button onClick={onRefresh}>Refresh</button>,
+  DashboardHeader: ({ onRefresh, children }: { onRefresh: () => void; children: React.ReactNode }) => (
+    <><button onClick={onRefresh}>Refresh</button>{children}</>
+  ),
   DashboardToolbar: ({
     statusText,
     setDirection,

@@ -1,4 +1,4 @@
-import { Breadcrumb, Space, Grid } from '@/components/common/LegacyAntdControls';
+import { Breadcrumb, Grid } from '@/components/common/LegacyAntdControls';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
@@ -81,7 +81,7 @@ export const PageHeader = ({
             )}
           </Stack>
           {summary && (
-            <Text type="supporting" as="div" display="block" className="console-margin-top-2">
+            <Text type="supporting" as="div" display="block" className="page-header-summary console-margin-top-2">
               {summary}
             </Text>
           )}

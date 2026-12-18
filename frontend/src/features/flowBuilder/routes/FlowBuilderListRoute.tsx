@@ -11,7 +11,6 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import type { MenuProps, TableColumnsType } from "@/components/common/LegacyAntdControls";
 import { Icon as GatewayIcon } from "../../../components/common/Icon";
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { deleteInboundIntegration, deleteIntegration, getAllIntegrations } from '../../../services/api';
 import type { IntegrationMode } from '../state/flowTypes';
@@ -289,18 +288,16 @@ export const FlowBuilderListRoute: React.FC = () => {
       as="main"
       className="flow-builder-list-workspace"
       contentClassName="flow-builder-list-workspace__content"
-      header={<PageHeader
-        title="Flow Builder"
-        description="Visual integration designer - Create and manage integrations using a drag-and-drop flow builder"
-        breadcrumb={[{ label: 'Configuration' }, { label: 'Flow Builder' }]}
-        actions={
-          <Dropdown menu={{ items: createMenuItems }} placement="bottomRight">
-            <Button type="primary" size="large" icon={<GatewayIcon name="PlusOutlined" />}>
-              Create New Integration
-            </Button>
-          </Dropdown>
-        }
-      />}
+      title="Flow Builder"
+      description="Visual integration designer - Create and manage integrations using a drag-and-drop flow builder"
+      breadcrumb={[{ label: 'Configuration' }, { label: 'Flow Builder' }]}
+      actions={
+        <Dropdown menu={{ items: createMenuItems }} placement="bottomRight">
+          <Button type="primary" size="large" icon={<GatewayIcon name="PlusOutlined" />}>
+            Create New Integration
+          </Button>
+        </Dropdown>
+      }
     >
 
       <section className="flow-builder-capability-note" aria-label="About the flow builder">

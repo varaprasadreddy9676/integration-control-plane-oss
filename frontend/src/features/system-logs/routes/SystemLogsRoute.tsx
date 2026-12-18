@@ -12,7 +12,6 @@ import {
 import { Tab, TabList } from '@astryxdesign/core';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ModernTable } from '../../../components/common/ModernTable';
 import {
@@ -671,91 +670,83 @@ export default function SystemLogsRoute() {
 
   return (
     <PageTemplate
-      header={
-        <div className="system-logs-header-grid" data-narrow={isNarrow}>
-          <div className="system-logs-header-content">
-            <PageHeader
-              title="System logs"
-              description={pageDescription}
-              compact
-              actions={
-                activeTab === 'process' ? null : (
-                  <Space size={spacingToNumber(spacing[2])}>
-                    <Dropdown
-                      trigger={['click']}
-                      disabled={exportLoading}
-                      menu={{
-                        items: [
-                          {
-                            key: 'all-csv',
-                            label: 'Export all logs (CSV)',
-                            icon: <GatewayIcon name="DownloadOutlined" />,
-                            onClick: () => handleExport('all', 'csv'),
-                            disabled: exportLoading,
-                          },
-                          {
-                            key: 'all-json',
-                            label: 'Export all logs (JSON)',
-                            icon: <GatewayIcon name="DownloadOutlined" />,
-                            onClick: () => handleExport('all', 'json'),
-                            disabled: exportLoading,
-                          },
-                          { type: 'divider' as const },
-                          {
-                            key: 'filtered-csv',
-                            label: 'Export filtered logs (CSV)',
-                            icon: <GatewayIcon name="DownloadOutlined" />,
-                            onClick: () => handleExport('filtered', 'csv'),
-                            disabled: !hasActiveFilters || exportLoading,
-                          },
-                          {
-                            key: 'filtered-json',
-                            label: 'Export filtered logs (JSON)',
-                            icon: <GatewayIcon name="DownloadOutlined" />,
-                            onClick: () => handleExport('filtered', 'json'),
-                            disabled: !hasActiveFilters || exportLoading,
-                          },
-                          ...(activeTab === 'app'
-                            ? [
-                                { type: 'divider' as const },
-                                {
-                                  key: 'selected-csv',
-                                  label: `Export selected cycles (${selectedRowKeys.length}) CSV`,
-                                  icon: <GatewayIcon name="DownloadOutlined" />,
-                                  onClick: () => handleExport('selected', 'csv'),
-                                  disabled: selectedRowKeys.length === 0 || exportLoading,
-                                },
-                                {
-                                  key: 'selected-json',
-                                  label: `Export selected cycles (${selectedRowKeys.length}) JSON`,
-                                  icon: <GatewayIcon name="DownloadOutlined" />,
-                                  onClick: () => handleExport('selected', 'json'),
-                                  disabled: selectedRowKeys.length === 0 || exportLoading,
-                                },
-                              ]
-                            : []),
-                        ],
-                      }}
-                    >
-                      <Button icon={<GatewayIcon name="DownloadOutlined" />} disabled={exportLoading} size="small">
-                        Export logs
-                      </Button>
-                    </Dropdown>
-                    <Button
-                      danger
-                      icon={<GatewayIcon name="DeleteOutlined" />}
-                      onClick={handleClearAll}
-                      disabled={exportLoading || loading}
-                      size="small"
-                    >
-                      Clear All
-                    </Button>
-                  </Space>
-                )
-              }
-            />
-          </div>
-        </div>
+      title="System logs"
+      description={pageDescription}
+      compact
+      actions={
+        activeTab === 'process' ? null : (
+          <Space size={spacingToNumber(spacing[2])}>
+            <Dropdown
+              trigger={['click']}
+              disabled={exportLoading}
+              menu={{
+                items: [
+                  {
+                    key: 'all-csv',
+                    label: 'Export all logs (CSV)',
+                    icon: <GatewayIcon name="DownloadOutlined" />,
+                    onClick: () => handleExport('all', 'csv'),
+                    disabled: exportLoading,
+                  },
+                  {
+                    key: 'all-json',
+                    label: 'Export all logs (JSON)',
+                    icon: <GatewayIcon name="DownloadOutlined" />,
+                    onClick: () => handleExport('all', 'json'),
+                    disabled: exportLoading,
+                  },
+                  { type: 'divider' as const },
+                  {
+                    key: 'filtered-csv',
+                    label: 'Export filtered logs (CSV)',
+                    icon: <GatewayIcon name="DownloadOutlined" />,
+                    onClick: () => handleExport('filtered', 'csv'),
+                    disabled: !hasActiveFilters || exportLoading,
+                  },
+                  {
+                    key: 'filtered-json',
+                    label: 'Export filtered logs (JSON)',
+                    icon: <GatewayIcon name="DownloadOutlined" />,
+                    onClick: () => handleExport('filtered', 'json'),
+                    disabled: !hasActiveFilters || exportLoading,
+                  },
+                  ...(activeTab === 'app'
+                    ? [
+                        { type: 'divider' as const },
+                        {
+                          key: 'selected-csv',
+                          label: `Export selected cycles (${selectedRowKeys.length}) CSV`,
+                          icon: <GatewayIcon name="DownloadOutlined" />,
+                          onClick: () => handleExport('selected', 'csv'),
+                          disabled: selectedRowKeys.length === 0 || exportLoading,
+                        },
+                        {
+                          key: 'selected-json',
+                          label: `Export selected cycles (${selectedRowKeys.length}) JSON`,
+                          icon: <GatewayIcon name="DownloadOutlined" />,
+                          onClick: () => handleExport('selected', 'json'),
+                          disabled: selectedRowKeys.length === 0 || exportLoading,
+                        },
+                      ]
+                    : []),
+                ],
+              }}
+            >
+              <Button icon={<GatewayIcon name="DownloadOutlined" />} disabled={exportLoading} size="small">
+                Export logs
+              </Button>
+            </Dropdown>
+            <Button
+              danger
+              icon={<GatewayIcon name="DeleteOutlined" />}
+              onClick={handleClearAll}
+              disabled={exportLoading || loading}
+              size="small"
+            >
+              Clear All
+            </Button>
+          </Space>
+        )
       }
     >
       <TabList

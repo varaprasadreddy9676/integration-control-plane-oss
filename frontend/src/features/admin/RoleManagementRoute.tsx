@@ -17,7 +17,6 @@ import {
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { FilterBar } from '../../components/common/FilterBar';
 import { MetaTag } from '../../components/common/MetaTag';
@@ -247,16 +246,13 @@ export const RoleManagementRoute = () => {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader
-          title="Role & Permission Management"
-          description="Define roles and assign feature permissions"
-          actions={
-            <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleCreate}>
-              Create Role
-            </Button>
-          }
-        />
+      breadcrumb={[{ label: 'Administration' }]}
+      title="Role & Permission Management"
+      description="Define roles and assign feature permissions"
+      actions={
+        <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleCreate}>
+          Create Role
+        </Button>
       }
     >
       <div className="role-workspace">

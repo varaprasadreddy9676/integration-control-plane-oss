@@ -13,7 +13,6 @@ import {
   UserActivity,
   UserActivityStats,
 } from '../../services/api';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { FilterBar } from '../../components/common/FilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -220,16 +219,13 @@ export function UserActivityRoute() {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader
-          title="User Activity"
-          description="Audit user actions across the integration gateway"
-          actions={
-            <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()} loading={activitiesLoading}>
-              Refresh
-            </Button>
-          }
-        />
+      breadcrumb={[{ label: 'Administration' }]}
+      title="User Activity"
+      description="Audit user actions across the integration gateway"
+      actions={
+        <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()} loading={activitiesLoading}>
+          Refresh
+        </Button>
       }
     >
       <div className="activity-workspace">

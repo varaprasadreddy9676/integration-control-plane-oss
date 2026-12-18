@@ -36,7 +36,6 @@ import { useIntegrationTest } from './integrationDetail/hooks/useIntegrationTest
 import { useIntegrationImportExport } from './integrationDetail/hooks/useIntegrationImportExport';
 import { IntegrationPageHeader } from './integrationDetail/components/IntegrationPageHeader';
 import { CredentialCheckButton } from './integrationDetail/components/CredentialCheckButton';
-import { PageHeader as SharedPageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { IntegrationContextRail } from '../components/IntegrationContextRail';
 import { StatePanel } from '../../../components/common/StatePanel';
@@ -847,13 +846,11 @@ const firstTime = addHours(now(), 1);
         as="main"
         className="integration-detail-template"
         contentClassName="integration-detail-template__content"
+        title={loadFailed ? 'Integration unavailable' : 'Integration not found'}
+        breadcrumb={[{ label: 'Configuration' }, { label: 'Integrations', path: '/integrations' }]}
+        compact
       >
         <div className="ui-extracted-d77a9b9b67">
-          <SharedPageHeader
-            title={loadFailed ? 'Integration unavailable' : 'Integration not found'}
-            breadcrumb={[{ label: 'Configuration' }, { label: 'Integrations', path: '/integrations' }]}
-            compact
-          />
           <StatePanel
             glyph={loadFailed ? 'disrupted' : 'searching'}
             tone={loadFailed ? 'critical' : 'neutral'}
@@ -882,11 +879,6 @@ const firstTime = addHours(now(), 1);
   }
 
   return (
-    <PageTemplate
-      as="main"
-      className="integration-detail-template configuration-workspace"
-      contentClassName="integration-detail-template__content"
-    >
       <div className="ui-extracted-d77a9b9b67">
         <IntegrationFormContainer
           form={form}
@@ -900,10 +892,8 @@ const firstTime = addHours(now(), 1);
             )
           }
         >
-          {isDetailLoading ? (
-            <StatePanel glyph="connecting" tone="busy" title="Loading integration" size="compact" />
-          ) : (
-            <IntegrationPageHeader
+          <IntegrationPageHeader
+              loading={isDetailLoading}
               isCreate={isCreate}
               isEditMode={isEditMode}
               existingIntegration={existingIntegration}
@@ -948,8 +938,7 @@ const firstTime = addHours(now(), 1);
                   />
                 </Space>
               }
-            />
-          )}
+          >
           <div className="integration-detail-layout">
             <div className="integration-detail-main">
               {isDetailLoading ? (
@@ -1086,6 +1075,7 @@ const firstTime = addHours(now(), 1);
               />
             )}
           </div>
+          </IntegrationPageHeader>
         </IntegrationFormContainer>
 
         {/* Integration Signing Modal - TEMPORARILY HIDDEN */}
@@ -1160,6 +1150,5 @@ const firstTime = addHours(now(), 1);
         </Modal>
         */}
       </div>
-    </PageTemplate>
   );
 };

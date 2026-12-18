@@ -11,7 +11,6 @@ import { Card, Col, Divider, Form, Input, InputNumber, Row, Space, App } from "@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
-import { PageHeader } from '../../components/common';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
@@ -180,13 +179,9 @@ export const MysqlPoolSettingsRoute = () => {
         as="main"
         className="mysql-pool-settings-template"
         contentClassName="mysql-pool-settings-template__content"
-        header={
-          <PageHeader
-            title="MySQL Shared Pool"
-            breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL Shared Pool' }]}
-            compact
-          />
-        }
+        title="MySQL Shared Pool"
+        breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL Shared Pool' }]}
+        compact
       >
         <StatePanel
           glyph="disrupted"
@@ -206,20 +201,16 @@ export const MysqlPoolSettingsRoute = () => {
       as="main"
       className="mysql-pool-settings-template"
       contentClassName="mysql-pool-settings-template__content"
-      header={
-        <PageHeader
-          title="MySQL Shared Pool"
-          description="Configure the server-wide MySQL connection pool used by orgs with 'Use shared pool' enabled."
-          breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL Shared Pool' }]}
-          compact
-          actions={
-            isConfigured ? (
-              <StatusBadge label="Configured" variant="success" size="small" showIcon={false} />
-            ) : (
-              <StatusBadge label="Not configured" variant="neutral" size="small" showIcon={false} />
-            )
-          }
-        />
+      title="MySQL Shared Pool"
+      description="Configure the server-wide MySQL connection pool used by orgs with 'Use shared pool' enabled."
+      breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL Shared Pool' }]}
+      compact
+      actions={
+        isConfigured ? (
+          <StatusBadge label="Configured" variant="success" size="small" showIcon={false} />
+        ) : (
+          <StatusBadge label="Not configured" variant="neutral" size="small" showIcon={false} />
+        )
       }
     >
       {/* Current status card */}

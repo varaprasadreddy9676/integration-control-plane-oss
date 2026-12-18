@@ -8,7 +8,6 @@ import { useNavigateWithParams } from '../../../utils/navigation';
 import { getLookup, createLookup, updateLookup, getLookupTypes } from '../../../services/api';
 import { useTenant } from '../../../app/tenant-context';
 import type { Lookup } from '../../../mocks/types';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ConfigSection } from '../../../components/common/ConfigSection';
 import { StatePanel } from '../../../components/common/StatePanel';
@@ -106,29 +105,25 @@ export const LookupDetailRoute = () => {
   return (
     <PageTemplate
       className="lookup-editor-workspace"
-      header={
-        <PageHeader
-          title={isEditMode ? 'Edit mapping' : 'New mapping'}
-          description={isEditMode ? 'Update the source-to-target code mapping.' : 'Add a source-to-target code mapping.'}
-          breadcrumb={[{ label: 'Lookup tables', path: '/lookups' }, { label: isEditMode ? 'Edit mapping' : 'New mapping' }]}
-          actions={
-            <Space size={8}>
-              <Button onClick={() => navigate('/lookups')}>Cancel</Button>
-              {!readOnly && <Button
-                type="primary"
-                htmlType="submit"
-                form="lookup-editor-form"
-                icon={<GatewayIcon name="SaveOutlined" />}
-                loading={isSaving}
-                disabled={isEditMode && (!lookup || isLoading || isError)}
-              >
-                {isEditMode ? 'Save changes' : 'Create mapping'}
-              </Button>}
-            </Space>
-          }
-          compact
-        />
+      title={isEditMode ? 'Edit mapping' : 'New mapping'}
+      description={isEditMode ? 'Update the source-to-target code mapping.' : 'Add a source-to-target code mapping.'}
+      breadcrumb={[{ label: 'Lookup tables', path: '/lookups' }, { label: isEditMode ? 'Edit mapping' : 'New mapping' }]}
+      actions={
+        <Space size={8}>
+          <Button onClick={() => navigate('/lookups')}>Cancel</Button>
+          {!readOnly && <Button
+            type="primary"
+            htmlType="submit"
+            form="lookup-editor-form"
+            icon={<GatewayIcon name="SaveOutlined" />}
+            loading={isSaving}
+            disabled={isEditMode && (!lookup || isLoading || isError)}
+          >
+            {isEditMode ? 'Save changes' : 'Create mapping'}
+          </Button>}
+        </Space>
       }
+      compact
     >
 
       {isEditMode && orgId <= 0 ? (

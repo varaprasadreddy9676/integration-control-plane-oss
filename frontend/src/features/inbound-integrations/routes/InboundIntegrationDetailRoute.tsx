@@ -42,7 +42,6 @@ import {
   getInboundIntegrationCredentials,
   getApiBaseUrl,
 } from '../../../services/api';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ConfigSection } from '../../../components/common/ConfigSection';
 import { ConfigGrid } from '../../../components/common/ConfigGrid';
@@ -1123,38 +1122,34 @@ return {
       as="main"
       className="inbound-integration-detail-template configuration-workspace"
       contentClassName="inbound-integration-detail-template__content"
-      header={
-        <PageHeader
-          title={
-            isCreate ? 'Create Inbound Integration' : integration?.name || passedTitle || 'Edit Inbound Integration'
-          }
-          morphTitle={!isCreate}
-          breadcrumb={[
-            { label: 'Configuration', path: '/integrations' },
-            { label: 'Inbound Integrations', path: '/inbound-integrations' },
-            { label: isCreate ? 'New' : integration?.name || 'Edit' },
-          ]}
-          dense
-          actions={
-            <Space size="small" wrap>
-              <IntegrationHistoryButton
-                integrationId={isCreate ? undefined : id}
-                onRestored={() => queryClient.invalidateQueries({ queryKey: ['inbound-integration', id] })}
-              />
-              <RevealCredentialsButton
-                integrationId={isCreate ? undefined : id}
-                form={form}
-                fetchCredentials={getInboundIntegrationCredentials}
-                toFormValues={(document) => ({
-                  inboundAuthConfig: document.inboundAuthConfig,
-                  outgoingAuthConfig: document.outgoingAuthConfig,
-                  customHeaders: document.customHeaders,
-                  communicationConfig: document.actions?.[0]?.communicationConfig,
-                })}
-              />
-            </Space>
-          }
-        />
+      title={
+        isCreate ? 'Create Inbound Integration' : integration?.name || passedTitle || 'Edit Inbound Integration'
+      }
+      morphTitle={!isCreate}
+      breadcrumb={[
+        { label: 'Configuration', path: '/integrations' },
+        { label: 'Inbound Integrations', path: '/inbound-integrations' },
+        { label: isCreate ? 'New' : integration?.name || 'Edit' },
+      ]}
+      dense
+      actions={
+        <Space size="small" wrap>
+          <IntegrationHistoryButton
+            integrationId={isCreate ? undefined : id}
+            onRestored={() => queryClient.invalidateQueries({ queryKey: ['inbound-integration', id] })}
+          />
+          <RevealCredentialsButton
+            integrationId={isCreate ? undefined : id}
+            form={form}
+            fetchCredentials={getInboundIntegrationCredentials}
+            toFormValues={(document) => ({
+              inboundAuthConfig: document.inboundAuthConfig,
+              outgoingAuthConfig: document.outgoingAuthConfig,
+              customHeaders: document.customHeaders,
+              communicationConfig: document.actions?.[0]?.communicationConfig,
+            })}
+          />
+        </Space>
       }
     >
       {/* Form */}

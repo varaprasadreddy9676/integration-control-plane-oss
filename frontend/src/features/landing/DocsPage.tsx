@@ -127,7 +127,7 @@ function DocsPageContent() {
   return (
     // landing-page gives us CSS vars + fonts. We override overflow-x so
     // position:fixed sidebar is never clipped by the ancestor.
-    <PageTemplate as="div" className="landing-page docs-page" contentClassName="docs-page__content">
+    <div className="landing-page docs-page">
       {/* ── Fixed header ─────────────────────────────────────────────────── */}
       <header
         className="ui-extracted-5cbfabc471"
@@ -191,10 +191,10 @@ function DocsPageContent() {
       </aside>
 
       {/* ── Main content — offset right so it's never under the sidebar ───── */}
-      <main className="docs-main py-10">
+      <PageTemplate className="docs-main py-10" title={currentDoc.title} breadcrumb={[{ label: 'Documentation', path: '/docs' }]}>
         <div className="docs-main-content">
           <div className="docs-content">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{currentDoc.content}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{currentDoc.content.replace(/^# .+$/m, '')}</ReactMarkdown>
           </div>
 
           {/* Prev / Next */}
@@ -230,8 +230,8 @@ function DocsPageContent() {
             )}
           </div>
         </div>
-      </main>
-    </PageTemplate>
+      </PageTemplate>
+    </div>
   );
 }
 

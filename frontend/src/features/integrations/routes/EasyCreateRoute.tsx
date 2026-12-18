@@ -1,3 +1,4 @@
+import { PageTemplate } from '../../../components/common/PageTemplate';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Card } from '@astryxdesign/core/Card';
@@ -264,12 +265,16 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
 
   if (!guided)
     return (
-      <VStack as="main" gap={5} padding={5} className="easy-create">
+      <PageTemplate
+        title="How would you like to start?"
+        breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}
+        className="easy-create"
+      >
+      <VStack gap={5} padding={5}>
         <VStack gap={1}>
           <Text type="label" color="accent">
             OUTBOUND INTEGRATION
           </Text>
-          <Heading level={1}>How would you like to start?</Heading>
           <Text color="secondary">Follow a short guide, or start from a working example or a template.</Text>
         </VStack>
         <HStack gap={4} wrap="wrap" className="easy-create__choices">
@@ -317,12 +322,17 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
         </HStack>
         <Button label="Open the full form" variant="ghost" onClick={onOpenFullForm} />
       </VStack>
+      </PageTemplate>
     );
 
   if (createdId)
     return (
-      <VStack as="main" gap={4} padding={5} className="easy-create">
-        <Heading level={1}>Integration created</Heading>
+      <PageTemplate
+        title="Integration created"
+        breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}
+        className="easy-create"
+      >
+      <VStack gap={4} padding={5}>
         <Text color="secondary">Your integration is saved and ready to review.</Text>
         <Button
           label="More options"
@@ -331,15 +341,20 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
         />
         <Button label="Back to integrations" variant="ghost" onClick={() => navigate('/integrations')} />
       </VStack>
+      </PageTemplate>
     );
 
   return (
-    <VStack as="main" gap={4} padding={5} className="easy-create">
+    <PageTemplate
+      title={['When this happens', 'Send it here', 'Shape the message'][step]}
+      breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}
+      className="easy-create"
+    >
+    <VStack gap={4} padding={5}>
       <VStack gap={1}>
         <Text type="label" color="accent">
           STEP {step + 1} OF 3
         </Text>
-        <Heading level={1}>{['When this happens', 'Send it here', 'Shape the message'][step]}</Heading>
         <Text color="secondary">
           {
             [
@@ -501,5 +516,6 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
         )}
       </HStack>
     </VStack>
+    </PageTemplate>
   );
 }

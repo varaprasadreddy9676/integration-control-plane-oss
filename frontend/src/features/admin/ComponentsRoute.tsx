@@ -1,3 +1,4 @@
+import { PageTemplate } from '../../components/common/PageTemplate';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -74,7 +75,13 @@ export function ComponentsRoute() {
     void refresh().catch((caught) => setError(errorText(caught)));
   }, [refresh, user?.role]);
 
-  if (user?.role !== 'SUPER_ADMIN') return <Text>Components are available to super admins only.</Text>;
+  if (user?.role !== 'SUPER_ADMIN') {
+    return (
+      <PageTemplate title="Components" breadcrumb={[{ label: 'Administration' }]}>
+        <Text>Components are available to super admins only.</Text>
+      </PageTemplate>
+    );
+  }
   const check = health?.checks || {};
   const clickhouse = check.clickhouse?.status || (availability?.clickhouseEnabled ? 'unknown' : 'disabled');
   const lag = Number(check.logCopyLag?.seconds ?? health?.logShipper?.lagSeconds);
@@ -117,11 +124,8 @@ export function ComponentsRoute() {
   const serviceLabel = (service: string) => service === 'stage-runner' ? 'Step runner' : service === 'mongodb' ? 'MongoDB' : service === 'clickhouse' ? 'ClickHouse' : 'Backend';
 
   return (
+    <PageTemplate title="Components" description="Check services, backups, updates, and recovery actions for this install." breadcrumb={[{ label: 'Administration' }]}>
     <Stack gap={4} className="components-route">
-      <Stack gap={1}>
-        <Heading level={1}>Components</Heading>
-        <Text type="supporting" color="secondary">Check services, backups, updates, and recovery actions for this install.</Text>
-      </Stack>
       {availability && !availability.enabled && <Card padding={3} variant="default"><Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}><Text>Actions are turned off on this install. Each action has a command you can run on the server instead.</Text><Button label={showManual ? 'Hide the manual commands' : 'Show the manual commands'} variant="ghost" onClick={() => setShowManual((value) => !value)} /></Stack></Card>}
       {notice && <Text role="status" aria-live="polite">{notice}</Text>}
       {error && <Text role="alert">{error}</Text>}
@@ -166,5 +170,6 @@ export function ComponentsRoute() {
         <Button label="Reset demo data" variant="destructive" isLoading={busy === 'reset-demo-data'} onClick={() => void perform('reset-demo-data', 'Reset demo data', 'Remove organizations and trial data. Active super-admin accounts remain. This cannot be undone.')} />
       </Stack></Card>
     </Stack>
+    </PageTemplate>
   );
 }

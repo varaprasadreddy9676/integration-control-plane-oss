@@ -21,7 +21,6 @@ import {
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import Editor from '@monaco-editor/react';
 import { IntegrationHistoryButton } from '../../integration-history';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { RetainedTabs, type RetainedTabItem } from '../../../components/common/RetainedTabs';
 import { InlineHint } from '../../../components/common/InlineHint';
@@ -1130,23 +1129,19 @@ const ScheduledJobFullForm = () => {
   return (
     <PageTemplate
       className="scheduled-job-detail-template"
-      header={
-        <PageHeader
-          title={isCreate ? 'Create Scheduled Job' : job?.name || passedTitle || 'Scheduled Job'}
-          morphTitle={!isCreate}
-          breadcrumb={[
-            { label: 'Configuration', path: '/integrations' },
-            { label: 'Scheduled Jobs', path: `/scheduled-jobs?orgId=${orgId}` },
-            { label: isCreate ? 'New' : job?.name || 'Details' },
-          ]}
-          dense
-          actions={
-            <IntegrationHistoryButton
-              integrationId={isCreate ? undefined : id}
-              label="Change history"
-              onRestored={() => queryClient.invalidateQueries({ queryKey: ['scheduled-job', id] })}
-            />
-          }
+      title={isCreate ? 'Create Scheduled Job' : job?.name || passedTitle || 'Scheduled Job'}
+      morphTitle={!isCreate}
+      breadcrumb={[
+        { label: 'Configuration', path: '/integrations' },
+        { label: 'Scheduled Jobs', path: `/scheduled-jobs?orgId=${orgId}` },
+        { label: isCreate ? 'New' : job?.name || 'Details' },
+      ]}
+      dense
+      actions={
+        <IntegrationHistoryButton
+          integrationId={isCreate ? undefined : id}
+          label="Change history"
+          onRestored={() => queryClient.invalidateQueries({ queryKey: ['scheduled-job', id] })}
         />
       }
     >

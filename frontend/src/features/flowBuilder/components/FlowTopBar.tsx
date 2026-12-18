@@ -116,7 +116,7 @@ export const FlowTopBar: React.FC<FlowTopBarProps> = ({
           />
         ) : (
           <div onClick={() => setIsEditingName(true)} className="flow-builder-name flow-builder-name--editable">
-            <Heading level={1} weight="semibold" className="console-type-section console-margin-none">
+            <Heading level={2} weight="semibold" className="console-type-section console-margin-none">
               {flowState.name || 'Untitled Integration'}
             </Heading>
             {isDirty && (
