@@ -157,7 +157,7 @@ describe('EasyCreateRoute', () => {
     fireEvent.change(screen.getAllByLabelText('Output name')[0], { target: { value: 'order.id' } });
     fireEvent.change(screen.getAllByLabelText('Helper')[1], { target: { value: 'uppercase' } });
     expect(screen.getByText(/"order"/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Send a test' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Send live test/ }));
     expect(await screen.findByRole('heading', { name: 'Test result' })).toBeInTheDocument();
     await waitFor(() =>
       expect(testDraftIntegration).toHaveBeenCalledWith(
@@ -205,7 +205,7 @@ describe('EasyCreateRoute', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('button', { name: 'Send a test' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: /^Send live test/ })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(/read-only/i)).toBeInTheDocument();
   });
 });

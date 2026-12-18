@@ -82,6 +82,8 @@ describe('POST /api/v1/events/test-notification-queue', () => {
     expect(res.status).toBe(200);
     expect(res.body.inserted).toBe(2);
     expect(res.body.eventTypes).toEqual(['PATIENT_REGISTERED', 'OP_VISIT_CREATED']);
+    // These are real rows in the queue: a live test that writes to the audit trail (issue #22).
+    expect(res.body.declaration).toEqual({ kind: 'live', target: null, stepsRun: ['insert events'], stubbed: [], omitted: [], networkEffects: 'audit_trail' });
     expect(getInsertCalls()).toHaveLength(2);
     expect(getInsertCalls()[0][0]).toContain('INSERT INTO notification_queue');
     expect(readFileSpy).toHaveBeenCalledTimes(1);

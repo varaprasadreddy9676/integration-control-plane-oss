@@ -8,6 +8,7 @@ import { testDelivery } from '../../../../services/stages-api';
 import type { StageConfig, StageRun } from '../../../../services/stages-api';
 import { buildCurl } from '../../../../utils/curl';
 import { copyTextToClipboard } from '../../../../utils/clipboard';
+import { TEST_LABELS, destinationsLine, omittedLine, resultHeader, targetLine } from '../../../testing/testLabels';
 import './stage-quick-run.css';
 
 const TONE: Record<string, 'success' | 'error' | 'warning' | 'neutral'> = {
@@ -115,10 +116,13 @@ export const StageQuickRun = ({
   integrationId,
   stage,
   sample,
+  hasUnsavedEdits = false,
 }: {
   integrationId?: string;
   stage: StageConfig;
   sample?: Record<string, unknown>;
+  /** The form has changes that are not saved: the run uses the saved step, not them. */
+  hasUnsavedEdits?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
   const run = useMutation({ mutationFn: testDelivery });
@@ -139,6 +143,15 @@ export const StageQuickRun = ({
       {run.isError && (
         <p className="sqr-error">{(run.error as Error)?.message || 'The step could not run'}</p>
       )}
+      {run.data?.declaration && (
+        <div className="sqr-declaration">
+          <p className="sqr-muted">{resultHeader(run.data.declaration)}</p>
+          {destinationsLine(run.data.declaration) && <p className="sqr-muted">{destinationsLine(run.data.declaration)}</p>}
+          <p className="sqr-muted">{targetLine(run.data.declaration)}</p>
+          {omittedLine(run.data.declaration) && <p className="sqr-muted">{omittedLine(run.data.declaration)}</p>}
+          {hasUnsavedEdits && <p className="sqr-muted">You have unsaved changes. This ran the saved step, so they were not tested.</p>}
+        </div>
+      )}
       {record && <RunResult run={record} />}
       {!run.isPending && !run.isError && !record && <p className="sqr-muted">Nothing to show yet.</p>}
     </div>
@@ -153,8 +166,8 @@ export const StageQuickRun = ({
       placement="bottomRight"
       title={`Run ${stage.name}`}
     >
-      <Button size="small" type="text" loading={run.isPending} onClick={start}>
-        Run
+      <Button size="small" type="text" loading={run.isPending} onClick={start} aria-label={TEST_LABELS.simulateSavedSteps} title={TEST_LABELS.simulateSavedSteps}>
+        Simulate
       </Button>
     </Popover>
   );

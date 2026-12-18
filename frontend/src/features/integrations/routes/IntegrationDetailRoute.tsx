@@ -1,3 +1,4 @@
+import { sendLiveTestTo } from '../../testing/testLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useParams, useLocation } from 'react-router-dom';
@@ -992,7 +993,7 @@ const firstTime = addHours(now(), 1);
                     }
                   }}
                   saveText={isCreate ? 'Review & Create' : 'Save Changes'}
-                  testText="Test Integration"
+                  testText={sendLiveTestTo(existingIntegration?.name)}
                   formAlerts={
                     <FormAlerts
                       isDisabled={isActiveValue === false}

@@ -25,6 +25,7 @@ const { validateStages, validateIntegrationStages, normalizeStage } = require('.
 const { findStage, mapTargets } = require('../stages/targets');
 const { executeStage, executeDeps } = require('../stages/executor');
 const { runDryRun } = require('../stages/dry-run');
+const { declare, revisionOf, destinationCount } = require('../utils/test-declaration');
 const { replayRun, ReplayError } = require('../stages/replay');
 const { checkAndReplay } = require('../stages/verified-replay');
 const eligibility = require('../processor/replay-eligibility');
@@ -183,7 +184,23 @@ router.post(
           metadata: { steps: run.records.length, outcome: run.outcome },
         });
       }
-      return res.json({ live, dryRun: true, ...run });
+      const actionTested = body.actionIndex !== undefined && body.actionIndex !== null;
+      const total = destinationCount(integration);
+      return res.json({
+        live,
+        dryRun: true,
+        ...run,
+        declaration: declare({
+          kind: live ? 'live' : 'simulation',
+          // The saved integration's steps are what ran, so the target is its saved revision.
+          target: revisionOf(integration),
+          stepsRun: run.records.map((record) => record.stage && record.stage.id).filter(Boolean),
+          stubbed: live ? [] : ['http requests'],
+          omitted: ['sending the delivery'],
+          networkEffects: live ? 'live_partner' : 'none',
+          destinations: total > 1 ? { tested: actionTested ? 1 : total, total } : null,
+        }),
+      });
     }
 
     const checked = validateStages([body.stage], { runners });
@@ -218,7 +235,20 @@ router.post(
         metadata: { calls: result.record.calls.length, outcome: result.outcome },
       });
     }
-    res.json({ live, record: result.record, decision: result.decision });
+    res.json({
+      live,
+      record: result.record,
+      decision: result.decision,
+      declaration: declare({
+        kind: live ? 'live' : 'simulation',
+        // The step comes from the request, so it is whatever is on screen, saved or not.
+        target: 'unsaved',
+        stepsRun: [stage.id],
+        stubbed: live ? [] : ['http requests'],
+        omitted: ['sending the delivery'],
+        networkEffects: live ? 'live_partner' : 'none',
+      }),
+    });
   })
 );
 

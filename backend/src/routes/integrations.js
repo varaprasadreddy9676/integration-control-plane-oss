@@ -55,6 +55,7 @@ const {
 const { verifySignedRequest } = require('../services/integration-signing');
 const { resolveCustomHeaders } = require('../utils/custom-headers');
 const { resolveClientIp } = require('../utils/client-ip');
+const { declare, revisionOf, destinationCount } = require('../utils/test-declaration');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -893,6 +894,14 @@ router.post('/:id([0-9a-fA-F]{24})/test', async (req, res) => {
           response: result,
           message: `Test ${channel} sent successfully via ${effectiveProvider}`,
           messageId: result.messageId,
+          declaration: declare({
+            kind: 'live',
+            target: revisionOf(integration),
+            stepsRun: [...(hasTransformScript ? ['request transformation'] : []), 'send'],
+            omitted: ['stages', 'other destinations'],
+            networkEffects: 'live_partner',
+            destinations: { tested: 1, total: destinationCount(integration) },
+          }),
         });
       } catch (error) {
         const responseTime = Date.now() - startTime;
@@ -956,6 +965,13 @@ router.post('/:id([0-9a-fA-F]{24})/test', async (req, res) => {
         responseTime: `${responseTime}ms`,
         response: transformedResponse,
         message: 'Test request sent successfully (with transformations applied)',
+        declaration: declare({
+          kind: 'live',
+          target: revisionOf(integration),
+          stepsRun: [...(hasTransformScript ? ['request transformation'] : []), 'send', ...(integration.responseTransformation?.script ? ['response transformation'] : [])],
+          omitted: ['stages'],
+          networkEffects: 'live_partner',
+        }),
       });
     } catch (error) {
       const responseTime = Date.now() - startTime;

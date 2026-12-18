@@ -26,6 +26,7 @@ const {
 const { requirePermission, requireSuperAdmin } = require('../middleware/permission');
 const { applyCursorHint } = require('../utils/index-hints');
 const config = require('../config');
+const { declare, revisionOf } = require('../utils/test-declaration');
 
 function buildOrgScopeQuery(orgId) {
   return { orgId };
@@ -676,9 +677,21 @@ router.post('/:id/execute', requirePermission('scheduled:execute'), async (req, 
 
     await auditScheduledJob.executed(req, id);
 
+    const isScript = job.direction === 'SCRIPT_JOB';
     res.json({
       message: executionOptions.dryRun ? 'Dry-run job execution triggered' : 'Job execution triggered',
       dryRun: executionOptions.dryRun,
+      declaration: executionOptions.dryRun
+        ? declare({
+            kind: 'simulation',
+            target: revisionOf(job),
+            // A dry run of a data job queries and transforms, then stops before dispatch. A script job
+            // is not run at all.
+            stepsRun: isScript ? [] : ['query', 'transform'],
+            omitted: isScript ? ['script'] : ['dispatch'],
+            networkEffects: 'none',
+          })
+        : declare({ kind: 'live', target: revisionOf(job), stepsRun: isScript ? ['script'] : ['query', 'transform', 'dispatch'], networkEffects: 'live_partner' }),
     });
   } catch (error) {
     logError(error, { scope: 'POST /scheduled-jobs/:id/execute' });
