@@ -40,14 +40,14 @@ describe('switching organization from a record lands on its parent list in the n
   });
 
   it.each<[string, string, string | undefined]>([
-    ['/integrations/507f1f77bcf86cd799439011?orgId=33', '/integrations', undefined],
-    ['/inbound-integrations/507f1f77bcf86cd799439011?orgId=33', '/integrations', 'tab=inbound'],
-    ['/scheduled-jobs/507f1f77bcf86cd799439011?orgId=33', '/scheduled-jobs', undefined],
-    ['/lookups/507f1f77bcf86cd799439011?orgId=33', '/lookups', undefined],
-    ['/templates/507f1f77bcf86cd799439011?orgId=33', '/templates', undefined],
-    ['/logs/507f1f77bcf86cd799439011?orgId=33', '/logs', undefined],
-    ['/versions/orders-webhook?orgId=33', '/integrations', undefined],
-    ['/flow-builder/507f1f77bcf86cd799439011?orgId=33', '/flow-builder', undefined],
+    ['/integrations/507f1f77bcf86cd799439011?orgId=4101', '/integrations', undefined],
+    ['/inbound-integrations/507f1f77bcf86cd799439011?orgId=4101', '/integrations', 'tab=inbound'],
+    ['/scheduled-jobs/507f1f77bcf86cd799439011?orgId=4101', '/scheduled-jobs', undefined],
+    ['/lookups/507f1f77bcf86cd799439011?orgId=4101', '/lookups', undefined],
+    ['/templates/507f1f77bcf86cd799439011?orgId=4101', '/templates', undefined],
+    ['/logs/507f1f77bcf86cd799439011?orgId=4101', '/logs', undefined],
+    ['/versions/orders-webhook?orgId=4101', '/integrations', undefined],
+    ['/flow-builder/507f1f77bcf86cd799439011?orgId=4101', '/flow-builder', undefined],
   ])('calling setManualOrgId from %s moves to %s in the new organization', async (initialUrl, expectedPath, expectedParam) => {
     window.history.replaceState({}, '', initialUrl);
     const queryClient = createAppQueryClient();
@@ -63,7 +63,7 @@ describe('switching organization from a record lands on its parent list in the n
       </BrowserRouter>
     );
 
-    await screen.findByText('33');
+    await screen.findByText('4101');
     fireEvent.click(screen.getByRole('button', { name: 'Switch org' }));
 
     await waitFor(() => {
@@ -80,7 +80,7 @@ describe('switching organization from a record lands on its parent list in the n
     window.history.replaceState(
       {},
       '',
-      '/logs?orgId=33&status=FAILED&direction=OUTBOUND&integrationId=507f1f77bcf86cd799439011&logId=log-99&selected=row-1&preview=true&search=patient%40example.com&page=4'
+      '/logs?orgId=4101&status=FAILED&direction=OUTBOUND&integrationId=507f1f77bcf86cd799439011&logId=log-99&selected=row-1&preview=true&search=patient%40example.com&page=4'
     );
     const queryClient = createAppQueryClient();
     queryClient.setDefaultOptions({ queries: { retry: false } });
@@ -95,7 +95,7 @@ describe('switching organization from a record lands on its parent list in the n
       </BrowserRouter>
     );
 
-    await screen.findByText('33');
+    await screen.findByText('4101');
     fireEvent.click(screen.getByRole('button', { name: 'Switch org' }));
 
     await waitFor(() => {
