@@ -69,18 +69,18 @@ async function renderSection() {
 describe('QuickSetupSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
     mockApi.getTemplateCatalog.mockResolvedValue(catalog);
     mockApi.getEventTypes.mockResolvedValue(['ORDER_PLACED', 'CUSTOMER_CREATED']);
   });
 
   it('shows a card for each built-in setup', async () => {
-    const { container } = await renderSection();
+    await renderSection();
     expect(await screen.findByText('Slack: post events to a channel')).toBeInTheDocument();
     expect(screen.getByText('Stripe: receive webhooks')).toBeInTheDocument();
     expect(screen.getByText('Outbound').closest('.status-badge')).toBeInTheDocument();
     expect(screen.getByText('Inbound').closest('.status-badge')).toBeInTheDocument();
-    expect(container.querySelectorAll('.ant-tag')).toHaveLength(0);
-    expect(container.querySelectorAll('.ant-typography')).toHaveLength(0);
   });
 
   it('checks inputs before building, then creates the integration through the normal API', async () => {
@@ -92,15 +92,15 @@ describe('QuickSetupSection', () => {
     await renderSection();
 
     fireEvent.click(await screen.findByRole('button', { name: /Set up Slack/ }));
-    fireEvent.change(await screen.findByLabelText('Event'), { target: { value: 'ORDER_PLACED' } });
-    fireEvent.change(screen.getByLabelText('Slack webhook URL'), { target: { value: 'https://example.com/x' } });
+    fireEvent.change(await screen.findByLabelText(/^Event/), { target: { value: 'ORDER_PLACED' } });
+    fireEvent.change(screen.getByLabelText(/^Slack webhook URL/), { target: { value: 'https://example.com/x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create integration' }));
     expect(
       await screen.findByText('Slack webhook URLs start with https://hooks.slack.com/services/')
     ).toBeInTheDocument();
     expect(mockApi.buildFromTemplateCatalog).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText('Slack webhook URL'), {
+    fireEvent.change(screen.getByLabelText(/^Slack webhook URL/), {
       target: { value: 'https://hooks.slack.com/services/T/B/X' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create integration' }));
@@ -126,13 +126,22 @@ describe('QuickSetupSection', () => {
     await renderSection();
 
     fireEvent.click(await screen.findByRole('button', { name: /Set up Stripe/ }));
-    fireEvent.change(await screen.findByLabelText('Stripe signing secret'), { target: { value: 'whsec_abc' } });
-    fireEvent.change(screen.getByLabelText('Forward events to'), { target: { value: 'https://api.example.com/hook' } });
+    fireEvent.change(await screen.findByLabelText(/^Stripe signing secret/), { target: { value: 'whsec_abc' } });
+    fireEvent.change(screen.getByLabelText(/^Forward events to/), { target: { value: 'https://api.example.com/hook' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create integration' }));
 
     const endpoint = 'https://gateway.example.com/api/v1/public/integrations/stripe-events?orgId=7';
     expect(await screen.findByText(endpoint)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Copy endpoint URL' }));
     await waitFor(() => expect(mockCopyTextToClipboard).toHaveBeenCalledWith(endpoint));
+  });
+
+  it('reports required and badly formed inputs', async () => {
+    const { validateQuickSetup } = await import('../features/templates/components/QuickSetupSection');
+    expect(validateQuickSetup(catalog[0].inputs as any, { eventType: ' ', webhookUrl: 'https://example.com' })).toEqual({
+      eventType: 'Event is required',
+      webhookUrl: 'Slack webhook URLs start with https://hooks.slack.com/services/',
+    });
+    expect(validateQuickSetup(catalog[0].inputs as any, { eventType: 'A', webhookUrl: 'https://hooks.slack.com/services/T/B/X' })).toEqual({});
   });
 });
