@@ -1,3 +1,4 @@
+import { LoadingState } from '@/components/common/ConsoleStates';
 import { useMemo, useState } from 'react';
 import { Card, DatePicker, Input, Select, Space, message } from '@/components/common/LegacyAntdControls';
 import { Text } from '@astryxdesign/core/Text';
@@ -70,7 +71,7 @@ export const AdminAuditLogsRoute = () => {
     [actionFilter, roleFilter, adminIdFilter, search, dateRange, bucketDays, page, pageSize]
   );
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['adminAuditLogs', filterPayload],
     queryFn: () => listAdminAuditLogs(filterPayload),
     enabled: isAdmin,
@@ -84,6 +85,12 @@ export const AdminAuditLogsRoute = () => {
   const trendMax = Math.max(1, ...trendData.map((item) => item.count || 0));
   const actionBreakdown = summary?.actionBreakdown || [];
   const actionMax = Math.max(1, ...actionBreakdown.map((item) => item.count || 0));
+
+  const summaryPlaceholder = (message: string) => isLoading ? <LoadingState /> : (
+    <Text type="supporting" color="secondary">
+      {isError || !summary ? 'Audit summary unavailable' : message}
+    </Text>
+  );
 
   const columns = [
     {
@@ -168,11 +175,7 @@ export const AdminAuditLogsRoute = () => {
                     />
                   </Space>
                   <div className="admin-audit-trend-bars">
-                    {trendData.length === 0 && (
-                      <Text type="supporting" color="secondary">
-                        No data
-                      </Text>
-                    )}
+                    {trendData.length === 0 && summaryPlaceholder('No events in this period.')}
                     {trendData.map((item) => (
                       <div key={item.date} className="admin-audit-trend-day">
                         <div
@@ -221,11 +224,7 @@ export const AdminAuditLogsRoute = () => {
                     Top Actions
                   </Text>
                   <Space direction="vertical" size={6} className="console-margin-top-2 console-width-full">
-                    {actionBreakdown.length === 0 && (
-                      <Text type="supporting" color="secondary">
-                        No data
-                      </Text>
-                    )}
+                    {actionBreakdown.length === 0 && summaryPlaceholder('No actions to show.')}
                     {actionBreakdown.map((item) => (
                       <div key={item.action} className="console-flex-center-gap-2">
                         <Text className="admin-audit-action-label" maxLines={1}>
@@ -251,11 +250,7 @@ export const AdminAuditLogsRoute = () => {
                     Top Admins
                   </Text>
                   <Space direction="vertical" size={4} className="console-margin-top-2">
-                    {(summary?.topAdmins || []).length === 0 && (
-                      <Text type="supporting" color="secondary">
-                        No data
-                      </Text>
-                    )}
+                    {(summary?.topAdmins || []).length === 0 && summaryPlaceholder('No administrator activity to show.')}
                     {(summary?.topAdmins || []).map((item) => (
                       <Space key={item.adminEmail} size="small">
                         <Text type="code">{item.adminEmail}</Text>

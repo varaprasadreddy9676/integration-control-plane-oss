@@ -1,3 +1,4 @@
+import { LoadingState } from '@/components/common/ConsoleStates';
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
@@ -61,7 +62,7 @@ const IntegrationSelect = ({
       showSearch
       optionFilterProp="label"
       placeholder="Choose an inbound integration"
-      notFoundContent={isLoading ? 'Loading…' : 'No inbound integrations yet'}
+      notFoundContent={isLoading ? <LoadingState /> : 'No inbound integrations yet'}
       options={data.map((integration: any) => ({
         value: String(integration.id || integration._id),
         label: integration.name ? `${integration.name}` : integration.type,

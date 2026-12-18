@@ -643,8 +643,8 @@ export const DashboardRoute = () => {
         ? 'No inbound integrations configured'
         : effectiveScope === 'OUTBOUND'
           ? 'No outbound integrations configured'
-          : 'No data for this range';
-  const noDataHint = hasConfiguredEntitiesInScope ? 'No data for this range' : noConfiguredScopeHint;
+          : 'No activity in this period';
+  const noDataHint = hasConfiguredEntitiesInScope ? 'No activity in this period' : noConfiguredScopeHint;
 
   // Five tiles reading "—" is the single most common first impression of this
   // screen, and on its own it does not say whether the window is empty or the

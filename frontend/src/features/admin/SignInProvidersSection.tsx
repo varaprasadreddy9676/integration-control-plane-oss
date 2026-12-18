@@ -1,3 +1,4 @@
+import { LoadingState } from '@/components/common/ConsoleStates';
 import { useEffect, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -86,7 +87,7 @@ const roleLabel = (role: string) => ROLE_OPTIONS.find((option) => option.value =
 
 export function SignInProvidersSection({ onNotice }: { onNotice: (message: string) => void }) {
   const [providers, setProviders] = useState<SignInProvider[]>([]);
-  const [callbackUrl, setCallbackUrl] = useState('');
+  const [callbackUrl, setCallbackUrl] = useState<string>();
   const [orgs, setOrgs] = useState<AdminOrgSummary[]>([]);
   const [draft, setDraft] = useState<Partial<SignInProvider> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -94,7 +95,10 @@ export function SignInProvidersSection({ onNotice }: { onNotice: (message: strin
   const reload = () =>
     getSignInProviders()
       .then((result) => { setProviders(result.providers); setCallbackUrl(result.callbackUrl); })
-      .catch(() => onNotice('Sign-in providers could not be loaded.'));
+      .catch(() => {
+        setCallbackUrl((current) => current ?? '');
+        onNotice('Sign-in providers could not be loaded.');
+      });
 
   useEffect(() => {
     void reload();
@@ -147,8 +151,12 @@ export function SignInProvidersSection({ onNotice }: { onNotice: (message: strin
           <Text weight="semibold">Callback URL</Text>
           <Text type="supporting" color="secondary">Register this exact address in every provider. It must match character for character.</Text>
           <HStack gap={2} vAlign="center" wrap="wrap">
-            <Text className="sign-in-providers__url">{callbackUrl || 'Loading…'}</Text>
-            <Button label="Copy" variant="secondary" isDisabled={!callbackUrl} onClick={() => void navigator.clipboard.writeText(callbackUrl).then(() => onNotice('Callback URL copied.'))} />
+            {callbackUrl === undefined ? <LoadingState /> : (
+              <Text className="sign-in-providers__url">{callbackUrl || 'Callback URL unavailable'}</Text>
+            )}
+            <Button label="Copy" variant="secondary" isDisabled={!callbackUrl} onClick={() => {
+              if (callbackUrl) void navigator.clipboard.writeText(callbackUrl).then(() => onNotice('Callback URL copied.'));
+            }} />
           </HStack>
         </VStack>
       </Card>
