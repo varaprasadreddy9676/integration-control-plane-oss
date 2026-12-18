@@ -149,8 +149,7 @@ describe('dead letters', () => {
     const user = userEvent.setup();
     const { DLQManagement } = await import('../features/integrations/components/DLQManagement');
     render(<ThemeProvider><DLQManagement /></ThemeProvider>);
-    await user.click(await screen.findByRole('button', { name: 'More actions for dlq-1' }));
-    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Retry/ }));
+    await user.click(await screen.findByRole('button', { name: 'Retry dlq-1' }));
     return screen.findByRole('dialog');
   };
 
@@ -178,8 +177,8 @@ describe('dead letters', () => {
     const user = userEvent.setup();
     const { DLQManagement } = await import('../features/integrations/components/DLQManagement');
     render(<ThemeProvider><DLQManagement /></ThemeProvider>);
-    await screen.findByRole('button', { name: 'More actions for dlq-1' });
-    await user.click(screen.getAllByRole('checkbox')[1]);
+    await screen.findByRole('button', { name: 'Retry dlq-1' });
+    await user.click(screen.getByRole('checkbox', { name: 'Select dlq-1' }));
     await user.click(await screen.findByRole('button', { name: /Retry selected|Retry \(/ }));
     expect(await screen.findByText(/not retried: The partner already accepted this delivery/)).toBeInTheDocument();
   });
