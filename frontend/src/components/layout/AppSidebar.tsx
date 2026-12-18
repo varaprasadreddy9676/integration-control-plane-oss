@@ -1,8 +1,9 @@
 import { Tooltip } from "@/components/common/LegacyAntdControls";
 import { Icon as GatewayIcon } from '../common/Icon';
-import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
-import { useEffect, useMemo, useState } from 'react';
+import { SideNav, SideNavHeading, SideNavItem } from '@astryxdesign/core/SideNav';
+import { Fragment, useEffect, useId, useMemo, useState } from 'react';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { buildUrlWithOrgId } from '../../utils/navigation';
 import { useBranding } from '../../app/branding-provider';
 
 interface AppSidebarProps {
@@ -10,36 +11,17 @@ interface AppSidebarProps {
   isMobile: boolean;
   navGroups: Array<{
     label: string;
-    items: Array<{ key: string; icon: React.ReactNode; label: string }>;
+    items: Array<{ key: string; icon: React.ReactNode; label: string; section?: string }>;
   }>;
   activeKey: string;
   onNavigate: (path: string) => void;
   onToggle: () => void;
-  failedCount?: number;
 }
 
 const COLLAPSED_GROUPS_KEY = 'sidebar-collapsed-groups';
 
 const isRouteInGroup = (activeKey: string, items: AppSidebarProps['navGroups'][number]['items']) =>
-  items.some((item) => activeKey === item.key || activeKey.startsWith(`${item.key}/`));
-
-const readCollapsedGroups = (): Record<string, boolean> => {
-  try {
-    const stored = window.localStorage.getItem(COLLAPSED_GROUPS_KEY);
-    const parsed: unknown = stored ? JSON.parse(stored) : {};
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { Administration: true };
-    }
-    return {
-      Administration: true,
-      ...Object.fromEntries(
-        Object.entries(parsed).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean')
-      ),
-    };
-  } catch {
-    return { Administration: true };
-  }
-};
+  items.some((item) => activeKey === item.key);
 
 export const AppSidebar = ({
   collapsed,
@@ -48,15 +30,15 @@ export const AppSidebar = ({
   activeKey,
   onNavigate,
   onToggle,
-  failedCount,
 }: AppSidebarProps) => {
   const { branding } = useBranding();
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
-    const initial = readCollapsedGroups();
-    const activeGroup = navGroups.find((group) => isRouteInGroup(activeKey, group.items));
-    if (activeGroup) initial[activeGroup.label] = false;
-    return initial;
-  });
+  const menuId = useId();
+  const current = navGroups.find(group => isRouteInGroup(activeKey, group.items))?.label;
+  const [open, setOpen] = useState(current ?? (isMobile ? navGroups[0]?.label : undefined));
+  useEffect(() => {
+    setOpen(current ?? (isMobile ? navGroups[0]?.label : undefined));
+  }, [current, activeKey, isMobile, navGroups]);
+
   const isCollapsed = collapsed && !isMobile;
   const collapseConfig = useMemo(
     () => ({ isCollapsed, onCollapsedChange: onToggle, hasButton: false }),
@@ -65,20 +47,13 @@ export const AppSidebar = ({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(collapsedGroups));
+      const state = Object.fromEntries(navGroups.map(group => [group.label, group.label !== open]));
+      window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(state));
     } catch {
       // Navigation remains usable when browser storage is unavailable.
     }
-  }, [collapsedGroups]);
+  }, [open, navGroups]);
 
-  useEffect(() => {
-    const activeGroup = navGroups.find((group) => isRouteInGroup(activeKey, group.items));
-    if (activeGroup) {
-      setCollapsedGroups((previous) =>
-        previous[activeGroup.label] ? { ...previous, [activeGroup.label]: false } : previous
-      );
-    }
-  }, [activeKey, navGroups]);
   return (
     <SideNav
       className={`app-sidebar${isCollapsed ? ' app-sidebar--collapsed' : ''}`}
@@ -135,53 +110,53 @@ export const AppSidebar = ({
           </div>
         ) : undefined
       }
+      aria-label="Workspace navigation"
       data-testid="app-sidebar"
     >
-      {navGroups.map((group) => {
-        const isGroupCollapsed = !isMobile && Boolean(collapsedGroups[group.label]);
+      {navGroups.map((group, index) => {
+        const expanded = open === group.label;
+        const links = group.items.map(item => (
+          <Fragment key={item.key}>
+            {item.section && <div className="app-sidebar__section">{item.section}</div>}
+            <SideNavItem
+              label={item.label}
+              href={buildUrlWithOrgId(item.key)}
+              isSelected={activeKey === item.key}
+              onClick={event => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onNavigate(item.key);
+              }}
+            />
+          </Fragment>
+        ));
+        const icon = group.items[0]?.icon;
+        if (isCollapsed) {
+          return (
+            <SideNavItem key={group.label} label={group.label} icon={icon} isSelected={current === group.label}
+              aria-current={current === group.label ? 'location' : undefined}>
+              {links}
+            </SideNavItem>
+          );
+        }
+        const id = menuId + index;
         return (
-          <SideNavSection
-            key={group.label}
-            title={group.label}
-            endContent={
-              !isCollapsed && !isMobile ? (
-                <AstryxButton
-                  label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.label}`}
-                  variant="ghost"
-                  size="sm"
-                  isIconOnly
-                  className="app-sidebar__group-toggle"
-                  icon={<GatewayIcon name="CaretDownOutlined" rotate={isGroupCollapsed ? -90 : 0} aria-hidden="true" />}
-                  aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.label}`}
-                  aria-expanded={!isGroupCollapsed}
-                  onClick={() =>
-                    setCollapsedGroups((previous) => ({ ...previous, [group.label]: !previous[group.label] }))
-                  }
-                />
-              ) : undefined
-            }
-          >
-            {!isGroupCollapsed &&
-              group.items.map((item) => (
-                <SideNavItem
-                  key={item.key}
-                  label={item.label}
-                  icon={item.icon}
-                  isSelected={activeKey === item.key}
-                  onClick={() => onNavigate(item.key)}
-                  endContent={
-                    item.key === '/logs' && failedCount ? (
-                      <span
-                        className="app-sidebar__count"
-                        aria-label={`${failedCount} failed ${failedCount === 1 ? 'delivery' : 'deliveries'}`}
-                      >
-                        {failedCount > 99 ? '99+' : failedCount}
-                      </span>
-                    ) : undefined
-                  }
-                />
-              ))}
-          </SideNavSection>
+          <div key={group.label} className="app-sidebar__destination">
+            <AstryxButton
+              variant="ghost"
+              label={group.label}
+              aria-label={isMobile ? group.label : `${expanded ? 'Collapse' : 'Expand'} ${group.label}`}
+              aria-expanded={expanded}
+              aria-controls={id}
+              icon={icon}
+              className="app-sidebar__group-toggle"
+              endContent={<GatewayIcon name="CaretDownOutlined" rotate={expanded ? 0 : -90} aria-hidden="true" />}
+              onClick={() => setOpen(expanded ? undefined : group.label)}
+            />
+            <div id={id} role="group" aria-label={group.label} hidden={!expanded} className="app-sidebar__links">
+              {expanded && links}
+            </div>
+          </div>
         );
       })}
     </SideNav>

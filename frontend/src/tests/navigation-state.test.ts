@@ -21,3 +21,9 @@ describe('getActiveNavigationKey', () => {
     expect(getActiveNavigationKey('/logs-archive', groups)).toBeUndefined();
   });
 });
+
+it('distinguishes the scheduled failures menu from ordinary delivery logs', () => {
+  const failures = '/logs?triggerType=SCHEDULED&status=FAILED';
+  const menus = [{ items: [{ key: '/logs' }, { key: failures }] }];
+  expect(getActiveNavigationKey('/logs', menus, '?status=FAILED&triggerType=SCHEDULED')).toBe(failures);
+});

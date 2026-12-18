@@ -1,13 +1,13 @@
-import { Modal, Badge } from '@/components/common/LegacyAntdControls';
+import { Modal } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../common/Icon';
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 interface NavItem {
   key: string;
   icon: React.ReactNode;
   label: string;
   groupLabel: string;
+  aliases?: string[];
 }
 
 interface CommandPaletteProps {
@@ -15,9 +15,9 @@ interface CommandPaletteProps {
   onClose: () => void;
   navGroups: Array<{
     label: string;
-    items: Array<{ key: string; icon: React.ReactNode; label: string }>;
+    items: Array<{ key: string; icon: React.ReactNode; label: string; aliases?: string[] }>;
   }>;
-  failedCount?: number;
+  onNavigate: (path: string) => void;
 }
 
 const RECENT_KEY = 'cmd-palette-recent';
@@ -40,8 +40,7 @@ function saveRecent(item: { key: string; label: string; groupLabel: string }) {
   }
 }
 
-export function CommandPalette({ open, onClose, navGroups, failedCount }: CommandPaletteProps) {
-  const navigate = useNavigate();
+export function CommandPalette({ open, onClose, navGroups, onNavigate }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -66,6 +65,7 @@ export function CommandPalette({ open, onClose, navGroups, failedCount }: Comman
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.groupLabel.toLowerCase().includes(q) ||
+        item.aliases?.some(alias => alias.toLowerCase().includes(q)) ||
         item.key.toLowerCase().includes(q)
     );
   }, [query, allItems]);
@@ -75,11 +75,11 @@ export function CommandPalette({ open, onClose, navGroups, failedCount }: Comman
   const handleNavigate = useCallback(
     (item: NavItem) => {
       saveRecent({ key: item.key, label: item.label, groupLabel: item.groupLabel });
-      navigate(item.key);
+      onNavigate(item.key);
       onClose();
       setQuery('');
     },
-    [navigate, onClose]
+    [onNavigate, onClose]
   );
 
   useEffect(() => {
@@ -179,9 +179,6 @@ export function CommandPalette({ open, onClose, navGroups, failedCount }: Comman
               <span className="console-flex-min-width-0">
                 <span className="command-palette-item-label" data-active={isActive}>
                   {item.label}
-                  {item.key === '/logs' && !!failedCount && failedCount > 0 && (
-                    <Badge count={failedCount} size="small" className="command-palette-failure-count" />
-                  )}
                 </span>
                 <span className="command-palette-item-group">{item.groupLabel}</span>
               </span>
