@@ -58,11 +58,11 @@ describe('MySQL shared pool permissions', () => {
     await waitForFormReady();
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('Host'), 'db.example.com');
-    await user.type(screen.getByLabelText('Username'), 'integration');
-    await user.type(screen.getByLabelText('Password'), 'not-a-real-secret');
-    await user.type(screen.getByLabelText('Database'), 'integration_test');
-    await user.click(screen.getByRole('button', { name: /Test Connection/ }));
+    await user.type(await screen.findByLabelText(/^Host/), 'db.example.com');
+    await user.type(screen.getByLabelText(/^Username/), 'integration');
+    await user.type(screen.getByLabelText(/^Password/), 'not-a-real-secret');
+    await user.type(screen.getByLabelText(/^Database/), 'integration_test');
+    await user.click(screen.getByRole('button', { name: /Test connection/ }));
 
     expect(await screen.findByText('Connection successful')).toBeInTheDocument();
     expect(screen.getByText('Connected to MySQL.')).toBeInTheDocument();
@@ -83,11 +83,11 @@ describe('MySQL shared pool permissions', () => {
     await waitForFormReady();
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('Host'), 'db.example.com');
-    await user.type(screen.getByLabelText('Username'), 'integration');
-    await user.type(screen.getByLabelText('Password'), 'not-a-real-secret');
-    await user.type(screen.getByLabelText('Database'), 'integration_test');
-    await user.click(screen.getByRole('button', { name: /Test Connection/ }));
+    await user.type(await screen.findByLabelText(/^Host/), 'db.example.com');
+    await user.type(screen.getByLabelText(/^Username/), 'integration');
+    await user.type(screen.getByLabelText(/^Password/), 'not-a-real-secret');
+    await user.type(screen.getByLabelText(/^Database/), 'integration_test');
+    await user.click(screen.getByRole('button', { name: /Test connection/ }));
 
     expect(await screen.findByText('Connection failed')).toBeInTheDocument();
     expect(screen.getByText('ACCESS_DENIED')).toBeInTheDocument();

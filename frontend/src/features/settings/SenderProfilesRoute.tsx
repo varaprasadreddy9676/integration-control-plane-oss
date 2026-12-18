@@ -1,10 +1,24 @@
-import { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Form, Input, InputNumber, Modal, Select, Space, Switch, message } from "@/components/common/LegacyAntdControls";
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Heading } from '@astryxdesign/core/Heading';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from "../../components/common/Icon";
-import { PageTemplate } from '../../components/common/PageTemplate';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useTenant } from '../../app/tenant-context';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { ConfigurationRow } from '../../components/common/ConsoleRows';
+import { EmptyState, LoadingState } from '../../components/common/ConsoleStates';
 import { InlineHint } from '../../components/common/InlineHint';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { StatePanel } from '../../components/common/StatePanel';
+import { useNotify } from '../../hooks/useNotify';
 import {
   createSenderProfile,
   deleteSenderProfile,
@@ -12,11 +26,6 @@ import {
   updateSenderProfile,
   type SenderProfile,
 } from '../../services/api';
-import { useDesignTokens, spacingToNumber } from '../../design-system/utils';
-import { useTenant } from '../../app/tenant-context';
-import { ModernTable } from '../../components/common/ModernTable';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { Button } from '../../components/common/LegacyButton';
 
 const splitLines = (value?: string) =>
   String(value || '')
@@ -24,134 +33,151 @@ const splitLines = (value?: string) =>
     .map((entry) => entry.trim())
     .filter(Boolean);
 
-export const SenderProfilesRoute = () => {
-  const { spacing } = useDesignTokens();
-  const { orgId } = useTenant();
-  const [messageApi, contextHolder] = message.useMessage();
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<SenderProfile | null>(null);
-  const [form] = Form.useForm();
-  const provider = Form.useWatch('provider', form);
+interface ProfileForm {
+  key: string;
+  name: string;
+  fromEmail: string;
+  aliasesText: string;
+  provider: string;
+  isDefault: boolean;
+  isActive: boolean;
+  host: string;
+  port: number | null;
+  username: string;
+  password: string;
+  secure: boolean;
+}
+type ProfileErrors = Partial<Record<'key' | 'name' | 'fromEmail' | 'provider' | 'host' | 'port' | 'username' | 'password', string>>;
 
-  const {
-    data: profiles = [],
-    isLoading,
-    refetch,
-  } = useQuery({
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** What must be filled in before a sender profile can be saved. */
+export function validateProfile(form: ProfileForm): ProfileErrors {
+  const errors: ProfileErrors = {};
+  if (!form.key.trim()) errors.key = 'Key is required';
+  if (!form.name.trim()) errors.name = 'Name is required';
+  if (!EMAIL.test(form.fromEmail.trim())) errors.fromEmail = 'Valid from email is required';
+  if (!form.provider) errors.provider = 'Provider is required';
+  if (form.provider === 'SMTP') {
+    if (!form.host.trim()) errors.host = 'SMTP host is required';
+    if (!form.port) errors.port = 'Port is required';
+    if (!form.username.trim()) errors.username = 'Username is required';
+    if (!form.password) errors.password = 'Password is required';
+  }
+  return errors;
+}
+
+const blankForm = (isDefault: boolean): ProfileForm => ({
+  key: '', name: '', fromEmail: '', aliasesText: '', provider: 'SMTP', isDefault, isActive: true,
+  host: '', port: 587, username: '', password: '', secure: false,
+});
+
+const formFor = (profile: SenderProfile): ProfileForm => ({
+  key: profile.key,
+  name: profile.name,
+  fromEmail: profile.fromEmail,
+  aliasesText: (profile.aliases || []).join('\n'),
+  provider: profile.provider,
+  isDefault: profile.isDefault,
+  isActive: profile.isActive,
+  host: profile.providerConfig?.host || '',
+  port: profile.providerConfig?.port || 587,
+  username: profile.providerConfig?.username || '',
+  password: profile.providerConfig?.password || '',
+  secure: profile.providerConfig?.secure === true,
+});
+
+const whenText = (value?: string | null) => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'Not recorded';
+};
+
+export const SenderProfilesRoute = () => {
+  const { orgId } = useTenant();
+  const notify = useNotify();
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState<SenderProfile | null>(null);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<ProfileForm>(blankForm(false));
+  const [errors, setErrors] = useState<ProfileErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<SenderProfile | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const { data: profiles = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['senderProfiles', orgId],
     queryFn: listSenderProfiles,
     enabled: !!orgId,
     staleTime: 30_000,
   });
 
-  const handleOpenCreate = () => {
+  const set = <K extends keyof ProfileForm>(key: K, value: ProfileForm[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+  const statusOf = (key: keyof ProfileErrors) => (errors[key] ? { type: 'error' as const, message: errors[key] } : undefined);
+
+  const openCreate = () => {
     setEditing(null);
-    form.setFieldsValue({
-      key: '',
-      name: '',
-      fromEmail: '',
-      aliasesText: '',
-      provider: 'SMTP',
-      isDefault: profiles.length === 0,
-      isActive: true,
-      providerConfig: {
-        host: '',
-        port: 587,
-        username: '',
-        password: '',
-        secure: false,
-      },
-    });
+    setForm(blankForm(profiles.length === 0));
+    setErrors({});
     setOpen(true);
   };
-
-  const handleEdit = (profile: SenderProfile) => {
+  const openEdit = (profile: SenderProfile) => {
     setEditing(profile);
-    form.setFieldsValue({
-      key: profile.key,
-      name: profile.name,
-      fromEmail: profile.fromEmail,
-      aliasesText: (profile.aliases || []).join('\n'),
-      provider: profile.provider,
-      isDefault: profile.isDefault,
-      isActive: profile.isActive,
-      providerConfig: {
-        host: profile.providerConfig?.host || '',
-        port: profile.providerConfig?.port || 587,
-        username: profile.providerConfig?.username || '',
-        password: profile.providerConfig?.password || '',
-        secure: profile.providerConfig?.secure === true,
-      },
-    });
+    setForm(formFor(profile));
+    setErrors({});
     setOpen(true);
   };
 
-  const columns = useMemo(
-    () => [
-      {
-        title: 'Sender',
-        key: 'sender',
-        render: (_: unknown, record: SenderProfile) => (
-          <Space direction="vertical" size={2}>
-            <Text weight="semibold">{record.name}</Text>
-            <Text color="secondary">{record.fromEmail}</Text>
-            {!!record.aliases?.length && (
-              <Text color="secondary" as="span">{record.aliases.join(' · ')}</Text>
-            )}
-          </Space>
-        ),
-      },
-      {
-        title: 'Provider',
-        key: 'provider',
-        render: (_: unknown, record: SenderProfile) => (
-          <Space size={6} wrap>
-            <StatusBadge label={record.provider} variant="info" size="small" showIcon={false} />
-            {record.isDefault && <StatusBadge label="Default" variant="success" size="small" showIcon={false} />}
-            {!record.isActive && <StatusBadge label="Inactive" variant="neutral" size="small" showIcon={false} />}
-          </Space>
-        ),
-      },
-      {
-        title: 'Actions',
-        key: 'actions',
-        render: (_: unknown, record: SenderProfile) => (
-          <Space size="small">
-            <Button size="small" onClick={() => handleEdit(record)}>
-              Edit
-            </Button>
-            <Button
-              size="small"
-              danger
-              onClick={() => {
-                Modal.confirm({
-                  title: 'Delete sender profile?',
-                  content: `This will remove ${record.fromEmail}. Existing generic email routing may fail if it depends on this profile.`,
-                  okText: 'Delete',
-                  okButtonProps: { danger: true },
-                  cancelText: 'Cancel',
-                  async onOk() {
-                    try {
-                      await deleteSenderProfile(record.id);
-                      await queryClient.invalidateQueries({ queryKey: ['senderProfiles', orgId] });
-                      messageApi.success('Sender profile deleted');
-                      refetch();
-                    } catch (error: any) {
-                      messageApi.error(error?.message || 'Failed to delete sender profile');
-                    }
-                  },
-                });
-              }}
-            >
-              Delete
-            </Button>
-          </Space>
-        ),
-      },
-    ],
-    [messageApi, orgId, queryClient, refetch]
-  );
+  const save = async () => {
+    const found = validateProfile(form);
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    const payload = {
+      key: form.key.trim(),
+      name: form.name.trim(),
+      fromEmail: form.fromEmail.trim(),
+      aliases: splitLines(form.aliasesText),
+      provider: form.provider,
+      providerConfig: { host: form.host.trim(), port: form.port, username: form.username.trim(), password: form.password, secure: form.secure },
+      isDefault: form.isDefault,
+      isActive: form.isActive,
+    };
+    setSaving(true);
+    try {
+      if (editing) {
+        await updateSenderProfile(editing.id, payload);
+        notify.success('Sender profile updated');
+      } else {
+        await createSenderProfile(payload);
+        notify.success('Sender profile created');
+      }
+      await queryClient.invalidateQueries({ queryKey: ['senderProfiles', orgId] });
+      setOpen(false);
+    } catch (error: any) {
+      notify.error(error?.message || 'Failed to save sender profile');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await deleteSenderProfile(deleting.id);
+      await queryClient.invalidateQueries({ queryKey: ['senderProfiles', orgId] });
+      notify.success('Sender profile deleted');
+      setDeleting(null);
+    } catch (error: any) {
+      notify.error(error?.message || 'Failed to delete sender profile');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const sorted = [...profiles].sort((a, b) => Number(a.isActive) - Number(b.isActive));
 
   return (
     <PageTemplate
@@ -159,137 +185,101 @@ export const SenderProfilesRoute = () => {
       as="main"
       className="sender-profile-workspace"
       contentClassName="sender-profile-workspace__content"
-      title="Sender Profiles"
+      title="Sender profiles"
       description="Manage reusable email sender credentials per organization. Generic inbound email routing resolves one of these profiles at runtime."
+      actions={<Button label="Add sender profile" variant="primary" onClick={openCreate} />}
     >
-      {contextHolder}
-
       <section className="sender-profile-surface" aria-label="Sender profiles">
-        <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-          <InlineHint icon={<GatewayIcon name="MailOutlined" />}>
-            Use one generic email integration, many sender profiles — create reusable mailbox profiles once, then let
-            the generic inbound email integration resolve the correct sender from the request's from field. If the
-            request omits from, the configured default profile can be used safely.
+        <Stack gap={4}>
+          <InlineHint>
+            Use one generic email integration with many sender profiles. Create reusable mailbox profiles once, then let
+            the generic inbound email integration resolve the sender from the request's from field. If the request
+            omits from, the default profile is used.
           </InlineHint>
 
-          <Space wrap>
-            <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleOpenCreate}>
-              Add Sender Profile
-            </Button>
-            <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()}>
-              Refresh
-            </Button>
-          </Space>
-
-          <ModernTable rowKey="id" columns={columns} dataSource={profiles} loading={isLoading} pagination={false} />
-        </Space>
+          {isError ? (
+            <StatePanel
+              glyph="disrupted"
+              tone="critical"
+              title="Could not load sender profiles"
+              description="Nothing was changed."
+              actions={<Button label="Try again" variant="secondary" onClick={() => void refetch()} />}
+            />
+          ) : isLoading ? (
+            <LoadingState />
+          ) : sorted.length === 0 ? (
+            <EmptyState sentence="No sender profiles yet." action="Add sender profile" onAction={openCreate} />
+          ) : (
+            <Stack gap={1}>
+              {sorted.map((profile) => (
+                <Stack key={profile.id} gap={1}>
+                  <ConfigurationRow
+                    name={profile.name}
+                    description={[profile.fromEmail, ...(profile.aliases || [])].join(' · ')}
+                    evidence={`${profile.provider}${profile.isDefault ? ' · default' : ''}`}
+                    lastChange={whenText(profile.updatedAt || profile.createdAt)}
+                    state={profile.isActive ? 'Active' : 'Inactive'}
+                    tone={profile.isActive ? 'success' : 'neutral'}
+                  />
+                  <Stack direction="horizontal" gap={2}>
+                    <Button label={`Edit ${profile.name}`} variant="secondary" size="sm" onClick={() => openEdit(profile)} />
+                    <Button label={`Delete ${profile.name}`} variant="destructive" size="sm" onClick={() => setDeleting(profile)} />
+                  </Stack>
+                </Stack>
+              ))}
+            </Stack>
+          )}
+        </Stack>
       </section>
 
-      <Modal
-        open={open}
-        title={editing ? `Edit Sender Profile · ${editing.fromEmail}` : 'Add Sender Profile'}
-        onCancel={() => setOpen(false)}
-        onOk={async () => {
-          try {
-            const values = await form.validateFields();
-            const payload = {
-              key: values.key,
-              name: values.name,
-              fromEmail: values.fromEmail,
-              aliases: splitLines(values.aliasesText),
-              provider: values.provider,
-              providerConfig: values.providerConfig,
-              isDefault: values.isDefault,
-              isActive: values.isActive,
-            };
-            if (editing) {
-              await updateSenderProfile(editing.id, payload);
-              messageApi.success('Sender profile updated');
-            } else {
-              await createSenderProfile(payload);
-              messageApi.success('Sender profile created');
-            }
-            await queryClient.invalidateQueries({ queryKey: ['senderProfiles', orgId] });
-            setOpen(false);
-            refetch();
-          } catch (error: any) {
-            if (error?.errorFields) return;
-            messageApi.error(error?.message || 'Failed to save sender profile');
-          }
-        }}
-        okText="Save"
+      <Dialog
+        isOpen={open}
+        onOpenChange={setOpen}
+        aria-label={editing ? `Edit sender profile ${editing.fromEmail}` : 'Add sender profile'}
+        purpose="form"
         width={720}
+        padding={5}
       >
-        <Form form={form} layout="vertical">
-          <Form.Item name="key" label="Profile Key" rules={[{ required: true, message: 'Key is required' }]}>
-            <Input placeholder="purchase" />
-          </Form.Item>
-          <Form.Item name="name" label="Display Name" rules={[{ required: true, message: 'Name is required' }]}>
-            <Input placeholder="Purchase Mailbox" />
-          </Form.Item>
-          <Form.Item
-            name="fromEmail"
-            label="From Email"
-            rules={[{ required: true, type: 'email', message: 'Valid from email is required' }]}
-          >
-            <Input placeholder="billing@example.com" />
-          </Form.Item>
-          <Form.Item
-            name="aliasesText"
+        <Stack gap={4}>
+          <Heading level={2}>{editing ? `Edit sender profile · ${editing.fromEmail}` : 'Add sender profile'}</Heading>
+          <TextInput label="Profile key" value={form.key} placeholder="purchase" status={statusOf('key')} onChange={(v) => set('key', v)} />
+          <TextInput label="Display name" value={form.name} placeholder="Purchase mailbox" status={statusOf('name')} onChange={(v) => set('name', v)} />
+          <TextInput label="From email" value={form.fromEmail} placeholder="billing@example.com" status={statusOf('fromEmail')} onChange={(v) => set('fromEmail', v)} />
+          <TextArea
             label="Aliases"
-            extra="Optional. One alias per line. Requests using these values will resolve the same sender profile."
-          >
-            <Input.TextArea
-              autoSize={{ minRows: 2, maxRows: 5 }}
-              placeholder={'accounts@example.com\npurchase-team@example.com'}
-            />
-          </Form.Item>
-          <Form.Item name="provider" label="Provider" rules={[{ required: true, message: 'Provider is required' }]}>
-            <Select options={[{ label: 'SMTP', value: 'SMTP' }]} />
-          </Form.Item>
+            value={form.aliasesText}
+            placeholder={'accounts@example.com\npurchase-team@example.com'}
+            description="Optional. One alias per line. Requests that use these values resolve to the same sender profile."
+            onChange={(v) => set('aliasesText', v)}
+          />
+          <Selector label="Provider" value={form.provider} options={[{ label: 'SMTP', value: 'SMTP' }]} status={statusOf('provider')} onChange={(v) => set('provider', v)} />
           <InlineHint>
-            SMTP is the active sender runtime — the sender-profile model is reusable and provider-aware, but the current
-            runtime routes generic email through SMTP-backed sender profiles.
+            SMTP is the only sender runtime today. The profile model can hold other providers later, but generic email is sent through SMTP.
           </InlineHint>
-          <Form.Item
-            name={['providerConfig', 'host']}
-            label="Host"
-            rules={[{ required: provider === 'SMTP', message: 'SMTP host is required' }]}
-          >
-            <Input placeholder="smtp.office365.com or smtp.yourserver.com" />
-          </Form.Item>
-          <Form.Item
-            name={['providerConfig', 'port']}
-            label="Port"
-            rules={[{ required: provider === 'SMTP', message: 'Port is required' }]}
-          >
-            <InputNumber min={1} max={65535} className="console-width-full" />
-          </Form.Item>
-          <Form.Item
-            name={['providerConfig', 'username']}
-            label="Username"
-            rules={[{ required: provider === 'SMTP', message: 'Username is required' }]}
-          >
-            <Input placeholder="billing@example.com" />
-          </Form.Item>
-          <Form.Item
-            name={['providerConfig', 'password']}
-            label="Password"
-            rules={[{ required: provider === 'SMTP', message: 'Password is required' }]}
-          >
-            <Input.Password />
-          </Form.Item>
-          <Form.Item name={['providerConfig', 'secure']} label="Secure" valuePropName="checked">
-            <Switch checkedChildren="SSL/TLS" unCheckedChildren="STARTTLS/Plain" />
-          </Form.Item>
-          <Form.Item name="isDefault" label="Default Profile" valuePropName="checked">
-            <Switch />
-          </Form.Item>
-          <Form.Item name="isActive" label="Active" valuePropName="checked">
-            <Switch defaultChecked />
-          </Form.Item>
-        </Form>
-      </Modal>
+          <TextInput label="Host" value={form.host} placeholder="smtp.example.com" status={statusOf('host')} onChange={(v) => set('host', v)} />
+          <NumberInput label="Port" value={form.port} min={1} max={65535} status={statusOf('port')} onChange={(v) => set('port', v)} />
+          <TextInput label="Username" value={form.username} placeholder="billing@example.com" status={statusOf('username')} onChange={(v) => set('username', v)} />
+          <TextInput label="Password" type="password" value={form.password} status={statusOf('password')} onChange={(v) => set('password', v)} />
+          <Switch label="Use SSL/TLS" description="Off uses STARTTLS or a plain connection." value={form.secure} onChange={(v) => set('secure', v)} />
+          <Switch label="Default profile" value={form.isDefault} onChange={(v) => set('isDefault', v)} />
+          <Switch label="Active" value={form.isActive} onChange={(v) => set('isActive', v)} />
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" onClick={() => setOpen(false)} />
+            <Button label="Save" variant="primary" isLoading={saving} onClick={() => void save()} />
+          </Stack>
+        </Stack>
+      </Dialog>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        title="Delete sender profile?"
+        description={deleting ? `This removes ${deleting.fromEmail}. Generic email routing that depends on this profile may fail.` : ''}
+        actionLabel="Delete"
+        destructive
+        isBusy={deleteBusy}
+        onConfirm={confirmDelete}
+      />
     </PageTemplate>
   );
 };
