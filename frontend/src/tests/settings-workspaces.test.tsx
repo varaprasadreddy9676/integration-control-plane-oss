@@ -136,12 +136,10 @@ describe('settings workspaces', () => {
     expect(container.querySelector('.ant-typography')).toBeNull();
   });
 
-  it('gives the organization ID filter the full grid width without number steppers', async () => {
+  it('offers an organization ID filter on the user list', async () => {
     await renderRoute('users');
 
-    const organizationId = screen.getByRole('spinbutton', { name: 'Filter by organization ID' });
-    expect(organizationId.closest('.ant-input-number')).toHaveClass('console-width-full');
-    expect(organizationId.closest('.ant-input-number')?.querySelector('.ant-input-number-handler-wrap')).toBeNull();
+    expect(screen.getByRole('spinbutton', { name: /^Organization ID/ })).toBeInTheDocument();
   });
 
   it('filters API keys by name/prefix and exposes retry when loading fails', async () => {

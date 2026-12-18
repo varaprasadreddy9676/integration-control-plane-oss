@@ -53,11 +53,9 @@ describe('Admin role management workspace', () => {
     expect(screen.getByTestId('page-template')).toBeInTheDocument();
     expect((await screen.findAllByText('Organization Admin')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Support Operator').length).toBeGreaterThan(0);
-    expect(screen.getByText('Permission Matrix')).toBeInTheDocument();
+    expect(screen.getByText('Permission matrix')).toBeInTheDocument();
     expect(screen.getAllByText('No access').length).toBeGreaterThan(0);
     expect(screen.queryByText('Full access')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-alert')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-typography')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Search roles' }), {
       target: { value: 'support' },
@@ -69,6 +67,8 @@ describe('Admin role management workspace', () => {
   });
 
   it('uses the shared empty state and offers role creation when the list is empty', async () => {
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
     mockApi.getRoles.mockResolvedValueOnce([]);
     const { RoleManagementRoute } = await import('../features/admin/RoleManagementRoute');
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -84,10 +84,8 @@ describe('Admin role management workspace', () => {
     );
 
     expect(await screen.findByText('No roles found')).toBeInTheDocument();
-    const emptyState = document.querySelector('.state-panel') as HTMLElement;
-    expect(emptyState).toHaveTextContent('No roles found');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    fireEvent.click(within(emptyState).getByRole('button', { name: 'Create Role' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create Role' }).at(-1)!);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });

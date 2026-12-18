@@ -49,14 +49,14 @@ describe('Admin user activity workspace', () => {
 
     expect(screen.getByTestId('page-template')).toBeInTheDocument();
     expect(await screen.findByText('Activity events')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Filter by user ID' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Filter by event' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Filter by category' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^User ID/ })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Event/ })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Category/ })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search activity' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Search activity/ }), {
       target: { value: 'operator@example.com' },
     });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter by user ID' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^User ID/ }), {
       target: { value: 'user-42' },
     });
 
