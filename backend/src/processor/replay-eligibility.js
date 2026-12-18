@@ -83,10 +83,12 @@ const payloadOf = (record) => (isDeadLetter(record) ? record.payload : record.or
 /** The reads this policy needs, from the database. Tests replace them. */
 function defaultDeps() {
   return {
-    loadIntegration: async (orgId, id) => {
+    // By id only: the record is already scoped to the organization, and an integration inherited
+    // from a parent organization is stored under the parent, not under the record's organization.
+    loadIntegration: async (_orgId, id) => {
       const db = await mongodb.getDbSafe();
       const _id = mongodb.toObjectId(id);
-      const doc = _id ? await db.collection('integration_configs').findOne({ _id, orgId }) : null;
+      const doc = _id ? await db.collection('integration_configs').findOne({ _id }) : null;
       return doc ? { ...doc, id: String(doc._id) } : null;
     },
     // A later delivery of the same event to the same destination that the partner accepted.
