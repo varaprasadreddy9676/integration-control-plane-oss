@@ -82,15 +82,55 @@ export const shouldConfirmOrgSwitch = (currentOrgId: number | null | undefined):
 
 export const getOrgSwitchDestination = (pathname: string): string | null => {
   const detailRoutes: Array<{ pattern: RegExp; destination: string }> = [
-    { pattern: /^\/integrations\/(?!new(?:\/|$))[^/]+$/, destination: '/integrations' },
-    { pattern: /^\/inbound-integrations\/[^/]+$/, destination: '/integrations?tab=inbound' },
-    { pattern: /^\/scheduled-jobs\/[^/]+$/, destination: '/scheduled-jobs' },
-    { pattern: /^\/lookups\/(?!stats(?:\/|$))[^/]+$/, destination: '/lookups' },
-    { pattern: /^\/templates\/(?!new(?:\/|$))[^/]+$/, destination: '/templates' },
-    { pattern: /^\/logs\/[^/]+$/, destination: '/logs' },
-    { pattern: /^\/versions\/[^/]+$/, destination: '/integrations' },
-    { pattern: /^\/flow-builder\/(?!new(?:\/|$))[^/]+$/, destination: '/flow-builder' },
+    { pattern: /^\/integrations\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/, destination: '/integrations' },
+    { pattern: /^\/inbound-integrations\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/, destination: '/integrations?tab=inbound' },
+    { pattern: /^\/scheduled-jobs\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/, destination: '/scheduled-jobs' },
+    { pattern: /^\/lookups\/(?!stats(?:\/|$)|new(?:\/|$))[^/]+(?:\/.*)?$/, destination: '/lookups' },
+    { pattern: /^\/templates\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/, destination: '/templates' },
+    { pattern: /^\/logs\/[^/]+(?:\/.*)?$/, destination: '/logs' },
+    { pattern: /^\/versions\/[^/]+(?:\/.*)?$/, destination: '/integrations' },
+    { pattern: /^\/flow-builder\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/, destination: '/flow-builder' },
   ];
 
   return detailRoutes.find(({ pattern }) => pattern.test(pathname))?.destination ?? null;
+};
+
+const COMPATIBLE_ORG_SWITCH_QUERY_KEYS = new Set([
+  'tab',
+  'status',
+  'direction',
+  'triggerType',
+  'provider',
+  'scope',
+  'errorCategory',
+  'dateRange',
+  'days',
+  'startDate',
+  'endDate',
+  'hour',
+  'dayOfWeek',
+  'sortBy',
+  'sortOrder',
+  'pageSize',
+]);
+const OBJECT_ID_VALUE_PATTERN = /^[a-f0-9]{24}$/i;
+const EMAIL_VALUE_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+
+/**
+ * Keep only compatible query parameters when switching organizations.
+ * Clears old IDs, selections, previews, pagination, and sensitive search/recipient terms.
+ */
+export const sanitizeOrgSwitchSearchParams = (search: string): URLSearchParams => {
+  const source = new URLSearchParams(search);
+  const next = new URLSearchParams();
+
+  for (const [key, value] of source.entries()) {
+    if (!COMPATIBLE_ORG_SWITCH_QUERY_KEYS.has(key)) continue;
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    if (OBJECT_ID_VALUE_PATTERN.test(trimmed) || EMAIL_VALUE_PATTERN.test(trimmed)) continue;
+    next.append(key, trimmed);
+  }
+
+  return next;
 };
