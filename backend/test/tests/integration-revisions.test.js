@@ -116,6 +116,18 @@ describe('integration revisions', () => {
     expect(list[0].snapshot).toBeUndefined();
   });
 
+  it('keeps destination ids in every saved revision (issue #15)', async () => {
+    save({ name: 'Orders', actions: [{ id: 'act_aaaaaaaaaaaa', name: 'A' }, { id: 'act_bbbbbbbbbbbb', name: 'B' }] });
+    await revisions.recordRevision({ integrationId, source: 'CREATED' });
+    save({ actions: [{ id: 'act_bbbbbbbbbbbb', name: 'B' }, { id: 'act_aaaaaaaaaaaa', name: 'A' }], updatedAt: new Date() });
+    await revisions.recordRevision({ integrationId, source: 'UPDATED' });
+
+    const first = await revisions.getRevision(1, integrationId, 1);
+    const second = await revisions.getRevision(1, integrationId, 2);
+    expect(first.snapshot.actions.map((a) => a.id)).toEqual(['act_aaaaaaaaaaaa', 'act_bbbbbbbbbbbb']);
+    expect(second.snapshot.actions.map((a) => a.id)).toEqual(['act_bbbbbbbbbbbb', 'act_aaaaaaaaaaaa']);
+  });
+
   it('skips saves that change nothing and ignores runtime fields', async () => {
     save({ name: 'Orders', targetUrl: 'https://a.example' });
     await revisions.recordRevision({ integrationId, source: 'CREATED' });

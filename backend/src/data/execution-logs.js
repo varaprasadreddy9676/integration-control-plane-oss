@@ -285,6 +285,7 @@ async function createExecutionLog(logData) {
     // Multi-action integration tracking
     actionName: logData.actionName || null,
     actionIndex: logData.actionIndex !== undefined ? logData.actionIndex : null,
+    actionId: logData.actionId || null,
 
     // Searchable text for patient/MRN/phone lookup
     searchableText: logData.searchableText || '',
@@ -510,6 +511,7 @@ async function listExecutionTraces(orgId, filters = {}, pagination = {}) {
       direction: doc.direction || null,
       actionName: doc.actionName || null,
       actionIndex: doc.actionIndex ?? null,
+      actionId: doc.actionId ?? null,
       timestamp: doc.createdAt || doc.startedAt || null,
       responseStatus: doc.response?.statusCode || doc.responseStatus || null,
       durationMs: doc.durationMs || doc.responseTimeMs || null,
@@ -628,6 +630,7 @@ async function getExecutionTrace(traceId, orgId) {
           triggerType: doc.triggerType || null,
           actionName: doc.actionName || null,
           actionIndex: doc.actionIndex ?? null,
+      actionId: doc.actionId ?? null,
           integrationName: doc.integrationName || null,
           responseStatus,
           targetUrl: doc.targetUrl || doc.request?.url || null,

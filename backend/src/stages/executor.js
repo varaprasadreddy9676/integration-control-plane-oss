@@ -288,6 +288,9 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
     orgId: meta.orgId,
     deliveryId: meta.deliveryId === undefined || meta.deliveryId === null ? null : String(meta.deliveryId),
     integrationId: meta.integrationId === undefined ? null : String(meta.integrationId),
+    // Which destination the delivery was for: permanent id, and position for display and old readers.
+    actionId: meta.actionId || null,
+    actionIndex: Number.isInteger(meta.actionIndex) ? meta.actionIndex : null,
     integrationRevision: meta.integrationRevision === undefined ? null : meta.integrationRevision,
     stage: {
       id: stage.id,

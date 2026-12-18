@@ -146,6 +146,8 @@ async function deliverSingleActionUnguarded(
   const prefix = pollCount > 0 ? `[POLL #${pollCount}] ` : '';
   const traceId = correlationId || generateCorrelationId();
   const actionName = action.name || `Action ${actionIndex + 1}`;
+  // The destination's permanent id: the action's own, or the integration's for a single send.
+  const actionId = action.id || (!Array.isArray(integration.actions) || integration.actions.length === 0 ? integration.primaryActionId : null) || null;
   const start = Date.now();
   const attemptCount = (evt.attempt_count || 0) + 1;
   const isTest = isTestEvent(evt);
@@ -203,6 +205,7 @@ async function deliverSingleActionUnguarded(
     triggerType,
     actionName,
     actionIndex,
+    actionId,
     _redactionAuthHeaders: authHeaderNames(integration, action),
     attemptCount,
     originalPayload: evt.payload,
@@ -239,10 +242,12 @@ async function deliverSingleActionUnguarded(
           code: errorCode || 'ACTION_FAILURE',
           statusCode: responseStatus || null,
         },
+        actionId,
         metadata: {
           logId,
           actionName,
           actionIndex,
+          actionId,
           eventType: evt.event_type,
           integrationName: integration.name,
           targetUrl: action.targetUrl || integration.targetUrl,
@@ -1622,6 +1627,8 @@ async function deliverToIntegrationUnguarded(
     eventType: evt.event_type,
     originalPayload: evt.payload,
     httpMethod: integration.httpMethod || 'POST',
+    // A single send has one destination: the integration's implicit id (multi-action sends log per action).
+    actionId: isMultiAction ? null : integration.primaryActionId || null,
     correlationId: traceId,
     traceId,
     _redactionAuthHeaders: authHeaderNames(integration),
@@ -1676,6 +1683,7 @@ async function deliverToIntegrationUnguarded(
           messageId: evt.id || evt.eventId || null,
           executionLogId: logId,
           integrationConfigId: integration.id,
+          actionId: isMultiAction ? null : integration.primaryActionId || null,
           orgId,
           direction: 'OUTBOUND',
           payload: evt.payload,

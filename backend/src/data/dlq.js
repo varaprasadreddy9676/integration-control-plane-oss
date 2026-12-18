@@ -89,8 +89,11 @@ async function createDLQEntry(failureData) {
     resolutionMethod: null, // 'manual_retry' | 'auto_retry' | 'abandoned' | 'fixed'
     resolutionNotes: null,
 
+    // Which destination failed: its permanent id (actionIndex stays in metadata for display and old readers)
+    actionId: failureData.actionId || failureData.metadata?.actionId || null,
+
     // Metadata
-    metadata: failureData.metadata || {},
+    metadata: failureData.actionId ? { actionId: failureData.actionId, ...(failureData.metadata || {}) } : failureData.metadata || {},
 
     // Timestamps
     failedAt: now,

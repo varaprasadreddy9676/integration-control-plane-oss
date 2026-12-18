@@ -26,6 +26,7 @@ const allowedParentsCache = {
 
 /** A number when one was given; null and '' are "not given" (Number(null) is 0). */
 const { normalizeActionDelay } = require('../utils/action-delay');
+const { assignIdsOnCreate, reconcileActionIds, reconcilePrimaryActionId, isActionId, sendsOnce } = require('../utils/action-ids');
 const numberOr = (value, fallback) =>
   value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? fallback : Number(value);
 
@@ -514,6 +515,14 @@ async function addIntegration(orgId, payload) {
     enableSigning: true,
   });
 
+  // Every destination is new here (create, duplicate, template install), so every id is fresh.
+  {
+    const withIds = assignIdsOnCreate(integration);
+    if (withIds.actions !== undefined) integration.actions = withIds.actions;
+    if (withIds.primaryActionId) integration.primaryActionId = withIds.primaryActionId;
+    else delete integration.primaryActionId;
+  }
+
   // v2 is derived and stored beside the legacy fields the engine still reads.
   // Rollback is dropping `schemaVersion` and `deliveries`: nothing else depends
   // on them yet (slice 6 of the platform overhaul).
@@ -568,6 +577,13 @@ async function updateIntegration(orgId, id, patch) {
   const existing = await getIntegration(id);
   const stageFields = await stageConfig().stageFieldsForUpdate(normalizedOrgId, existing, updateDoc);
   if (stageFields) Object.assign(updateDoc, stageFields);
+  // Destinations keep their ids; only a destination added by this save gets a new one.
+  if (Array.isArray(updateDoc.actions)) {
+    updateDoc.actions = reconcileActionIds(updateDoc.actions, existing && existing.actions);
+  }
+  if (existing && sendsOnce({ ...existing, ...updateDoc }) && !isActionId(existing.primaryActionId)) {
+    updateDoc.primaryActionId = reconcilePrimaryActionId(existing);
+  }
   const mergedLifecycleConfig = {
     resourceType: Object.prototype.hasOwnProperty.call(updateDoc, 'resourceType')
       ? updateDoc.resourceType
@@ -746,7 +762,19 @@ async function bulkUpdateIntegrations(orgId, ids, patch) {
 
   const selector = { _id: { $in: objectIds }, ...integrationOrgQuery(normalizedOrgId) };
   const previousDocs = await db.collection('integration_configs').find(selector).toArray();
-  const result = await db.collection('integration_configs').updateMany(selector, { $set: { ...patch, updatedAt: now } });
+  let result;
+  if (Array.isArray(patch.actions)) {
+    // Each integration keeps its own destination ids, so the patch is applied one by one.
+    let modifiedCount = 0;
+    for (const previous of previousDocs) {
+      const actions = reconcileActionIds(patch.actions, previous.actions);
+      const one = await db.collection('integration_configs').updateOne({ _id: previous._id }, { $set: { ...patch, actions, updatedAt: now } });
+      modifiedCount += one.modifiedCount || 0;
+    }
+    result = { modifiedCount };
+  } else {
+    result = await db.collection('integration_configs').updateMany(selector, { $set: { ...patch, updatedAt: now } });
+  }
   for (const previous of previousDocs) {
     await captureRevision({ integrationId: previous._id, source: 'UPDATED', previous });
   }

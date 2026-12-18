@@ -409,6 +409,7 @@ function startSchedulerWorker() {
             return;
           }
           scheduled.successfulActionIndexes = successfulExecutions.actionIndexes;
+          scheduled.successfulActionIds = successfulExecutions.actionIds || [];
 
           // Check if integration is still active
           if (!integration.isActive) {
