@@ -1142,7 +1142,7 @@ router.get(
   '/:id',
   assertViewAllowed('logs'),
   asyncHandler(async (req, res) => {
-    const logEntry = await data.getLogById(req.orgId, req.params.id);
+    const logEntry = await data.getLogById(req.orgId, req.params.id, { includeSchedule: true });
     if (!logEntry) {
       return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
     }

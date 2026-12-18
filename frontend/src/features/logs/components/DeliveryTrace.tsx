@@ -519,7 +519,7 @@ const orderSteps = (steps: TraceStep[]) =>
     return (a.startedAt || '').localeCompare(b.startedAt || '');
   });
 
-const reconcileAttempts = (
+export const reconcileAttempts = (
   trace: DeliveryTraceData | undefined,
   log?: DeliveryLog,
   stageRuns: StageRun[] = []

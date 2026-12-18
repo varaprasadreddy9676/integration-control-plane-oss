@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal } from '@/components/common/LegacyAntdControls';
 import { Text } from '@astryxdesign/core/Text';
 import { getDlqReplayEligibility, getReplayEligibility } from '../../../services/api';
@@ -20,6 +20,7 @@ export const ReplayConfirmModal = ({
   description,
   danger,
   confirmLoading,
+  verifyPartner = false,
   onConfirm,
   onCancel,
 }: {
@@ -31,17 +32,20 @@ export const ReplayConfirmModal = ({
   description?: string;
   danger?: boolean;
   confirmLoading?: boolean;
+  verifyPartner?: boolean;
   onConfirm: (choices: { confirmChangedTarget: boolean }) => void | Promise<void>;
   onCancel: () => void;
 }) => {
   const [confirmed, setConfirmed] = useState(false);
   const [data, setData] = useState<ReplayEligibility | undefined>(undefined);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const submittedRef = useRef(false);
 
   // Asked once, when the person opens the dialog (read only). Never on a timer.
   useEffect(() => {
     if (!open || !id) return;
     let current = true;
+    submittedRef.current = false;
     setConfirmed(false);
     setData(undefined);
     setState('loading');
@@ -59,7 +63,12 @@ export const ReplayConfirmModal = ({
     };
   }, [open, id, kind]);
 
-  const blockedBecause = state === 'failed' ? 'Could not check whether this can be sent again' : sendBlockedBecause(data, { confirmedChangedTarget: confirmed });
+  // Only the atomic check-and-replay endpoint can satisfy the partner check.
+  const decision = verifyPartner && data
+    ? { ...data, requires: data.requires.filter(item => item !== 'partner_check') }
+    : data;
+  const blocked = state !== 'idle' || !decision?.eligible || Boolean(confirmLoading) ||
+    sendBlockedBecause(decision, { confirmedChangedTarget: confirmed }) !== null;
 
   return (
     <Modal
@@ -67,9 +76,13 @@ export const ReplayConfirmModal = ({
       title={title}
       okText={okText}
       cancelText="Cancel"
-      okButtonProps={{ disabled: blockedBecause !== null, danger }}
+      okButtonProps={{ disabled: blocked, danger }}
       confirmLoading={confirmLoading}
-      onOk={() => void onConfirm({ confirmChangedTarget: confirmed })}
+      onOk={() => {
+        if (blocked || submittedRef.current) return;
+        submittedRef.current = true;
+        void onConfirm({ confirmChangedTarget: confirmed });
+      }}
       onCancel={onCancel}
       destroyOnClose
     >

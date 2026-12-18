@@ -690,6 +690,11 @@ function mapGroupedLogFromMongo(doc) {
     totalAttempts: doc.totalAttempts || 1,
     createdAt: doc.createdAt?.toISOString?.() || null,
     updatedAt: doc.updatedAt?.toISOString?.() || null,
+    actionName: doc.actionName || null,
+    gatewayOutcome: doc.gatewayOutcome || null,
+    partnerOutcome: doc.partnerOutcome || null,
+    partnerEvidence: doc.partnerEvidence || null,
+    recipientOutcome: doc.recipientOutcome || null,
     traceId: doc.traceId || null,
     correlationId: doc.correlationId || null,
     followUp: doc.followUp || null,
@@ -737,6 +742,11 @@ async function getLogsPageGroupedByMessage(orgId, filters = {}) {
                   responseTimeMs: { $first: '$responseTimeMs' },
                   targetUrl: { $first: '$targetUrl' },
                   httpMethod: { $first: '$httpMethod' },
+                  actionName: { $first: '$actionName' },
+                  gatewayOutcome: { $first: '$gatewayOutcome' },
+                  partnerOutcome: { $first: '$partnerOutcome' },
+                  partnerEvidence: { $first: '$partnerEvidence' },
+                  recipientOutcome: { $first: '$recipientOutcome' },
                   traceId: { $first: '$traceId' },
                   correlationId: { $first: '$correlationId' },
                   followUp: { $first: '$followUp' },
@@ -1033,7 +1043,17 @@ async function streamLogsForExport(orgId, filters = {}, onLog, options = {}) {
   return fallbackDisabledError('streamLogsForExport:fallback');
 }
 
-async function getLogById(orgId, id) {
+// Mirror the claim window in data/delivery.js. This is the earliest due time,
+// not a promise that the worker will run at this instant.
+function retryDueAt(doc) {
+  if (!doc.shouldRetry || !['RETRYING', 'FAILED'].includes(doc.status) || ['SCHEDULE', 'SCHEDULED'].includes(doc.triggerType)) return null;
+  const last = doc.lastAttemptAt || doc.updatedAt || doc.createdAt;
+  if (!last || !Number.isFinite(new Date(last).getTime())) return null;
+  const seconds = Math.min(10 * 2 ** Math.max(0, (Number(doc.attemptCount) || 0) - 1), 240);
+  return new Date(new Date(last).getTime() + seconds * 1000);
+}
+
+async function getLogById(orgId, id, { includeSchedule = false } = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
   if (!normalizedOrgId) return undefined;
 
@@ -1061,9 +1081,9 @@ async function getLogById(orgId, id) {
         body: mappedLog.responseBody || null,
       };
 
-      // Fetch integration config and retry attempts in parallel — they are independent
+      const due = includeSchedule && retryDueAt(logDoc);
       const integrationConfigId = mappedLog.integrationConfigId;
-      const [integration, attempts] = await Promise.all([
+      const [integration, attempts, pending] = await Promise.all([
         integrationConfigId
           ? db
               .collection('integration_configs')
@@ -1082,7 +1102,13 @@ async function getLogById(orgId, id) {
             log('warn', 'Failed to fetch retry attempts for log detail', { logId: id, error: err.message });
             return [];
           }),
+        includeSchedule && !due && logDoc.status !== 'SUCCESS' ? db.collection('failed_deliveries').findOne(
+          { orgId: logDoc.orgId ?? normalizedOrgId, executionLogId: String(id), status: 'pending', nextRetryAt: { $ne: null } },
+          { projection: { nextRetryAt: 1 }, sort: { nextRetryAt: 1 } }
+        ).catch(() => null) : null,
       ]);
+      if (includeSchedule) mappedLog.nextRetryAt = due || pending?.nextRetryAt || null;
+      mappedLog.integrationRevision = logDoc.integrationRevision ?? null;
 
       if (integration) {
         mappedLog.__KEEP_integrationConfig__ = mapIntegrationFromMongo(integration);

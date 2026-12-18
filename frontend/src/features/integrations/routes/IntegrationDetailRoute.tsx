@@ -190,6 +190,22 @@ export const IntegrationDetailRoute = () => {
   const hasActions = Array.isArray(formState.actions) && formState.actions.length > 0;
   const isMultiAction = multiActionMode;
 
+  // Delivery records link to a setting in the current form and the revision that ran.
+  useEffect(() => {
+    if (!existingIntegration || isCreate) return;
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (!tab || !['authentication', 'transformation', 'whatHappens'].includes(tab)) return;
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById(`integration-section-${tab}-panel`)
+        ?? document.getElementById('integration-section-whatHappens-panel');
+      if (!section) return;
+      section.tabIndex = -1;
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [existingIntegration, isCreate, location.search]);
+
 
   // Available fields for transformation (dynamic based on selected event type)
   // Transform backend schema to UI format
