@@ -1,32 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useLocation } from 'react-router-dom';
-import { useNavigateWithParams } from '../../../utils/navigation';
-import {
-  App,
-  Col,
-  Form,
-  Input,
-  InputNumber,
-  Row,
-  Select,
-  Space,
-  Switch,
-  Divider,
-  Collapse,
-} from '@/components/common/LegacyAntdControls';
-import { Panel } from '../../../design-system/primitives';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
+import { Button } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Grid } from '@astryxdesign/core/Grid';
+import { MultiSelector } from '@astryxdesign/core/MultiSelector';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Text as AstryxText } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigateWithParams } from '../../../utils/navigation';
+import { Panel } from '../../../design-system/primitives';
 import { MonacoEditorInput } from '../../integrations/components/MonacoEditorInput';
 import { PageTemplate } from '../../../components/common/PageTemplate';
+import { useNotify } from '../../../hooks/useNotify';
 import { getTemplateById, createTemplate, updateTemplate } from '../../../services/api';
-import { useDesignTokens, spacingToNumber, withAlpha, cssVar } from '../../../design-system/utils';
-import { Button } from '../../../components/common/LegacyButton';
-import { Text as AstryxText } from '@astryxdesign/core/Text';
-import { FormItemSelect } from '../../../shared/forms/FormItemControls';
+import { cssVar } from '../../../design-system/utils';
 import { withBasePath } from '../../../utils/base-path';
-
-const { TextArea } = Input;
 
 const CATEGORIES = ['EHR', 'PMS', 'BILLING', 'LAB', 'IMAGING', 'OTHER'];
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
@@ -56,127 +49,164 @@ function transform(payload, context) {
   };
 }`;
 
+export interface TemplateForm {
+  name: string;
+  description: string;
+  category: string;
+  eventType: string[];
+  targetUrl: string;
+  httpMethod: string;
+  authType: string;
+  timeoutMs: number | null;
+  retryCount: number | null;
+  isActive: boolean;
+}
+
+const EMPTY_FORM: TemplateForm = {
+  name: '',
+  description: '',
+  category: '',
+  eventType: [],
+  targetUrl: '',
+  httpMethod: 'POST',
+  authType: 'API_KEY',
+  timeoutMs: 10000,
+  retryCount: 3,
+  isActive: true,
+};
+
+/** What must be fixed before a template can be saved. */
+export function validateTemplateForm(form: TemplateForm): Partial<Record<keyof TemplateForm, string>> {
+  const errors: Partial<Record<keyof TemplateForm, string>> = {};
+  if (!form.name.trim()) errors.name = 'Template name is required';
+  if (!form.description.trim()) errors.description = 'Description is required';
+  if (!form.category) errors.category = 'Category is required';
+  if (form.eventType.length === 0) errors.eventType = 'At least one event type is required';
+  if (!form.targetUrl.trim()) errors.targetUrl = 'Target URL is required';
+  else {
+    try {
+      new URL(form.targetUrl);
+    } catch {
+      errors.targetUrl = 'Must be a valid URL';
+    }
+  }
+  if (!form.httpMethod) errors.httpMethod = 'HTTP method is required';
+  if (!form.authType) errors.authType = 'Auth type is required';
+  if (!form.timeoutMs) errors.timeoutMs = 'Timeout is required';
+  return errors;
+}
+
+/** Parse a JSON object typed into a field; the message names the field when it is not valid. */
+export function parseJsonField(text: string, fieldName: string): { value?: Record<string, unknown>; error?: string } {
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return { error: `Invalid JSON in ${fieldName} field` };
+  }
+}
+
 export const TemplateDetailRoute = () => {
   // The name the list passed along, shown until the record loads (title morph target).
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
   const { id } = useParams();
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
-  const { message: msgApi } = App.useApp();
-  const { spacing, token } = useDesignTokens();
-  const colors = cssVar.legacy;
-  const [form] = Form.useForm();
+  const notify = useNotify();
   const isCreate = !id || id === 'new';
 
+  const [form, setForm] = useState<TemplateForm>(EMPTY_FORM);
+  const [errors, setErrors] = useState<Partial<Record<keyof TemplateForm, string>>>({});
   const [headersJson, setHeadersJson] = useState('{}');
   const [authConfigJson, setAuthConfigJson] = useState('{}');
   const [metadataJson, setMetadataJson] = useState('{}');
   const [transformScript, setTransformScript] = useState(DEFAULT_SCRIPT);
   const [isSaving, setIsSaving] = useState(false);
 
-  const { data: template, isLoading } = useQuery({
+  const { data: template } = useQuery({
     queryKey: ['template', id],
     queryFn: () => (id && id !== 'new' ? getTemplateById(id) : Promise.resolve(null)),
     enabled: Boolean(id && id !== 'new'),
   });
 
   useEffect(() => {
-    if (template) {
-      form.setFieldsValue({
-        name: template.name,
-        description: template.description,
-        category: template.category,
-        eventType: template.eventType || [],
-        targetUrl: template.targetUrl,
-        httpMethod: template.httpMethod,
-        authType: template.authType,
-        timeoutMs: template.timeoutMs || 10000,
-        retryCount: template.retryCount || 3,
-        isActive: template.isActive !== false,
-      });
+    if (!template) return;
+    setForm({
+      name: template.name,
+      description: template.description,
+      category: template.category,
+      eventType: Array.isArray(template.eventType) ? template.eventType : template.eventType ? [template.eventType] : [],
+      targetUrl: template.targetUrl || '',
+      httpMethod: template.httpMethod || 'POST',
+      authType: template.authType || 'API_KEY',
+      timeoutMs: template.timeoutMs || 10000,
+      retryCount: template.retryCount || 3,
+      isActive: template.isActive !== false,
+    });
+    if (template.headers) setHeadersJson(JSON.stringify(template.headers, null, 2));
+    if (template.authConfig) setAuthConfigJson(JSON.stringify(template.authConfig, null, 2));
+    if (template.metadata) setMetadataJson(JSON.stringify(template.metadata, null, 2));
+    if (template.transformation?.script) setTransformScript(template.transformation.script);
+  }, [template]);
 
-      if (template.headers) {
-        setHeadersJson(JSON.stringify(template.headers, null, 2));
-      }
-      if (template.authConfig) {
-        setAuthConfigJson(JSON.stringify(template.authConfig, null, 2));
-      }
-      if (template.metadata) {
-        setMetadataJson(JSON.stringify(template.metadata, null, 2));
-      }
-      if (template.transformation?.script) {
-        setTransformScript(template.transformation.script);
-      }
+  const patch = (change: Partial<TemplateForm>) => {
+    setForm((prev) => ({ ...prev, ...change }));
+    setErrors((prev) => ({ ...prev, ...Object.fromEntries(Object.keys(change).map((key) => [key, undefined])) }));
+  };
+  const status = (key: keyof TemplateForm) => (errors[key] ? { type: 'error' as const, message: errors[key] as string } : undefined);
+
+  const handleSubmit = async () => {
+    const found = validateTemplateForm(form);
+    setErrors(found);
+    if (Object.keys(found).length) return;
+
+    const headers = parseJsonField(headersJson, 'Headers');
+    const authConfig = parseJsonField(authConfigJson, 'Auth Config');
+    const metadata = parseJsonField(metadataJson, 'Metadata');
+    const jsonProblem = headers.error || authConfig.error || metadata.error;
+    if (jsonProblem) {
+      notify.error(jsonProblem);
+      return;
     }
-  }, [template, form]);
 
-  const handleSubmit = async (values: any) => {
     setIsSaving(true);
     try {
-      // Parse JSON fields
-      let headers = {};
-      let authConfig = {};
-      let metadata = {};
-
-      try {
-        headers = JSON.parse(headersJson);
-      } catch (e) {
-        msgApi.error('Invalid JSON in Headers field');
-        return;
-      }
-
-      try {
-        authConfig = JSON.parse(authConfigJson);
-      } catch (e) {
-        msgApi.error('Invalid JSON in Auth Config field');
-        return;
-      }
-
-      try {
-        metadata = JSON.parse(metadataJson);
-      } catch (e) {
-        msgApi.error('Invalid JSON in Metadata field');
-        return;
-      }
-
+      const hasScript = Boolean(transformScript && transformScript.trim());
       const templateData = {
-        name: values.name,
-        description: values.description,
-        category: values.category,
-        eventType: values.eventType,
-        targetUrl: values.targetUrl,
-        httpMethod: values.httpMethod,
-        authType: values.authType,
-        authConfig,
-        headers,
-        timeoutMs: values.timeoutMs,
-        retryCount: values.retryCount,
-        transformationMode: transformScript && transformScript.trim() ? 'SCRIPT' : 'NONE',
-        transformation: {
-          mode: transformScript && transformScript.trim() ? 'SCRIPT' : 'NONE',
-          script: transformScript,
-        },
-        isActive: values.isActive,
-        metadata,
+        name: form.name,
+        description: form.description,
+        category: form.category,
+        eventType: form.eventType,
+        targetUrl: form.targetUrl,
+        httpMethod: form.httpMethod,
+        authType: form.authType,
+        authConfig: authConfig.value,
+        headers: headers.value,
+        timeoutMs: form.timeoutMs,
+        retryCount: form.retryCount,
+        transformationMode: hasScript ? 'SCRIPT' : 'NONE',
+        transformation: { mode: hasScript ? 'SCRIPT' : 'NONE', script: transformScript },
+        isActive: form.isActive,
+        metadata: metadata.value,
       };
 
       if (isCreate) {
-        await createTemplate(templateData);
-        msgApi.success('Template created successfully');
+        await createTemplate(templateData as any);
+        notify.success('Template created successfully');
       } else {
-        await updateTemplate(id!, templateData);
-        msgApi.success('Template updated successfully');
+        await updateTemplate(id!, templateData as any);
+        notify.success('Template updated successfully');
       }
 
       queryClient.invalidateQueries({ queryKey: ['templates'] });
       navigate('/templates');
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to save template';
-      msgApi.error(errorMessage);
+      notify.error(error instanceof Error ? error.message : 'Failed to save template');
     } finally {
       setIsSaving(false);
     }
   };
+
+  const options = (values: string[]) => values.map((value) => ({ value, label: value }));
 
   return (
     <PageTemplate
@@ -186,233 +216,68 @@ export const TemplateDetailRoute = () => {
       breadcrumb={[{ label: 'Templates', path: '/templates' }, { label: isCreate ? 'Create' : 'Edit' }]}
       compact
       actions={
-        <Space>
-          <Button
-            size="middle"
-            icon={<GatewayIcon name="ArrowLeftOutlined" />}
-            onClick={() => navigate('/templates')}
-          >
-            Back to Templates
-          </Button>
-          <Button
-            type="primary"
-            size="middle"
-            icon={<GatewayIcon name="SaveOutlined" />}
-            onClick={() => form.submit()}
-            loading={isSaving}
-          >
-            {isCreate ? 'Create Template' : 'Save Changes'}
-          </Button>
-        </Space>
+        <Stack direction="horizontal" gap={2}>
+          <Button label="Back to templates" variant="secondary" onClick={() => navigate('/templates')} />
+          <Button label={isCreate ? 'Create template' : 'Save changes'} variant="primary" isLoading={isSaving} onClick={() => void handleSubmit()} />
+        </Stack>
       }
     >
-      <Form
-        form={form}
-        layout="vertical"
-        onFinish={handleSubmit}
-        initialValues={{
-          httpMethod: 'POST',
-          authType: 'API_KEY',
-          timeoutMs: 10000,
-          retryCount: 3,
-          isActive: true,
-          eventTypes: [],
-        }}
-      >
-        <Row gutter={[spacingToNumber(spacing[4]), spacingToNumber(spacing[4])]}>
-          {/* Left Column */}
-          <Col xs={24} lg={12}>
+      <form noValidate onSubmit={(event) => { event.preventDefault(); void handleSubmit(); }}>
+        <Grid columns={{ minWidth: 420, max: 2 }} gap={4} width="100%">
+          <Stack gap={3}>
             <Panel title="Basic Information" className="panel">
-              <Form.Item
-                label="Template Name"
-                name="name"
-                rules={[{ required: true, message: 'Template name is required' }]}
-              >
-                <Input placeholder="e.g., Epic EHR Integration" />
-              </Form.Item>
-
-              <Form.Item
-                label="Description"
-                name="description"
-                rules={[{ required: true, message: 'Description is required' }]}
-              >
-                <TextArea rows={3} placeholder="Describe the purpose of this template..." />
-              </Form.Item>
-
-              <Row gutter={spacingToNumber(spacing[4])}>
-                <Col span={12}>
-                  <Form.Item
-                    label="Category"
-                    name="category"
-                    rules={[{ required: true, message: 'Category is required' }]}
-                  >
-                    <FormItemSelect placeholder="Select category">
-                      {CATEGORIES.map((cat) => (
-                        <Select.Option key={cat} value={cat}>
-                          {cat}
-                        </Select.Option>
-                      ))}
-                    </FormItemSelect>
-                  </Form.Item>
-                </Col>
-                <Col span={12}>
-                  <Form.Item label="Active" name="isActive" valuePropName="checked">
-                    <Switch checkedChildren="Active" unCheckedChildren="Inactive" />
-                  </Form.Item>
-                </Col>
-              </Row>
-
-              <Form.Item
-                label="Event Types"
-                name="eventType"
-                rules={[{ required: true, message: 'At least one event type is required' }]}
-              >
-                <FormItemSelect mode="multiple" placeholder="Select event types" allowClear showSearch>
-                  {DEFAULT_EVENT_TYPES.map((event) => (
-                    <Select.Option key={event} value={event}>
-                      {event}
-                    </Select.Option>
-                  ))}
-                </FormItemSelect>
-              </Form.Item>
+              <Stack gap={3}>
+                <TextInput label="Template name" isRequired placeholder="e.g., Epic EHR Integration" value={form.name} status={status('name')} onChange={(value) => patch({ name: value })} />
+                <TextArea label="Description" isRequired placeholder="Describe the purpose of this template..." value={form.description} status={status('description')} onChange={(value) => patch({ description: value })} />
+                <Stack direction="horizontal" gap={4} align="end" wrap="wrap">
+                  <Selector label="Category" isRequired placeholder="Select category" hasClear value={form.category || null} options={options(CATEGORIES)} status={status('category')} onChange={(value) => patch({ category: value ?? '' })} />
+                  <Switch label="Active" value={form.isActive} onChange={(value) => patch({ isActive: value })} />
+                </Stack>
+                <MultiSelector label="Event types" isRequired placeholder="Select event types" value={form.eventType} options={options(DEFAULT_EVENT_TYPES)} status={status('eventType')} onChange={(value: string[]) => patch({ eventType: value })} />
+              </Stack>
             </Panel>
 
-            <Panel title="HTTP Configuration" className="panel" style={{ marginTop: spacing[3] }}>
-              <Form.Item
-                label="Target URL"
-                name="targetUrl"
-                validateTrigger="onBlur"
-                rules={[
-                  { required: true, message: 'Target URL is required' },
-                  { type: 'url', message: 'Must be a valid URL' },
-                ]}
-              >
-                <Input placeholder="https://api.example.com/integration" />
-              </Form.Item>
-
-              <Row gutter={spacingToNumber(spacing[4])}>
-                <Col span={12}>
-                  <Form.Item
-                    label="HTTP Method"
-                    name="httpMethod"
-                    rules={[{ required: true, message: 'HTTP method is required' }]}
-                  >
-                    <FormItemSelect>
-                      {HTTP_METHODS.map((method) => (
-                        <Select.Option key={method} value={method}>
-                          {method}
-                        </Select.Option>
-                      ))}
-                    </FormItemSelect>
-                  </Form.Item>
-                </Col>
-                <Col span={12}>
-                  <Form.Item
-                    label="Timeout (ms)"
-                    name="timeoutMs"
-                    rules={[{ required: true, message: 'Timeout is required' }]}
-                  >
-                    <InputNumber min={1000} max={60000} step={1000} className="console-width-full" />
-                  </Form.Item>
-                </Col>
-              </Row>
-
-              <Form.Item label="Retry Count" name="retryCount">
-                <InputNumber min={0} max={10} className="console-width-full" />
-              </Form.Item>
-
-              <Form.Item label="Custom Headers (JSON)">
-                <TextArea
-                  rows={4}
-                  value={headersJson}
-                  onChange={(e) => setHeadersJson(e.target.value)}
-                  placeholder={'{\n  "Content-Type": "application/json"\n}'}
-                  className="console-font-mono"
-                />
-                <AstryxText type="supporting" color="secondary" size="sm">
-                  JSON object with custom HTTP headers
-                </AstryxText>
-              </Form.Item>
+            <Panel title="HTTP Configuration" className="panel">
+              <Stack gap={3}>
+                <TextInput label="Target URL" isRequired placeholder="https://api.example.com/integration" value={form.targetUrl} status={status('targetUrl')} onChange={(value) => patch({ targetUrl: value })} />
+                <Stack direction="horizontal" gap={4} wrap="wrap">
+                  <Selector label="HTTP method" isRequired value={form.httpMethod} options={options(HTTP_METHODS)} hasClear={false} onChange={(value) => patch({ httpMethod: value ?? 'POST' })} />
+                  <NumberInput label="Timeout (ms)" isRequired min={1000} max={60000} step={1000} value={form.timeoutMs} status={status('timeoutMs')} onChange={(value) => patch({ timeoutMs: value })} />
+                </Stack>
+                <NumberInput label="Retry count" min={0} max={10} value={form.retryCount} onChange={(value) => patch({ retryCount: value })} />
+                <TextArea label="Custom headers (JSON)" description="JSON object with custom HTTP headers" placeholder={'{\n  "Content-Type": "application/json"\n}'} value={headersJson} onChange={setHeadersJson} />
+              </Stack>
             </Panel>
-          </Col>
+          </Stack>
 
-          {/* Right Column */}
-          <Col xs={24} lg={12}>
+          <Stack gap={3}>
             <Panel title="Authentication" className="panel">
-              <Form.Item
-                label="Authentication Type"
-                name="authType"
-                rules={[{ required: true, message: 'Auth type is required' }]}
-              >
-                <FormItemSelect>
-                  {AUTH_TYPES.map((type) => (
-                    <Select.Option key={type} value={type}>
-                      {type}
-                    </Select.Option>
-                  ))}
-                </FormItemSelect>
-              </Form.Item>
-
-              <Form.Item label="Auth Configuration (JSON)">
-                <TextArea
-                  rows={6}
-                  value={authConfigJson}
-                  onChange={(e) => setAuthConfigJson(e.target.value)}
-                  placeholder={'{\n  "apiKey": "your-key",\n  "headerName": "X-API-Key"\n}'}
-                  className="console-font-mono"
-                />
-                <AstryxText type="supporting" color="secondary" size="sm">
-                  Configuration depends on auth type (apiKey, token, username/password, etc.)
-                </AstryxText>
-              </Form.Item>
+              <Stack gap={3}>
+                <Selector label="Authentication type" isRequired value={form.authType} options={options(AUTH_TYPES)} hasClear={false} onChange={(value) => patch({ authType: value ?? 'NONE' })} />
+                <TextArea label="Auth configuration (JSON)" description="Configuration depends on auth type (apiKey, token, username/password, etc.)" placeholder={'{\n  "apiKey": "your-key",\n  "headerName": "X-API-Key"\n}'} value={authConfigJson} onChange={setAuthConfigJson} />
+              </Stack>
             </Panel>
 
-            <Panel title="Transformation" className="panel" style={{ marginTop: spacing[3] }}>
-              <Form.Item label="Transformation Script">
-                <AstryxText
-                  as="p"
-                  display="block"
-                  type="supporting"
-                  color="secondary"
-                  size="sm"
-                  className="console-margin-bottom-3"
-                >
-                  Editor shortcuts: Cmd/Ctrl+F find, Cmd/Ctrl+H replace, Cmd/Ctrl+/ toggle comment, Cmd/Ctrl+D select
-                  next occurrence.
+            <Panel title="Transformation" className="panel">
+              <Stack gap={3}>
+                <AstryxText as="p" display="block" type="supporting" color="secondary" size="sm">
+                  Editor shortcuts: Cmd/Ctrl+F find, Cmd/Ctrl+H replace, Cmd/Ctrl+/ toggle comment, Cmd/Ctrl+D select next occurrence.
                 </AstryxText>
-                <Collapse
-                  size="small"
-                  ghost
-                  className="console-margin-bottom-3"
-                  items={[
-                    {
-                      key: 'lookup-help',
-                      label: (
-                        <Space size={4}>
-                          <GatewayIcon name="DatabaseOutlined" className="console-text-accent" />
-                          <AstryxText weight="semibold" size="base">
-                            Using Lookup Tables in Scripts
-                          </AstryxText>
-                        </Space>
-                      ),
-                      children: (
-                        <div>
-                          <AstryxText type="supporting" size="sm">
-                            Use <code>lookup(sourceCode, mappingType)</code> to translate codes using your configured
-                            lookup tables:
-                          </AstryxText>
-                          <pre
-                            style={{
-                              background: cssVar.table.codeBg,
-                              color: cssVar.text.primary,
-                              padding: 'var(--spacing-2)',
-                              borderRadius: 4,
-                              fontSize: 'var(--console-type-caption)',
-                              marginTop: 'var(--spacing-2)',
-                              marginBottom: 'var(--spacing-2)',
-                            }}
-                          >
-                            {`// Simple lookup
+                <Collapsible trigger={<AstryxText weight="semibold" size="base">Using lookup tables in scripts</AstryxText>}>
+                  <Stack gap={2}>
+                    <AstryxText type="supporting" size="sm">
+                      Use <code>lookup(sourceCode, mappingType)</code> to translate codes using your configured lookup tables:
+                    </AstryxText>
+                    <pre
+                      style={{
+                        background: cssVar.table.codeBg,
+                        color: cssVar.text.primary,
+                        padding: 'var(--spacing-2)',
+                        borderRadius: 4,
+                        fontSize: 'var(--console-type-caption)',
+                      }}
+                    >
+                      {`// Simple lookup
 externalServiceCode: lookup(payload.serviceCode, 'SERVICE_CODE'),
 
 // With fallback
@@ -423,42 +288,23 @@ items: payload.items?.map(item => ({
   ...item,
   externalCode: lookup(item.code, 'ITEM_CODE')
 }))`}
-                          </pre>
-                          <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
-                            <GatewayIcon name="BookOutlined" className="console-margin-right-1" />
-                            View Complete Lookup Tables Guide
-                          </a>
-                        </div>
-                      ),
-                    },
-                  ]}
-                />
-                <div className="console-margin-bottom-2">
-                  <MonacoEditorInput value={transformScript} onChange={setTransformScript} height="400px" />
-                </div>
-                <AstryxText type="supporting" color="secondary" size="sm">
-                  JavaScript function to transform integration payloads
-                </AstryxText>
-              </Form.Item>
+                    </pre>
+                    <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
+                      View complete lookup tables guide
+                    </a>
+                  </Stack>
+                </Collapsible>
+                <MonacoEditorInput value={transformScript} onChange={setTransformScript} height="400px" />
+                <AstryxText type="supporting" color="secondary" size="sm">JavaScript function to transform integration payloads</AstryxText>
+              </Stack>
             </Panel>
 
-            <Panel title="Metadata (Optional)" className="panel" style={{ marginTop: spacing[6] }}>
-              <Form.Item label="Template Metadata (JSON)">
-                <TextArea
-                  rows={6}
-                  value={metadataJson}
-                  onChange={(e) => setMetadataJson(e.target.value)}
-                  placeholder={'{\n  "vendor": "Epic Systems",\n  "documentation": "https://..."\n}'}
-                  className="console-font-mono"
-                />
-                <AstryxText type="supporting" color="secondary" size="sm">
-                  Additional metadata like vendor, documentation links, format, etc.
-                </AstryxText>
-              </Form.Item>
+            <Panel title="Metadata (Optional)" className="panel">
+              <TextArea label="Template metadata (JSON)" description="Additional metadata like vendor, documentation links, format, etc." placeholder={'{\n  "vendor": "Epic Systems",\n  "documentation": "https://..."\n}'} value={metadataJson} onChange={setMetadataJson} />
             </Panel>
-          </Col>
-        </Row>
-      </Form>
+          </Stack>
+        </Grid>
+      </form>
     </PageTemplate>
   );
 };
