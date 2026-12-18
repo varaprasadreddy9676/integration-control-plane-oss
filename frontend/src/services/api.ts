@@ -5334,3 +5334,12 @@ export const getHealthCheckRuns = async (): Promise<{ running: boolean; runs: He
 
 export const runHealthCheck = async (): Promise<{ run?: HealthCheckRun; running?: boolean; id?: string }> =>
   request('/admin/health-check/run', { method: 'POST', body: JSON.stringify({}) });
+
+// ---- Background activity (issue #39) ----
+import type { OperationRecord } from '../features/activity/activityState';
+
+export const listOperations = async (): Promise<{ running: OperationRecord[]; recent: OperationRecord[]; asOf?: string }> =>
+  request('/operations');
+
+export const cancelOperation = async (id: string): Promise<{ cancelled: boolean; done: number | null; total: number | null }> =>
+  request(`/operations/${encodeURIComponent(id)}/cancel`, { method: 'POST' });

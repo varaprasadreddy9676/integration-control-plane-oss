@@ -44,6 +44,7 @@ import { Button } from '../components/common/LegacyButton';
 import { Typography } from '../components/common/LegacyTypography';
 import { LANDING_PUBLIC_MODE } from '../features/landing/landing-config';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { ActivityCentre, useActivity } from '../features/activity/ActivityCentre';
 import { useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
 import { shellNavigation } from './shell-navigation';
 import { DemoViewerBanner } from '../components/common/DemoViewerBanner';
@@ -195,6 +196,9 @@ export const App = () => {
   const { mode, setMode, toggleMode, pack, setPack } = useThemeMode();
   const { branding } = useBranding();
   const queryClient = useQueryClient();
+  const [activityOpen, setActivityOpen] = useState(false);
+  const activity = useActivity(isAuthenticated && !isPortalSession);
+  const runningActivity = activity.data?.running.length ?? 0;
 
   // -------- PORTAL EMBED LOGIC --------
   const searchParams = new URLSearchParams(location.search);
@@ -456,7 +460,7 @@ export const App = () => {
     { key: 'user', label: user?.email ?? 'Account', disabled: true },
     ...(canCreate ? [{ type: 'group' as const, label: 'Create', children: createMenuItems }] : []),
     { type: 'divider' as const },
-    { key: 'activity', label: 'Background activity (unavailable)', disabled: true },
+    ...(!isPortalSession ? [{ key: 'activity', label: 'Background activity', onClick: () => setActivityOpen(true) }] : []),
     ...(!isPortalSession
       ? [
           {
@@ -677,14 +681,17 @@ export const App = () => {
                       </Dropdown>
                     )}
 
-                    <AstryxButton
-                      label="Background activity (unavailable)"
-                      tooltip="Background activity is unavailable"
-                      icon={<GatewayIcon name="HistoryOutlined" />}
-                      variant="ghost"
-                      isIconOnly
-                      isDisabled
-                    />
+                    {!isPortalSession && (
+                      <AstryxButton
+                        label={runningActivity ? `Background activity, ${runningActivity} running` : 'Background activity'}
+                        tooltip={runningActivity ? `${runningActivity} running` : 'Background activity'}
+                        icon={<GatewayIcon name="HistoryOutlined" />}
+                        variant="ghost"
+                        isIconOnly
+                        onClick={() => setActivityOpen(true)}
+                      />
+                    )}
+                    {!isPortalSession && <ActivityCentre open={activityOpen} onOpenChange={setActivityOpen} />}
 
                     {/* Appearance: packs and mode */}
                     <Dropdown
