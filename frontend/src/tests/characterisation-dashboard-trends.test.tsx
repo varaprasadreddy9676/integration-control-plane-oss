@@ -8,9 +8,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { ThemeProvider } from '../app/theme-provider';
 
-// Characterisation (issue #14): the Dashboard "vs previous period" trend.
-// KNOWN BUG: #21 — the trend compares the first half of the current series with its second
-// half, but is labelled "vs previous period". See docs/design/known-delivery-bugs.md.
+// First a characterisation test in #14 (the trend compared two halves of the current series and
+// called it "vs previous period"); fixed by #21: the server compares equal windows, in percent for
+// volumes and points for rates, and the tiles show nothing without a real previous window.
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN' } }) }));
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 33 }) }));
@@ -29,6 +29,7 @@ const mockApi = {
   getAllScheduledJobs: vi.fn(),
   getRecentLogs: vi.fn(),
   getEventAuditStats: vi.fn(),
+  getDeliveryHealthSummary: vi.fn(),
 };
 vi.mock('../services/api', () => mockApi);
 
@@ -40,7 +41,7 @@ const point = (day: number, total: number) => ({
   skipped: 0,
 });
 
-describe('characterisation: Dashboard trend', () => {
+describe('Dashboard trend', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('ResizeObserver', class {
@@ -56,6 +57,7 @@ describe('characterisation: Dashboard trend', () => {
     mockApi.getAllScheduledJobs.mockResolvedValue([]);
     mockApi.getRecentLogs.mockResolvedValue({ data: [], pagination: { total: 0 } });
     mockApi.getEventAuditStats.mockResolvedValue({});
+    mockApi.getDeliveryHealthSummary.mockResolvedValue(null);
     mockApi.getAnalyticsErrors.mockResolvedValue([]);
     mockApi.getAnalyticsPerformance.mockResolvedValue({});
     mockApi.getAnalyticsOverview.mockResolvedValue({
@@ -81,26 +83,58 @@ describe('characterisation: Dashboard trend', () => {
     );
   };
 
-  it('current: shows a +100.0% change that comes from comparing halves of the same series', async () => {
-    await renderRoute();
-    // 10,10 then 20,20 -> averages 10 and 20 -> +100%. No earlier window is involved.
-    expect((await screen.findAllByText('100.0%')).length).toBeGreaterThan(0);
+  const overview = (comparison?: unknown) => ({
+    summary: { total: 60, successful: 58, failed: 2, skipped: 0, retrying: 0, pending: 0, successRate: 96.7 },
+    ...(comparison ? { comparison } : {}),
   });
 
-  it('current: the route labels that change "vs previous period" and builds it from two halves of one series', () => {
+  it('a real previous window: volume in percent, success rate in points, and the label', async () => {
+    mockApi.getAnalyticsOverview.mockResolvedValue(
+      overview({
+        available: true,
+        reason: null,
+        changes: {
+          total: { kind: 'percent', value: 20 },
+          successRate: { kind: 'points', value: 1.2 },
+          failed: { kind: 'percent', value: null },
+          skipped: { kind: 'percent', value: 0 },
+        },
+      })
+    );
+    await renderRoute();
+    expect(await screen.findByText('20.0%')).toBeInTheDocument();
+    expect(screen.getByText('1.2 pts')).toBeInTheDocument();
+    expect(screen.getByText(/Changes are vs previous period/)).toBeInTheDocument();
+  });
+
+  it.each(['no_data', 'incomplete'])('%s: no trend anywhere and the plain note, whatever the series looks like', async (reason) => {
+    // The daily series rises 10, 10, 20, 20: the old code showed +100% from it.
+    mockApi.getAnalyticsOverview.mockResolvedValue(overview({ available: false, reason, changes: {} }));
+    await renderRoute();
+    expect(await screen.findByText('No comparison: not enough history')).toBeInTheDocument();
+    expect(screen.queryByText('100.0%')).not.toBeInTheDocument();
+    expect(screen.queryByText(/vs previous period/)).not.toBeInTheDocument();
+  });
+
+  it('a server that sends no comparison gets no trend and no label', async () => {
+    mockApi.getAnalyticsOverview.mockResolvedValue(overview());
+    await renderRoute();
+    await screen.findByText('Success rate');
+    expect(screen.queryByText('100.0%')).not.toBeInTheDocument();
+    expect(screen.queryByText(/vs previous period/)).not.toBeInTheDocument();
+  });
+
+  it('does not build a trend from halves of the current series', () => {
     const source = readFileSync(path.resolve(import.meta.dirname, '../features/dashboard/DashboardRoute.tsx'), 'utf8');
-    expect(source).toContain('vs previous period');
-    expect(source).toContain('const midpoint = Math.floor(series.length / 2);');
-    expect(source).toContain('series.slice(0, midpoint)');
+    expect(source).not.toContain('const midpoint = Math.floor(series.length / 2);');
+    expect(source).not.toContain('series.slice(0, midpoint)');
   });
 
-  // KNOWN BUG: #21. A real comparison needs the previous equal window, which means a second
-  // request for the same granularity over an earlier range. Today only the current window is requested.
-  it.fails('should request the previous equal window to compare against', async () => {
+  it('keeps live organisation health apart from the filtered range', async () => {
+    mockApi.getDeliveryHealthSummary.mockResolvedValue({ status: 'healthy', metrics: { delivery: { successRate24h: 99, failedCount24h: 1, total24h: 100 } } });
+    mockApi.getAnalyticsOverview.mockResolvedValue(overview());
     await renderRoute();
-    await screen.findAllByText('100.0%');
-    const daily = mockApi.getAnalyticsTimeseries.mock.calls.filter((call) => call[1] === 'day');
-    const windows = new Set(daily.map((call) => JSON.stringify([call[0], call[5]])));
-    expect(windows.size).toBeGreaterThan(1);
+    expect(await screen.findByText('Live delivery health · last 24 hours')).toBeInTheDocument();
+    expect(screen.getByText(/The range and filters below do not change it/)).toBeInTheDocument();
   });
 });
