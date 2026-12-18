@@ -222,16 +222,3 @@
   align-items: center;
   gap: var(--space-2);
 }
-
-.appearance-swatch {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--color-border);
-  cursor: pointer;
-}
-
-.appearance-swatch[aria-pressed='true'] {
-  box-shadow: 0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--color-text-primary);
-}

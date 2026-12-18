@@ -46,7 +46,7 @@ function InternalLanding() {
 function LandingContent() {
   const { theme } = useTheme();
   const content = LANDING_PUBLIC_MODE ? <PublicLanding /> : <InternalLanding />;
-  return <AstryxTheme theme={THEME_PACKS.cobalt.theme} mode={theme}>{content}</AstryxTheme>;
+  return <AstryxTheme theme={THEME_PACKS.studio.theme} mode={theme}>{content}</AstryxTheme>;
 }
 
 export function LandingPage() {

@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { resolveThemeTokens } from '@astryxdesign/core/theme/tokens';
 import type { DefinedTheme } from '@astryxdesign/core/theme';
 import { useThemeMode } from '../../app/theme-provider';
-import { accentForMode } from './accents';
 import { integrationConsoleTheme } from './integration-console';
 import { typography } from '../tokens/typography';
 
@@ -11,12 +10,11 @@ type ThemeMode = 'light' | 'dark';
 const makeChartTheme = (
   mode: ThemeMode,
   theme: DefinedTheme = integrationConsoleTheme,
-  accent: ReturnType<typeof accentForMode> = null,
 ) => {
   const tokens = resolveThemeTokens(theme, { mode });
   const palette = {
     primary: {
-      default: accent?.primary ?? tokens['--color-accent'],
+      default: tokens['--color-accent'],
       hover: tokens['--color-icon-accent'],
       text: tokens['--color-text-accent'],
     },
@@ -40,7 +38,7 @@ const makeChartTheme = (
     // Arbitrary categories are not statuses: a neutral ink ramp keeps colour
     // reserved for success/warning/error series (which pass explicit colours).
     categorical: [
-      accent?.primary ?? tokens['--color-accent'],
+      tokens['--color-accent'],
       tokens['--color-text-secondary'],
       tokens['--color-border'],
       tokens['--color-text-primary'],
@@ -176,12 +174,12 @@ export const chartAnimationConfig = {
 
 export const getChartTheme = makeChartTheme;
 
-/** Resolve chart styles from the pack and action accent active in the provider. */
+/** Resolve chart styles from the theme active in the provider. */
 export const useChartTheme = () => {
-  const { theme, mode, accent } = useThemeMode();
+  const { theme, mode } = useThemeMode();
   return useMemo(
-    () => makeChartTheme(mode, theme, accentForMode(accent, mode)),
-    [theme, mode, accent],
+    () => makeChartTheme(mode, theme),
+    [theme, mode],
   );
 };
 
