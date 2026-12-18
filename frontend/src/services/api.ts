@@ -712,6 +712,33 @@ export const updateIntegration = async (id: string, payload: IntegrationConfig):
     body: JSON.stringify(serializeIntegrationInput(payload)),
   });
 
+/**
+ * Narrow state changes (issue #33): each changes one thing and carries the version the person was
+ * looking at, so a stale screen cannot overwrite newer changes. They never send the whole record.
+ */
+export interface HeldPreviewResponse {
+  integrationId: string;
+  holding: boolean;
+  waiting: number;
+  cap: number;
+  ttlHours: number;
+  nearCap: boolean;
+  full: boolean;
+  byEventType: { eventType: string; count: number }[];
+}
+
+const postState = <T>(id: string, action: string, body: Record<string, unknown>): Promise<T> =>
+  request(`/outbound-integrations/${id}/${action}`, { method: 'POST', body: JSON.stringify(body) });
+
+export const holdIntegration = (id: string, expectedUpdatedAt?: string) => postState<{ held: true; waiting: number }>(id, 'hold', { expectedUpdatedAt });
+export const disableIntegration = (id: string, expectedUpdatedAt?: string) => postState<{ isActive: false; heldWaiting: number }>(id, 'disable', { expectedUpdatedAt });
+export const enableIntegration = (id: string, expectedUpdatedAt?: string) => postState<{ isActive: true }>(id, 'enable', { expectedUpdatedAt });
+/** Send held now: starts a background release at a controlled rate. */
+export const sendHeldNow = (id: string, expectedUpdatedAt?: string, ratePerSecond = 5) =>
+  postState<{ total: number }>(id, 'resume', { expectedUpdatedAt, ratePerSecond });
+export const getHeldPreview = (id: string): Promise<HeldPreviewResponse> => request(`/outbound-integrations/${id}/held`);
+export const cancelHeld = (id: string, expectedCount: number) => postState<{ cancelled: number }>(id, 'held/cancel', { expectedCount });
+
 export interface ActionsToStepsPreview {
   integrationId: string;
   integrationName: string;

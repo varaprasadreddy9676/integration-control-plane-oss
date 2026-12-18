@@ -1,3 +1,4 @@
+import { ACTION_LABELS, DISABLE_WARNING, cancelPreviewLine, capWarning, holdingLabel, keepsLine } from '../utils/holdStatus';
 import { useMemo, useState } from 'react';
 import {
   App,
@@ -31,7 +32,12 @@ import {
   bulkEnableIntegrations,
   bulkDisableIntegrations,
   bulkDeleteIntegrations,
-  updateIntegration,
+  disableIntegration,
+  enableIntegration,
+  holdIntegration,
+  sendHeldNow,
+  getHeldPreview,
+  cancelHeld,
   duplicateIntegration,
   downloadIntegrationExport,
 } from '../../../services/api';
@@ -176,12 +182,12 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     if (!checked) {
       modal.confirm({
         title: `Disable "${record.name}"?`,
-        content: 'This integration will stop processing events immediately. You can re-enable it anytime.',
-        okText: 'Yes, Disable',
+        content: `Stops this integration now. ${DISABLE_WARNING}`,
+        okText: 'Disable and drop new events',
         okButtonProps: { danger: true },
         onOk: async () => {
           try {
-            await updateIntegration(record.id, { ...record, isActive: false });
+            await disableIntegration(record.id, record.updatedAt);
             msgApi.success('Integration disabled');
             refetch();
           } catch (error) {
@@ -194,13 +200,80 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     }
 
     try {
-      await updateIntegration(record.id, { ...record, isActive: checked });
+      await enableIntegration(record.id, record.updatedAt);
       celebrateActivation(origin ?? undefined);
       msgApi.success('Integration enabled');
       refetch();
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to update integration';
       msgApi.error(errorMessage);
+    }
+  };
+
+  const failure = (error: unknown, fallback: string) =>
+    msgApi.error(error instanceof Error ? error.message : fallback);
+
+  const onHold = async (record: IntegrationConfig) => {
+    try {
+      const result = await holdIntegration(record.id, record.updatedAt);
+      msgApi.success(`${holdingLabel(result.waiting)}. New events are stored, not sent.`);
+      refetch();
+    } catch (error) {
+      failure(error, 'Could not hold new sends');
+      refetch();
+    }
+  };
+
+  const onSendHeld = async (record: IntegrationConfig) => {
+    try {
+      const preview = await getHeldPreview(record.id);
+      modal.confirm({
+        title: `Send held events for "${record.name}"?`,
+        content: `${preview.waiting} held ${preview.waiting === 1 ? 'event' : 'events'} will be sent in the background at 5 a second, oldest first. Then the integration goes back to sending new events normally.`,
+        okText: ACTION_LABELS.sendHeld,
+        onOk: async () => {
+          try {
+            await sendHeldNow(record.id, record.updatedAt);
+            msgApi.success('Sending held events in the background');
+            refetch();
+          } catch (error) {
+            failure(error, 'Could not start sending held events');
+            refetch();
+          }
+        },
+      });
+    } catch (error) {
+      failure(error, 'Could not load the held events');
+    }
+  };
+
+  const onCancelHeld = async (record: IntegrationConfig) => {
+    try {
+      const preview = await getHeldPreview(record.id);
+      modal.confirm({
+        title: `Cancel held events for "${record.name}"?`,
+        content: (
+          <>
+            <p>{cancelPreviewLine(preview)}</p>
+            <p>{keepsLine(preview)}</p>
+            {capWarning(preview) && <p>{capWarning(preview)}</p>}
+          </>
+        ),
+        okText: `Discard ${preview.waiting} held`,
+        okButtonProps: { danger: true },
+        onOk: async () => {
+          try {
+            const result = await cancelHeld(record.id, preview.waiting);
+            msgApi.success(`Discarded ${result.cancelled} held events`);
+            refetch();
+          } catch (error) {
+            failure(error, 'Could not cancel the held events');
+            refetch();
+          }
+        },
+      });
+    } catch (error) {
+      failure(error, 'Could not load the held events');
     }
   };
 
@@ -725,6 +798,12 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                 onFilter: (value, record) => record.isActive === value,
                 sorter: (a, b) => Number(a.isActive) - Number(b.isActive),
                 render: (_: unknown, record) => (
+                  <Space direction="vertical" size={2} align="center">
+                  {record.holdPaused && (
+                    <Text type="supporting" color="secondary">
+                      {holdingLabel(record.heldWaiting)}
+                    </Text>
+                  )}
                   <Switch
                     checked={record.isActive}
                     onChange={(checked, event) => onQuickToggle(record, checked, event.currentTarget as Element)}
@@ -732,6 +811,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                     disabled={record.isInherited || isPortalSession}
                     aria-label={`${record.name}: ${record.isActive ? 'active' : 'inactive'}`}
                   />
+                  </Space>
                 ),
               },
               {
@@ -772,6 +852,16 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                                 onClick: () => onDuplicate(record),
                                 disabled: record.isInherited,
                               },
+                            ]
+                          : []),
+                        ...(!isPortalSession && !record.isInherited
+                          ? [
+                              record.holdPaused
+                                ? { key: 'send-held', label: ACTION_LABELS.sendHeld, icon: <GatewayIcon name="PlayCircleOutlined" />, onClick: () => onSendHeld(record) }
+                                : { key: 'hold', label: ACTION_LABELS.hold, icon: <GatewayIcon name="PauseCircleOutlined" />, onClick: () => onHold(record) },
+                              ...(record.holdPaused
+                                ? [{ key: 'cancel-held', label: ACTION_LABELS.cancelHeld, danger: true, icon: <GatewayIcon name="CloseCircleOutlined" />, onClick: () => onCancelHeld(record) }]
+                                : []),
                             ]
                           : []),
                         {

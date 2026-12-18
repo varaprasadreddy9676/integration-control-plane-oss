@@ -202,6 +202,79 @@ describe('Outbound Integrations Routes', () => {
     mockCollection.findOne.mockResolvedValue(mockIntegrationDoc);
   });
 
+  describe('hold, disable and cancel held (issue #33)', () => {
+    const holdModule = require('../../src/stages/integration-hold');
+    const data = require('../../src/data');
+    const base = '/api/v1/outbound-integrations/integration-id-123';
+    const loadedAt = '2026-12-01T10:00:00.000Z';
+    let updateSpy;
+    const summary = { waiting: 18, cap: 10000, ttlHours: 168, nearCap: false, full: false };
+
+    beforeEach(() => {
+      mockCollection.findOne.mockResolvedValue({ ...mockIntegrationDoc, updatedAt: new Date(loadedAt) });
+      jest.spyOn(holdModule, 'summary').mockResolvedValue(summary);
+      jest.spyOn(holdModule, 'preview').mockResolvedValue({ ...summary, byEventType: [{ eventType: 'ORDER_CREATED', count: 18 }], oldestHeldAt: null, newestHeldAt: null });
+      jest.spyOn(holdModule, 'discard').mockResolvedValue({ ok: true, cancelled: 18 });
+      updateSpy = jest.spyOn(data, 'updateIntegration').mockResolvedValue({});
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('hold changes only the hold flag, not the whole record, and says how many are waiting', async () => {
+      const res = await request(app).post(`${base}/hold`).send({ expectedUpdatedAt: loadedAt });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ held: true, waiting: 18, cap: 10000 });
+      const update = updateSpy.mock.calls.at(-1)[2];
+      expect(update).toMatchObject({ holdPaused: true });
+      expect(update).not.toHaveProperty('targetUrl');
+      expect(update).not.toHaveProperty('name');
+    });
+
+    it('refuses a state change made from a stale version', async () => {
+      const res = await request(app).post(`${base}/hold`).send({ expectedUpdatedAt: '2026-11-01T00:00:00.000Z' });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('STALE_VERSION');
+    });
+
+    it('disable is its own action: it sets only isActive and reports what is still held', async () => {
+      const res = await request(app).post(`${base}/disable`).send({ expectedUpdatedAt: loadedAt });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ isActive: false, heldWaiting: 18 });
+      const update = updateSpy.mock.calls.at(-1)[2];
+      expect(update).toMatchObject({ isActive: false });
+      expect(update).not.toHaveProperty('targetUrl');
+    });
+
+    it('enable is narrow and version-checked too', async () => {
+      const stale = await request(app).post(`${base}/enable`).send({ expectedUpdatedAt: '2020-01-01T00:00:00.000Z' });
+      expect(stale.status).toBe(409);
+      const res = await request(app).post(`${base}/enable`).send({ expectedUpdatedAt: loadedAt });
+      expect(res.body).toMatchObject({ isActive: true });
+    });
+
+    it('shows what is held, against the cap and time to live, before anything is cancelled', async () => {
+      const res = await request(app).get(`${base}/held`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ waiting: 18, cap: 10000, ttlHours: 168, byEventType: [{ eventType: 'ORDER_CREATED', count: 18 }] });
+    });
+
+    it('cancel held discards what the preview showed and records who did it', async () => {
+      const { auditIntegration } = require('../../src/middleware/audit');
+      const res = await request(app).post(`${base}/held/cancel`).send({ expectedCount: 18 });
+      expect(res.status).toBe(200);
+      expect(res.body.cancelled).toBe(18);
+      expect(holdModule.discard).toHaveBeenCalledWith(expect.objectContaining({ orgId: 1, actor: 'user-1', expectedCount: 18 }));
+      expect(auditIntegration.updated).toHaveBeenCalled();
+    });
+
+    it('cancel held needs the count from the preview, and refuses when it changed', async () => {
+      expect((await request(app).post(`${base}/held/cancel`).send({})).status).toBe(400);
+      holdModule.discard.mockResolvedValueOnce({ ok: false, reason: 'COUNT_CHANGED', waiting: 20 });
+      const res = await request(app).post(`${base}/held/cancel`).send({ expectedCount: 18 });
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'HELD_CHANGED', waiting: 20 });
+    });
+  });
+
   describe('GET /api/v1/outbound-integrations', () => {
     it('returns 200 with array of integrations', async () => {
       const res = await request(app).get('/api/v1/outbound-integrations');
