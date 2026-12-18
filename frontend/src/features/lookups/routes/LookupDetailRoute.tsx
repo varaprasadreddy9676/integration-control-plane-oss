@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import { App, Form, Input, Select, Space, Switch } from "@/components/common/LegacyAntdControls";
+import { Button } from '@astryxdesign/core/Button';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from "../../../components/common/Icon";
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
@@ -10,21 +13,47 @@ import { useTenant } from '../../../app/tenant-context';
 import type { Lookup } from '../../../mocks/types';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ConfigSection } from '../../../components/common/ConfigSection';
+import { FieldGrid } from '../../../components/common/FieldGrid';
 import { StatePanel } from '../../../components/common/StatePanel';
-import { FormItemSelect } from '../../../shared/forms/FormItemControls';
-import { Button } from '../../../components/common/LegacyButton';
+import { useNotify } from '../../../hooks/useNotify';
 import { useAuth } from '../../../app/auth-context';
+
+export interface LookupForm {
+  type: string;
+  sourceId: string;
+  sourceLabel: string;
+  targetId: string;
+  targetLabel: string;
+  orgUnitRid: string;
+  isActive: boolean;
+}
+
+const EMPTY: LookupForm = { type: '', sourceId: '', sourceLabel: '', targetId: '', targetLabel: '', orgUnitRid: 'parent', isActive: true };
+
+/** What must be fixed before a mapping can be saved. */
+export function validateLookup(form: LookupForm): Partial<Record<keyof LookupForm, string>> {
+  const errors: Partial<Record<keyof LookupForm, string>> = {};
+  if (!form.type.trim()) errors.type = 'Enter a mapping type';
+  if (!form.sourceId.trim()) errors.sourceId = 'Enter a source code';
+  else if (form.sourceId.length > 255) errors.sourceId = 'Source code must be 255 characters or fewer';
+  if (form.sourceLabel.length > 500) errors.sourceLabel = 'Source label must be 500 characters or fewer';
+  if (!form.targetId.trim()) errors.targetId = 'Enter a target code';
+  else if (form.targetId.length > 255) errors.targetId = 'Target code must be 255 characters or fewer';
+  if (form.targetLabel.length > 500) errors.targetLabel = 'Target label must be 500 characters or fewer';
+  return errors;
+}
 
 export const LookupDetailRoute = () => {
   const { id } = useParams<{ id: string }>();
   const isEditMode = id !== 'new';
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
-  const { message: msgApi } = App.useApp();
+  const notify = useNotify();
   const { tenant, orgId } = useTenant();
   const { user } = useAuth();
   const readOnly = user?.role === 'VIEWER';
-  const [form] = Form.useForm();
+  const [form, setForm] = useState<LookupForm>(EMPTY);
+  const [errors, setErrors] = useState<Partial<Record<keyof LookupForm, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
 
   const { data: lookup, isLoading, isError, error, refetch } = useQuery({
@@ -44,63 +73,56 @@ export const LookupDetailRoute = () => {
 
   useEffect(() => {
     if (lookup && isEditMode) {
-      form.setFieldsValue({
-        type: [lookup.type], // Wrap in array for tags mode
+      setForm({
+        type: lookup.type,
         sourceId: lookup.source.id,
-        sourceLabel: lookup.source.label,
+        sourceLabel: lookup.source.label || '',
         targetId: lookup.target.id,
-        targetLabel: lookup.target.label,
-        orgUnitRid: lookup.orgUnitRid ?? 'parent',
+        targetLabel: lookup.target.label || '',
+        orgUnitRid: lookup.orgUnitRid == null ? 'parent' : String(lookup.orgUnitRid),
         isActive: lookup.isActive,
       });
-    } else if (!isEditMode) {
-      // Set defaults for new lookup
-      form.setFieldsValue({
-        isActive: true,
-        orgUnitRid: 'parent',
-      });
     }
-  }, [lookup, isEditMode, form]);
+  }, [lookup, isEditMode]);
 
-  const onFinish = async (values: any) => {
+  const patch = (change: Partial<LookupForm>) => {
+    setForm((prev) => ({ ...prev, ...change }));
+    setErrors((prev) => ({ ...prev, ...Object.fromEntries(Object.keys(change).map((key) => [key, undefined])) }));
+  };
+  const status = (key: keyof LookupForm) => (errors[key] ? { type: 'error' as const, message: errors[key] as string } : undefined);
+
+  const save = async () => {
+    const found = validateLookup(form);
+    setErrors(found);
+    if (Object.keys(found).length) return;
     setIsSaving(true);
-
     try {
-      // Extract type from array (tags mode returns array)
-      const typeValue = Array.isArray(values.type) ? values.type[0] : values.type;
-
       const lookupData: Partial<Lookup> = {
-        type: typeValue,
-        source: {
-          id: values.sourceId,
-          label: values.sourceLabel || undefined,
-        },
-        target: {
-          id: values.targetId,
-          label: values.targetLabel || undefined,
-        },
-      orgUnitRid: values.orgUnitRid === 'parent' || values.orgUnitRid === undefined ? null : Number(values.orgUnitRid),
-        isActive: values.isActive,
+        type: form.type.trim(),
+        source: { id: form.sourceId, label: form.sourceLabel || undefined },
+        target: { id: form.targetId, label: form.targetLabel || undefined },
+        orgUnitRid: form.orgUnitRid === 'parent' ? null : Number(form.orgUnitRid),
+        isActive: form.isActive,
       };
-
       if (isEditMode) {
         await updateLookup(id!, lookupData);
-        msgApi.success('Lookup mapping updated successfully');
+        notify.success('Lookup mapping updated successfully');
       } else {
         await createLookup(lookupData);
-        msgApi.success('Lookup mapping created successfully');
+        notify.success('Lookup mapping created successfully');
       }
-
       queryClient.invalidateQueries({ queryKey: ['lookups'] });
       queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
       navigate('/lookups');
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to save lookup mapping';
-      msgApi.error(errorMessage);
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : 'Failed to save lookup mapping');
     } finally {
       setIsSaving(false);
     }
   };
+
+  const saveLabel = isEditMode ? 'Save changes' : 'Create mapping';
+  const locked = readOnly || isSaving;
 
   return (
     <PageTemplate
@@ -109,29 +131,15 @@ export const LookupDetailRoute = () => {
       description={isEditMode ? 'Update the source-to-target code mapping.' : 'Add a source-to-target code mapping.'}
       breadcrumb={[{ label: 'Lookup tables', path: '/lookups' }, { label: isEditMode ? 'Edit mapping' : 'New mapping' }]}
       actions={
-        <Space size={8}>
-          <Button onClick={() => navigate('/lookups')}>Cancel</Button>
-          {!readOnly && <Button
-            type="primary"
-            htmlType="submit"
-            form="lookup-editor-form"
-            icon={<GatewayIcon name="SaveOutlined" />}
-            loading={isSaving}
-            disabled={isEditMode && (!lookup || isLoading || isError)}
-          >
-            {isEditMode ? 'Save changes' : 'Create mapping'}
-          </Button>}
-        </Space>
+        <Stack direction="horizontal" gap={2}>
+          <Button label="Cancel" variant="secondary" onClick={() => navigate('/lookups')} />
+          {!readOnly && <Button label={saveLabel} variant="primary" isLoading={isSaving} isDisabled={isEditMode && (!lookup || isLoading || isError)} onClick={() => void save()} />}
+        </Stack>
       }
       compact
     >
-
       {isEditMode && orgId <= 0 ? (
-        <StatePanel
-          glyph="searching"
-          title="Select an organization to edit this mapping"
-          actions={<Button onClick={() => navigate('/lookups')}>Back to lookup tables</Button>}
-        />
+        <StatePanel glyph="searching" title="Select an organization to edit this mapping" actions={<Button label="Back to lookup tables" variant="secondary" onClick={() => navigate('/lookups')} />} />
       ) : isEditMode && isLoading ? (
         <StatePanel glyph="connecting" title="Loading mapping" size="compact" />
       ) : isEditMode && isError ? (
@@ -140,122 +148,81 @@ export const LookupDetailRoute = () => {
           tone="critical"
           title="Mapping could not be loaded"
           description={error instanceof Error ? error.message : 'The request failed. Try again.'}
-          actions={<Button onClick={() => refetch()}>Retry</Button>}
+          actions={<Button label="Retry" variant="secondary" onClick={() => refetch()} />}
         />
       ) : isEditMode && !lookup ? (
         <StatePanel
           glyph="searching"
           title="Mapping not found"
           description="It may have been removed or may not belong to the selected organization."
-          actions={<Button onClick={() => navigate('/lookups')}>Back to lookup tables</Button>}
+          actions={<Button label="Back to lookup tables" variant="secondary" onClick={() => navigate('/lookups')} />}
         />
       ) : (
-        <Form
+        <form
           id="lookup-editor-form"
           className="lookup-editor-form"
-          form={form}
-          layout="vertical"
-          onFinish={onFinish}
-          disabled={readOnly || isSaving || (isEditMode && isLoading)}
-          requiredMark="optional"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
         >
           <ConfigSection title="Mapping type" description="Group related codes under a reusable category.">
-            <Form.Item
-              name="type"
-              label="Type"
-              rules={[{ required: true, message: 'Enter a mapping type' }]}
-            >
-              <FormItemSelect
-                placeholder="Select or enter a type"
-                showSearch
-                mode="tags"
-                maxCount={1}
-                options={types.map((type) => ({ label: type, value: type }))}
-                tokenSeparators={[',']}
-              />
-            </Form.Item>
+            <Stack gap={3}>
+              <TextInput label="Type" isRequired placeholder="Select or enter a type" isDisabled={locked} value={form.type} status={status('type')} onChange={(value) => patch({ type: value })} />
+              {types.length > 0 && (
+                <Selector
+                  label="Existing types"
+                  placeholder="Pick an existing type"
+                  hasClear
+                  isDisabled={locked}
+                  value={types.includes(form.type) ? form.type : null}
+                  options={types.map((type) => ({ label: type, value: type }))}
+                  onChange={(value) => { if (value) patch({ type: value }); }}
+                />
+              )}
+            </Stack>
           </ConfigSection>
 
           <div className="lookup-editor-columns">
             <ConfigSection title="Source system">
-              <Form.Item
-                name="sourceId"
-                label="Source code"
-                rules={[
-                  { required: true, whitespace: true, message: 'Enter a source code' },
-                  { max: 255, message: 'Source code must be 255 characters or fewer' },
-                ]}
-              >
-                <Input placeholder="e.g. OP, DX12345" maxLength={255} />
-              </Form.Item>
-              <Form.Item
-                name="sourceLabel"
-                label="Source label"
-                rules={[{ max: 500, message: 'Source label must be 500 characters or fewer' }]}
-              >
-                <Input placeholder="Optional display name" maxLength={500} />
-              </Form.Item>
+              <Stack gap={3}>
+                <TextInput label="Source code" isRequired placeholder="e.g. OP, DX12345" isDisabled={locked} value={form.sourceId} status={status('sourceId')} onChange={(value) => patch({ sourceId: value })} />
+                <TextInput label="Source label" isOptional placeholder="Optional display name" isDisabled={locked} value={form.sourceLabel} status={status('sourceLabel')} onChange={(value) => patch({ sourceLabel: value })} />
+              </Stack>
             </ConfigSection>
-
             <ConfigSection title="Target system">
-              <Form.Item
-                name="targetId"
-                label="Target code"
-                rules={[
-                  { required: true, whitespace: true, message: 'Enter a target code' },
-                  { max: 255, message: 'Target code must be 255 characters or fewer' },
-                ]}
-              >
-                <Input placeholder="e.g. AMB, EXT_001" maxLength={255} />
-              </Form.Item>
-              <Form.Item
-                name="targetLabel"
-                label="Target label"
-                rules={[{ max: 500, message: 'Target label must be 500 characters or fewer' }]}
-              >
-                <Input placeholder="Optional display name" maxLength={500} />
-              </Form.Item>
+              <Stack gap={3}>
+                <TextInput label="Target code" isRequired placeholder="e.g. AMB, EXT_001" isDisabled={locked} value={form.targetId} status={status('targetId')} onChange={(value) => patch({ targetId: value })} />
+                <TextInput label="Target label" isOptional placeholder="Optional display name" isDisabled={locked} value={form.targetLabel} status={status('targetLabel')} onChange={(value) => patch({ targetLabel: value })} />
+              </Stack>
             </ConfigSection>
           </div>
 
           <ConfigSection title="Scope and status" description="Entity-specific mappings override the parent mapping.">
-            <div className="lookup-editor-columns lookup-editor-columns--settings">
-              <Form.Item
-                name="orgUnitRid"
+            <FieldGrid minWidth={280}>
+              <Selector
                 label="Applies to"
-                rules={[{ required: true, message: 'Choose where this mapping applies' }]}
-              >
-                <FormItemSelect
-                  options={[
-                    { label: 'Parent organization (default)', value: 'parent' },
-                    ...(tenant?.childEntities || []).map((entity) => ({
-                      label: `${entity.name} (RID ${entity.rid})`,
-                      value: entity.rid,
-                    })),
-                  ]}
-                />
-              </Form.Item>
-              <Form.Item
-                name="isActive"
-                label="Status"
-                valuePropName="checked"
-                extra="Inactive mappings remain saved but are excluded from transformations."
-              >
-                <Switch checkedChildren="Active" unCheckedChildren="Inactive" />
-              </Form.Item>
-            </div>
+                isDisabled={locked}
+                value={form.orgUnitRid}
+                options={[
+                  { label: 'Parent organization (default)', value: 'parent' },
+                  ...(tenant?.childEntities || []).map((entity) => ({ label: `${entity.name} (RID ${entity.rid})`, value: String(entity.rid) })),
+                ]}
+                onChange={(value) => patch({ orgUnitRid: value ?? 'parent' })}
+              />
+              <Switch label="Active" description="Inactive mappings remain saved but are excluded from transformations." isDisabled={locked} value={form.isActive} onChange={(value) => patch({ isActive: value })} />
+            </FieldGrid>
           </ConfigSection>
 
           <div className="lookup-editor-footer">
             <Text color="secondary">Fields marked optional may be left blank.</Text>
-            <Space>
-              <Button onClick={() => navigate('/lookups')}>Cancel</Button>
-              <Button type="primary" htmlType="submit" icon={<GatewayIcon name="SaveOutlined" />} loading={isSaving}>
-                {isEditMode ? 'Save changes' : 'Create mapping'}
-              </Button>
-            </Space>
+            <Stack direction="horizontal" gap={2}>
+              <Button label="Cancel" variant="secondary" onClick={() => navigate('/lookups')} />
+              {!readOnly && <Button label={saveLabel} variant="primary" isLoading={isSaving} onClick={() => void save()} />}
+            </Stack>
           </div>
-        </Form>
+        </form>
       )}
     </PageTemplate>
   );
