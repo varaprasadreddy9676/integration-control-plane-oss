@@ -13,7 +13,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { App, Card, Form, Popconfirm, Table } from '@/components/common/LegacyAntdControls';
 import { Input, InputNumber, Select, Switch } from '@/components/common/LegacyAntdControls';
-import { PageHeader } from '../../components/common';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -92,18 +91,16 @@ export const BackupsRoute = () => {
     });
   }, [data, form]);
 
-  const header = (
-    <PageHeader
-      title="Backups"
-      description="Back up settings and logs every day, to a place you choose."
-      breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Backups' }]}
-      compact
-    />
-  );
+  const header = {
+    title: 'Backups',
+    description: 'Back up settings and logs every day, to a place you choose.',
+    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Backups' }],
+    compact: true,
+  };
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel
           glyph="searching"
           tone="neutral"
@@ -116,7 +113,7 @@ export const BackupsRoute = () => {
 
   if (isError) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel
           glyph="disrupted"
           tone="critical"
@@ -216,7 +213,7 @@ export const BackupsRoute = () => {
   const nextRun = data?.nextRunAt ? new Date(data.nextRunAt).toLocaleString() : null;
 
   return (
-    <PageTemplate as="main" header={header}>
+    <PageTemplate as="main" {...header}>
       {settings && !settings.enabled && (
         <Banner
           status="warning"

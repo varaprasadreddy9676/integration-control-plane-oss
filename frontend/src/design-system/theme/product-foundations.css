@@ -54,14 +54,6 @@ html[data-theme="dark"] body {
   width: 100%;
 }
 
-.page-template__header-slot {
-  margin-bottom: var(--space-4);
-}
-
-.page-template__header-slot > .page-header {
-  margin-bottom: 0 !important;
-}
-
 .console-width-full {
   width: 100% !important;
 }
@@ -3546,13 +3538,16 @@ html[data-theme="dark"] .dashboard-metric-tile {
   gap: var(--space-4);
 }
 
-.flow-builder-template,
-.flow-builder-template__content {
+.flow-builder-template {
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
   min-height: 0;
 }
 
 .flow-builder-template__content {
+  flex: 1;
+  min-height: 0;
   display: flex;
   padding: 0;
 }
@@ -3615,7 +3610,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
   gap: var(--space-5);
 }
 
-.dashboard-template .page-template__header-slot {
+.dashboard-template > .page-header {
   margin-bottom: 0;
 }
 

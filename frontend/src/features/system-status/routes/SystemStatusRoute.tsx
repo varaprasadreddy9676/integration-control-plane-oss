@@ -5,7 +5,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Tab, TabList } from '@astryxdesign/core';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { ServiceStatusStrip } from '../ServiceStatusStrip';
 import { cssVar } from '../../../design-system/utils';
 import { PageTemplate } from '../../../components/common/PageTemplate';
@@ -638,13 +637,13 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
 
   if (isPortalSession && !canViewPortalStatus) {
     return (
-      <div style={{ padding: spacing[6] }}>
+      <PageTemplate title="System status" breadcrumb={[{ label: isStandalone ? 'Status' : 'Administration' }]}>
         <StatePanel
           size="regular"
           title="System Status is unavailable"
           description="Ask your administrator to add the System Status view to this portal profile."
         />
-      </div>
+      </PageTemplate>
     );
   }
 
@@ -1156,23 +1155,20 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
     <div style={{ padding: isStandalone ? spacing[4] : spacing[6] }}>
       <PageTemplate
         as="div"
-        header={
-          <PageHeader
-            title="System Status"
-            description={`${viewingLabel} · ${dataUpdatedAt ? `Updated ${lastUpdatedAge}s ago` : 'Live diagnostics'}`}
-            titleSuffix={isPortalSession ? <PortalScopeBadge /> : undefined}
-            actions={
-              <Space wrap>
-                <Button
-                  icon={<GatewayIcon name="ReloadOutlined" />}
-                  onClick={handleManualRefresh}
-                  loading={manualRefreshPending}
-                >
-                  {manualRefreshPending ? 'Refreshing…' : 'Refresh'}
-                </Button>
-              </Space>
-            }
-          />
+        breadcrumb={[{ label: isStandalone ? 'Status' : 'Administration' }]}
+        title="System Status"
+        description={`${viewingLabel} · ${dataUpdatedAt ? `Updated ${lastUpdatedAge}s ago` : 'Live diagnostics'}`}
+        titleSuffix={isPortalSession ? <PortalScopeBadge /> : undefined}
+        actions={
+          <Space wrap>
+            <Button
+              icon={<GatewayIcon name="ReloadOutlined" />}
+              onClick={handleManualRefresh}
+              loading={manualRefreshPending}
+            >
+              {manualRefreshPending ? 'Refreshing…' : 'Refresh'}
+            </Button>
+          </Space>
         }
       >
         <ServiceStatusStrip placement="system-status" role={user?.role} />

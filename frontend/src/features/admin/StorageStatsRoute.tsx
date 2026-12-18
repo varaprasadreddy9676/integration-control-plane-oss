@@ -4,7 +4,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../app/auth-context';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { SecondsAgo } from '../../components/common/RefreshCountdown';
 import { BarChart } from '../../components/charts/BarChart';
@@ -47,7 +46,8 @@ export const StorageStatsRoute = () => {
 
   if (!isAdmin) {
     return (
-      <PageTemplate title="Storage & Usage">
+      <PageTemplate
+        breadcrumb={[{ label: 'Administration' }]} title="Storage & Usage">
         <StatePanel
           title="Admin access required"
           description="Your account does not have access to storage and usage."
@@ -63,7 +63,8 @@ export const StorageStatsRoute = () => {
 
   if (error && !data) {
     return (
-      <PageTemplate header={<PageHeader title="Storage & Usage" />}>
+      <PageTemplate
+        breadcrumb={[{ label: 'Administration' }]} title="Storage & Usage">
         <StatePanel
           title="Unable to load storage statistics"
           description="Check your connection and try again."
@@ -182,22 +183,19 @@ export const StorageStatsRoute = () => {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader
-          title="Storage & Usage"
-          description={dataUpdatedAt ? <SecondsAgo since={dataUpdatedAt} /> : undefined}
-          actions={
-            <Space wrap>
-              <AstryxButton
-                label={manualRefreshPending ? 'Refreshing…' : 'Refresh'}
-                variant="secondary"
-                icon={<GatewayIcon name="ReloadOutlined" />}
-                onClick={handleManualRefresh}
-                isLoading={manualRefreshPending}
-              />
-            </Space>
-          }
-        />
+      breadcrumb={[{ label: 'Administration' }]}
+      title="Storage & Usage"
+      description={dataUpdatedAt ? <SecondsAgo since={dataUpdatedAt} /> : undefined}
+      actions={
+        <Space wrap>
+          <AstryxButton
+            label={manualRefreshPending ? 'Refreshing…' : 'Refresh'}
+            variant="secondary"
+            icon={<GatewayIcon name="ReloadOutlined" />}
+            onClick={handleManualRefresh}
+            isLoading={manualRefreshPending}
+          />
+        </Space>
       }
     >
       <div className="storage-workspace">

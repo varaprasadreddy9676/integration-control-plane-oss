@@ -5,7 +5,6 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useLocation } from 'react-router-dom';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { useDesignTokens } from '../../../design-system/utils';
 import { useNavigateWithParams } from '../../../utils/navigation';
@@ -66,24 +65,20 @@ export const UnifiedIntegrationsRoute = () => {
       as="main"
       className="unified-integrations-template"
       contentClassName="unified-integrations-template__content"
-      header={
-        <PageHeader
-          title="Integrations"
-          description="Manage outbound, inbound, and scheduled integrations"
-          breadcrumb={[{ label: 'Configuration' }, { label: 'Integrations' }]}
-          actions={
-            <Button
-              label="New Integration"
-              variant="primary"
-              size="md"
-              icon={<GatewayIcon name="PlusOutlined" aria-hidden="true" />}
-              width={isNarrow ? '100%' : undefined}
-              onClick={startNewIntegration}
-            />
-          }
-          compact
+      title="Integrations"
+      description="Manage outbound, inbound, and scheduled integrations"
+      breadcrumb={[{ label: 'Configuration' }, { label: 'Integrations' }]}
+      actions={
+        <Button
+          label="New Integration"
+          variant="primary"
+          size="md"
+          icon={<GatewayIcon name="PlusOutlined" aria-hidden="true" />}
+          width={isNarrow ? '100%' : undefined}
+          onClick={startNewIntegration}
         />
       }
+      compact
     >
       <div style={{ padding: `0 ${spacing[4]} ${spacing[4]}` }}>
         <TabList

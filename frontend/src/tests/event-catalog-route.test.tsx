@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,10 +12,6 @@ const mockApi = {
 };
 
 vi.mock('../services/api', () => mockApi);
-
-vi.mock('../utils/navigation', () => ({
-  useNavigateWithParams: () => vi.fn(),
-}));
 
 vi.mock('../app/tenant-context', () => ({
   useTenant: () => ({
@@ -114,7 +111,9 @@ describe('EventCatalogRoute', () => {
     render(
       <QueryClientProvider client={queryClient}>
         <App>
-          <EventCatalogRoute />
+          <MemoryRouter initialEntries={['/events/catalog']}>
+            <EventCatalogRoute />
+          </MemoryRouter>
         </App>
       </QueryClientProvider>
     );
@@ -123,6 +122,7 @@ describe('EventCatalogRoute', () => {
       expect(screen.getByText('Bill Created')).toBeInTheDocument();
     });
 
+    expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('href', '/events');
     expect(mockApi.getAllEventTypes).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Billing')).toBeInTheDocument();
   });

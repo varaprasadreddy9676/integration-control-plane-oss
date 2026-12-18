@@ -1,8 +1,8 @@
+import { PageTemplate } from '../../../components/common/PageTemplate';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card } from '@astryxdesign/core/Card';
 import { Button } from '@astryxdesign/core/Button';
-import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -193,13 +193,17 @@ export function InboundGuidedCreateRoute() {
     'Map the request fields and review the response.',
   ];
   return (
-    <VStack as="main" gap={4} padding={5} className="easy-create">
+    <PageTemplate
+      title={stepNames[step]}
+      breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}
+      className="easy-create"
+    >
+    <VStack gap={4} padding={5}>
       <HStack justify="between" align="start" wrap="wrap" className="easy-create__header">
         <VStack gap={1}>
           <Text type="label" color="accent">
             STEP {step + 1} OF 3
           </Text>
-          <Heading level={1}>{stepNames[step]}</Heading>
           <Text color="secondary">{stepDescriptions[step]}</Text>
         </VStack>
         <Button label="Open the full form" variant="ghost" onClick={fullForm} />
@@ -391,5 +395,6 @@ export function InboundGuidedCreateRoute() {
         </HStack>
       </HStack>
     </VStack>
+    </PageTemplate>
   );
 }

@@ -36,7 +36,6 @@ import {
   Badge,
 } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
-import { PageHeader } from '../../components/common';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { PermissionGuard } from '../../components/common';
 import { InlineHint } from '../../components/common/InlineHint';
@@ -1100,15 +1099,11 @@ export const EventSourceSettingsRoute = () => {
         as="main"
         className="event-source-settings-template"
         contentClassName="event-source-settings-template__content"
-        header={
-          <PageHeader
-            title="Event Source"
-            description="Choose how this organization's events reach the gateway."
-            breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]}
-            compact
-            actions={statusBadge}
-          />
-        }
+        title="Event Source"
+        description="Choose how this organization's events reach the gateway."
+        breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]}
+        compact
+        actions={statusBadge}
       >
         {/* Current status card */}
         {currentConfig && (

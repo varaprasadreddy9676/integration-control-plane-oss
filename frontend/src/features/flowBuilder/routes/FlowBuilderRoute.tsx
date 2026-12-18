@@ -495,7 +495,13 @@ export const FlowBuilderRoute: React.FC = () => {
   };
 
   return (
-    <PageTemplate as="main" className="flow-builder-template" contentClassName="flow-builder-template__content">
+    <PageTemplate
+      className="flow-builder-template"
+      contentClassName="flow-builder-template__content"
+      title="Flow editor"
+      breadcrumb={[{ label: 'Flow builder', path: '/flow-builder' }]}
+      dense
+    >
       <div className="flow-builder-editor">
         {/* Top bar */}
         <FlowTopBar

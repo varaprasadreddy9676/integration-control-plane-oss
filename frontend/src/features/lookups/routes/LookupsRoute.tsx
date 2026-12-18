@@ -7,7 +7,6 @@ import { useLocation } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetaTag } from '../../../components/common/MetaTag';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { FilterBar } from '../../../components/common/FilterBar';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
@@ -414,34 +413,30 @@ export const LookupsRoute = () => {
       as="main"
       className="lookup-workspace"
       contentClassName="lookup-workspace__content"
-      header={
-        <PageHeader
-          title="Lookup tables"
-          description={
-            <>
-              Manage code mappings between systems. <a onClick={() => navigate('/help/lookup-guide')}>View guide</a>
-            </>
-          }
-          actions={
-            <Space wrap size={8}>
-              {!readOnly && <Button
-                icon={<GatewayIcon name="DownloadOutlined" />}
-                onClick={handleExport}
-                disabled={lookups.length === 0}
-              >
-                Export
-              </Button>}
-              {!readOnly && <Button icon={<GatewayIcon name="UploadOutlined" />} onClick={handleImportClick}>Import</Button>}
-              {!readOnly && <Button
-                type="primary"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => navigate('/lookups/new')}
-              >
-                New mapping
-              </Button>}
-            </Space>
-          }
-        />
+      title="Lookup tables"
+      description={
+        <>
+          Manage code mappings between systems. <a onClick={() => navigate('/help/lookup-guide')}>View guide</a>
+        </>
+      }
+      actions={
+        <Space wrap size={8}>
+          {!readOnly && <Button
+            icon={<GatewayIcon name="DownloadOutlined" />}
+            onClick={handleExport}
+            disabled={lookups.length === 0}
+          >
+            Export
+          </Button>}
+          {!readOnly && <Button icon={<GatewayIcon name="UploadOutlined" />} onClick={handleImportClick}>Import</Button>}
+          {!readOnly && <Button
+            type="primary"
+            icon={<GatewayIcon name="PlusOutlined" />}
+            onClick={() => navigate('/lookups/new')}
+          >
+            New mapping
+          </Button>}
+        </Space>
       }
     >
       <section className="lookup-summary" aria-label="Lookup table summary">

@@ -1,12 +1,13 @@
 import { Dropdown, Tooltip } from '@/components/common/LegacyAntdControls';
 import type { MenuProps } from '@/components/common/LegacyAntdControls';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Text } from '@astryxdesign/core/Text';
+import { PageTemplate } from '../../../components/common/PageTemplate';
+import type { ReactNode } from 'react';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { cssVar } from '../../../design-system/utils';
 import { Button } from '../../../components/common/LegacyButton';
 
 interface DashboardHeaderProps {
+  children?: ReactNode;
   title: string;
   subtitle: string;
   manageLabel: string;
@@ -19,6 +20,7 @@ interface DashboardHeaderProps {
 }
 
 export const DashboardHeader = ({
+  children,
   title,
   subtitle,
   manageLabel,
@@ -30,23 +32,18 @@ export const DashboardHeader = ({
   isExporting,
 }: DashboardHeaderProps) => {
   return (
-    <header className="dashboard-header">
-      <div className="dashboard-title-wrap">
-        <div className="dashboard-title-row">
-          <Heading level={1} className="dashboard-title">
-            {title}
-          </Heading>
+    <PageTemplate
+      className="dashboard-template"
+      contentClassName="dashboard-template-content"
+      title={title}
+      description={subtitle}
+      titleSuffix={
           <Button type="link" size="small" className="dashboard-manage-link" onClick={onManage}>
             <span>{manageLabel}</span>
             <span className="console-type-caption" aria-hidden="true">→</span>
           </Button>
-        </div>
-        {subtitle && (
-          <Text type="supporting" color="secondary" className="dashboard-subtitle">
-            {subtitle}
-          </Text>
-        )}
-      </div>
+      }
+      actions={
       <div className="dashboard-actions">
         <Button
           icon={<GatewayIcon size="xsm" name="ArrowRightOutlined" />}
@@ -101,6 +98,9 @@ export const DashboardHeader = ({
           </Dropdown>
         </div>
       </div>
-    </header>
+      }
+    >
+      {children}
+    </PageTemplate>
   );
 };

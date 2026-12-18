@@ -30,7 +30,6 @@ import { canReadUiConfig } from '../../utils/permissions';
 import { useDashboardExport } from './hooks/useDashboardExport';
 import { aggregateDailyDeliveryTrend } from './chart-data';
 import { StatePanel } from '../../components/common/StatePanel';
-import { PageTemplate } from '../../components/common/PageTemplate';
 import {
   DashboardDetailsTabs,
   DashboardDeliveriesTab,
@@ -1108,29 +1107,21 @@ export const DashboardRoute = () => {
     return undefined;
   };
 
-  const renderDashboardHeader = (onRefresh: () => void, isRefreshing: boolean) => (
-    <DashboardHeader
-      title="Dashboard"
-      subtitle="Deliveries and service health for this organization."
-      manageLabel={scopeMeta.manageLabel}
-      onManage={() => navigate(scopeMeta.managePath)}
-      onViewLogs={() => navigateWithFilters('/logs')}
-      onRefresh={onRefresh}
-      refreshing={isRefreshing}
-      exportMenuItems={exportMenuItems}
-      isExporting={isExporting}
-    />
-  );
+  const dashboardHeader = {
+    title: 'Dashboard',
+    subtitle: 'Deliveries and service health for this organization.',
+    manageLabel: scopeMeta.manageLabel,
+    onManage: () => navigate(scopeMeta.managePath),
+    onViewLogs: () => navigateWithFilters('/logs'),
+    exportMenuItems,
+    isExporting,
+  };
 
   // A brand-new org has nothing to chart; show the setup steps instead.
   if ((integrationOptionsLoading || integrationOptionsError) && !integrationOptions) {
     return (
       <div className="dashboard-shell" data-dashboard-container>
-        <PageTemplate
-          className="dashboard-template"
-          contentClassName="dashboard-template-content"
-          header={renderDashboardHeader(() => void refetchIntegrationOptions(), integrationOptionsLoading)}
-        >
+        <DashboardHeader {...dashboardHeader} onRefresh={() => void refetchIntegrationOptions()} refreshing={integrationOptionsLoading}>
           <ServiceStatusStrip role={getAuthUser()?.role} />
           <StatePanel
             glyph={integrationOptionsError ? 'disrupted' : 'connecting'}
@@ -1140,7 +1131,7 @@ export const DashboardRoute = () => {
             actions={integrationOptionsError ? <Button size="small" onClick={() => void refetchIntegrationOptions()}>Retry</Button> : undefined}
             size="regular"
           />
-        </PageTemplate>
+        </DashboardHeader>
       </div>
     );
   }
@@ -1148,26 +1139,18 @@ export const DashboardRoute = () => {
   if (integrationOptions && integrationOptions.length === 0) {
     return (
       <div className="dashboard-shell" data-dashboard-container>
-        <PageTemplate
-          className="dashboard-template"
-          contentClassName="dashboard-template-content"
-          header={renderDashboardHeader(handleManualRefresh, refreshing)}
-        >
+        <DashboardHeader {...dashboardHeader} onRefresh={handleManualRefresh} refreshing={refreshing}>
           <ServiceStatusStrip role={getAuthUser()?.role} />
           <FirstRunChecklist />
           <GettingStartedCard orgId={orgId} onNavigate={navigate} />
-        </PageTemplate>
+        </DashboardHeader>
       </div>
     );
   }
 
   return (
     <div className="dashboard-shell" data-dashboard-container>
-      <PageTemplate
-        className="dashboard-template"
-        contentClassName="dashboard-template-content"
-        header={renderDashboardHeader(handleManualRefresh, refreshing)}
-      >
+      <DashboardHeader {...dashboardHeader} onRefresh={handleManualRefresh} refreshing={refreshing}>
         <ServiceStatusStrip role={getAuthUser()?.role} />
         <FirstRunChecklist />
         <DashboardToolbar
@@ -1444,7 +1427,7 @@ export const DashboardRoute = () => {
           </div>
         </Space>
       </Modal>
-      </PageTemplate>
+      </DashboardHeader>
     </div>
   );
 };

@@ -4,13 +4,15 @@ import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { IntegrationConfig } from '../../../../../mocks/types';
-import { PageHeader } from '../../../../../components/common/PageHeader';
+import { PageTemplate } from '../../../../../components/common/PageTemplate';
 import { FormActions } from '../../../components/common';
 import { formatDateTime } from '../../../../../utils/format';
 import { getDeliveryModeChipLabel } from '../utils/deliveryMode';
 import { StatusBadge } from '../../../../../components/common/StatusBadge';
 
 interface IntegrationPageHeaderProps {
+  children?: ReactNode;
+  loading?: boolean;
   isCreate: boolean;
   isEditMode: boolean;
   existingIntegration?: IntegrationConfig;
@@ -33,6 +35,8 @@ interface IntegrationPageHeaderProps {
 }
 
 export const IntegrationPageHeader = ({
+  children,
+  loading,
   isCreate,
   isEditMode,
   existingIntegration,
@@ -65,7 +69,9 @@ export const IntegrationPageHeader = ({
     .join(' · ');
 
   return (
-    <PageHeader
+    <PageTemplate
+      className="integration-detail-template configuration-workspace"
+      contentClassName="integration-detail-template__content"
       // While the record loads, show the name the list passed along, so the
       // morphing title lands on the right text instead of a placeholder.
       title={
@@ -79,7 +85,7 @@ export const IntegrationPageHeader = ({
       ]}
       dense
       titleSuffix={
-        !isCreate ? (
+        !loading && !isCreate ? (
           <div className="console-flex-center-gap-2">
             <StatusBadge
               label={isActiveValue === false ? 'Paused' : 'Active'}
@@ -94,9 +100,9 @@ export const IntegrationPageHeader = ({
           </div>
         ) : undefined
       }
-      summary={summary}
+      summary={loading ? undefined : summary}
       actions={
-        !isCreate && !isEditMode ? (
+        loading ? null : !isCreate && !isEditMode ? (
           <section className="integration-page-header-actions" aria-label="Integration actions">
             {extraActions && <div className="integration-page-header-secondary-actions">{extraActions}</div>}
             <Dropdown
@@ -158,6 +164,8 @@ export const IntegrationPageHeader = ({
           extraActions
         )
       }
-    />
+    >
+      {children}
+    </PageTemplate>
   );
 };

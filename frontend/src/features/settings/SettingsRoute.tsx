@@ -21,7 +21,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
 import { useTenant } from '../../app/tenant-context';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import {
   clearUIConfigOverride,
@@ -266,13 +265,9 @@ export const SettingsRoute = () => {
       as="main"
       className="organization-settings-workspace"
       contentClassName="organization-settings-workspace__content"
-      header={
-        <PageHeader
-          title="Organization Settings"
-          description="Configure alerts, display preferences, and view your organization details."
-          summary={[tenant?.region, tenant?.timezone].filter(Boolean).join(' · ')}
-        />
-      }
+      title="Organization Settings"
+      description="Configure alerts, display preferences, and view your organization details."
+      summary={[tenant?.region, tenant?.timezone].filter(Boolean).join(' · ')}
     >
       {contextHolder}
 

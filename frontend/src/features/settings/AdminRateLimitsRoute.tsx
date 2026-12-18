@@ -19,7 +19,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigateWithParams } from '../../utils/navigation';
 import { useAuth } from '../../app/auth-context';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { useDesignTokens, spacingToNumber } from '../../design-system/utils';
 import {
@@ -363,9 +362,8 @@ export const AdminRateLimitsRoute = () => {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader title="Rate Limits" description="Monitor and manage per-integration rate limits across all orgs." />
-      }
+      breadcrumb={[{ label: 'Administration' }]}
+      title="Rate Limits" description="Monitor and manage per-integration rate limits across all orgs."
     >
       {contextHolder}
 

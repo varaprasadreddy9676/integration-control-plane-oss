@@ -16,7 +16,6 @@ import {
 } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { PageHeader } from '../../components/common/PageHeader';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { FilterBar } from '../../components/common/FilterBar';
 import { MetaTag } from '../../components/common/MetaTag';
@@ -256,24 +255,21 @@ export const AuditLogsRoute = () => {
 
   return (
     <PageTemplate
-      header={
-        <PageHeader
-          title="Audit Logs"
-          description="Track all system activities and user actions"
-          actions={
-            <Space wrap>
-              <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()}>
-                Refresh
-              </Button>
-              <Button icon={<GatewayIcon name="DownloadOutlined" />} onClick={() => handleExport('json')}>
-                Export JSON
-              </Button>
-              <Button icon={<GatewayIcon name="DownloadOutlined" />} onClick={() => handleExport('csv')}>
-                Export CSV
-              </Button>
-            </Space>
-          }
-        />
+      breadcrumb={[{ label: 'Administration' }]}
+      title="Audit Logs"
+      description="Track all system activities and user actions"
+      actions={
+        <Space wrap>
+          <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()}>
+            Refresh
+          </Button>
+          <Button icon={<GatewayIcon name="DownloadOutlined" />} onClick={() => handleExport('json')}>
+            Export JSON
+          </Button>
+          <Button icon={<GatewayIcon name="DownloadOutlined" />} onClick={() => handleExport('csv')}>
+            Export CSV
+          </Button>
+        </Space>
       }
     >
       <div className="audit-workspace">

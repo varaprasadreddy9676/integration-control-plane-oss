@@ -1,6 +1,7 @@
+import { PageTemplate } from '../../components/common/PageTemplate';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack, HStack } from '@astryxdesign/core/Layout';
+import { Layout, LayoutContent, LayoutPanel, VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -71,7 +72,13 @@ export const InstanceSettingsRoute = () => {
   }, [section]);
 
   const visible = useMemo(() => settings.filter((setting) => current.keys.includes(setting.key)), [settings, current]);
-  if (user?.role !== 'SUPER_ADMIN') return <Text>Instance settings are available to super admins only.</Text>;
+  if (user?.role !== 'SUPER_ADMIN') {
+    return (
+      <PageTemplate title="Instance settings" breadcrumb={[{ label: 'Administration' }]}>
+        <Text>Instance settings are available to super admins only.</Text>
+      </PageTemplate>
+    );
+  }
 
   const save = async (setting: InstanceSetting) => {
     setBusy(setting.key);
@@ -154,11 +161,11 @@ export const InstanceSettingsRoute = () => {
   };
 
   return (
-    <>
+    <PageTemplate as="div" title="Instance settings" breadcrumb={[{ label: 'Administration' }]}
+      description="Runtime configuration for this gateway instance.">
     <Layout
       height="fill"
       contentWidth={1440}
-      header={<LayoutHeader hasDivider><VStack gap={1}><Heading level={1}>Instance settings</Heading><Text type="supporting" color="secondary">Runtime configuration for this gateway instance.</Text></VStack></LayoutHeader>}
       start={isMobile ? undefined : <LayoutPanel hasDivider={false} width={240} padding={2}><VStack gap={1}>{pages.map((page) => <Button key={page.id} className="instance-settings-nav-item" label={page.label} variant={page.id === current.id ? 'primary' : 'ghost'} onClick={() => navigate(`/admin/instance/${page.id}`)} />)}</VStack></LayoutPanel>}
       content={<LayoutContent role="main" padding={isMobile ? 2 : 4}><VStack gap={4}>
         {/* Phones: a section picker instead of a side menu that would leave the settings a few letters wide. */}
@@ -187,6 +194,6 @@ export const InstanceSettingsRoute = () => {
     <Drawer isOpen={historyOpen} onOpenChange={setHistoryOpen} label="Instance setting change history" width={480} padding={4}>
       <VStack gap={3}><Heading level={2}>Change history</Heading>{history.length ? history.map((entry, index) => <VStack key={`${String(entry.createdAt)}-${index}`} gap={1}><Text>{String(entry.action)} · {String(entry.createdAt)}</Text><Text type="supporting" color="secondary">{String(entry.oldValue)} → {String(entry.newValue)} · {String(entry.actorEmail || entry.actorId)}</Text></VStack>) : <Text>No changes recorded.</Text>}</VStack>
     </Drawer>
-    </>
+    </PageTemplate>
   );
 };

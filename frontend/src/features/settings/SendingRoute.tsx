@@ -14,7 +14,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { App, Card, Popconfirm } from '@/components/common/LegacyAntdControls';
-import { PageHeader } from '../../components/common';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -51,18 +50,16 @@ export const SendingRoute = () => {
     };
   }, [queryClient]);
 
-  const header = (
-    <PageHeader
-      title="Sending"
-      description="Pause or resume everything the gateway sends."
-      breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Sending' }]}
-      compact
-    />
-  );
+  const header = {
+    title: 'Sending',
+    description: 'Pause or resume everything the gateway sends.',
+    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Sending' }],
+    compact: true,
+  };
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can pause or resume sending." />
       </PageTemplate>
     );
@@ -126,7 +123,7 @@ export const SendingRoute = () => {
   };
 
   return (
-    <PageTemplate as="main" header={header}>
+    <PageTemplate as="main" {...header}>
       {restarting && (
         <Banner status="info" title="The gateway is restarting" description="Press Refresh in a moment to see the result." />
       )}

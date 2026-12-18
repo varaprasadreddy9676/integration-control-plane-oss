@@ -7,7 +7,6 @@ import { Text } from '../../../components/common/LegacyTypography';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { ModernTable } from '../../../components/common/ModernTable';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { cssVar, useDesignTokens, withAlpha } from '../../../design-system/utils';
@@ -309,28 +308,21 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
 
   return (
     <PageTemplate
-      as={hideHeader ? 'div' : 'main'}
       className="scheduled-jobs-template"
-      header={
-        !hideHeader ? (
-          <PageHeader
-            title="Scheduled Jobs"
-            description="Time-driven batch integrations that run on cron schedules or intervals"
-            breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Scheduled Jobs' }]}
-            compact
-            actions={
-              readOnly ? undefined :
-              <Button
-                type="primary"
-                size="middle"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => navigate('/scheduled-jobs/new')}
-              >
-                Create Scheduled Job
-              </Button>
-            }
-          />
-        ) : undefined
+      {...(hideHeader ? { as: 'div' as const } : { title: 'Scheduled Jobs' })}
+      description="Time-driven batch integrations that run on cron schedules or intervals"
+      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Scheduled Jobs' }]}
+      compact
+      actions={
+        readOnly ? undefined :
+        <Button
+          type="primary"
+          size="middle"
+          icon={<GatewayIcon name="PlusOutlined" />}
+          onClick={() => navigate('/scheduled-jobs/new')}
+        >
+          Create Scheduled Job
+        </Button>
       }
     >
       <Card size="small">

@@ -13,7 +13,6 @@ import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { QuickSetupSection } from '../components/QuickSetupSection';
 import { FilterBar } from '../../../components/common/FilterBar';
@@ -298,27 +297,23 @@ export const TemplatesRoute = () => {
   return (
     <PageTemplate
       className="templates-list-template"
-      header={
-        <PageHeader
-          title="Templates"
-          description="Connect a common service in one step, or start from your organization's own templates."
-          compact
-          actions={
-            <Space>
-              <Button size="middle" onClick={() => refetch()}>
-                Refresh Templates
-              </Button>
-              <Button
-                type="primary"
-                size="middle"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => navigate('/templates/new')}
-              >
-                Create Template
-              </Button>
-            </Space>
-          }
-        />
+      title="Templates"
+      description="Connect a common service in one step, or start from your organization's own templates."
+      compact
+      actions={
+        <Space>
+          <Button size="middle" onClick={() => refetch()}>
+            Refresh Templates
+          </Button>
+          <Button
+            type="primary"
+            size="middle"
+            icon={<GatewayIcon name="PlusOutlined" />}
+            onClick={() => navigate('/templates/new')}
+          >
+            Create Template
+          </Button>
+        </Space>
       }
     >
       <QuickSetupSection />

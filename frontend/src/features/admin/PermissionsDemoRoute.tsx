@@ -131,7 +131,8 @@ export const PermissionsDemoRoute = () => {
   ];
 
   return (
-    <PageTemplate title="Permissions & RBAC" description="View your role-based access control permissions">
+    <PageTemplate
+      breadcrumb={[{ label: 'Administration' }]} title="Permissions & RBAC" description="View your role-based access control permissions">
       <Space direction="vertical" size={spacingToNumber(spacing[4])} className="console-width-full">
         {/* Current User Info */}
         <ConfigSection title="Your account" icon={<GatewayIcon name="SafetyOutlined" />}>

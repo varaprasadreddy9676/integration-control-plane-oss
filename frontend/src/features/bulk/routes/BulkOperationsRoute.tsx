@@ -6,7 +6,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TableColumnsType } from '@/components/common/LegacyAntdControls';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ModernTable } from '../../../components/common/ModernTable';
 import {
@@ -211,30 +210,26 @@ export const BulkOperationsRoute = () => {
   return (
     <PageTemplate
       className="bulk-operations-template"
-      header={
-        <PageHeader
-          title="Bulk Operations"
-          description="Apply controlled changes to multiple outbound integrations or move configurations between environments."
-          actions={
-            <Space wrap>
-              <Button
-                icon={<GatewayIcon name="DownloadOutlined" />}
-                onClick={handleExport}
-                disabled={isLoading}
-                loading={exportLoading}
-              >
-                {selectedIntegrationIds.length > 0 ? 'Export selected' : 'Export all'}
-              </Button>
-              <Button
-                type="primary"
-                icon={<GatewayIcon name="UploadOutlined" />}
-                onClick={() => setActiveTab('import')}
-              >
-                Import
-              </Button>
-            </Space>
-          }
-        />
+      title="Bulk Operations"
+      description="Apply controlled changes to multiple outbound integrations or move configurations between environments."
+      actions={
+        <Space wrap>
+          <Button
+            icon={<GatewayIcon name="DownloadOutlined" />}
+            onClick={handleExport}
+            disabled={isLoading}
+            loading={exportLoading}
+          >
+            {selectedIntegrationIds.length > 0 ? 'Export selected' : 'Export all'}
+          </Button>
+          <Button
+            type="primary"
+            icon={<GatewayIcon name="UploadOutlined" />}
+            onClick={() => setActiveTab('import')}
+          >
+            Import
+          </Button>
+        </Space>
       }
     >
       <div className="ui-extracted-f47c9efba2">

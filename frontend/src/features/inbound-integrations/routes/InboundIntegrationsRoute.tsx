@@ -19,7 +19,7 @@ import {
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { ModernTable } from '../../../components/common/ModernTable';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
-import { PageHeader } from '../../../components/common/PageHeader';
+import { PageTemplate } from '../../../components/common/PageTemplate';
 import { cssVar, useDesignTokens, withAlpha } from '../../../design-system/utils';
 import {
   getInboundIntegrations,
@@ -649,25 +649,22 @@ export const InboundIntegrationsRoute = ({
   ];
 
   return (
-    <div>
-      {!hideHeader && (
-        <PageHeader
-          title="Inbound Integrations"
-          description="Real-time API proxy integrations that transform and forward requests from the client app to external systems"
-          breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Inbound Integrations' }]}
-          compact
-          actions={
-            <Button
-              type="primary"
-              size="middle"
-              icon={<GatewayIcon name="PlusOutlined" />}
-              onClick={() => navigate('/inbound-integrations/new')}
-            >
-              Create API Integration
-            </Button>
-          }
-        />
-      )}
+    <PageTemplate
+      {...(hideHeader ? { as: 'div' as const } : { title: 'Inbound Integrations' })}
+      description="Real-time API proxy integrations that transform and forward requests from the client app to external systems"
+      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Inbound Integrations' }]}
+      compact
+      actions={
+        <Button
+          type="primary"
+          size="middle"
+          icon={<GatewayIcon name="PlusOutlined" />}
+          onClick={() => navigate('/inbound-integrations/new')}
+        >
+          Create API Integration
+        </Button>
+      }
+    >
 
       {/* Table with Compact Toolbar */}
       <Card style={{ marginTop: hideHeader ? 0 : spacing[2] }} size="small">
@@ -878,6 +875,6 @@ export const InboundIntegrationsRoute = ({
           </div>
         </Space>
       </Modal>
-    </div>
+    </PageTemplate>
   );
 };

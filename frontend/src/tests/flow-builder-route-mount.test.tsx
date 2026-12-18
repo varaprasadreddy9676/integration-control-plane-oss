@@ -10,10 +10,6 @@ vi.mock('../app/tenant-context', () => ({
 vi.mock('../hooks/useIntegrationConfig', () => ({
   useIntegrationConfig: () => ({ data: undefined, isLoading: false }),
 }));
-vi.mock('../utils/navigation', async () => {
-  const { useNavigate } = await import('react-router-dom');
-  return { useNavigateWithParams: () => useNavigate() };
-});
 vi.mock('../features/flowBuilder/components/FlowCanvas', () => ({ default: () => <div>Flow canvas</div> }));
 vi.mock('../features/flowBuilder/components/NodePalette', () => ({ default: () => <div>Node palette</div> }));
 vi.mock('../features/flowBuilder/components/InspectorPanel', () => ({ default: () => <div>Inspector</div> }));
@@ -41,6 +37,7 @@ describe('Flow Builder route', () => {
     );
 
     expect(await screen.findByText('New Integration')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Flow builder' })).toHaveAttribute('href', '/flow-builder');
     expect(screen.getByText('Flow canvas')).toBeInTheDocument();
   });
 });

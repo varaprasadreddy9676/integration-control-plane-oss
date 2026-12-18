@@ -12,7 +12,6 @@ import { FEATURES } from '../../../utils/permissions';
 import { EventTypeEditorModal } from './EventTypeEditorModal';
 import { fetchReceivedSample, useReceivedEventTypes } from '../received-event-types';
 import { useTenant } from '../../../app/tenant-context';
-import { PageHeader } from '../../../components/common/PageHeader';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { FilterBar } from '../../../components/common/FilterBar';
 import { SearchInput } from '../../../components/common/ListControls';
@@ -244,24 +243,21 @@ export const EventCatalogRoute = () => {
 
   return (
     <PageTemplate
+      breadcrumb={[{ label: 'Events', path: '/events' }]}
       className="event-catalog-workspace"
-      header={
-        <PageHeader
-          title="Event catalog"
-          description="Browse shared event templates and organization-specific event types."
-          actions={
-            <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
-              <Space wrap size={8}>
-                <Button icon={<GatewayIcon name="DownloadOutlined" />} loading={importing} onClick={handleImportTemplates}>
-                  Import templates
-                </Button>
-                <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleAddNew}>
-                  Add event type
-                </Button>
-              </Space>
-            </PermissionGuard>
-          }
-        />
+      title="Event catalog"
+      description="Browse shared event templates and organization-specific event types."
+      actions={
+        <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
+          <Space wrap size={8}>
+            <Button icon={<GatewayIcon name="DownloadOutlined" />} loading={importing} onClick={handleImportTemplates}>
+              Import templates
+            </Button>
+            <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleAddNew}>
+              Add event type
+            </Button>
+          </Space>
+        </PermissionGuard>
       }
     >
 

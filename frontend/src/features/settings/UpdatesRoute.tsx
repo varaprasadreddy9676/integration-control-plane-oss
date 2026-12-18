@@ -13,7 +13,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { App, Card, Popconfirm, Table } from '@/components/common/LegacyAntdControls';
-import { PageHeader } from '../../components/common';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -81,18 +80,16 @@ export const UpdatesRoute = () => {
     };
   }, [queryClient]);
 
-  const header = (
-    <PageHeader
-      title="Updates"
-      description="Install a newer version of the gateway, or restart it, from here."
-      breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Updates' }]}
-      compact
-    />
-  );
+  const header = {
+    title: 'Updates',
+    description: 'Install a newer version of the gateway, or restart it, from here.',
+    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Updates' }],
+    compact: true,
+  };
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can update the gateway." />
       </PageTemplate>
     );
@@ -100,7 +97,7 @@ export const UpdatesRoute = () => {
 
   if (isError && !data) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel
           glyph="disrupted"
           tone="critical"
@@ -114,7 +111,7 @@ export const UpdatesRoute = () => {
 
   if (data && !data.installed) {
     return (
-      <PageTemplate as="main" header={header}>
+      <PageTemplate as="main" {...header}>
         <StatePanel
           glyph="searching"
           tone="neutral"
@@ -156,7 +153,7 @@ export const UpdatesRoute = () => {
   const unreachable = isError && Boolean(data);
 
   return (
-    <PageTemplate as="main" header={header}>
+    <PageTemplate as="main" {...header}>
       {data?.stalled && (
         <Banner
           status="error"

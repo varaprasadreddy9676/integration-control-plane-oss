@@ -1,3 +1,4 @@
+import { PageTemplate } from '../../components/common/PageTemplate';
 import { useEffect, useMemo, useState } from 'react';
 import { Drawer } from '@astryxdesign/core/Drawer';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -99,12 +100,8 @@ export function ExamplesRoute() {
   ) : null;
 
   return (
-    <VStack as="main" gap={6} padding={6}>
-      <VStack gap={2}>
-        <Text type="label" color="accent">START FROM A WORKING EXAMPLE</Text>
-        <Heading level={1}>Examples</Heading>
-        <Text color="secondary">Inspect a real integration setup, add a copy to your workspace, and run it with sample data.</Text>
-      </VStack>
+    <PageTemplate title="Examples" description="Inspect a real integration setup, add a copy to your workspace, and run it with sample data.">
+    <VStack gap={6} padding={6}>
       {error ? <Text role="alert" color="secondary">{error}</Text> : null}
       {loading ? <Text role="status" color="secondary">Loading examples…</Text> : null}
       {!loading && examples.length === 0 ? <Text color="secondary">No examples are available right now.</Text> : null}
@@ -164,5 +161,6 @@ export function ExamplesRoute() {
         ) : null}
       </Drawer>
     </VStack>
+    </PageTemplate>
   );
 }

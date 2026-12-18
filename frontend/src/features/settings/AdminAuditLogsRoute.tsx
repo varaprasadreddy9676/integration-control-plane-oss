@@ -4,7 +4,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../app/auth-context';
-import { PageHeader } from '../../components/common/PageHeader';
+import { PageTemplate } from '../../components/common/PageTemplate';
 import { useDesignTokens, spacingToNumber } from '../../design-system/utils';
 import {
   exportAdminAuditLogs,
@@ -124,9 +124,8 @@ export const AdminAuditLogsRoute = () => {
   ];
 
   return (
-    <div>
+    <PageTemplate title="Admin audit logs" description="Track admin changes and bulk operations." breadcrumb={[{ label: 'Administration' }]}>
       {contextHolder}
-      <PageHeader title="Admin Audit Logs" description="Track admin changes and bulk operations." />
 
       {!isAdmin ? (
         <StatePanel
@@ -394,6 +393,6 @@ export const AdminAuditLogsRoute = () => {
           </Card>
         </>
       )}
-    </div>
+    </PageTemplate>
   );
 };
