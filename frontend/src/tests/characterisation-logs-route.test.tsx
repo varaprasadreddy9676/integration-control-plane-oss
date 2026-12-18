@@ -6,10 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { ThemeProvider } from '../app/theme-provider';
 
-// Characterisation tests (issue #14). They document what the Delivery logs page does TODAY.
-// A it.fails(...) asserts the CORRECT behaviour and passes while the bug exists; when the
-// fix lands the test starts passing, vitest reports it, and the marker must be removed.
-// See docs/design/known-delivery-bugs.md.
+// First written as characterisation tests in #14 (they pinned the Pending filter and the export
+// label as bugs); issue #20 fixed both, so they now assert the correct behaviour.
 
 const { useBreakpoint, finish } = vi.hoisted(() => ({ useBreakpoint: vi.fn(), finish: vi.fn() }));
 vi.mock('../components/common/LegacyAntdControls', async (importOriginal) => {
@@ -74,7 +72,7 @@ const renderRoute = async (entry: string) => {
   );
 };
 
-describe('characterisation: Delivery logs', () => {
+describe('Delivery logs: filters and exports agree', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useBreakpoint.mockReturnValue({ md: true, lg: true, xl: true });
@@ -86,41 +84,43 @@ describe('characterisation: Delivery logs', () => {
     mockApi.exportLogsToCsv.mockResolvedValue(undefined);
   });
 
-  describe('Pending filter (LogsRoute.tsx ~623 and ~902)', () => {
-    // Page 1 of 40 matches' pages: the server returns an unfiltered page because the
-    // special status is not sent; the page is then filtered in the browser.
-    const unfilteredPage = {
-      data: [row('a', 'PENDING'), row('b', 'SUCCESS'), row('c', 'RETRYING'), row('d', 'FAILED')],
-      pagination: { total: 4000, page: 1, limit: 15, totalPages: 267 },
+  // Issue #20 made these true: the status set goes to the server, the server filters before
+  // pagination, and the screen shows what it was sent.
+  describe('Pending filter', () => {
+    const pendingPage = {
+      data: [row('a', 'PENDING'), row('c', 'RETRYING')],
+      pagination: { total: 40, page: 1, limit: 15, totalPages: 3 },
+      unit: 'destination_deliveries',
     };
 
-    it('current: the Pending filter is not sent to the server', async () => {
-      mockApi.getLogs.mockResolvedValue(unfilteredPage);
+    it('sends the Pending filter to the server', async () => {
+      mockApi.getLogs.mockResolvedValue(pendingPage);
       await renderRoute('/logs?status=PENDING_OR_RETRYING');
       await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalled());
-      expect(mockApi.getLogs.mock.calls.at(-1)?.[0].status).toBeUndefined();
+      expect(mockApi.getLogs.mock.calls.at(-1)?.[0].status).toBe('PENDING_OR_RETRYING');
     });
 
-    it('current: only the loaded page is filtered in the browser, so other pages are invisible', async () => {
-      mockApi.getLogs.mockResolvedValue(unfilteredPage);
+    it('shows exactly the rows the server returned, without filtering the page again', async () => {
+      // A row whose status is not Pending is shown if the server returned it: the browser does not second-guess.
+      mockApi.getLogs.mockResolvedValue({ ...pendingPage, data: [row('a', 'PENDING'), row('b', 'SUCCESS'), row('c', 'RETRYING')] });
       await renderRoute('/logs?status=PENDING_OR_RETRYING');
       expect(await screen.findByText('Partner a')).toBeInTheDocument();
+      expect(screen.getByText('Partner b')).toBeInTheDocument();
       expect(screen.getByText('Partner c')).toBeInTheDocument();
-      expect(screen.queryByText('Partner b')).not.toBeInTheDocument();
-      expect(screen.queryByText('Partner d')).not.toBeInTheDocument();
     });
 
-    // KNOWN BUG: #20 (filters, counts and exports agree). The filter should reach the server
-    // so matches on page 3 are found, not hidden by a client-side filter of page 1.
-    it.fails('should send the pending filter to the server', async () => {
-      mockApi.getLogs.mockResolvedValue(unfilteredPage);
+    it('exports with the same filter', async () => {
+      mockApi.getLogs.mockResolvedValue(pendingPage);
+      mockApi.exportLogsToCsv.mockResolvedValue({ written: 40 });
       await renderRoute('/logs?status=PENDING_OR_RETRYING');
-      await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalled());
-      expect(mockApi.getLogs.mock.calls.at(-1)?.[0].status).toBeDefined();
+      fireEvent.mouseEnter(await screen.findByRole('button', { name: /Export.*\(40\)/ }));
+      fireEvent.click(await screen.findByText('Filtered results (CSV)'));
+      await waitFor(() => expect(mockApi.exportLogsToCsv).toHaveBeenCalled());
+      expect(mockApi.exportLogsToCsv.mock.calls.at(-1)?.[0].status).toBe('PENDING_OR_RETRYING');
     });
   });
 
-  describe('Export completion label (LogsRoute.tsx handleExport / performExport)', () => {
+  describe('Export completion label', () => {
     const page = {
       data: [row('a', 'SUCCESS'), row('b', 'SUCCESS'), row('c', 'FAILED')],
       pagination: { total: 4000, page: 1, limit: 3, totalPages: 1334 },
@@ -135,21 +135,29 @@ describe('characterisation: Delivery logs', () => {
       await waitFor(() => expect(finish).toHaveBeenCalled());
     };
 
-    it('current: the export button counts the pagination total', async () => {
+    it('the export button counts the pagination total the server gave', async () => {
       mockApi.getLogs.mockResolvedValue(page);
       await renderRoute('/logs');
       expect(await screen.findByRole('button', { name: /Export.*\(4,000\)/ })).toBeInTheDocument();
     });
 
-    it('current: the completion label reports the loaded page length (3), not what the server wrote', async () => {
+    it('the completion label reports what the server wrote, not the page length', async () => {
+      mockApi.exportLogsToCsv.mockResolvedValue({ written: 4000 });
       await exportAll();
-      expect(finish).toHaveBeenCalledWith('Exported 3 log(s)');
+      expect(finish).toHaveBeenCalledWith('Downloaded 4,000 logs');
     });
 
-    // KNOWN BUG: #20. The server wrote 4,000 rows; the label should say so (or give no number).
-    it.fails('should report the number of rows the export wrote', async () => {
+    it('says only "Downloaded" until the server supplies a number', async () => {
+      mockApi.exportLogsToCsv.mockResolvedValue({ written: null });
       await exportAll();
-      expect(finish).toHaveBeenCalledWith('Exported 4000 log(s)');
+      expect(finish).toHaveBeenCalledWith('Downloaded');
+    });
+
+    it('does not put a count on the button when the server could not count', async () => {
+      mockApi.getLogs.mockResolvedValue({ ...page, pagination: { ...page.pagination, total: 0 }, totalUnknown: true });
+      await renderRoute('/logs');
+      const button = await screen.findByRole('button', { name: /Export/ });
+      expect(button.textContent).not.toMatch(/\d/);
     });
   });
 });

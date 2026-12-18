@@ -30,6 +30,7 @@ import { createExportProgress } from '../../../utils/export-progress';
 import { celebrateActivation } from '../../../design-system/delight';
 import { Button } from '../../../components/common/LegacyButton';
 import { useAuth } from '../../../app/auth-context';
+import { exportDoneMessage } from '../../logs/utils/countUnits';
 
 export const LookupsRoute = () => {
   const navigate = useNavigateWithParams();
@@ -183,14 +184,17 @@ export const LookupsRoute = () => {
   const handleExport = async () => {
     const { onProgress, finish } = createExportProgress(msgApi, 'Export XLSX');
     try {
-      await exportLookups(
+      // The same filters the table above is using, so the file has the rows on the screen.
+      const result = await exportLookups(
         {
           type: typeFilter,
           isActive: statusFilter === 'active' ? true : statusFilter === 'inactive' ? false : undefined,
+          hierarchy: hierarchyFilter,
+          search: searchQuery.trim() || undefined,
         },
         { onProgress }
       );
-      finish('Export complete');
+      finish(exportDoneMessage(result?.written, 'mappings'));
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Export failed';
       finish(errorMessage, true);

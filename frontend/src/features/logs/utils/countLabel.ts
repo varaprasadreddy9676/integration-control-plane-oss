@@ -14,7 +14,8 @@ export const logsCountLabel = ({
   statusFilter?: string | null;
   allStatusesTotal?: number | null;
 }): string => {
-  if (statusFilter) return `${filteredCount} matching · ${allStatusesTotal ?? 0} total`;
+  // The server filters before it paginates, so what matches is its total, not the length of this page.
+  if (statusFilter) return `${paginationTotal ?? filteredCount} matching · ${allStatusesTotal ?? 0} total`;
   if (paginationTotal && paginationTotal > filteredCount) return `Showing ${filteredCount} of ${paginationTotal}`;
   return `${filteredCount} record${filteredCount === 1 ? '' : 's'}`;
 };

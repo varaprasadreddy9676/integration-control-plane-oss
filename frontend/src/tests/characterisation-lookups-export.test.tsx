@@ -5,9 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
 
-// Characterisation (issue #14): what the Lookup tables export says when it finishes.
-// KNOWN BUG: #20 — the label never reports how many rows the export wrote.
-// See docs/design/known-delivery-bugs.md.
+// First a characterisation test in #14 (the label never said how many rows were written);
+// fixed by #20: the label quotes the server's count, and the export sends the screen's filters.
 
 const { finish } = vi.hoisted(() => ({ finish: vi.fn() }));
 vi.mock('../utils/export-progress', () => ({ createExportProgress: () => ({ onProgress: vi.fn(), finish }) }));
@@ -49,23 +48,47 @@ async function exportOnce() {
   await waitFor(() => expect(finish).toHaveBeenCalled());
 }
 
-describe('characterisation: Lookup tables export', () => {
+describe('Lookup tables export', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // One row on the page, 500 matching in total; the server export would write all 500.
     api.getLookups.mockResolvedValue({ lookups: rows, total: 500 });
     api.getLookupTypes.mockResolvedValue({ types: ['VISIT_TYPE'] });
-    api.exportLookups.mockResolvedValue(undefined);
+    api.exportLookups.mockResolvedValue({ written: 500 });
   });
 
-  it('current: completion says only "Export complete", with no count', async () => {
+  it('reports the number of rows the server wrote', async () => {
     await exportOnce();
-    expect(finish).toHaveBeenCalledWith('Export complete');
+    expect(finish).toHaveBeenCalledWith('Downloaded 500 mappings');
   });
 
-  // KNOWN BUG: #20. The label should say how many rows were written.
-  it.fails('should report the number of rows the export wrote', async () => {
+  it('says only "Downloaded" until the server supplies a number', async () => {
+    api.exportLookups.mockResolvedValue({ written: null });
     await exportOnce();
-    expect(finish.mock.calls[0][0]).toMatch(/\d/);
+    expect(finish).toHaveBeenCalledWith('Downloaded');
+  });
+
+  it('with no filter chosen, sends none: the screen shows every mapping, so the file has every mapping', async () => {
+    await exportOnce();
+    expect(api.exportLookups.mock.calls[0][0]).toEqual({ type: undefined, isActive: undefined, hierarchy: undefined, search: undefined });
+  });
+
+  it('sends the text and hierarchy filters the screen is using', async () => {
+    const { LookupsRoute } = await import('../features/lookups/routes/LookupsRoute');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <ThemeProvider>
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/lookups']}>
+            <LookupsRoute />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ThemeProvider>
+    );
+    await screen.findByText('Outpatient');
+    fireEvent.change(screen.getByPlaceholderText('Search mappings'), { target: { value: 'outpat' } });
+    fireEvent.click(screen.getByRole('button', { name: /Export/ }));
+    await waitFor(() => expect(api.exportLookups).toHaveBeenCalled());
+    expect(api.exportLookups.mock.calls[0][0]).toMatchObject({ search: 'outpat' });
   });
 });

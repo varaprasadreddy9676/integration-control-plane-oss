@@ -1146,6 +1146,27 @@ export interface PaginatedResponse<T> {
     success: number;
     refreshedAt?: string;
   };
+  /** What the server counted: `messages`, `destination_deliveries` or `attempts` (issue #20). */
+  unit?: CountUnit;
+  /** The filters the server actually applied. */
+  appliedFilters?: Record<string, unknown>;
+  asOf?: string;
+  /** True when the server could not count the total; `pagination.total` is then not a count. */
+  totalUnknown?: boolean;
+}
+
+export type CountUnit = 'messages' | 'destination_deliveries' | 'attempts';
+
+/** The three counts the server gives for one filtered set of deliveries. */
+export interface UnitCounts {
+  messages: number;
+  destinationDeliveries: number;
+  attempts: number;
+}
+
+/** What a finished export reports: the rows the server wrote, or null when it did not say. */
+export interface ExportResult {
+  written: number | null;
 }
 
 export const getLogs = async (filters?: {
@@ -1337,6 +1358,9 @@ export const getLogStatsSummary = async (filters?: {
   pending: number;
   success: number;
   refreshedAt?: string;
+  unit?: CountUnit;
+  counts?: UnitCounts;
+  asOf?: string;
 }> => {
   const params = new URLSearchParams();
   if (filters?.integrationId) params.set('integrationId', filters.integrationId);
@@ -2138,7 +2162,7 @@ const handleLogExportResponse = async (
   response: Response,
   fallbackFileName: string,
   options?: LogExportOptions
-): Promise<void> => {
+): Promise<ExportResult> => {
   if (response.status === 202) {
     const queuedJob = (await safeParseResponse(response)) as LogExportJobResponse;
     options?.onProgress?.({
@@ -2167,7 +2191,8 @@ const handleLogExportResponse = async (
       throw new Error(`Export download failed: ${downloadResponse.statusText}`);
     }
     await downloadResponseBlob(downloadResponse, completedJob.fileName || fallbackFileName);
-    return;
+    // The server's own count of rows written to the file, not the size of a page on screen.
+    return { written: Number.isFinite(completedJob.processedRecords) ? Number(completedJob.processedRecords) : null };
   }
 
   if (!response.ok) {
@@ -2176,9 +2201,11 @@ const handleLogExportResponse = async (
 
   options?.onProgress?.({ status: 'DOWNLOADING' });
   await downloadResponseBlob(response, fallbackFileName);
+  // A streamed download carries its count in a trailer that browsers do not expose.
+  return { written: null };
 };
 
-export const exportLogsToCsv = async (filters?: LogExportFilters, options?: LogExportOptions): Promise<void> => {
+export const exportLogsToCsv = async (filters?: LogExportFilters, options?: LogExportOptions): Promise<ExportResult> => {
   const params = buildLogExportParams(filters);
   const query = params.toString();
   const url = `${API_BASE_URL}/logs/export${query ? `?${query}` : ''}`;
@@ -2187,7 +2214,7 @@ export const exportLogsToCsv = async (filters?: LogExportFilters, options?: LogE
     headers: buildAuthHeaders(),
   });
 
-  await handleLogExportResponse(response, `integration-logs-${new Date().toISOString().split('T')[0]}.csv`, options);
+  return handleLogExportResponse(response, `integration-logs-${new Date().toISOString().split('T')[0]}.csv`, options);
 };
 
 export const insertTestNotificationQueueEvents = async (input: {
@@ -2214,7 +2241,7 @@ export const exportSelectedLogs = async (
   ids: string[],
   format: 'csv' | 'json' = 'json',
   options?: LogExportOptions
-): Promise<void> => {
+): Promise<ExportResult> => {
   const params = new URLSearchParams();
   const orgId = getCurrentOrgId();
   if (orgId && orgId > 0) {
@@ -2231,14 +2258,14 @@ export const exportSelectedLogs = async (
     body: JSON.stringify({ ids, format }),
   });
 
-  await handleLogExportResponse(
+  return handleLogExportResponse(
     response,
     `integration-logs-selected-${ids.length}-${new Date().toISOString().split('T')[0]}.${format}`,
     options
   );
 };
 
-export const exportLogsToJson = async (filters?: LogExportFilters, options?: LogExportOptions): Promise<void> => {
+export const exportLogsToJson = async (filters?: LogExportFilters, options?: LogExportOptions): Promise<ExportResult> => {
   const params = buildLogExportParams(filters);
   const query = params.toString();
   const url = `${API_BASE_URL}/logs/export/json${query ? `?${query}` : ''}`;
@@ -2247,7 +2274,7 @@ export const exportLogsToJson = async (filters?: LogExportFilters, options?: Log
     headers: buildAuthHeaders(),
   });
 
-  await handleLogExportResponse(response, `integration-logs-${new Date().toISOString().split('T')[0]}.json`, options);
+  return handleLogExportResponse(response, `integration-logs-${new Date().toISOString().split('T')[0]}.json`, options);
 };
 
 // System logs
@@ -2988,7 +3015,10 @@ export const exportLookups = async (filters?: {
   type?: string;
   orgUnitRid?: number;
   isActive?: boolean;
-}, options?: LogExportOptions): Promise<void> => {
+  /** `parent`: organisation-wide mappings; `entity`: mappings for one unit. */
+  hierarchy?: 'parent' | 'entity';
+  search?: string;
+}, options?: LogExportOptions): Promise<ExportResult> => {
   const params = new URLSearchParams();
 
   const orgId = getCurrentOrgId();
@@ -2999,6 +3029,8 @@ export const exportLookups = async (filters?: {
   if (filters?.type) params.set('type', filters.type);
   if (filters?.orgUnitRid !== undefined) params.set('orgUnitRid', filters.orgUnitRid.toString());
   if (filters?.isActive !== undefined) params.set('isActive', filters.isActive.toString());
+  if (filters?.hierarchy) params.set('hierarchy', filters.hierarchy);
+  if (filters?.search?.trim()) params.set('search', filters.search.trim());
   params.set('format', 'xlsx');
   params.set('async', 'true');
 
@@ -3009,7 +3041,7 @@ export const exportLookups = async (filters?: {
     headers: buildAuthHeadersNoContentType(),
   });
 
-  await handleLogExportResponse(response, `lookups-${new Date().toISOString().split('T')[0]}.xlsx`, options);
+  return handleLogExportResponse(response, `lookups-${new Date().toISOString().split('T')[0]}.xlsx`, options);
 };
 
 /**

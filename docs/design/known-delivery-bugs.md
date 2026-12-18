@@ -18,9 +18,9 @@ Backend: `cd backend/test && npx jest tests/characterisation`. Frontend: `cd fro
 | Held event logged with `responseStatus: 202` | `processor/event-processor.js` ~389 | `characterisation-held-outcome-codes.test.js` › should not record an HTTP status for a held event | fixed by #19 (see `delivery-outcomes.md`) |
 | Condition-held event logged `PENDING` with 202 | `processor/event-processor.js` ~479 | same file › … for an event held for conditions | fixed by #19 (see `delivery-outcomes.md`) |
 | HL7 acknowledgement stored as 200 / 422 | `processor/delivery-engine.js` ~651 | `characterisation-hl7-outcome.test.js` › should not record an HTTP status for an HL7 acknowledgement | fixed by #19 (see `delivery-outcomes.md`) |
-| "Pending" filter dropped from the server query and applied per page in the browser | `LogsRoute.tsx` ~623, ~902 | `characterisation-logs-route.test.tsx` › should send the pending filter to the server | #20 |
-| Export completion label uses the loaded page length, not the written count | `LogsRoute.tsx` handleExport | `characterisation-logs-route.test.tsx` › should report the number of rows the export wrote | #20 |
-| Lookups export says only "Export complete" | `LookupsRoute.tsx` ~183 | `characterisation-lookups-export.test.tsx` › should report the number of rows the export wrote | #20 |
+| "Pending" filter dropped from the server query and applied per page in the browser | `LogsRoute.tsx` ~623, ~902 | `characterisation-logs-route.test.tsx` › should send the pending filter to the server | fixed by #20 (see `filters-counts-exports.md`) |
+| Export completion label uses the loaded page length, not the written count | `LogsRoute.tsx` handleExport | `characterisation-logs-route.test.tsx` › should report the number of rows the export wrote | fixed by #20 (see `filters-counts-exports.md`) |
+| Lookups export says only "Export complete" | `LookupsRoute.tsx` ~183 | `characterisation-lookups-export.test.tsx` › should report the number of rows the export wrote | fixed by #20 (see `filters-counts-exports.md`) |
 | Dashboard "vs previous period" compares two halves of one series | `DashboardRoute.tsx` ~670-764 | `characterisation-dashboard-trends.test.tsx` › should request the previous equal window to compare against | #21 |
 
 ## Differences from the issue text, and extra findings

@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { unitCountStages, unitCountsFromRow } = require('../utils/log-filter-contract');
 const { log } = require('../logger');
 const mongodb = require('../mongodb');
 const asyncHandler = require('../utils/async-handler');
@@ -865,6 +866,14 @@ router.get(
           merge: mergeOverviewAggregates,
         });
 
+        // The same period counted in each unit (messages, destination deliveries, attempts) by the
+        // function the logs page uses, so the dashboard and the logs agree (issue #20).
+        const unitRows = await db
+          .collection('execution_logs')
+          .aggregate([{ $match: await buildExecutionMatchStage(db, req, { start, end }) }, ...unitCountStages()])
+          .toArray();
+        const unitCounts = unitCountsFromRow(unitRows[0]);
+
         const statusCounts = {};
         const eventTypeCounts = {};
         const integrationMap = {};
@@ -964,6 +973,9 @@ router.get(
           // What a count means (issue #19): `successful` is the partner accepting the delivery
           // (partnerOutcome 'accepted', which is exactly status SUCCESS), not a gateway or HTTP code.
           unit: 'partner_accepted',
+          // What `summary` counts: execution records, i.e. destination deliveries. `counts` has all three units.
+          summaryUnit: 'destination_deliveries',
+          counts: unitCounts,
           summary: {
             total,
             successful,
