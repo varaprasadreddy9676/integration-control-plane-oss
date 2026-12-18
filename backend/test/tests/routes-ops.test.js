@@ -19,6 +19,7 @@ const mockData = {
   resetCircuitState: jest.fn(),
   getSourceCheckpoints: jest.fn(),
   getEventAuditStats: jest.fn(),
+  getLogById: jest.fn().mockResolvedValue({ _id: 'log-1', status: 'FAILED' }),
 };
 
 const mockDlqData = {
@@ -30,6 +31,13 @@ const mockApplyTransform = jest.fn();
 
 jest.mock('../../src/data', () => mockData);
 jest.mock('../../src/data/dlq', () => mockDlqData);
+jest.mock('../../src/processor/replay-eligibility', () => ({
+  ...jest.requireActual('../../src/processor/replay-eligibility'),
+  // The policy has its own tests (replay-eligibility.test.js); here the route is the subject.
+  assertReplayAllowed: jest.fn().mockResolvedValue({ verdict: 'safe', eligible: true, reasons: [], requires: [] }),
+  replayEligibility: jest.fn().mockResolvedValue({ verdict: 'safe', eligible: true, reasons: [], requires: [] }),
+}));
+
 jest.mock('../../src/processor/retry-handler', () => ({ replayEvent: mockReplay }));
 jest.mock('../../src/services/transformer', () => ({ applyTransform: mockApplyTransform }));
 jest.mock('../../src/services/mcp-audit', () => ({
@@ -127,6 +135,19 @@ describe('Ops routes', () => {
       'integration-1',
       expect.objectContaining({ reason: 'Recover after credential fix', userId: 'user-1' })
     );
+  });
+
+  it('does not replay when the one replay policy says blocked (issue #18)', async () => {
+    const eligibility = require('../../src/processor/replay-eligibility');
+    const { ReplayBlockedError } = jest.requireActual('../../src/processor/replay-eligibility');
+    eligibility.assertReplayAllowed.mockRejectedValueOnce(
+      new ReplayBlockedError('REPLAY_BLOCKED', 'The partner already accepted this delivery', { reasons: ['The partner already accepted this delivery'], eligibility: { verdict: 'blocked' } })
+    );
+    mockReplay.mockClear();
+    const res = await request(app).post('/api/v1/ops/logs/log-1/replay').send({ orgId: 1, reason: 'Try again' });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ success: false, code: 'REPLAY_BLOCKED', state: 'refused', reasons: ['The partner already accepted this delivery'] });
+    expect(mockReplay).not.toHaveBeenCalled();
   });
 
   it('replays a scoped delivery through the replay handler', async () => {

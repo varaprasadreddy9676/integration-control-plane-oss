@@ -14,6 +14,11 @@ describe('what a retry says', () => {
       tone: 'warning', text: 'Refused: destination changed since this delivery',
     });
   });
+  it('refused by the replay policy: says the policy\'s reason', () => {
+    expect(describeReplay(reply('refused', undefined, { code: 'REPLAY_BLOCKED', reasons: ['The partner already accepted this delivery'] }))).toEqual({
+      tone: 'warning', text: 'Refused: The partner already accepted this delivery',
+    });
+  });
   it('outcome unknown: check partner status', () => {
     expect(describeReplay(reply('outcome_unknown', { partner: 'unknown' }, { reason: 'Check partner status' }))).toEqual({
       tone: 'warning', text: 'Outcome unknown: check partner status',

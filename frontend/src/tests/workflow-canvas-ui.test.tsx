@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
   getSimilarFailures: vi.fn(),
   checkAndReplay: vi.fn(),
 }));
-const core = vi.hoisted(() => ({ getLogs: vi.fn(), getLogById: vi.fn(), getIntegrationById: vi.fn() }));
+const core = vi.hoisted(() => ({ getLogs: vi.fn(), getLogById: vi.fn(), getIntegrationById: vi.fn(), getReplayEligibility: vi.fn() }));
 vi.mock('../services/stages-api', () => api);
 vi.mock('../services/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...core }));
 vi.mock('../features/integrations/components/MonacoEditorInput', () => ({
@@ -107,6 +107,8 @@ const integration = {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.setItem('stages-delivery-view', 'workflow');
+  // The replay policy (#18) says this delivery may be sent again; the tests below are about the partner check.
+  core.getReplayEligibility.mockResolvedValue({ eligible: true, verdict: 'safe', reasons: [], requires: [], original: null, current: null });
   api.getStageRunners.mockResolvedValue(RUNNERS);
   api.getStageTemplates.mockResolvedValue([]);
   api.getStageRuntime.mockResolvedValue({
@@ -656,9 +658,11 @@ describe('a delivery\'s flow, shown with the delivery', () => {
     fireEvent.change(await screen.findByLabelText('Why send it again', undefined, SLOW), {
       target: { value: 'timed out' },
     });
+    // The replay policy is asked when the dialog opens; the button is off until it answers (#18).
+    await waitFor(() => expect(screen.getByRole('button', { name: /Check and replay/ })).toBeEnabled(), SLOW);
     fireEvent.click(await screen.findByRole('button', { name: /Check and replay/ }, SLOW));
     expect(await screen.findByText('Not sent again', undefined, SLOW)).toBeInTheDocument();
-    expect(api.checkAndReplay).toHaveBeenCalledWith('log-1', { reason: 'timed out', acceptUnverified: false });
+    expect(api.checkAndReplay).toHaveBeenCalledWith('log-1', { reason: 'timed out', acceptUnverified: false, confirmChangedTarget: false });
   });
 
   it('offers "Send anyway" only when the provider could not be asked, and says it is recorded', async () => {
@@ -672,6 +676,7 @@ describe('a delivery\'s flow, shown with the delivery', () => {
     fireEvent.change(await screen.findByLabelText('Why send it again', undefined, SLOW), {
       target: { value: 'timed out' },
     });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Check and replay/ })).toBeEnabled(), SLOW);
     fireEvent.click(await screen.findByRole('button', { name: /Check and replay/ }, SLOW));
     expect(await screen.findByText(/The choice is recorded/, undefined, SLOW)).toBeInTheDocument();
     api.checkAndReplay.mockResolvedValueOnce({
@@ -684,7 +689,7 @@ describe('a delivery\'s flow, shown with the delivery', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: /Send anyway/ }, SLOW));
     await waitFor(() =>
-      expect(api.checkAndReplay).toHaveBeenLastCalledWith('log-1', { reason: 'timed out', acceptUnverified: true })
+      expect(api.checkAndReplay).toHaveBeenLastCalledWith('log-1', { reason: 'timed out', acceptUnverified: true, confirmChangedTarget: false })
     );
   });
 });

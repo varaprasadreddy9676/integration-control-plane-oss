@@ -38,6 +38,7 @@ import { ListActions } from '../../../components/common/ListControls';
 import type { Breakpoint } from '@/components/common/LegacyAntdControls';
 import { Button } from '../../../components/common/LegacyButton';
 import { usePermissions } from '../../../hooks/usePermissions';
+import { ReplayConfirmModal } from '../../logs/components/ReplayConfirmModal';
 
 const { TextArea } = Input;
 
@@ -100,9 +101,11 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
     }
   };
 
-  const handleRetry = async (dlqId: string) => {
+  // Every retry asks the server's replay policy first (read only), then sends the choice back.
+  const [retryAsk, setRetryAsk] = useState<string | null>(null);
+  const handleRetry = async (dlqId: string, choices: { confirmChangedTarget?: boolean } = {}) => {
     try {
-      await retryDLQEntry(dlqId);
+      await retryDLQEntry(dlqId, choices);
       messageApi.success('Retry initiated successfully');
       loadData();
     } catch (error: any) {
@@ -152,7 +155,8 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
       const result = await bulkRetryDLQ(dlqIds);
       messageApi.success(`Initiated retry for ${result.success.length} entries`);
       if (result.failed.length > 0) {
-        messageApi.warning(`${result.failed.length} entries failed to retry`);
+        const why = result.failed[0]?.reasons?.[0] || result.failed[0]?.error;
+        messageApi.warning(`${result.failed.length} entries were not retried${why ? `: ${why}` : ''}`);
       }
       setSelectedRowKeys([]);
       loadData();
@@ -388,7 +392,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
               menu={{
                 items,
                 onClick: ({ key }) => {
-                  if (key === 'retry') void handleRetry(record.dlqId);
+                  if (key === 'retry') setRetryAsk(record.dlqId);
                   if (key === 'abandon') confirmAbandon(record);
                   if (key === 'delete') confirmDelete(record);
                 },
@@ -420,6 +424,20 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
 
   return (
     <div className="dlq-management">
+      <ReplayConfirmModal
+        open={retryAsk !== null}
+        kind="dlq"
+        id={retryAsk}
+        title="Retry this dead letter?"
+        okText="Retry now"
+        description="This sends a live request using the current integration configuration."
+        onCancel={() => setRetryAsk(null)}
+        onConfirm={async ({ confirmChangedTarget }) => {
+          const dlqId = retryAsk;
+          setRetryAsk(null);
+          if (dlqId) await handleRetry(dlqId, { confirmChangedTarget });
+        }}
+      />
       {stats && (
         <div className="dlq-summary-grid" aria-label="Dead letter queue totals">
           {[
@@ -733,7 +751,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
                 <Button
                   type="primary"
                   icon={<GatewayIcon name="ReloadOutlined" />}
-                  onClick={() => handleRetry(selectedEntry.dlqId)}
+                  onClick={() => setRetryAsk(selectedEntry.dlqId)}
                 >
                   Retry Now
                 </Button>

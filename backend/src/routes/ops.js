@@ -16,6 +16,7 @@ const { maskLogResponses } = require('../middleware/mask-log-responses');
 const { replayEvent } = require('../processor/retry-handler');
 const { sendingPausedResponse } = require('../services/sending-guard');
 const config = require('../config');
+const eligibility = require('../processor/replay-eligibility');
 
 const router = express.Router();
 router.use(maskLogResponses);
@@ -240,6 +241,16 @@ router.post(
     if (config.sending?.paused) return sendingPausedResponse(res);
     const orgId = parseOrgId(req);
     const reason = requireReason(req);
+    const logEntry = await data.getLogById(orgId, req.params.logId);
+    if (!logEntry) throw new NotFoundError('Log not found');
+    try {
+      await eligibility.assertReplayAllowed(orgId, logEntry, req.user, { satisfied: eligibility.satisfiedBy(req.body) });
+    } catch (error) {
+      if (error.code === 'REPLAY_BLOCKED' || error.code === 'REPLAY_NEEDS_CHECK') {
+        return res.status(error.status || 409).json({ success: false, ...eligibility.blockedBody(error) });
+      }
+      throw error;
+    }
     const result = await replayEvent(req.params.logId, orgId, {
       userId: req.user?.id || req.user?._id || null,
       source: 'ops_api',

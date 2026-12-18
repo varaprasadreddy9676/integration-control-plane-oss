@@ -322,7 +322,7 @@ describe('Logs Routes', () => {
       const editedPayload = { orderId: 'edited-order', patient: { id: 'P100' } };
       const res = await request(app)
         .post('/api/v1/logs/log-id-456/replay')
-        .send({ payload: editedPayload, reason: 'HL7 debug replay', force: true });
+        .send({ payload: editedPayload, reason: 'HL7 debug replay', force: true, confirmChangedTarget: true }); // the fixture's log was sent to another host (#18)
 
       expect(res.status).toBe(200);
       expect(retryHandler.replayEvent).toHaveBeenCalledWith(

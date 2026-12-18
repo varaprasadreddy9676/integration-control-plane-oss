@@ -27,6 +27,7 @@ const { executeStage, executeDeps } = require('../stages/executor');
 const { runDryRun } = require('../stages/dry-run');
 const { replayRun, ReplayError } = require('../stages/replay');
 const { checkAndReplay } = require('../stages/verified-replay');
+const eligibility = require('../processor/replay-eligibility');
 const { flowStats } = require('../stages/flow-stats');
 const { saveImpact } = require('../stages/save-impact');
 const { stageOutcomes } = require('../stages/outcomes');
@@ -298,10 +299,20 @@ router.post(
           executeDeps: executeDeps(),
           audit: (entry) => audit(req, entry),
           replay: (...args) => require('../processor/retry-handler').replayEvent(...args),
+          // The partner check is what this route does, so that requirement counts as met.
+          eligibility: (logDoc, integration) =>
+            eligibility.assertReplayAllowed(req.orgId, logDoc, req.user, {
+              permission: 'stages:replay',
+              deps: { loadIntegration: async () => integration },
+              satisfied: eligibility.satisfiedBy(body, ['partner_check']),
+            }),
         }
       );
       res.json(result);
     } catch (error) {
+      if (error && (error.code === 'REPLAY_BLOCKED' || error.code === 'REPLAY_NEEDS_CHECK')) {
+        return res.status(error.status || 409).json(eligibility.blockedBody(error));
+      }
       if (error instanceof ReplayError) return res.status(error.status).json({ error: error.message, code: error.code, ...(error.details ? { check: error.details } : {}) });
       throw error;
     }

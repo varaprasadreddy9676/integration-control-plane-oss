@@ -36,6 +36,7 @@ const mockApi = {
   getIntegrations: vi.fn(),
   getEventTypes: vi.fn(),
   retryLog: vi.fn(),
+  getReplayEligibility: vi.fn(),
   forceRetryLog: vi.fn(),
   exportLogsToCsv: vi.fn(),
   exportLogsToJson: vi.fn(),
@@ -71,6 +72,8 @@ const renderRoute = async (entry: string) => {
   );
 };
 
+const SAFE = { eligible: true, verdict: 'safe', reasons: [], requires: [], original: null, current: null };
+
 describe('Delivery logs: Retry reports what happened', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -80,6 +83,7 @@ describe('Delivery logs: Retry reports what happened', () => {
     mockApi.getLogStatsSummary.mockResolvedValue({ total: 1, success: 0, failed: 1, skipped: 0, pending: 0 });
     mockApi.getIntegrations.mockResolvedValue([]);
     mockApi.getEventTypes.mockResolvedValue([]);
+    mockApi.getReplayEligibility.mockResolvedValue(SAFE);
     mockApi.getLogs.mockResolvedValue({ data: [row('a', 'FAILED')], pagination: { total: 1, page: 1, limit: 15, totalPages: 1 } });
   });
 
@@ -121,5 +125,89 @@ describe('Delivery logs: Retry reports what happened', () => {
     expect(mockApi.retryLog).toHaveBeenCalledTimes(1);
     finishRetry({ operationId: 'op_1', state: 'completed', result: { partner: 'accepted' } });
     await waitFor(() => expect(retry.closest('button')).not.toBeDisabled());
+  });
+});
+
+describe('Delivery logs: Retry asks the one replay policy first (issue #18)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useBreakpoint.mockReturnValue({ md: true, lg: true, xl: true });
+    mockApi.getUIConfig.mockResolvedValue({});
+    mockApi.getUIConfigOverride.mockResolvedValue({});
+    mockApi.getLogStatsSummary.mockResolvedValue({ total: 1, success: 0, failed: 1, skipped: 0, pending: 0 });
+    mockApi.getIntegrations.mockResolvedValue([]);
+    mockApi.getEventTypes.mockResolvedValue([]);
+    mockApi.getLogs.mockResolvedValue({ data: [row('a', 'FAILED')], pagination: { total: 1, page: 1, limit: 15, totalPages: 1 } });
+    mockApi.retryLog.mockResolvedValue({ operationId: 'op_1', state: 'completed', result: { partner: 'accepted' } });
+  });
+
+  const openRetry = async () => {
+    await renderRoute('/logs');
+    await screen.findByText('Partner a');
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Retry$/ }))[0]);
+  };
+  const sendButton = () => screen.findByRole('button', { name: /Retry live/ });
+
+  it('asks the server before offering the action, for this log', async () => {
+    mockApi.getReplayEligibility.mockResolvedValue(SAFE);
+    await openRetry();
+    await waitFor(() => expect(mockApi.getReplayEligibility).toHaveBeenCalledWith('a'));
+    expect(mockApi.retryLog).not.toHaveBeenCalled(); // asking sends nothing
+  });
+
+  it('blocked: says so in words with the reason, and the send button is off', async () => {
+    mockApi.getReplayEligibility.mockResolvedValue({
+      eligible: false, verdict: 'blocked', reasons: ['The partner already accepted this delivery'], requires: [], original: null, current: null,
+    });
+    await openRetry();
+    expect(await screen.findByText('Cannot be sent again')).toBeInTheDocument();
+    expect(screen.getByText(/The partner already accepted this delivery/)).toBeInTheDocument();
+    const send = await sendButton();
+    expect(send).toBeDisabled();
+    fireEvent.click(send);
+    expect(mockApi.retryLog).not.toHaveBeenCalled();
+  });
+
+  it('needs the partner checked first: the send button is off and says where to do it', async () => {
+    mockApi.getReplayEligibility.mockResolvedValue({
+      eligible: true, verdict: 'check_first', reasons: ['The last attempt was sent and the answer was lost: check partner status first'], requires: ['partner_check'], original: null, current: null,
+    });
+    await openRetry();
+    expect(await screen.findByText('Check first')).toBeInTheDocument();
+    expect(await sendButton()).toBeDisabled();
+    expect(screen.getByText(/Check status, then replay/)).toBeInTheDocument();
+  });
+
+  it('changed target: shows original and current, and sends only after it is confirmed', async () => {
+    mockApi.getReplayEligibility.mockResolvedValue({
+      eligible: true, verdict: 'check_first', reasons: ['The destination now points somewhere else than when this was sent'], requires: ['confirm_changed_target'],
+      original: { target: 'old.partner.example.test', revision: '2026-01-01T00:00:00.000Z' },
+      current: { target: 'new.partner.example.test', revision: '2026-03-01T10:00:00.000Z' },
+    });
+    await openRetry();
+    expect(await screen.findByText(/old\.partner\.example\.test/)).toBeInTheDocument();
+    expect(screen.getByText(/new\.partner\.example\.test/)).toBeInTheDocument();
+    expect(await sendButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Send to the current destination/ }));
+    await waitFor(async () => expect(await sendButton()).not.toBeDisabled());
+    fireEvent.click(await sendButton());
+    await waitFor(() => expect(mockApi.retryLog).toHaveBeenCalled());
+    expect(mockApi.retryLog.mock.calls[0][1]).toMatchObject({ confirmChangedTarget: true });
+  });
+
+  it('safe: shows the verdict and sends', async () => {
+    mockApi.getReplayEligibility.mockResolvedValue(SAFE);
+    await openRetry();
+    expect(await screen.findByText('Safe to send again')).toBeInTheDocument();
+    await waitFor(async () => expect(await sendButton()).not.toBeDisabled());
+    fireEvent.click(await sendButton());
+    await waitFor(() => expect(mockApi.retryLog).toHaveBeenCalledTimes(1));
+  });
+
+  it('when the check itself fails, nothing can be sent', async () => {
+    mockApi.getReplayEligibility.mockRejectedValue(new Error('network'));
+    await openRetry();
+    expect(await screen.findByText('Could not check whether this can be sent again')).toBeInTheDocument();
+    expect(await sendButton()).toBeDisabled();
   });
 });

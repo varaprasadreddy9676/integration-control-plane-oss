@@ -22,6 +22,13 @@ const mockDLQEntry = {
   failedAt: new Date()
 };
 
+jest.mock('../../src/processor/replay-eligibility', () => ({
+  ...jest.requireActual('../../src/processor/replay-eligibility'),
+  // The policy has its own tests (replay-eligibility.test.js); here the route is the subject.
+  assertReplayAllowed: jest.fn().mockResolvedValue({ verdict: 'safe', eligible: true, reasons: [], requires: [] }),
+  replayEligibility: jest.fn().mockResolvedValue({ verdict: 'safe', eligible: true, reasons: [], requires: [] }),
+}));
+
 jest.mock('../../src/mongodb', () => ({
   getDb: jest.fn(),
   getDbSafe: jest.fn(),
@@ -148,6 +155,36 @@ describe('DLQ Routes', () => {
   });
 
   describe('POST /api/v1/dlq/:dlqId/retry', () => {
+    it('does not retry when the one replay policy says blocked (issue #18)', async () => {
+      const eligibility = require('../../src/processor/replay-eligibility');
+      const { ReplayBlockedError } = jest.requireActual('../../src/processor/replay-eligibility');
+      eligibility.assertReplayAllowed.mockRejectedValueOnce(
+        new ReplayBlockedError('REPLAY_BLOCKED', 'The partner already accepted this delivery', { reasons: ['The partner already accepted this delivery'], eligibility: { verdict: 'blocked' } })
+      );
+      mockDlqData.manualRetryDLQ.mockClear();
+      const res = await request(app).post('/api/v1/dlq/dlq-123/retry');
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ success: false, code: 'REPLAY_BLOCKED', reasons: ['The partner already accepted this delivery'] });
+      expect(mockDlqData.manualRetryDLQ).not.toHaveBeenCalled();
+    });
+
+    it('bulk retry skips an entry the policy does not call safe and says why (issue #18)', async () => {
+      const eligibility = require('../../src/processor/replay-eligibility');
+      eligibility.replayEligibility.mockResolvedValueOnce({ verdict: 'blocked', reasons: ['Destination changed since this delivery: review before sending'] });
+      mockDlqData.manualRetryDLQ.mockClear();
+      const res = await request(app).post('/api/v1/dlq/bulk/retry').send({ dlqIds: ['dlq-123'] });
+      expect(mockDlqData.manualRetryDLQ).not.toHaveBeenCalled();
+      expect(res.body.data.failed[0]).toMatchObject({ dlqId: 'dlq-123', verdict: 'blocked', reasons: ['Destination changed since this delivery: review before sending'] });
+    });
+
+    it('GET replay-eligibility previews without retrying anything (issue #18)', async () => {
+      mockDlqData.manualRetryDLQ.mockClear();
+      const res = await request(app).get('/api/v1/dlq/dlq-123/replay-eligibility');
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ dlqId: 'dlq-123', verdict: 'safe' });
+      expect(mockDlqData.manualRetryDLQ).not.toHaveBeenCalled();
+    });
+
     it('returns 200 when retrying DLQ entry', async () => {
       const res = await request(app).post('/api/v1/dlq/dlq-123/retry');
       expect(res.status).toBe(200);
