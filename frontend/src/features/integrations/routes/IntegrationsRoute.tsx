@@ -6,18 +6,14 @@ import {
   Modal,
   Select,
   Space,
-  Card,
   Grid,
-  Switch,
   Divider,
   Tooltip,
 } from '@/components/common/LegacyAntdControls';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
-import { buildUrlWithOrgId } from '../../../utils/navigation';
 import { useAuth } from '../../../app/auth-context';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -42,14 +38,12 @@ import {
   downloadIntegrationExport,
 } from '../../../services/api';
 import { createExportProgress } from '../../../utils/export-progress';
-import { markMorphSource } from '../../../design-system/view-transition';
 import { celebrateActivation } from '../../../design-system/delight';
-import type { IntegrationConfig, IntegrationScope } from '../../../mocks/types';
-import { formatDateTime } from '../../../utils/format';
+import type { IntegrationConfig } from '../../../mocks/types';
 import { useDesignTokens, withAlpha, cssVar } from '../../../design-system/utils';
 import { usePaginatedTable } from '../../../hooks/usePaginatedTable';
-import { prefetchDetailRoute } from '../../../app/route-prefetch';
 import { Button } from '../../../components/common/LegacyButton';
+import { IntegrationHealthRow, rowHealth } from './IntegrationHealthRow';
 
 interface IntegrationsRouteProps {
   hideHeader?: boolean;
@@ -97,29 +91,6 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   // that has neither.
   const isOutbound = (item: any) => item.direction === 'OUTBOUND';
 
-  const filtered = useMemo(() => {
-    return data.filter((item: any) => {
-      if (!isOutbound(item)) return false;
-
-      if (eventFilter && item.eventType !== eventFilter) return false;
-      if (statusFilter === 'active' && !item.isActive) return false;
-      if (statusFilter === 'inactive' && item.isActive) return false;
-      if (scopeFilter && item.scope !== scopeFilter) return false;
-      if (providerFilter && item.provider !== providerFilter) return false;
-
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        const matchesName = item.name.toLowerCase().includes(query);
-        const matchesUrl = item.targetUrl?.toLowerCase().includes(query);
-        const matchesEventType = item.eventType?.toLowerCase().includes(query);
-        const matchesProvider = item.provider?.toLowerCase().includes(query);
-        if (!matchesName && !matchesUrl && !matchesEventType && !matchesProvider) return false;
-      }
-
-      return true;
-    });
-  }, [data, eventFilter, statusFilter, scopeFilter, providerFilter, searchQuery]);
-
   const eventOptions = useMemo(() => [...new Set(data.filter(isOutbound).map((item) => item.eventType))], [data]);
 
   const providerOptions = useMemo(() => {
@@ -145,7 +116,52 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     queryFn: getIntegrationHealth,
     staleTime: 60_000,
   });
-  const needsAttention = (healthQuery.data || []).filter((row) => row.status !== 'ok' && row.status !== 'never');
+  const healthById = useMemo(
+    () => new Map((healthQuery.isSuccess ? healthQuery.data : []).map((row) => [row.integrationId, row])),
+    [healthQuery.data, healthQuery.isSuccess]
+  );
+  const needsAttention = useMemo(() => outboundData.filter((record) => {
+    const { tone } = rowHealth(record.isActive, healthById.get(record.id), healthQuery.isSuccess);
+    return tone === 'error' || tone === 'warning';
+  }), [outboundData, healthById, healthQuery.isSuccess]);
+
+  // Pin positions across background updates, including while a menu is open.
+  // Explicit refresh releases the snapshot. Evidence stays live.
+  const [positions, setPositions] = useState<Map<string, number>>();
+  const ordered = useMemo(() => {
+    const problems = new Set(needsAttention.map((record) => record.id));
+    const position = (id: string) => positions?.get(id) ?? Number.MAX_SAFE_INTEGER;
+    return [...outboundData].sort((a, b) =>
+      position(a.id) - position(b.id) ||
+      Number(problems.has(b.id)) - Number(problems.has(a.id)) ||
+      a.name.localeCompare(b.name)
+    );
+  }, [outboundData, needsAttention, positions]);
+
+  const filtered = useMemo(() => {
+    return ordered.filter((item) => {
+      if (eventFilter && item.eventType !== eventFilter) return false;
+      if (statusFilter === 'active' && !item.isActive) return false;
+      if (statusFilter === 'inactive' && item.isActive) return false;
+      if (scopeFilter && item.scope !== scopeFilter) return false;
+      if (providerFilter && item.provider !== providerFilter) return false;
+
+      if (searchQuery) {
+        const query = searchQuery.toLowerCase();
+        const matchesName = item.name.toLowerCase().includes(query);
+        const matchesUrl = item.targetUrl?.toLowerCase().includes(query);
+        const matchesEventType = item.eventType?.toLowerCase().includes(query);
+        const matchesProvider = item.provider?.toLowerCase().includes(query);
+        if (!matchesName && !matchesUrl && !matchesEventType && !matchesProvider) return false;
+      }
+
+      return true;
+    });
+  }, [ordered, eventFilter, statusFilter, scopeFilter, providerFilter, searchQuery]);
+
+  const keepOrder = () => {
+    if (!positions && ordered.length) setPositions(new Map(ordered.map((row, index) => [row.id, index])));
+  };
 
   const onDelete = async (record: IntegrationConfig) => {
     Modal.confirm({
@@ -178,7 +194,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     }
   };
 
-  const onQuickToggle = async (record: IntegrationConfig, checked: boolean, origin?: Element | null) => {
+  const setIntegrationActive = async (record: IntegrationConfig, checked: boolean) => {
     if (!checked) {
       modal.confirm({
         title: `Disable "${record.name}"?`,
@@ -201,7 +217,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
 
     try {
       await enableIntegration(record.id, record.updatedAt);
-      celebrateActivation(origin ?? undefined);
+      celebrateActivation();
       msgApi.success('Integration enabled');
       refetch();
     } catch (error) {
@@ -538,11 +554,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             <Tooltip
               title={needsAttention
                 .slice(0, 4)
-                .map((row) => {
-                  const name =
-                    outboundData.find((w: any) => String(w.id) === row.integrationId)?.name || row.integrationId;
-                  return `${name}: ${row.reason || row.status}`;
-                })
+                .map((row) => `${row.name}: ${healthById.get(row.id)?.reason || healthById.get(row.id)?.status}`)
                 .join(' · ')}
             >
               <StatusBadge
@@ -612,7 +624,16 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           options={providerOptions.map((p) => ({ value: p, label: p }))}
         />
 
-        <ListActions onReset={resetFilters} onRefresh={() => refetch()} refreshLabel="Refresh outbound integrations">
+        <Text type="supporting" color="secondary">Problems first, then by name</Text>
+        <ListActions
+          onReset={resetFilters}
+          onRefresh={() => {
+            setPositions(undefined);
+            refetch();
+            healthQuery.refetch();
+          }}
+          refreshLabel="Refresh outbound integrations"
+        >
           <Button icon={<GatewayIcon name="AppstoreOutlined" />} size="small" onClick={() => navigate('/templates')}>
             Templates
           </Button>
@@ -693,18 +714,19 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       {/* Table */}
       {(isLoading || filtered.length > 0) && (
         <div
-          style={{
-            border: `1px solid ${token.colorBorder}`,
-            borderRadius: 8,
-            background: cssVar.bg.surface,
-          }}
+          onPointerEnter={keepOrder}
+          onPointerDownCapture={keepOrder}
+          onFocusCapture={keepOrder}
+          style={{ background: cssVar.bg.surface }}
         >
           <ModernTable<IntegrationConfig>
             loading={isLoading}
             dataSource={filtered}
+            scroll={{ x: '100%' }}
+            tableLayout="fixed"
             rowKey="id"
             size="middle"
-            enableResize={true}
+            enableResize={false}
             stickyHeader={true}
             rowSelection={rowSelection}
             pagination={{
@@ -714,117 +736,14 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             columns={[
               {
                 title: 'Integration',
-                dataIndex: 'name',
-                key: 'name',
-                width: 260,
-                ellipsis: true,
-                sorter: (a, b) => a.name.localeCompare(b.name),
-                render: (_: unknown, record) => (
-                  <Space direction="vertical" size={2}>
-                    <div className="console-flex-center-gap-2">
-                      <Link
-                        to={buildUrlWithOrgId(`/integrations/${record.id}`)}
-                        state={{ title: record.name }}
-                        style={{ color: token.colorLink, textDecoration: 'none' }}
-                        onClick={(event) => {
-                          markMorphSource(event.currentTarget);
-                        }}
-                        onMouseEnter={() => prefetchDetailRoute('integration')}
-                        onFocus={() => prefetchDetailRoute('integration')}
-                      >
-                        <Text as="span" color="accent" weight="semibold" maxLines={1}>
-                          {record.name}
-                        </Text>
-                      </Link>
-                      {record.isInherited && <StatusBadge status="INHERITED" size="small" />}
-                    </div>
-                    <Space size={6}>
-                      <MetaTag variant="event" size="small">
-                        {record.eventType}
-                      </MetaTag>
-                      <MetaTag variant="method" size="small">
-                        {(record.httpMethod || 'POST').toUpperCase()}
-                      </MetaTag>
-                    </Space>
-                  </Space>
-                ),
-              },
-              {
-                title: 'Scope',
-                dataIndex: 'scope',
-                key: 'scope',
-                width: 145,
-                sorter: (a, b) => a.scope.localeCompare(b.scope),
-                filters: [
-                  { text: 'This organization and its branches', value: 'INCLUDE_CHILDREN' },
-                  { text: 'This organization', value: 'ENTITY_ONLY' },
-                ],
-                onFilter: (value, record) => record.scope === value,
-                render: (scope: IntegrationScope, record) => (
-                  <Space direction="vertical" size={4}>
-                    <MetaTag variant="neutral" size="default">
-                      {scope === 'INCLUDE_CHILDREN' ? 'This organization and its branches' : 'This organization'}
-                    </MetaTag>
-                    {record.excludedOrgUnits && record.excludedOrgUnits.length > 0 && (
-                      <Text type="supporting" color="secondary">
-                        {record.excludedOrgUnits.length} excluded
-                      </Text>
-                    )}
-                  </Space>
-                ),
-              },
-              {
-                title: 'Endpoint',
-                dataIndex: 'targetUrl',
-                key: 'targetUrl',
-                width: 245,
-                ellipsis: true,
-                render: (url: string) => (
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    {url}
-                  </Text>
-                ),
-              },
-              {
-                title: 'Status',
-                dataIndex: 'isActive',
-                key: 'isActive',
-                width: 90,
-                align: 'center',
-                filters: [
-                  { text: 'Active', value: true },
-                  { text: 'Inactive', value: false },
-                ],
-                onFilter: (value, record) => record.isActive === value,
-                sorter: (a, b) => Number(a.isActive) - Number(b.isActive),
-                render: (_: unknown, record) => (
-                  <Space direction="vertical" size={2} align="center">
-                  {record.holdPaused && (
-                    <Text type="supporting" color="secondary">
-                      {holdingLabel(record.heldWaiting)}
-                    </Text>
-                  )}
-                  <Switch
-                    checked={record.isActive}
-                    onChange={(checked, event) => onQuickToggle(record, checked, event.currentTarget as Element)}
-                    size="small"
-                    disabled={record.isInherited || isPortalSession}
-                    aria-label={`${record.name}: ${record.isActive ? 'active' : 'inactive'}`}
+                key: 'integration',
+                render: (_, record) => (
+                  <IntegrationHealthRow
+                    record={record}
+                    health={healthById.get(record.id)}
+                    available={healthQuery.isSuccess}
+                    asOf={healthQuery.dataUpdatedAt}
                   />
-                  </Space>
-                ),
-              },
-              {
-                title: 'Last Updated',
-                dataIndex: 'updatedAt',
-                key: 'updatedAt',
-                width: 145,
-                sorter: (a, b) => new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime(),
-                defaultSortOrder: 'descend',
-                render: (date: string) => (
-                  <Text type="supporting" color="secondary">
-                    {formatDateTime(date)}
-                  </Text>
                 ),
               },
               {
@@ -844,6 +763,12 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                                 label: 'Edit',
                                 icon: <GatewayIcon name="EditOutlined" />,
                                 onClick: () => navigate(`/integrations/${record.id}`),
+                              },
+                              {
+                                key: 'activation',
+                                label: record.isActive ? 'Disable integration' : 'Enable integration',
+                                onClick: () => setIntegrationActive(record, !record.isActive),
+                                disabled: record.isInherited,
                               },
                               {
                                 key: 'duplicate',

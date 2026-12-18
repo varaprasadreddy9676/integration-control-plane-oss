@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -78,9 +78,9 @@ describe('Outbound Integrations tab — categorization', () => {
     ]);
   });
 
-  const renderRoute = async () => {
+  const renderRoute = async (client?: QueryClient) => {
     const { IntegrationsRoute } = await import('../features/integrations/routes/IntegrationsRoute');
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     return render(
       <ThemeProvider>
@@ -94,6 +94,81 @@ describe('Outbound Integrations tab — categorization', () => {
       </ThemeProvider>
     );
   };
+
+  const records = ['Atlas', 'Birch', 'Clover', 'Dawn', 'Elm', 'Frost'].map((name) => ({
+    id: name.toLowerCase(),
+    name,
+    direction: 'OUTBOUND',
+    eventType: 'VISIT_CLOSED',
+    provider: 'CRM',
+    isActive: name !== 'Birch',
+    updatedAt: new Date().toISOString(),
+  }));
+  const health = [
+    { integrationId: 'atlas', status: 'ok', attempts24h: 96, failures24h: 2 },
+    { integrationId: 'birch', status: 'failing', attempts24h: 4, failures24h: 4 },
+    { integrationId: 'clover', status: 'silent', silenceHours: 52, attempts24h: 0, failures24h: 0 },
+    { integrationId: 'elm', status: 'failing', attempts24h: 5, failures24h: 3 },
+    { integrationId: 'frost', status: 'auth-broken', attempts24h: 1, failures24h: 1,
+      reason: 'The last attempt was refused with HTTP 401.', lastAttemptAt: '2026-12-17T09:12:00Z' },
+  ];
+  const order = () => screen.getAllByRole('article').map((row) => row.getAttribute('aria-label'));
+
+  it.each([
+    ['Atlas', 'Working'],
+    ['Birch', 'Paused'],
+    ['Clover', 'Quiet'],
+    ['Dawn', 'No activity in 7 days'],
+    ['Elm', 'Failing'],
+    ['Frost', 'Failing'],
+  ])('shows %s as %s with a state dot', async (name, state) => {
+    mockApi.getIntegrations.mockResolvedValue(records);
+    mockApi.getIntegrationHealth.mockResolvedValue(health);
+    await renderRoute();
+    const row = await screen.findByRole('article', { name });
+    expect(await within(row).findByText(state)).toBeInTheDocument();
+    expect(row.querySelector('.status-badge__dot')).toBeInTheDocument();
+  });
+
+  it('shows Health unavailable after a failed refresh even with cached health', async () => {
+    mockApi.getIntegrations.mockResolvedValue(records.slice(0, 1));
+    mockApi.getIntegrationHealth.mockResolvedValueOnce(health).mockRejectedValueOnce(new Error('Offline'));
+    await renderRoute();
+    await screen.findByText('Working');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh outbound integrations' }));
+    expect(await screen.findByText('Health unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Working')).not.toBeInTheDocument();
+  });
+
+  it('sorts problems first then by name and keeps rows in place during interaction', async () => {
+    mockApi.getIntegrations.mockResolvedValue([...records].reverse());
+    mockApi.getIntegrationHealth.mockResolvedValue(health);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await renderRoute(client);
+    await screen.findByText('Problems first, then by name');
+    await screen.findByText('Working');
+    const expected = ['Clover', 'Elm', 'Frost', 'Atlas', 'Birch', 'Dawn'];
+    expect(order()).toEqual(expected);
+    fireEvent.focus(screen.getByRole('link', { name: 'Atlas' }));
+    client.setQueryData(['integration-health'], []);
+    await waitFor(() => expect(screen.queryByText('Working')).not.toBeInTheDocument());
+    expect(order()).toEqual(expected);
+  });
+
+  it('shows the purpose and scoped evidence and puts disable in the actions menu', async () => {
+    mockApi.getIntegrations.mockResolvedValue(records);
+    mockApi.getIntegrationHealth.mockResolvedValue(health);
+    await renderRoute();
+    const row = within(await screen.findByRole('article', { name: 'Atlas' }));
+    expect(row.getByText('When a visit closes, send to CRM.')).toBeInTheDocument();
+    expect(await row.findByText('96 attempts in 24 h')).toBeInTheDocument();
+    expect(row.getByRole('link', { name: 'View 2 failures' }).getAttribute('href')).toContain('/logs?integrationId=atlas&status=FAILED');
+    expect(screen.getByText(/Partner returned 401/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review authentication' })).toHaveAttribute('href', '/integrations/frost');
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Atlas' }));
+    expect(await screen.findByText('Disable integration')).toBeInTheDocument();
+  });
 
   it('does not crash when searching while an outbound record has no eventType', async () => {
     await renderRoute();

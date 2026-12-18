@@ -72,7 +72,9 @@ describe('hold, send held and cancel held on the integrations list', () => {
   it('disabling is explicit about dropping events and sends only the version, not the record', async () => {
     mockApi.getIntegrations.mockResolvedValue([row({})]);
     await renderRoute();
-    fireEvent.click(await screen.findByRole('switch', { name: 'Orders feed: active' }));
+    // Disabling is a named action in the row's menu (issue #28 removed the row switch).
+    fireEvent.click(await screen.findByRole('button', { name: 'Open actions for Orders feed' }));
+    fireEvent.click(await screen.findByText('Disable integration'));
     expect(await screen.findByText(/dropped, not held/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Disable and drop new events' }));
     await waitFor(() => expect(mockApi.disableIntegration).toHaveBeenCalledWith('out-1', UPDATED));

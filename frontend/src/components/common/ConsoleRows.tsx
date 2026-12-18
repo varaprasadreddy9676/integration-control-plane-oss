@@ -49,19 +49,24 @@ function RowState({ state, tone = 'neutral' }: State) {
 type ConfigurationProps = State & {
   name: string;
   description: string;
-  volume: { count: number; unit: string; window: string };
+  nameContent?: ReactNode;
   lastChange: string;
-};
+} & (
+  | { volume: { count: number; unit: string; window: string }; evidence?: never }
+  | { evidence: ReactNode; volume?: never }
+);
 
-export function ConfigurationRow({ name, description, volume, lastChange, state, tone }: ConfigurationProps) {
+export function ConfigurationRow({ name, nameContent, description, volume, evidence, lastChange, state, tone }: ConfigurationProps) {
   return (
     <Row
       label={name}
       fields={{
-        Name: name,
+        Name: nameContent ?? name,
         Purpose: description,
         State: <RowState state={state} tone={tone} />,
-        Volume: `${volume.count} ${volume.unit} · ${volume.window}`,
+        ...(volume
+          ? { Volume: `${volume.count} ${volume.unit} · ${volume.window}` }
+          : { Evidence: evidence }),
         'Last change': lastChange,
       }}
     />
