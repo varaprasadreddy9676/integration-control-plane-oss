@@ -28,6 +28,7 @@ const PERMISSIONS = {
   'integration:configure_rate_limit': 'Configure rate limits',
   'integration:version_history': 'Access version history',
   'integrations:write': 'Hold or resume an outbound integration',
+  'views:share': 'Share saved views with the organization',
 
   // Pipeline stages
   'stages:edit': 'Edit pipeline stages and the Send step bindings',
@@ -161,6 +162,7 @@ const ROLES = {
       'integration:configure_rate_limit',
       'integration:version_history',
       'integrations:write',
+      'views:share',
 
       // Pipeline stages
       'stages:edit',
