@@ -390,7 +390,20 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
     for (const integration of heldIntegrations) {
       try {
         if (integration.holdPaused) {
-          await require('../stages/integration-hold').enqueue({ orgId, integration, event: evt });
+          const stored = await require('../stages/integration-hold').enqueue({ orgId, integration, event: evt });
+          if (stored && stored.stored === false) {
+            // The hold is full: say so plainly. The event is not stored, and nothing already held is dropped.
+            const rejectedLogId = await data.recordLog(orgId, {
+              integrationConfigId: integration.id, integrationName: integration.name, eventId: evt.id || null,
+              eventType: evt.event_type, status: 'FAILED', gatewayOutcome: 'failed_before_send', partnerOutcome: 'not_applicable', responseTimeMs: 0, attemptCount: 1,
+              originalPayload: evt.payload, requestPayload: null,
+              errorMessage: `Not stored: this integration is holding its limit of ${stored.cap} events. Send or cancel the held events to make room.`,
+              targetUrl: integration.targetUrl, httpMethod: integration.httpMethod || 'POST', correlationId, traceId: correlationId,
+            });
+            failureCount += 1;
+            deliveryResults.push({ integrationId: integration.id, status: 'FAILED', logId: rejectedLogId, failureReason: 'HOLD_FULL' });
+            continue;
+          }
           const logId = await data.recordLog(orgId, {
             integrationConfigId: integration.id, integrationName: integration.name, eventId: evt.id || null,
             eventType: evt.event_type, status: 'HELD', gatewayOutcome: 'held', partnerOutcome: 'not_applicable', responseTimeMs: 0, attemptCount: 1,

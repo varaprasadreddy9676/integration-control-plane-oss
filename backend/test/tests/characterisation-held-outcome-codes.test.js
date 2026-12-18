@@ -58,6 +58,20 @@ describe('held and skipped events are logged without an HTTP status', () => {
       expect(loggedRow()).toMatchObject({ status: 'HELD', gatewayOutcome: 'held', partnerOutcome: 'not_applicable', errorMessage: 'Queued while integration is held' });
       expect(loggedRow().responseStatus ?? null).toBeNull();
     });
+
+    it('issue #33: a held event is outcome "held" with no 202 anywhere', async () => {
+      await processEvent(event);
+      const row = loggedRow();
+      expect(row.gatewayOutcome).toBe('held');
+      expect(JSON.stringify(row)).not.toMatch(/202/);
+    });
+
+    it('issue #33: when the hold is full the event is not stored, and the log says so without claiming it is held', async () => {
+      require('../../src/stages/integration-hold').enqueue.mockResolvedValueOnce({ stored: false, reason: 'HOLD_FULL', cap: 10000 });
+      await processEvent(event);
+      expect(loggedRow()).toMatchObject({ status: 'FAILED', gatewayOutcome: 'failed_before_send' });
+      expect(loggedRow().errorMessage).toMatch(/Not stored.*10000/);
+    });
   });
 
   describe('held until condition rules release it (~479)', () => {
