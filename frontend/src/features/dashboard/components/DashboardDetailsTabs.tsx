@@ -3,6 +3,7 @@ import { cssVar } from '../../../design-system/utils';
 
 interface DashboardDetailsTabsProps {
   /** Series currently switched off by the page legend. */
+  hideLegend?: boolean;
   hiddenLegends?: Set<string>;
   onLegendClick?: (key: string) => void;
   activeKey: string;
@@ -14,6 +15,7 @@ export const DashboardDetailsTabs = ({
   activeKey,
   onChange,
   items,
+  hideLegend,
   hiddenLegends = new Set<string>(),
   onLegendClick,
 }: DashboardDetailsTabsProps) => {
@@ -45,7 +47,7 @@ export const DashboardDetailsTabs = ({
           ))}
         </TabList>
       </div>
-      <div
+      {!hideLegend && <div
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -71,7 +73,7 @@ export const DashboardDetailsTabs = ({
             </button>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 };

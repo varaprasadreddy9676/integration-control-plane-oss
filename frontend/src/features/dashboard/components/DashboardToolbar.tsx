@@ -83,7 +83,7 @@ export const DashboardToolbar = ({
           showSearch
         />
       </div>
-      <div className="dashboard-status ui-extracted-2c20ba9c18" >
+      {statusText && <div className="dashboard-status ui-extracted-2c20ba9c18" >
         <span
           style={{
             width: 6,
@@ -96,7 +96,7 @@ export const DashboardToolbar = ({
         <Text type="supporting" color="secondary" hasTabularNumbers>
           {statusText}
         </Text>
-      </div>
+      </div>}
     </section>
   );
 };

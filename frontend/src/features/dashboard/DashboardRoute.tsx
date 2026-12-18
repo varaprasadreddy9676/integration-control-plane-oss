@@ -8,6 +8,7 @@ import { Icon as GatewayIcon } from "../../components/common/Icon";
 import { useQuery } from '@tanstack/react-query';
 import {
   getAnalyticsOverview,
+  acknowledgeOverviewIncident,
   getAnalyticsTimeseries,
   getAnalyticsErrors,
   getAnalyticsPerformance,
@@ -46,6 +47,7 @@ import {
   DashboardInboundTab,
   DashboardScheduledTab,
 } from './components';
+import { MessageOverview } from './MessageOverview';
 import { FirstRunChecklist } from './components/FirstRunChecklist';
 import { Button } from '../../components/common/LegacyButton';
 import { ServiceStatusStrip } from '../system-status/ServiceStatusStrip';
@@ -360,6 +362,7 @@ export const DashboardRoute = () => {
   const {
     data: analytics,
     isLoading: analyticsLoading,
+    isError: analyticsError,
     dataUpdatedAt: analyticsUpdatedAt,
     refetch: refetchAnalytics,
   } = useQuery({
@@ -375,7 +378,8 @@ export const DashboardRoute = () => {
       analyticsDateRange.endDate,
     ],
     queryFn: () =>
-      getAnalyticsOverview(days, analyticsDirection, analyticsTriggerType, integrationId, analyticsDateRange, providerFilter),
+      getAnalyticsOverview(days, analyticsDirection, analyticsTriggerType, integrationId,
+        { ...analyticsDateRange, messages: true }, providerFilter),
     enabled: hasConfiguredEntitiesInScope,
     staleTime: dashboardQueryStaleTime,
   });
@@ -1063,12 +1067,16 @@ export const DashboardRoute = () => {
     return undefined;
   };
 
+  const messageData = detailsTab === 'overview' ? analyticsData.messages : null;
+  const legacySummary = detailsTab !== 'overview' || (!messageData && !analyticsLoadingState && !analyticsError);
+  const overviewFilters = new URLSearchParams(analyticsDateRange);
+  appendDashboardFilterParams(overviewFilters);
   const dashboardHeader = {
-    title: 'Dashboard',
-    subtitle: 'Deliveries and service health for this organization.',
+    title: 'Overview',
+    subtitle: '',
     manageLabel: scopeMeta.manageLabel,
     onManage: () => navigate(scopeMeta.managePath),
-    onViewLogs: () => navigateWithFilters('/logs'),
+    onViewLogs: () => navigateWithFilters('/logs?' + overviewFilters),
     exportMenuItems,
     isExporting,
   };
@@ -1107,7 +1115,7 @@ export const DashboardRoute = () => {
   return (
     <div className="dashboard-shell" data-dashboard-container>
       <DashboardHeader {...dashboardHeader} onRefresh={handleManualRefresh} refreshing={refreshing}>
-        <ServiceStatusStrip role={getAuthUser()?.role} />
+        {legacySummary && <ServiceStatusStrip role={getAuthUser()?.role} />}
         <FirstRunChecklist />
         <DashboardToolbar
           days={days}
@@ -1120,10 +1128,10 @@ export const DashboardRoute = () => {
           integrationId={integrationId}
           setIntegrationId={setIntegrationId}
           integrationOptions={filteredIntegrationOptions}
-          statusText={statusText}
+          statusText={legacySummary ? statusText : ''}
         />
 
-      {deliveryHealth && (
+      {legacySummary && deliveryHealth && (
         <Card padding={3} variant="muted">
           <Stack as="section" direction="horizontal" wrap="wrap" gap={3} hAlign="between" aria-label="Organization delivery health">
             <Stack gap={0.5}>
@@ -1141,7 +1149,7 @@ export const DashboardRoute = () => {
         </Card>
       )}
 
-      {showEmptyRangeNotice && (
+      {!messageData && !analyticsError && showEmptyRangeNotice && (
         <div className="dashboard-empty-range-notice">
           <div className="dashboard-empty-range-notice__body">
             <Text as="p" display="block" weight="semibold">
@@ -1165,18 +1173,20 @@ export const DashboardRoute = () => {
         </div>
       )}
 
-      <DashboardKpiSection
+      {analyticsError && <div role="alert">Could not update the overview. Use refresh to try again.</div>}
+      {legacySummary && !analyticsError && <DashboardKpiSection
         metrics={overviewMetrics}
         loading={analyticsLoadingState}
         rangePhrase={rangePhrase}
         comparisonLabel={comparisonLabel(comparison)}
         comparisonNote={hasSummaryData ? comparisonNote(comparison) : ''}
-      />
+      />}
 
       <DashboardDetailsTabs
         activeKey={detailsTab}
         onChange={(key) => setDetailsTab(key as typeof detailsTab)}
         items={detailsTabs}
+        hideLegend={!legacySummary}
         hiddenLegends={hiddenLegends}
         onLegendClick={handleLegendClick}
       />
@@ -1187,7 +1197,26 @@ export const DashboardRoute = () => {
         aria-labelledby={`dashboard-tab-${detailsTab}`}
         tabIndex={0}
       >
-      {detailsTab === 'overview' && (
+      {messageData && <MessageOverview
+        key={orgId + ':' + overviewFilters.toString()}
+        data={{
+          ...messageData,
+          contributors: messageData.contributors.map((row: { id: string; scheduled: boolean }) => ({
+            ...row,
+            name: integrationNameMap.get(row.id),
+            scheduled: row.scheduled || integrationDirectionMap.get(row.id) === 'SCHEDULED',
+          })),
+        }}
+        filters={Object.fromEntries(overviewFilters)}
+        navigate={navigateWithFilters}
+        acknowledge={async (version) => {
+          const receipt = await acknowledgeOverviewIncident(version);
+          void refetchAnalytics();
+          return receipt;
+        }}
+      />}
+      {detailsTab === 'overview' && analyticsLoadingState && <Text type="supporting">Loading messages…</Text>}
+      {detailsTab === 'overview' && legacySummary && !analyticsError && (
         <DashboardOverviewTab
           days={days}
           deliveryTrendData={deliveryTrendData}

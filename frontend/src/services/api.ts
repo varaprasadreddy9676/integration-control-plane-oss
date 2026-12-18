@@ -1821,12 +1821,17 @@ export const getIntegrationCompatibilityMatrix = async (integrationName: string)
   request(`/versions/integration/${integrationName}/compatibility`);
 
 // Analytics endpoints
+export const acknowledgeOverviewIncident = (version: string) =>
+  request<{ actor: string; at: string }>('/analytics/overview/acknowledge', {
+    method: 'POST', body: JSON.stringify({ version }),
+  });
+
 export const getAnalyticsOverview = async (
   days?: number,
   direction?: string,
   triggerType?: string,
   integrationId?: string,
-  options?: { startDate?: string; endDate?: string },
+  options?: { startDate?: string; endDate?: string; messages?: boolean },
   provider?: string
 ): Promise<any> => {
   const params = new URLSearchParams();
@@ -1837,6 +1842,15 @@ export const getAnalyticsOverview = async (
   if (triggerType) params.set('triggerType', triggerType);
   if (integrationId) params.set('integrationId', integrationId);
   if (provider) params.set('provider', provider);
+  if (options?.messages) {
+    params.set('includeMessages', 'true');
+    // The Deliveries hour filter uses the browser's current offset. Calendar
+    // days use the zone so a daylight-saving change keeps local midnight.
+    const minutes = -new Date().getTimezoneOffset();
+    const offset = (minutes < 0 ? '-' : '+') + String(Math.floor(Math.abs(minutes) / 60)).padStart(2, '0')
+      + ':' + String(Math.abs(minutes) % 60).padStart(2, '0');
+    params.set('timezone', days === 1 ? offset : Intl.DateTimeFormat().resolvedOptions().timeZone);
+  }
   const query = params.toString();
   return request(`/analytics/overview${query ? `?${query}` : ''}`);
 };
