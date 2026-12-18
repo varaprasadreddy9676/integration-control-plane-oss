@@ -15,9 +15,9 @@ Backend: `cd backend/test && npx jest tests/characterisation`. Frontend: `cd fro
 | Dead-letter recovery picks the destination by position | `processor/dlq-worker.js` ~690 | `characterisation-dlq-destination.test.js` › retries the destination that failed after a reorder… | #16 (fixed; the test now asserts the correct behaviour) |
 | Scheduled "all destinations succeeded" compares index lists | `processor/scheduler-worker.js` ~393 | `scheduler-destination-ids.test.js` › after a reorder, sends only the destination that has not succeeded | #16 (fixed; the test now asserts the correct behaviour) |
 | Provider check chosen by position | `stages/verified-replay.js` ~38 | `verified-replay-destination-ids.test.js` › uses the check of the destination in the record, even after a reorder | #16 (fixed; the test now asserts the correct behaviour) |
-| Held event logged with `responseStatus: 202` | `processor/event-processor.js` ~389 | `characterisation-held-outcome-codes.test.js` › should not record an HTTP status for a held event | #19 |
-| Condition-held event logged `PENDING` with 202 | `processor/event-processor.js` ~479 | same file › … for an event held for conditions | #19 |
-| HL7 acknowledgement stored as 200 / 422 | `processor/delivery-engine.js` ~651 | `characterisation-hl7-outcome.test.js` › should not record an HTTP status for an HL7 acknowledgement | #19 |
+| Held event logged with `responseStatus: 202` | `processor/event-processor.js` ~389 | `characterisation-held-outcome-codes.test.js` › should not record an HTTP status for a held event | fixed by #19 (see `delivery-outcomes.md`) |
+| Condition-held event logged `PENDING` with 202 | `processor/event-processor.js` ~479 | same file › … for an event held for conditions | fixed by #19 (see `delivery-outcomes.md`) |
+| HL7 acknowledgement stored as 200 / 422 | `processor/delivery-engine.js` ~651 | `characterisation-hl7-outcome.test.js` › should not record an HTTP status for an HL7 acknowledgement | fixed by #19 (see `delivery-outcomes.md`) |
 | "Pending" filter dropped from the server query and applied per page in the browser | `LogsRoute.tsx` ~623, ~902 | `characterisation-logs-route.test.tsx` › should send the pending filter to the server | #20 |
 | Export completion label uses the loaded page length, not the written count | `LogsRoute.tsx` handleExport | `characterisation-logs-route.test.tsx` › should report the number of rows the export wrote | #20 |
 | Lookups export says only "Export complete" | `LookupsRoute.tsx` ~183 | `characterisation-lookups-export.test.tsx` › should report the number of rows the export wrote | #20 |
@@ -27,4 +27,4 @@ Backend: `cd backend/test && npx jest tests/characterisation`. Frontend: `cd fro
 
 - **Lookups export**: the issue says its label uses a page length or pagination total. It uses neither: it never shows a count. Pinned as such.
 - **Dashboard trend label**: the tile shows the percentage change with an arrow, but the "vs previous period" text is replaced by the tile's own detail line (`delta || trendLabel`), so it is mostly not visible. The route still builds it from two halves of one series.
-- **Skipped held events** are logged `SKIPPED` with `responseStatus: 204` (`event-processor.js` ~431), another made-up code. Pinned as current behaviour; not in the issue list.
+- **Skipped held events** are logged `SKIPPED` with `responseStatus: 204` (`event-processor.js` ~431), another made-up code. Pinned as current behaviour; not in the issue list. Fixed by #19: skipped logs now carry `gatewayOutcome: skipped` and no HTTP status.

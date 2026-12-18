@@ -125,6 +125,8 @@ describe('Analytics Routes', () => {
     const res = await request(app).get('/api/v1/analytics/overview?days=1');
 
     expect(res.status).toBe(200);
+    // What a count means (issue #19): successful is the partner accepting the delivery.
+    expect(res.body.unit).toBe('partner_accepted');
     expect(res.body.integrationPerformance).toHaveLength(1);
     expect(res.body.integrationPerformance[0]).toMatchObject({
       integrationConfigId: 'integration-1',

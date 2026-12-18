@@ -214,7 +214,7 @@ describe('every exit of an action logs who it is', () => {
 
     applyTransform.mockRejectedValueOnce(new Error('bad script'));
     await deliver(mail);
-    expect(lastLog()).toMatchObject({ ...identity, status: 'FAILED', responseStatus: 500 });
+    expect(lastLog()).toMatchObject({ ...identity, status: 'FAILED', responseStatus: null, gatewayOutcome: 'failed_before_send', partnerOutcome: 'not_applicable' });
   });
 
   it('after an HTTP answer and a network error', async () => {

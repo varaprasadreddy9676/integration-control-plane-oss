@@ -1,5 +1,7 @@
 'use strict';
 
+const { recipientOutcomeFromFollowUp } = require('../utils/delivery-outcome');
+
 /**
  * The delivery follow-up queue (collection delivery_follow_ups): one small job
  * per accepted send that is being checked, and the write-back of each result
@@ -53,7 +55,12 @@ async function markLog(orgId, logId, followUp) {
   const id = mongodb.toObjectId(logId);
   if (!id) return;
   const db = await mongodb.getDbSafe();
-  await db.collection('execution_logs').updateOne({ _id: id, orgId }, { $set: { followUp, updatedAt: new Date() } });
+  // Once a check has finished, what it found is the recipient layer of the delivery (issue #19).
+  const recipientOutcome = recipientOutcomeFromFollowUp(followUp && followUp.status, followUp && followUp.done);
+  await db.collection('execution_logs').updateOne(
+    { _id: id, orgId },
+    { $set: { followUp, ...(recipientOutcome ? { recipientOutcome } : {}), updatedAt: new Date() } }
+  );
 }
 
 /**

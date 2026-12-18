@@ -14,6 +14,7 @@ const { generateSignatureHeaders } = require('../services/integration-signing');
 const { withTimeout } = require('../utils/timeout');
 const { createExecutionLogger } = require('../utils/execution-logger');
 const { classifySendError } = require('./replay-outcome');
+const { normaliseLogRow } = require('../utils/delivery-outcome');
 const { checkRateLimit } = require('../middleware/rate-limiter');
 const dlqData = require('../data/dlq');
 const { evaluateCondition } = require('./condition-evaluator');
@@ -188,7 +189,7 @@ async function deliverSingleActionUnguarded(
     redaction,
   });
   const recordAttempt = async (payload) => {
-    const recordedId = await data.recordLog(orgId, await stages.decorate(payload));
+    const recordedId = await data.recordLog(orgId, await stages.decorate(normaliseLogRow(payload)));
     await stages.drain(recordedId);
     // Callers that run the action for someone else (the scheduler) read what was logged.
     if (options.onRecorded) options.onRecorded(payload);
@@ -313,7 +314,9 @@ async function deliverSingleActionUnguarded(
       const logId = await recordAttempt({
         ...baseLog,
         status: 'FAILED',
-        responseStatus: 400,
+        responseStatus: null,
+        gatewayOutcome: 'failed_before_send',
+        partnerOutcome: 'not_applicable',
         responseTimeMs: 0,
         requestPayload: evt.payload,
         errorMessage: `${prefix}${urlCheck.reason}`,
@@ -424,7 +427,9 @@ async function deliverSingleActionUnguarded(
     const logId = await recordAttempt({
       ...baseLog,
       status: 'FAILED',
-      responseStatus: 500,
+      responseStatus: null,
+      gatewayOutcome: 'failed_before_send',
+      partnerOutcome: 'not_applicable',
       responseTimeMs: Date.now() - start,
       requestPayload: transformed,
       errorMessage,
@@ -560,7 +565,9 @@ async function deliverSingleActionUnguarded(
         const logId = await recordAttempt({
           ...baseLog,
           status: 'RETRYING',
-          responseStatus: 429,
+          responseStatus: null,
+          gatewayOutcome: 'failed_before_send',
+          partnerOutcome: 'not_applicable',
           responseTimeMs: 0,
           requestPayload: transformed,
           errorMessage,
@@ -1319,11 +1326,16 @@ async function deliverSingleActionUnguarded(
           ? `${catchErrorMessage} - Max retries (${maxRetries}) reached`
           : catchErrorMessage;
 
+    // No answer came back, so there is no HTTP status to record: say what we know instead (issue #19).
+    const lostAnswer = isSigningFailure || !requestDispatched ? 'before_send' : classifySendError(err);
     const logId = await recordAttempt({
       ...baseLog,
       direction: 'OUTBOUND',
       status: finalStatus,
-      responseStatus: 500,
+      responseStatus: null,
+      ...(lostAnswer === 'before_send'
+        ? { gatewayOutcome: 'failed_before_send', partnerOutcome: 'not_applicable' }
+        : { gatewayOutcome: 'sent', partnerOutcome: lostAnswer === 'outcome_unknown' ? 'unknown' : 'no_answer', partnerEvidence: { kind: 'http' } }),
       shouldRetry: finalStatus === 'RETRYING',
       responseTimeMs: Date.now() - start,
       requestPayload: transformed,
@@ -1619,7 +1631,7 @@ async function deliverToIntegrationUnguarded(
         traceId,
       });
   const recordAttempt = async (payload) => {
-    const recordedId = await data.recordLog(orgId, await stages.decorate(payload));
+    const recordedId = await data.recordLog(orgId, await stages.decorate(normaliseLogRow(payload)));
     await stages.drain(recordedId);
     return recordedId;
   };
@@ -1661,7 +1673,9 @@ async function deliverToIntegrationUnguarded(
     const logId = await recordAttempt({
       ...baseLog,
       status: circuitFinalStatus,
-      responseStatus: 503,
+      responseStatus: null,
+      gatewayOutcome: 'failed_before_send',
+      partnerOutcome: 'not_applicable',
       responseTimeMs: 0,
       attemptCount: circuitAttemptCount,
       requestPayload: evt.payload,
@@ -1751,7 +1765,9 @@ async function deliverToIntegrationUnguarded(
     const logId = await recordAttempt({
       ...baseLog,
       status: 'FAILED',
-      responseStatus: 400,
+      responseStatus: null,
+      gatewayOutcome: 'failed_before_send',
+      partnerOutcome: 'not_applicable',
       responseTimeMs: 0,
       attemptCount: (evt.attempt_count || 0) + 1,
       requestPayload: evt.payload,
@@ -1833,7 +1849,9 @@ async function deliverToIntegrationUnguarded(
     const logId = await recordAttempt({
       ...baseLog,
       status: 'FAILED',
-      responseStatus: 500,
+      responseStatus: null,
+      gatewayOutcome: 'failed_before_send',
+      partnerOutcome: 'not_applicable',
       responseTimeMs: Date.now() - start,
       attemptCount: (evt.attempt_count || 0) + 1,
       requestPayload: transformed,
@@ -2012,7 +2030,9 @@ async function deliverToIntegrationUnguarded(
         const logId = await recordAttempt({
           ...baseLog,
           status: 'RETRYING',
-          responseStatus: 429,
+          responseStatus: null,
+          gatewayOutcome: 'failed_before_send',
+          partnerOutcome: 'not_applicable',
           responseTimeMs: 0,
           attemptCount,
           requestPayload: transformed,
@@ -2447,10 +2467,14 @@ async function deliverToIntegrationUnguarded(
           ? `${catchErrorMessage} - Max retries (${maxRetries}) reached`
           : catchErrorMessage;
 
+    const lostAnswer = isSigningFailure || !requestDispatched ? 'before_send' : classifySendError(err);
     const logId = await recordAttempt({
       ...baseLog,
       status: finalStatus,
-      responseStatus: 500,
+      responseStatus: null,
+      ...(lostAnswer === 'before_send'
+        ? { gatewayOutcome: 'failed_before_send', partnerOutcome: 'not_applicable' }
+        : { gatewayOutcome: 'sent', partnerOutcome: lostAnswer === 'outcome_unknown' ? 'unknown' : 'no_answer', partnerEvidence: { kind: 'http' } }),
       shouldRetry: finalStatus === 'RETRYING',
       responseTimeMs: Date.now() - start,
       attemptCount,

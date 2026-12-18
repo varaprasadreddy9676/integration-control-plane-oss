@@ -1,7 +1,7 @@
 'use strict';
 
-// Characterisation (issue #14): HL7 acknowledgements are stored as made-up HTTP codes.
-// KNOWN BUG: #19 (three-layer outcomes). Mock preamble copied from delivery-engine.test.js.
+// HL7 acknowledgements used to be stored as made-up HTTP codes (200 / 422). Issue #19: they are a
+// partner outcome with the ACK code as evidence, and no HTTP status. Mock preamble copied from delivery-engine.test.js.
 
 jest.mock('../../src/utils/runtime', () => ({
   fetch: jest.fn(),
@@ -197,14 +197,15 @@ describe('delivery-engine', () => {
   const event = (id) => ({ id, event_type: 'ORDER_CREATED', payload: { orderId: 'ORD-1' }, attempt_count: 0, orgId: 812 });
   const loggedRow = () => mockRecordLog.mock.calls.map((c) => c[1]).find((row) => row.httpMethod === 'HL7_MLLP');
 
-  it('current: an accepted ACK (AA) is stored as responseStatus 200', async () => {
+  it('an accepted ACK (AA): partner accepted, evidence is the ACK code, no HTTP status', async () => {
     checkRateLimit.mockResolvedValue(ok);
     mockApplyTransform.mockResolvedValue('MSH|^~\\&|GW|HIS|RIS|RAD|20260101010101||ORM^O01|MSG-1|P|2.3\r');
     await deliverToIntegration(hl7Integration, event('evt-aa'), false, 0, null, 'trace-aa', true);
-    expect(loggedRow().responseStatus).toBe(200);
+    expect(loggedRow()).toMatchObject({ status: 'SUCCESS', gatewayOutcome: 'sent', partnerOutcome: 'accepted', partnerEvidence: { kind: 'hl7_ack', ackCode: 'AA' } });
+    expect(loggedRow().responseStatus ?? null).toBeNull();
   });
 
-  it('current: a rejected ACK (AE) is stored as responseStatus 422 with errorCode HL7_ACK_REJECTED', async () => {
+  it('a rejected ACK (AE): partner rejected with ackCode AE, errorCode HL7_ACK_REJECTED, no HTTP status', async () => {
     checkRateLimit.mockResolvedValue(ok);
     mockApplyTransform.mockResolvedValue('MSH|^~\\&|GW|HIS|RIS|RAD|20260101010101||ORM^O01|MSG-2|P|2.3\r');
     mockSendMllpMessage.mockResolvedValue({
@@ -215,16 +216,7 @@ describe('delivery-engine', () => {
       responseBytes: 90,
     });
     await deliverToIntegration(hl7Integration, event('evt-ae'), false, 0, null, 'trace-ae', true);
-    expect(loggedRow().responseStatus).toBe(422);
-    expect(loggedRow().errorCode).toBe('HL7_ACK_REJECTED');
-  });
-
-  // KNOWN BUG: #19. No HTTP exchange happened, so no HTTP status should be recorded; the ACK
-  // code belongs in its own partner-outcome field.
-  test.failing('should not record an HTTP status for an HL7 acknowledgement', async () => {
-    checkRateLimit.mockResolvedValue(ok);
-    mockApplyTransform.mockResolvedValue('MSH|^~\\&|GW|HIS|RIS|RAD|20260101010101||ORM^O01|MSG-3|P|2.3\r');
-    await deliverToIntegration(hl7Integration, event('evt-aa-2'), false, 0, null, 'trace-aa-2', true);
+    expect(loggedRow()).toMatchObject({ status: 'FAILED', errorCode: 'HL7_ACK_REJECTED', gatewayOutcome: 'sent', partnerOutcome: 'rejected', partnerEvidence: { kind: 'hl7_ack', ackCode: 'AE' } });
     expect(loggedRow().responseStatus ?? null).toBeNull();
   });
 });

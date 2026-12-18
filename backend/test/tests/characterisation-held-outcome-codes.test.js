@@ -1,10 +1,11 @@
 'use strict';
 
-// Characterisation (issue #14): event-processor.js records outcomes with made-up HTTP codes.
-//   ~389  an event held because the integration is paused is logged with responseStatus 202
-//   ~479  an event held until condition rules release it is logged PENDING with responseStatus 202
-//   ~431  a held integration whose transformation returns nothing is logged SKIPPED with 204
-// Nothing was sent in any of these. KNOWN BUG: #19 (three-layer outcomes).
+// event-processor.js used to record held and skipped events with made-up HTTP codes (202, 204).
+// Nothing was sent in any of these, so (issue #19) they now carry the three outcome layers and no
+// HTTP status:
+//   an event held because the integration is paused          gateway held, partner not_applicable
+//   an event held until condition rules release it            gateway held, partner not_applicable
+//   a held integration whose transformation returns nothing  gateway skipped, partner not_applicable
 
 jest.mock('../../src/data', () => ({
   resolveOrgIdFromEvent: jest.fn(() => 648),
@@ -40,7 +41,7 @@ const integration = {
 };
 const loggedRow = () => data.recordLog.mock.calls[0][1];
 
-describe('characterisation: held events are logged with made-up HTTP codes', () => {
+describe('held and skipped events are logged without an HTTP status', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     data.recordLog.mockResolvedValue('log-held-1');
@@ -52,14 +53,9 @@ describe('characterisation: held events are logged with made-up HTTP codes', () 
   describe('paused integration (~389)', () => {
     beforeEach(() => data.listIntegrationsForProcessing.mockResolvedValue([{ ...integration, holdPaused: true }]));
 
-    it('current: logged HELD with responseStatus 202', async () => {
+    it('logged HELD, held at the gateway, with no HTTP status', async () => {
       await processEvent(event);
-      expect(loggedRow()).toMatchObject({ status: 'HELD', responseStatus: 202, errorMessage: 'Queued while integration is held' });
-    });
-
-    // KNOWN BUG: #19. Nothing was sent, so there is no HTTP status to record.
-    test.failing('should not record an HTTP status for a held event', async () => {
-      await processEvent(event);
+      expect(loggedRow()).toMatchObject({ status: 'HELD', gatewayOutcome: 'held', partnerOutcome: 'not_applicable', errorMessage: 'Queued while integration is held' });
       expect(loggedRow().responseStatus ?? null).toBeNull();
     });
   });
@@ -69,28 +65,26 @@ describe('characterisation: held events are logged with made-up HTTP codes', () 
       data.listIntegrationsForProcessing.mockResolvedValue([{ ...integration, deliveryMode: 'WAIT_FOR_CONDITION' }])
     );
 
-    it('current: logged PENDING with responseStatus 202', async () => {
+    it('logged PENDING, held at the gateway, with no HTTP status', async () => {
       await processEvent(event);
       expect(loggedRow()).toMatchObject({
         status: 'PENDING',
-        responseStatus: 202,
+        gatewayOutcome: 'held',
+        partnerOutcome: 'not_applicable',
         errorMessage: 'Held until condition rules release this payload',
       });
-    });
-
-    // KNOWN BUG: #19.
-    test.failing('should not record an HTTP status for an event held for conditions', async () => {
-      await processEvent(event);
       expect(loggedRow().responseStatus ?? null).toBeNull();
     });
+
   });
 
   describe('held integration whose transformation returns nothing (~431)', () => {
-    it('current: logged SKIPPED with responseStatus 204', async () => {
+    it('logged SKIPPED, skipped at the gateway, with no HTTP status', async () => {
       data.listIntegrationsForProcessing.mockResolvedValue([{ ...integration, deliveryMode: 'WAIT_FOR_CONDITION' }]);
       applyTransform.mockResolvedValue(null);
       await processEvent(event);
-      expect(loggedRow()).toMatchObject({ status: 'SKIPPED', responseStatus: 204 });
+      expect(loggedRow()).toMatchObject({ status: 'SKIPPED', gatewayOutcome: 'skipped', partnerOutcome: 'not_applicable' });
+      expect(loggedRow().responseStatus ?? null).toBeNull();
     });
   });
 });
