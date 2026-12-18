@@ -3,7 +3,7 @@ import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { APIError, getEventAuditById } from '../../../services/api';
-import { buildUrlWithOrgId } from '../../../utils/navigation';
+import { useObjectLink } from '../../../utils/object-links';
 import { formatDateTimeWithSeconds } from '../../../utils/format';
 import { cssVar, useDesignTokens } from '../../../design-system/utils';
 import { StatePanel } from '../../../components/common/StatePanel';
@@ -43,6 +43,7 @@ interface SourceEventPanelProps {
 
 export const SourceEventPanel = ({ messageId, fallbackPayload }: SourceEventPanelProps) => {
   const { spacing, token } = useDesignTokens();
+  const objectLink = useObjectLink();
   // Same key as the Event Audit page so both screens share one cache entry.
   const {
     data: event,
@@ -90,7 +91,7 @@ export const SourceEventPanel = ({ messageId, fallbackPayload }: SourceEventPane
   const usingFallback = auditPayload === null && fallbackPayload !== null && fallbackPayload !== undefined;
   const payloadValue = usingFallback ? fallbackPayload : auditPayload;
   const payloadText = payloadValue !== null && payloadValue !== undefined ? formatJson(payloadValue) : '';
-  const auditUrl = buildUrlWithOrgId(`/events?eventId=${encodeURIComponent(event.eventId)}`);
+  const auditUrl = objectLink({ type: 'event', eventId: event.eventId });
   const rows: Array<[string, React.ReactNode]> = [
     ['Event type', <Text strong>{event.eventType}</Text>],
     ['Source', event.source],

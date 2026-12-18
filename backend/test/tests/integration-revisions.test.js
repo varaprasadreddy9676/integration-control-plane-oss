@@ -199,3 +199,11 @@ describe('integration revisions', () => {
     expect(history().docs.map((d) => d.revision).sort()).toEqual([3, 4, 5]);
   });
 });
+
+it('keeps the exact configuration timestamp for attempt links separately from history creation time', async () => {
+  const updatedAt = new Date('2025-01-01T00:00:00Z');
+  save({ name: 'Orders', updatedAt });
+  await revisions.recordRevision({ integrationId, source: 'CREATED' });
+  const [entry] = await revisions.listRevisions(1, integrationId);
+  expect(new Date(entry.configUpdatedAt)).toEqual(updatedAt);
+});

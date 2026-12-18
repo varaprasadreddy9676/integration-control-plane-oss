@@ -306,6 +306,7 @@ async function ensureIndexes() {
     // Replay idempotency keys (data/replay-operations): records expire after 24 hours.
     await safeCreateIndexes(db.collection('replay_operations'), [
       { key: { expireAt: 1 }, expireAfterSeconds: 0, name: 'expire_at_ttl' },
+      { key: { orgId: 1, logId: 1, operationId: 1 }, name: 'org_log_operation_idx' },
     ]);
 
     // Duplicate protection for sends (data/delivery-keys): records expire after 30 days.

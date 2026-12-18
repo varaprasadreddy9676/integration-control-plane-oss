@@ -153,3 +153,34 @@ describe('GET /logs/:id/trace', () => {
     expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
   });
 });
+
+describe('Read-only operation receipts', () => {
+  it.each(['running', 'done'])('reads a scoped %s receipt without exposing the stored command', async (state) => {
+    data.getLogById.mockResolvedValueOnce({ id: 'a' });
+    const findOne = jest.fn().mockResolvedValue({
+      operationId: 'op_a', state, response: { body: { operationId: 'op_a', state: 'completed',
+        result: { partner: 'accepted', logId: 'b', destination: { target: 'private' } } } },
+    });
+    require('../../src/mongodb').getDbSafe.mockResolvedValueOnce({ collection: () => ({ findOne }) });
+    const body = await new Promise((resolve, reject) => {
+      const router = require('../../src/routes/logs');
+      router.handle({ method: 'GET', url: '/a/receipts/op_a', path: '/a/receipts/op_a',
+        orgId: 33, user: { role: 'ORG_ADMIN', orgId: 33 } }, { json: resolve, set: jest.fn() },
+      (error) => reject(error || new Error('Missing receipt route')));
+    });
+    expect(findOne.mock.calls[0][0]).toEqual(expect.objectContaining({ orgId: 33, logId: 'a', operationId: 'op_a' }));
+    expect(body).toEqual(state === 'running' ? { operationId: 'op_a', state } :
+      { operationId: 'op_a', state: 'completed', result: { partner: 'accepted', logId: 'b' } });
+  });
+
+  it('answers 404 when the receipt does not exist', async () => {
+    data.getLogById.mockResolvedValueOnce({ id: 'a' });
+    const findOne = jest.fn().mockResolvedValue(null);
+    require('../../src/mongodb').getDbSafe.mockResolvedValueOnce({ collection: () => ({ findOne }) });
+
+    const res = await request(buildApp()).get('/api/v1/logs/a/receipts/op_missing');
+
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND' });
+  });
+});

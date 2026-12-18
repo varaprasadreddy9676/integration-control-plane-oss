@@ -111,6 +111,7 @@ async function recordRevision({ integrationId, source, restoredFrom = null, prev
             restoredFrom: null,
             changedBy: null,
             changedFields: [],
+            configUpdatedAt: previous.updatedAt || previous.createdAt || null,
             snapshot: toSnapshot(previous),
             createdAt: previous.updatedAt || previous.createdAt || new Date(),
           }
@@ -128,6 +129,7 @@ async function recordRevision({ integrationId, source, restoredFrom = null, prev
       restoredFrom,
       changedBy: currentActor(),
       changedFields: summarizePaths(changes.map((c) => c.path)),
+      configUpdatedAt: current.updatedAt || current.createdAt || null,
       snapshot,
       createdAt: new Date(),
     };

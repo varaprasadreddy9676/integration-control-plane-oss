@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { buildUrlWithOrgId, useNavigateWithParams } from '../../../utils/navigation';
+import { useNavigateWithParams } from '../../../utils/navigation';
+import { useObjectLink } from '../../../utils/object-links';
 import { Card, Space, Tooltip, message, Modal, Select, Divider, Grid } from '@/components/common/LegacyAntdControls';
 import { Text } from '../../../components/common/LegacyTypography';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
@@ -33,6 +34,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
   const orgId = searchParams.get('orgId');
+  const objectLink = useObjectLink(orgId ? Number(orgId) : undefined);
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -125,7 +127,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
       render: (name: string, record: any) => (
         <Space direction="vertical" size="small">
           <Link
-            to={buildUrlWithOrgId(`/scheduled-jobs/${record._id}`)}
+            to={objectLink({ type: 'job', id: record._id })}
             state={{ title: name }}
             onClick={(event) => markMorphSource(event.currentTarget)}
             onMouseEnter={() => prefetchDetailRoute('scheduledJob')}

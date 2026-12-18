@@ -31,6 +31,7 @@ const MAX_FIELD_TAGS = 3;
 interface IntegrationHistoryDrawerProps {
   open: boolean;
   integrationId: string;
+  initialRevision?: number | null;
   onClose: () => void;
   /** Called after a restore so the page can reload the integration. */
   onRestored?: () => void;
@@ -47,7 +48,8 @@ const RevisionItem = ({
   selected: boolean;
   onSelect: () => void;
 }) => {
-  const extraFields = revision.changedFields.length - MAX_FIELD_TAGS;
+  const changedFields = revision.changedFields ?? [];
+  const extraFields = changedFields.length - MAX_FIELD_TAGS;
   return (
     <button
       type="button"
@@ -73,11 +75,15 @@ const RevisionItem = ({
         <Text as="span" type="supporting" color="secondary">
           {revision.source === 'RESTORED' && revision.restoredFrom
             ? `Restored from ${revision.restoredFrom}`
-            : SOURCE_LABEL[revision.source]}
+            : (SOURCE_LABEL[revision.source] ?? 'Saved')}
         </Text>
       </Space>
       <Text as="div" display="block" type="supporting" color="secondary" className="console-margin-top-1">
-        <span title={formatDateTime(revision.createdAt)}>{dayjs(revision.createdAt).format('MMM D, HH:mm')}</span>
+        {revision.createdAt ? (
+          <span title={formatDateTime(revision.createdAt)}>{dayjs(revision.createdAt).format('MMM D, HH:mm')}</span>
+        ) : (
+          <span>—</span>
+        )}
         {revision.changedBy?.email && (
           <>
             {' · '}
@@ -85,9 +91,9 @@ const RevisionItem = ({
           </>
         )}
       </Text>
-      {revision.changedFields.length > 0 && (
+      {changedFields.length > 0 && (
         <div className="ui-extracted-4dd65c232f">
-          {revision.changedFields.slice(0, MAX_FIELD_TAGS).map((field) => (
+          {changedFields.slice(0, MAX_FIELD_TAGS).map((field) => (
             <MetaTag key={field} variant="neutral" size="small">
               {field}
             </MetaTag>
@@ -106,14 +112,22 @@ const RevisionItem = ({
 export const IntegrationHistoryDrawer = ({
   open,
   integrationId,
+  initialRevision = null,
   onClose,
   onRestored,
 }: IntegrationHistoryDrawerProps) => {
   const { modal, message } = App.useApp();
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(initialRevision);
   const [against, setAgainst] = useState<number | 'current'>('current');
+
+  useEffect(() => {
+    if (open && typeof initialRevision === 'number' && Number.isInteger(initialRevision) && initialRevision > 0) {
+      setSelected(initialRevision);
+      setAgainst((current) => (current === initialRevision ? 'current' : current));
+    }
+  }, [open, initialRevision]);
 
   const historyQuery = useQuery({
     queryKey: ['integration-history', integrationId],

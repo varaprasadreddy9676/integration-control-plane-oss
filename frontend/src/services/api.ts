@@ -965,6 +965,7 @@ export interface IntegrationRevisionSummary {
   changedBy: { id: string | null; email: string | null } | null;
   changedFields: string[];
   createdAt: string;
+  configUpdatedAt?: string;
 }
 
 export interface IntegrationRevisionChange {
@@ -1500,6 +1501,10 @@ export const retryLog = async (
 /** May this delivery be sent again? Read only: sends nothing, writes nothing. */
 export const getReplayEligibility = async (logId: string): Promise<ReplayEligibility> =>
   request(`/logs/${logId}/replay-eligibility`);
+
+/** Read the current state of an operation receipt by operationId. Read only: never triggers a send. */
+export const getOperationReceipt = async (logId: string, operationId: string): Promise<ReplayResponse> =>
+  request(`/logs/${encodeURIComponent(logId)}/receipts/${encodeURIComponent(operationId)}`);
 
 export const getDlqReplayEligibility = async (dlqId: string): Promise<ReplayEligibility> =>
   request(`/dlq/${dlqId}/replay-eligibility`);

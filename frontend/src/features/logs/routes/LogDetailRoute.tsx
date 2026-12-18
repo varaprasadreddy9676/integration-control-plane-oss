@@ -15,7 +15,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { PageTemplate } from '../../../components/common/PageTemplate';
-import { getLogById, retryLog, getApiBaseUrl } from '../../../services/api';
+import { getLogById, retryLog, getApiBaseUrl, getIntegrationRevisions } from '../../../services/api';
 import { getDeliveryStages } from '../../../services/stages-api';
 import { DeliveryTrace } from '../components/DeliveryTrace';
 import { formatDateTime } from '../../../utils/format';
@@ -31,9 +31,12 @@ import { ReplayPayloadModal } from '../components/ReplayPayloadModal';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
+import { OperationReceipt, useOperationReceipts } from '../../../components/common/OperationReceipt';
 import { describeReplay, newOperationKey } from '../utils/replayOutcome';
+import { extractIntegrationRevisionStamp, matchIntegrationRevision } from '../utils/revisionMatch';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
 import { outcomeLabel, recipientLabel } from '../utils/outcomeLabel';
+import { useObjectLink } from '../../../utils/object-links';
 
 const { Panel } = Collapse;
 const { Text, Title } = Typography;
@@ -69,6 +72,8 @@ export const LogDetailRoute = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { orgId } = useTenant();
+  const objectLink = useObjectLink(orgId);
+  const backToLogsUrl = objectLink({ type: 'deliveries' }, { preserveFilters: true });
   const isPortalSession = Boolean((getAuthUser() as { isPortalSession?: boolean } | null)?.isPortalSession);
   const [replayConfirmOpen, setReplayConfirmOpen] = useState(false);
   const [replayPayloadOpen, setReplayPayloadOpen] = useState(false);
@@ -92,6 +97,35 @@ export const LogDetailRoute = () => {
     retry: false,
   });
 
+  const {
+    receipts: operationReceipts,
+    checkingIds: checkingReceiptIds,
+    recordReceipt,
+    checkReceipt,
+    dismissReceipt,
+  } = useOperationReceipts({ userId: getAuthUser()?.id, orgId, onSettled: () => void refetch() });
+
+  const detailIntegrationId = data?.integrationConfigId ? String(data.integrationConfigId) : '';
+  const detailRevisionStamp = extractIntegrationRevisionStamp(
+    stageDetails?.runs,
+    (data as { integrationRevision?: string | number | null } | undefined)?.integrationRevision
+  );
+  const revisionsQuery = useQuery({
+    queryKey: ['integration-history', detailIntegrationId],
+    queryFn: () =>
+      typeof getIntegrationRevisions === 'function'
+        ? getIntegrationRevisions(detailIntegrationId)
+        : Promise.resolve(null),
+    enabled: Boolean(
+      detailIntegrationId &&
+        detailRevisionStamp !== null &&
+        detailRevisionStamp !== undefined &&
+        typeof getIntegrationRevisions === 'function'
+    ),
+    retry: false,
+  });
+  const matchedRevision = matchIntegrationRevision(revisionsQuery.data?.revisions, detailRevisionStamp);
+
   const handlePanelsChange = (keys: string | string[]) => {
     const next = Array.isArray(keys) ? keys.map(String) : [String(keys)];
     setOpenPanels(next);
@@ -108,9 +142,13 @@ export const LogDetailRoute = () => {
     if (!id) return;
     setReplaying(true);
     try {
-      const { tone, text } = describeReplay(
-        await retryLog(id, { reason: 'Manual replay from UI', operationKey: newOperationKey(), confirmChangedTarget: choices.confirmChangedTarget })
-      );
+      const response = await retryLog(id, {
+        reason: 'Manual replay from UI',
+        operationKey: newOperationKey(),
+        confirmChangedTarget: choices.confirmChangedTarget,
+      });
+      recordReceipt(id, response);
+      const { tone, text } = describeReplay(response);
       message[tone](text);
       setReplayConfirmOpen(false);
       await Promise.all([
@@ -129,7 +167,9 @@ export const LogDetailRoute = () => {
     if (!id) return;
     setReplaying(true);
     try {
-      const { tone, text } = describeReplay(await retryLog(id, { ...options, operationKey: newOperationKey() }));
+      const response = await retryLog(id, { ...options, operationKey: newOperationKey() });
+      recordReceipt(id, response);
+      const { tone, text } = describeReplay(response);
       message[tone](text);
       setReplayPayloadOpen(false);
       await Promise.all([
@@ -613,7 +653,7 @@ export const LogDetailRoute = () => {
               Replay
             </Button>
           )}
-          <Link to="/logs">Back to logs</Link>
+          <Link to={backToLogsUrl}>Back to logs</Link>
         </Space>
       }
     >
@@ -642,13 +682,28 @@ export const LogDetailRoute = () => {
           title="Delivery log not found"
           description="This record may have been removed."
           actions={
-            <Button size="small" type="primary" onClick={() => navigate('/logs')}>
+            <Button size="small" type="primary" onClick={() => navigate(backToLogsUrl)}>
               Back to logs
             </Button>
           }
         />
       ) : (
         <Space direction="vertical" className="console-width-full" size={spacingToNumber(spacing[3])}>
+          {operationReceipts.filter((item) => item.logId === String(id)).length > 0 && (
+            <div className="operation-receipt-list">
+              {operationReceipts
+                .filter((item) => item.logId === String(id))
+                .map((receipt) => (
+                  <OperationReceipt
+                    key={receipt.operationId}
+                    receipt={receipt}
+                    checking={Boolean(checkingReceiptIds[receipt.operationId])}
+                    onCheckStatus={() => void checkReceipt(receipt)}
+                    onDismiss={() => dismissReceipt(receipt.operationId)}
+                  />
+                ))}
+            </div>
+          )}
           {canReplay && isRedacted && (
             <Banner
               status="warning"
@@ -660,7 +715,35 @@ export const LogDetailRoute = () => {
           {/* Overview Card */}
           <Card title="Overview" size="small">
             <Descriptions column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }} size="small">
-              <Descriptions.Item label="Integration">{data.integrationName}</Descriptions.Item>
+              <Descriptions.Item label="Integration">
+                {data.integrationConfigId ? (
+                  <Link
+                    to={objectLink({
+                      type: 'integration',
+                      id: String(data.integrationConfigId),
+                      direction: data.direction,
+                    })}
+                  >
+                    {data.integrationName}
+                  </Link>
+                ) : (
+                  data.integrationName
+                )}
+              </Descriptions.Item>
+              {matchedRevision && data.integrationConfigId ? (
+                <Descriptions.Item label="Revision">
+                  <Link
+                    to={objectLink({
+                      type: 'revision',
+                      integrationId: String(data.integrationConfigId),
+                      revision: matchedRevision.revision,
+                      direction: data.direction,
+                    })}
+                  >
+                    Revision {matchedRevision.revision}
+                  </Link>
+                </Descriptions.Item>
+              ) : null}
               <Descriptions.Item label="Event type">{data.eventType}</Descriptions.Item>
               <Descriptions.Item label="Flow">
                 {data.direction === 'OUTBOUND' && data.triggerType === 'SCHEDULED'
@@ -704,13 +787,15 @@ export const LogDetailRoute = () => {
               title="Integration Configuration"
               size="small"
               extra={
-                <Button
-                  type="link"
-                  icon={<GatewayIcon name="ReloadOutlined" />}
-                  onClick={() => navigate(`/integrations/${integration.id}`)}
+                <Link
+                  to={objectLink({
+                    type: 'integration',
+                    id: String(integration.id),
+                    direction: data.direction,
+                  })}
                 >
                   View Integration
-                </Button>
+                </Link>
               }
             >
               <Descriptions column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }} size="small">
