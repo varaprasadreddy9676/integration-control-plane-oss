@@ -1,35 +1,25 @@
-import { LoadingState } from '@/components/common/ConsoleStates';
-import { useEffect, useMemo, useState, useCallback } from 'react';
-import {
-  Card,
-  Checkbox,
-  Col,
-  Drawer,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Row,
-  Select,
-  Space,
-  Switch,
-  Tooltip,
-  message,
-} from '@/components/common/LegacyAntdControls';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from '../../components/common/Icon';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery } from '@tanstack/react-query';
-import { PageTemplate } from '../../components/common/PageTemplate';
+import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../../app/auth-context';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { LoadingState } from '../../components/common/ConsoleStates';
 import { FilterBar } from '../../components/common/FilterBar';
 import { MetaTag } from '../../components/common/MetaTag';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { useAuth } from '../../app/auth-context';
-import { useDesignTokens, spacingToNumber } from '../../design-system/utils';
-import { copyTextToClipboard } from '../../utils/clipboard';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { RowTable } from '../../components/common/RowTable';
+import { StatePanel } from '../../components/common/StatePanel';
+import { useNotify } from '../../hooks/useNotify';
 import {
-  AdminOrgSummary,
-  AdminOrgUnit,
-  PortalAccessProfile,
+  type AdminOrgSummary,
+  type AdminOrgUnit,
   createAdminOrg,
   createAdminOrgUnit,
   deleteAdminOrg,
@@ -38,623 +28,250 @@ import {
   listAdminOrgUnits,
   updateAdminOrg,
   updateAdminOrgUnit,
-  createPortalSession,
-  listPortalProfiles,
-  createPortalProfile,
-  updatePortalProfile,
-  rotatePortalProfileLink,
-  revokePortalProfileSessions,
-  deletePortalProfile,
-  getIntegrations,
-  getInboundIntegrations,
 } from '../../services/api';
-import { ModernTable } from '../../components/common/ModernTable';
-import { StatePanel } from '../../components/common/StatePanel';
-import { celebrateActivation } from '../../design-system/delight';
-import { Button } from '../../components/common/LegacyButton';
-import { InlineNotice as Notice } from '../../components/common';
+import { EntityDialog } from './org-directory/EntityDialog';
+import { EMPTY_ENTITY, type EntityValues, entityFrom, entityPayload, filterOrgs, parseTags } from './org-directory/model';
+import { PortalProfilesDrawer } from './org-directory/PortalProfilesDrawer';
 
-const OrgUnitsInline = ({
+const PAGE = 12;
+
+const Tags = ({ tags }: { tags?: string[] | null }) =>
+  (tags || []).length === 0 ? (
+    <Text>—</Text>
+  ) : (
+    <Stack direction="horizontal" gap={1} wrap="wrap">
+      {(tags || []).map((tag) => (
+        <MetaTag key={tag}>{tag}</MetaTag>
+      ))}
+    </Stack>
+  );
+
+const Location = ({ region, timezone }: { region?: string | null; timezone?: string | null }) =>
+  !region && !timezone ? (
+    <Text>—</Text>
+  ) : (
+    <Stack gap={0}>
+      <Text>{region || '—'}</Text>
+      <Text type="supporting" color="secondary" className="console-type-caption">{timezone || '—'}</Text>
+    </Stack>
+  );
+
+/** The units of one organization, with edit, delete and create. */
+function UnitsPanel({
   orgId,
-  token,
-  onEditUnit,
-  onCreateUnit,
-  messageApi,
+  tagFilter,
+  onEdit,
+  onCreate,
+  onDelete,
+  version,
 }: {
   orgId: number;
-  token: any;
-  onEditUnit: (unit: AdminOrgUnit) => void;
-  onCreateUnit: (orgId: number) => void;
-  messageApi: any;
-}) => {
-  const {
-    data: units = [],
-    isLoading,
-    refetch,
-  } = useQuery({
+  tagFilter?: string;
+  onEdit: (unit: AdminOrgUnit) => void;
+  onCreate: () => void;
+  onDelete: (unit: AdminOrgUnit) => void;
+  version: number;
+}) {
+  const { data: units = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['adminOrgUnits', orgId],
     queryFn: () => listAdminOrgUnits(orgId),
     staleTime: 10 * 1000,
   });
+  // A change made elsewhere on the screen (create, edit, delete) bumps `version`.
+  useEffect(() => {
+    if (version > 0) void refetch();
+  }, [version, refetch]);
 
-  const columns = [
-    {
-      title: 'RID',
-      dataIndex: 'rid',
-      key: 'rid',
-      width: 90,
-      render: (value: number) => <Text className="console-font-mono">{value}</Text>,
-    },
-    { title: 'Name', dataIndex: 'name', key: 'name', render: (value: string) => value || '—' },
-    { title: 'Code', dataIndex: 'code', key: 'code', render: (value: string) => value || '—' },
-    { title: 'Phone', dataIndex: 'phone', key: 'phone', render: (value: string) => value || '—' },
-    {
-      title: 'Tags',
-      dataIndex: 'tags',
-      key: 'tags',
-      render: (value: string[] | null | undefined) => (
-        <Space size={4} wrap>
-          {(value || []).length === 0 ? '—' : (value || []).map((tag) => <MetaTag key={tag}>{tag}</MetaTag>)}
-        </Space>
-      ),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 160,
-      render: (_: any, record: AdminOrgUnit) => (
-        <Space>
-          <Button size="small" onClick={() => onEditUnit(record)}>
-            Edit
-          </Button>
-          <Button
-            size="small"
-            danger
-            onClick={() => {
-              Modal.confirm({
-                title: 'Delete org unit?',
-                content: `Remove unit ${record.rid} from org ${record.orgId}.`,
-                okText: 'Delete',
-                okButtonProps: { danger: true },
-                cancelText: 'Cancel',
-                onOk: async () => {
-                  await deleteAdminOrgUnit(record.orgId, record.rid);
-                  await refetch();
-                  messageApi.success(`Deleted unit ${record.rid}`);
-                },
-              });
-            }}
-          >
-            Delete
-          </Button>
-        </Space>
-      ),
-    },
-  ];
+  const wanted = parseTags(tagFilter ?? '').map((t) => t.toLowerCase());
+  const shown = wanted.length ? units.filter((unit) => wanted.every((tag) => (unit.tags || []).map((t) => String(t).toLowerCase()).includes(tag))) : units;
+  const [limit, setLimit] = useState(8);
 
   return (
-    <Card size="small" className="console-margin-none">
-      <div className="console-row-between-center-spaced">
-        <Text type="supporting" color="secondary">
-          Units ({units.length})
-        </Text>
-        <Button size="small" type="primary" onClick={() => onCreateUnit(orgId)}>
-          Create Unit
-        </Button>
-      </div>
-      <ModernTable
-        dataSource={units}
-        columns={columns}
-        rowKey={(row) => `${row.orgId}-${row.rid}`}
-        pagination={false}
-        loading={isLoading}
-        size="small"
-      />
-    </Card>
+    <Stack gap={3}>
+      <Stack direction="horizontal" justify="between" align="center">
+        <Text type="supporting" color="secondary">Units ({shown.length})</Text>
+        <Button label="Create unit" variant="primary" size="sm" onClick={onCreate} />
+      </Stack>
+      {isLoading ? (
+        <LoadingState />
+      ) : isError ? (
+        <Banner status="error" title="Could not load units" endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />} />
+      ) : (
+        <>
+          <RowTable<AdminOrgUnit>
+            label={`Units of org ${orgId}`}
+            rows={shown.slice(0, limit)}
+            rowKey={(row) => `${row.orgId}-${row.rid}`}
+            emptyText="No units yet"
+            columns={[
+              { key: 'rid', header: 'RID', width: '5rem', render: (row) => <Text className="console-font-mono">{row.rid}</Text> },
+              { key: 'name', header: 'Name', render: (row) => <Text>{row.name || '—'}</Text> },
+              { key: 'code', header: 'Code', render: (row) => <Text>{row.code || '—'}</Text> },
+              { key: 'email', header: 'Email', render: (row) => <Text>{row.email || '—'}</Text> },
+              { key: 'phone', header: 'Phone', render: (row) => <Text>{row.phone || '—'}</Text> },
+              { key: 'tags', header: 'Tags', render: (row) => <Tags tags={row.tags} /> },
+              { key: 'location', header: 'Location', render: (row) => <Location region={row.region} timezone={row.timezone} /> },
+              {
+                key: 'actions',
+                header: 'Actions',
+                width: '9rem',
+                render: (row) => (
+                  <Stack direction="horizontal" gap={1}>
+                    <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit unit ${row.rid}`} onClick={() => onEdit(row)} />
+                    <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete unit ${row.rid}`} onClick={() => onDelete(row)} />
+                  </Stack>
+                ),
+              },
+            ]}
+          />
+          {shown.length > limit && <Button label={`Show more (${shown.length - limit} left)`} variant="ghost" size="sm" onClick={() => setLimit(limit + 8)} />}
+        </>
+      )}
+    </Stack>
   );
-};
+}
+
+type OrgDelete = { org: AdminOrgSummary; stage: 'confirm' | 'inUse'; message?: string } | null;
 
 export const OrgDirectoryRoute = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
-  const { spacing, token } = useDesignTokens();
-  const [messageApi, contextHolder] = message.useMessage();
+  const notify = useNotify();
 
-  const [orgForm, setOrgForm] = useState({
-    orgId: undefined as number | undefined,
-    name: '',
-    code: '',
-    email: '',
-    phone: '',
-    address: '',
-    tags: '',
-    region: '',
-    timezone: '',
-  });
-  const [orgSaving, setOrgSaving] = useState(false);
-  const [editingOrg, setEditingOrg] = useState<AdminOrgSummary | null>(null);
-  const [orgEditDraft, setOrgEditDraft] = useState({
-    name: '',
-    code: '',
-    email: '',
-    phone: '',
-    address: '',
-    tags: '',
-    region: '',
-    timezone: '',
-  });
-  const [orgEditSaving, setOrgEditSaving] = useState(false);
-
-  const [orgUnitsOrg, setOrgUnitsOrg] = useState<AdminOrgSummary | null>(null);
-  const [orgUnitsVisible, setOrgUnitsVisible] = useState(false);
-  const [unitForm, setUnitForm] = useState({
-    rid: undefined as number | undefined,
-    name: '',
-    code: '',
-    email: '',
-    phone: '',
-    address: '',
-    tags: '',
-    region: '',
-    timezone: '',
-  });
-  const [unitSaving, setUnitSaving] = useState(false);
-  const [editingUnit, setEditingUnit] = useState<AdminOrgUnit | null>(null);
-  const [unitEditDraft, setUnitEditDraft] = useState({
-    name: '',
-    code: '',
-    email: '',
-    phone: '',
-    address: '',
-    tags: '',
-    region: '',
-    timezone: '',
-  });
-  const [unitEditSaving, setUnitEditSaving] = useState(false);
-  const [orgTagFilter, setOrgTagFilter] = useState('');
   const [orgSearch, setOrgSearch] = useState('');
+  const [orgTagFilter, setOrgTagFilter] = useState('');
   const [unitTagFilter, setUnitTagFilter] = useState('');
-  const [orgPhoneError, setOrgPhoneError] = useState('');
-  const [orgEditPhoneError, setOrgEditPhoneError] = useState('');
-  const [unitPhoneError, setUnitPhoneError] = useState('');
-  const [unitEditPhoneError, setUnitEditPhoneError] = useState('');
-  const [createOrgVisible, setCreateOrgVisible] = useState(false);
-  const [createUnitVisible, setCreateUnitVisible] = useState(false);
-  const [portalLink, setPortalLink] = useState<{ url: string; orgId: number } | null>(null);
-  const [generatingPortal, setGeneratingPortal] = useState(false);
+  const [page, setPage] = useState(1);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [unitsVersion, setUnitsVersion] = useState(0);
 
-  // Portal Profiles management
+  const [createOrgOpen, setCreateOrgOpen] = useState(false);
+  const [editingOrg, setEditingOrg] = useState<AdminOrgSummary | null>(null);
+  const [unitsOrg, setUnitsOrg] = useState<AdminOrgSummary | null>(null);
+  const [unitsDialogOpen, setUnitsDialogOpen] = useState(false);
+  const [createUnitFor, setCreateUnitFor] = useState<AdminOrgSummary | null>(null);
+  const [editingUnit, setEditingUnit] = useState<AdminOrgUnit | null>(null);
+  const [deletingUnit, setDeletingUnit] = useState<AdminOrgUnit | null>(null);
+  const [orgDelete, setOrgDelete] = useState<OrgDelete>(null);
   const [profilesOrg, setProfilesOrg] = useState<AdminOrgSummary | null>(null);
-  const [profilesVisible, setProfilesVisible] = useState(false);
-  const [profiles, setProfiles] = useState<PortalAccessProfile[]>([]);
-  const [profilesLoading, setProfilesLoading] = useState(false);
-  const [createProfileVisible, setCreateProfileVisible] = useState(false);
-  const [createProfileSaving, setCreateProfileSaving] = useState(false);
-  const [createProfileResult, setCreateProfileResult] = useState<{ linkSecret: string; launchUrl: string } | null>(
-    null
-  );
-  const [rotatingId, setRotatingId] = useState<string | null>(null);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  // Org integrations loaded when the drawer opens — used for smart multi-selects
-  const [orgIntegrations, setOrgIntegrations] = useState<{ id: string; name: string; direction?: string }[]>([]);
-  const [orgIntegrationsLoading, setOrgIntegrationsLoading] = useState(false);
-  const [orgTags, setOrgTags] = useState<string[]>([]);
-  const [profileForm, setProfileForm] = useState({
-    name: '',
-    role: 'VIEWER' as 'VIEWER' | 'INTEGRATION_EDITOR',
-    allowedIntegrationIds: [] as string[],
-    allowedTags: [] as string[],
-    allowedViews: ['dashboard', 'logs'] as string[],
-    isActive: true,
-    allowedOrigins: '',
-  });
+  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const portalViewLabelMap: Record<string, string> = {
-    dashboard: 'Dashboard',
-    logs: 'Logs',
-    system_status: 'System Status',
-  };
-
-  const loadProfiles = useCallback(async (orgId: number) => {
-    setProfilesLoading(true);
-    try {
-      const data = await listPortalProfiles(orgId);
-      setProfiles(data);
-    } catch {
-      setProfiles([]);
-    } finally {
-      setProfilesLoading(false);
-    }
-  }, []);
-
-  const loadOrgIntegrations = useCallback(async (orgId: number) => {
-    setOrgIntegrationsLoading(true);
-    try {
-      const [outbound, inbound] = await Promise.all([
-        getIntegrations(orgId).catch(() => [] as any[]),
-        getInboundIntegrations(orgId).catch(() => [] as any[]),
-      ]);
-      // Deduplicate by id — an integration can appear in both outbound and inbound responses
-      const seenIds = new Set<string>();
-      const all: { id: string; name: string; direction?: string }[] = [
-        ...outbound.map((i: any) => ({ id: String(i.id), name: i.name, direction: 'outbound' })),
-        ...inbound.map((i: any) => ({ id: String(i.id), name: i.name, direction: 'inbound' })),
-      ].filter(({ id }) => {
-        if (seenIds.has(id)) return false;
-        seenIds.add(id);
-        return true;
-      });
-      setOrgIntegrations(all);
-      // Derive unique tags (case-insensitive dedup) across all integrations in this org
-      const tagMap = new Map<string, string>(); // lowercase key → original value
-      [...outbound, ...inbound].forEach((i: any) =>
-        (i.tags || []).forEach((t: string) => {
-          const key = t.toLowerCase();
-          if (!tagMap.has(key)) tagMap.set(key, t);
-        })
-      );
-      setOrgTags(Array.from(tagMap.values()).sort((a, b) => a.localeCompare(b)));
-    } catch {
-      setOrgIntegrations([]);
-      setOrgTags([]);
-    } finally {
-      setOrgIntegrationsLoading(false);
-    }
-  }, []);
-
-  const openProfilesDrawer = (org: AdminOrgSummary) => {
-    setProfilesOrg(org);
-    setProfilesVisible(true);
-    loadProfiles(org.orgId);
-    loadOrgIntegrations(org.orgId);
-  };
-
-  const parseTags = (value: string) => {
-    const tokens = value
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean);
-    const seen = new Set<string>();
-    return tokens.filter((tag) => {
-      const key = tag.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  };
-
-  const phoneRegex = /^[+]?[\d\s().-]{6,20}$/;
-  const validatePhone = (value: string) => {
-    const normalized = value.trim();
-    if (!normalized) return '';
-    return phoneRegex.test(normalized) ? '' : 'Invalid phone format';
-  };
-
+  // The last tag filters are remembered between visits.
   useEffect(() => {
-    const saved = localStorage.getItem('orgDirectory.filters');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (typeof parsed.orgTags === 'string') setOrgTagFilter(parsed.orgTags);
-        if (typeof parsed.unitTags === 'string') setUnitTagFilter(parsed.unitTags);
-      } catch {
-        // Ignore malformed storage
-      }
+    try {
+      const parsed = JSON.parse(localStorage.getItem('orgDirectory.filters') || '{}');
+      if (typeof parsed.orgTags === 'string') setOrgTagFilter(parsed.orgTags);
+      if (typeof parsed.unitTags === 'string') setUnitTagFilter(parsed.unitTags);
+    } catch {
+      // Ignore malformed storage
     }
   }, []);
-
   useEffect(() => {
-    const payload = JSON.stringify({ orgTags: orgTagFilter, unitTags: unitTagFilter });
-    localStorage.setItem('orgDirectory.filters', payload);
+    localStorage.setItem('orgDirectory.filters', JSON.stringify({ orgTags: orgTagFilter, unitTags: unitTagFilter }));
   }, [orgTagFilter, unitTagFilter]);
 
-  const {
-    data: adminOrgs = [],
-    refetch: refetchAdminOrgs,
-    isLoading: adminOrgsLoading,
-    error: adminOrgsError,
-  } = useQuery({
+  const { data: adminOrgs = [], refetch, isLoading, error } = useQuery({
     queryKey: ['adminOrgsSummary'],
     queryFn: listAdminOrgSummaries,
     enabled: isAdmin,
     staleTime: 30 * 1000,
   });
 
-  const orgUnitsOrgId = orgUnitsOrg?.orgId;
-  const {
-    data: adminOrgUnits = [],
-    isLoading: adminOrgUnitsLoading,
-    refetch: refetchAdminOrgUnits,
-  } = useQuery({
-    queryKey: ['adminOrgUnits', orgUnitsOrgId],
-    queryFn: () => listAdminOrgUnits(orgUnitsOrgId as number),
-    enabled: isAdmin && !!orgUnitsOrgId,
-    staleTime: 10 * 1000,
-  });
+  const filteredOrgs = useMemo(() => filterOrgs(adminOrgs, orgSearch, orgTagFilter), [adminOrgs, orgSearch, orgTagFilter]);
+  const lastPage = Math.max(1, Math.ceil(filteredOrgs.length / PAGE));
+  const pageRows = filteredOrgs.slice((Math.min(page, lastPage) - 1) * PAGE, Math.min(page, lastPage) * PAGE);
+  const unitTagTokens = parseTags(unitTagFilter);
 
-  const openCreateUnitFor = (orgId: number) => {
-    const org = adminOrgs.find((item) => item.orgId === orgId) || null;
-    setOrgUnitsOrg(org);
-    setCreateUnitVisible(true);
+  const guarded = async (work: () => Promise<void>, failed: string) => {
+    try {
+      await work();
+    } catch (err: any) {
+      notify.error(err?.message || failed);
+    }
   };
 
-  useEffect(() => {
-    if (editingOrg) {
-      setOrgEditDraft({
-        name: editingOrg.name || '',
-        code: editingOrg.code || '',
-        email: editingOrg.email || '',
-        phone: editingOrg.phone || '',
-        address: editingOrg.address || '',
-        tags: (editingOrg.tags || []).join(', '),
-        region: editingOrg.region || '',
-        timezone: editingOrg.timezone || '',
-      });
+  const toggle = (orgId: number) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(orgId)) next.delete(orgId);
+      else next.add(orgId);
+      return next;
+    });
+
+  const saveOrg = async (values: EntityValues) => {
+    setSaving(true);
+    await guarded(async () => {
+      if (editingOrg) {
+        await updateAdminOrg(editingOrg.orgId, entityPayload(values));
+        notify.success(`Updated org ${editingOrg.orgId}`);
+        setEditingOrg(null);
+      } else {
+        const created = await createAdminOrg({ orgId: values.id ?? undefined, ...entityPayload(values) });
+        notify.success(`Created org ${created.orgId}`);
+        setCreateOrgOpen(false);
+      }
+      await refetch();
+    }, editingOrg ? 'Failed to update org' : 'Failed to create org');
+    setSaving(false);
+  };
+
+  const saveUnit = async (values: EntityValues) => {
+    setSaving(true);
+    await guarded(async () => {
+      if (editingUnit) {
+        await updateAdminOrgUnit(editingUnit.orgId, editingUnit.rid, entityPayload(values));
+        notify.success(`Updated unit ${editingUnit.rid}`);
+        setEditingUnit(null);
+      } else if (createUnitFor && values.id) {
+        await createAdminOrgUnit(createUnitFor.orgId, { orgId: createUnitFor.orgId, rid: values.id, ...entityPayload(values) });
+        notify.success(`Added unit ${values.id}`);
+        setCreateUnitFor(null);
+      }
+      setUnitsVersion((v) => v + 1);
+    }, editingUnit ? 'Failed to update unit' : 'Failed to add unit');
+    setSaving(false);
+  };
+
+  const removeUnit = async () => {
+    if (!deletingUnit) return;
+    setBusy(true);
+    await guarded(async () => {
+      await deleteAdminOrgUnit(deletingUnit.orgId, deletingUnit.rid);
+      notify.success(`Deleted unit ${deletingUnit.rid}`);
+      setUnitsVersion((v) => v + 1);
+    }, 'Failed to delete unit');
+    setBusy(false);
+    setDeletingUnit(null);
+  };
+
+  const removeOrg = async (force: boolean) => {
+    if (!orgDelete) return;
+    const { org } = orgDelete;
+    setBusy(true);
+    try {
+      const result = await deleteAdminOrg(org.orgId, force ? { force: true } : undefined);
+      await refetch();
+      notify.success(
+        force
+          ? `Deleted org ${org.orgId}; deactivated ${result?.usersDeactivated ?? 0} user(s) and disabled ${result?.integrationsDisabled ?? 0} integration(s)`
+          : `Deleted org ${org.orgId}`
+      );
+      setOrgDelete(null);
+    } catch (err: any) {
+      // Still has users or integrations: show why, and offer to deactivate them so nobody is left in a deleted org.
+      if (!force && err?.statusCode === 409) setOrgDelete({ org, stage: 'inUse', message: err.message });
+      else {
+        notify.error(err?.message || 'Failed to delete organization');
+        setOrgDelete(null);
+      }
+    } finally {
+      setBusy(false);
     }
-  }, [editingOrg]);
+  };
 
-  useEffect(() => {
-    if (editingUnit) {
-      setUnitEditDraft({
-        name: editingUnit.name || '',
-        code: editingUnit.code || '',
-        email: editingUnit.email || '',
-        phone: editingUnit.phone || '',
-        address: editingUnit.address || '',
-        tags: (editingUnit.tags || []).join(', '),
-        region: editingUnit.region || '',
-        timezone: editingUnit.timezone || '',
-      });
-    }
-  }, [editingUnit]);
-
-  const adminOrgColumns = [
-    {
-      title: 'Org ID',
-      dataIndex: 'orgId',
-      key: 'orgId',
-      render: (value: number) => <Text className="console-font-mono">{value}</Text>,
-    },
-    { title: 'Name', dataIndex: 'name', key: 'name', render: (value: string) => value || '—' },
-    { title: 'Code', dataIndex: 'code', key: 'code', render: (value: string) => value || '—' },
-    {
-      title: 'Contact / address',
-      key: 'contact',
-      width: 240,
-      render: (_: unknown, record: AdminOrgSummary) => (
-        <Space direction="vertical" size={0} className="org-directory-contact">
-          <Text>{record.email || 'No email'}</Text>
-          <Text type="supporting" color="secondary">
-            {record.phone || 'No phone'}
-          </Text>
-          {record.address && (
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {record.address}
-            </Text>
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: 'Tags',
-      dataIndex: 'tags',
-      key: 'tags',
-      render: (value: string[] | null | undefined) => (
-        <Space size={4} wrap>
-          {(value || []).length === 0 ? '—' : (value || []).map((tag) => <MetaTag key={tag}>{tag}</MetaTag>)}
-        </Space>
-      ),
-    },
-    {
-      title: 'Location',
-      key: 'location',
-      render: (_: any, record: AdminOrgSummary) => {
-        const region = record.region || '';
-        const timezone = record.timezone || '';
-        if (!region && !timezone) return '—';
-        return (
-          <div>
-            <div>{region || '—'}</div>
-            <Text type="supporting" color="secondary" className="console-type-caption">
-              {timezone || '—'}
-            </Text>
-          </div>
-        );
-      },
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      render: (_: any, record: AdminOrgSummary) => (
-        <Space size="small">
-          <Tooltip title="Edit">
-            <Button size="small" icon={<GatewayIcon name="EditOutlined" />} onClick={() => setEditingOrg(record)} />
-          </Tooltip>
-          <Tooltip title="Units">
-            <Button
-              size="small"
-              icon={<GatewayIcon name="ClusterOutlined" />}
-              onClick={() => {
-                setOrgUnitsOrg(record);
-                setOrgUnitsVisible(true);
-              }}
-            />
-          </Tooltip>
-          <Tooltip title="Portal Profiles">
-            <Button
-              size="small"
-              icon={<GatewayIcon name="IdcardOutlined" />}
-              onClick={() => openProfilesDrawer(record)}
-            />
-          </Tooltip>
-          <Tooltip title="Delete">
-            <Button
-              size="small"
-              danger
-              icon={<GatewayIcon name="DeleteOutlined" />}
-              onClick={() => {
-                Modal.confirm({
-                  title: 'Delete organization?',
-                  content: `This will remove org ${record.orgId} and all its units.`,
-                  okText: 'Delete',
-                  okButtonProps: { danger: true },
-                  cancelText: 'Cancel',
-                  onOk: async () => {
-                    try {
-                      await deleteAdminOrg(record.orgId);
-                    } catch (err: any) {
-                      if (err?.statusCode !== 409) {
-                        messageApi.error(err?.message || 'Failed to delete organization');
-                        return;
-                      }
-                      // Still has users or integrations: show why, and offer to
-                      // deactivate them so nobody is left in a deleted org.
-                      Modal.confirm({
-                        title: `Org ${record.orgId} is still in use`,
-                        content: err.message,
-                        okText: 'Deactivate and delete',
-                        okButtonProps: { danger: true },
-                        cancelText: 'Cancel',
-                        onOk: async () => {
-                          try {
-                            const result = await deleteAdminOrg(record.orgId, { force: true });
-                            await refetchAdminOrgs();
-                            messageApi.success(
-                              `Deleted org ${record.orgId}; deactivated ${result.usersDeactivated ?? 0} user(s) ` +
-                                `and disabled ${result.integrationsDisabled ?? 0} integration(s)`
-                            );
-                          } catch (forceErr: any) {
-                            messageApi.error(forceErr?.message || 'Failed to delete organization');
-                          }
-                        },
-                      });
-                      return;
-                    }
-                    await refetchAdminOrgs();
-                    messageApi.success(`Deleted org ${record.orgId}`);
-                  },
-                });
-              }}
-            />
-          </Tooltip>
-        </Space>
-      ),
-    },
-  ];
-
-  const adminOrgUnitColumns = [
-    {
-      title: 'RID',
-      dataIndex: 'rid',
-      key: 'rid',
-      render: (value: number) => <Text className="console-font-mono">{value}</Text>,
-    },
-    { title: 'Name', dataIndex: 'name', key: 'name', render: (value: string) => value || '—' },
-    { title: 'Code', dataIndex: 'code', key: 'code', render: (value: string) => value || '—' },
-    { title: 'Email', dataIndex: 'email', key: 'email', render: (value: string) => value || '—' },
-    { title: 'Phone', dataIndex: 'phone', key: 'phone', render: (value: string) => value || '—' },
-    {
-      title: 'Address',
-      dataIndex: 'address',
-      key: 'address',
-      render: (value: string) => (
-        <Text as="p" display="block" className="ui-extracted-6affed5f0d" maxLines={2}>
-          {value || '—'}
-        </Text>
-      ),
-    },
-    {
-      title: 'Tags',
-      dataIndex: 'tags',
-      key: 'tags',
-      render: (value: string[] | null | undefined) => (
-        <Space size={4} wrap>
-          {(value || []).length === 0 ? '—' : (value || []).map((tag) => <MetaTag key={tag}>{tag}</MetaTag>)}
-        </Space>
-      ),
-    },
-    {
-      title: 'Location',
-      key: 'location',
-      render: (_: any, record: AdminOrgUnit) => {
-        const region = record.region || '';
-        const timezone = record.timezone || '';
-        if (!region && !timezone) return '—';
-        return (
-          <div>
-            <div>{region || '—'}</div>
-            <Text type="supporting" color="secondary" className="console-type-caption">
-              {timezone || '—'}
-            </Text>
-          </div>
-        );
-      },
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      render: (_: any, record: AdminOrgUnit) => (
-        <Space>
-          <Button size="small" onClick={() => setEditingUnit(record)}>
-            Edit
-          </Button>
-          <Button
-            size="small"
-            danger
-            onClick={() => {
-              Modal.confirm({
-                title: 'Delete org unit?',
-                content: `Remove unit ${record.rid} from org ${record.orgId}.`,
-                okText: 'Delete',
-                okButtonProps: { danger: true },
-                cancelText: 'Cancel',
-                onOk: async () => {
-                  await deleteAdminOrgUnit(record.orgId, record.rid);
-                  await refetchAdminOrgUnits();
-                  messageApi.success(`Deleted unit ${record.rid}`);
-                },
-              });
-            }}
-          >
-            Delete
-          </Button>
-        </Space>
-      ),
-    },
-  ];
-
-  const orgTagTokens = useMemo(() => parseTags(orgTagFilter), [orgTagFilter]);
-  const filteredOrgs = adminOrgs.filter((org) => {
-    const query = orgSearch.trim().toLowerCase();
-    const searchable = [
-      org.orgId,
-      org.name,
-      org.code,
-      org.email,
-      org.phone,
-      org.address,
-      org.region,
-      org.timezone,
-      ...(org.tags || []),
-    ]
-      .filter((value) => value !== null && value !== undefined)
-      .join(' ')
-      .toLowerCase();
-    const matchesSearch = !query || searchable.includes(query);
-    const orgTags = (org.tags || []).map((tag) => String(tag).toLowerCase());
-    return matchesSearch && orgTagTokens.every((tag) => orgTags.includes(tag.toLowerCase()));
-  });
-
-  const unitTagTokens = useMemo(() => parseTags(unitTagFilter), [unitTagFilter]);
-  const filteredUnits =
-    unitTagTokens.length === 0
-      ? adminOrgUnits
-      : adminOrgUnits.filter((unit) => {
-          const unitTags = (unit.tags || []).map((tag) => String(tag).toLowerCase());
-          return unitTagTokens.every((tag) => unitTags.includes(tag.toLowerCase()));
-        });
+  const filtered = Boolean(orgSearch || orgTagFilter);
+  const unitsForm = useMemo(() => EMPTY_ENTITY, []);
 
   return (
     <PageTemplate
@@ -663,1190 +280,166 @@ export const OrgDirectoryRoute = () => {
       description="Manage organizations, units, and portal access."
       actions={
         isAdmin ? (
-          <Space wrap>
-            <Button
-              icon={<GatewayIcon name="ReloadOutlined" />}
-              onClick={() => refetchAdminOrgs()}
-              loading={adminOrgsLoading}
-            >
-              Refresh
-            </Button>
-            <Button
-              type="primary"
-              icon={<GatewayIcon name="PlusOutlined" />}
-              onClick={() => setCreateOrgVisible(true)}
-            >
-              Create organization
-            </Button>
-          </Space>
+          <Stack direction="horizontal" gap={2} wrap="wrap">
+            <Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />
+            <Button label="Create organization" variant="primary" onClick={() => setCreateOrgOpen(true)} />
+          </Stack>
         ) : null
       }
     >
-      {contextHolder}
-      <Modal
-        title="Portal Magic Link"
-        open={!!portalLink}
-        onCancel={() => setPortalLink(null)}
-        footer={[
-          <Button key="close" onClick={() => setPortalLink(null)}>
-            Close
-          </Button>,
-          <Button
-            key="copy"
-            type="primary"
-            onClick={async () => {
-              if (portalLink) {
-                const copied = await copyTextToClipboard(portalLink.url);
-                if (copied) {
-                  messageApi.success('Link copied to clipboard');
-                } else {
-                  messageApi.error('Failed to copy to clipboard');
-                }
-              }
-            }}
-          >
-            Copy Link
-          </Button>,
-        ]}
-      >
-        <Text as="p" display="block">
-          Use this link to access the integration portal for <strong>Org {portalLink?.orgId}</strong> without logging
-          in.
-        </Text>
-        <Input.TextArea
-          rows={4}
-          readOnly
-          value={portalLink?.url}
-          style={{ fontFamily: token.fontFamilyCode, fontSize: 'var(--console-type-caption)' }}
-        />
-        <Text type="supporting" color="secondary" className="ui-extracted-7a94f340b4">
-          Note: This link is short-lived (2 hours) and gives <strong>Integration Editor</strong> permissions.
-        </Text>
-      </Modal>
-      <div className="org-directory-workspace">
-        {!isAdmin ? (
-          <StatePanel
-            title="Admin access required"
-            description="You need an admin account to manage organizations."
-            size="compact"
-          />
-        ) : (
-          <>
-            <FilterBar
-              rightSlot={
-                orgSearch || orgTagFilter ? (
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      setOrgSearch('');
-                      setOrgTagFilter('');
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : null
-              }
-            >
-              <div className="org-directory-filter-grid">
-                <label className="org-directory-filter-field">
-                  <span>Search organizations</span>
-                  <Input
-                    aria-label="Search organizations"
-                    placeholder="Name, ID, code, contact, region"
-                    value={orgSearch}
-                    onChange={(event) => setOrgSearch(event.target.value)}
-                    allowClear
-                  />
-                </label>
-                <label className="org-directory-filter-field">
-                  <span>Tags</span>
-                  <Input
-                    aria-label="Filter organizations by tags"
-                    placeholder="Comma-separated tags"
-                    value={orgTagFilter}
-                    onChange={(event) => setOrgTagFilter(event.target.value)}
-                    allowClear
-                  />
-                </label>
-              </div>
-            </FilterBar>
+      {!isAdmin ? (
+        <StatePanel title="Admin access required" description="You need an admin account to manage organizations." size="compact" />
+      ) : (
+        <Stack gap={4}>
+          <FilterBar rightSlot={filtered ? <Button label="Clear filters" variant="ghost" size="sm" onClick={() => { setOrgSearch(''); setOrgTagFilter(''); }} /> : null}>
+            <Grid columns={{ minWidth: 240, max: 2 }} gap={3} width="100%">
+              <TextInput label="Search organizations" placeholder="Name, ID, code, contact, region" value={orgSearch} onChange={(value) => { setOrgSearch(value); setPage(1); }} />
+              <TextInput label="Filter organizations by tags" placeholder="Comma-separated tags" value={orgTagFilter} onChange={(value) => { setOrgTagFilter(value); setPage(1); }} />
+            </Grid>
+          </FilterBar>
 
-            {adminOrgsError && (
-              <Notice
-                type="error"
-                message="Could not load organizations"
-                description={adminOrgsError instanceof Error ? adminOrgsError.message : 'An unexpected error occurred.'}
-                action={
-                  <Button size="small" onClick={() => refetchAdminOrgs()}>
-                    Retry
-                  </Button>
-                }
+          {error && (
+            <Banner
+              status="error"
+              title="Could not load organizations"
+              description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
+              endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />}
+            />
+          )}
+
+          <section aria-label="Organizations">
+            <Stack direction="horizontal" justify="between" align="center" wrap="wrap">
+              <Text weight="semibold">Organizations</Text>
+              <Text type="supporting" color="secondary">Showing {filteredOrgs.length} of {adminOrgs.length}</Text>
+            </Stack>
+            {isLoading ? (
+              <LoadingState />
+            ) : filteredOrgs.length === 0 && !error ? (
+              <StatePanel
+                glyph="searching"
+                tone="neutral"
+                size="compact"
+                title={adminOrgs.length ? 'No organizations match these filters' : 'No organizations yet'}
+                description={adminOrgs.length ? 'Change or clear a filter to see the full directory.' : 'Create an organization to begin managing its units and portal access.'}
               />
+            ) : (
+              <Stack gap={0}>
+                <RowTable<AdminOrgSummary>
+                  label="Organizations"
+                  rows={pageRows}
+                  rowKey={(row) => String(row.orgId)}
+                  columns={[
+                    { key: 'id', header: 'Org ID', width: '5rem', render: (row) => <Text className="console-font-mono">{row.orgId}</Text> },
+                    { key: 'name', header: 'Name', render: (row) => <Text>{row.name || '—'}</Text> },
+                    { key: 'code', header: 'Code', width: '6rem', render: (row) => <Text>{row.code || '—'}</Text> },
+                    {
+                      key: 'contact',
+                      header: 'Contact / address',
+                      width: 'minmax(0, 1.5fr)',
+                      render: (row) => (
+                        <Stack gap={0}>
+                          <Text>{row.email || 'No email'}</Text>
+                          <Text type="supporting" color="secondary">{row.phone || 'No phone'}</Text>
+                          {row.address && <Text type="supporting" color="secondary" maxLines={1}>{row.address}</Text>}
+                        </Stack>
+                      ),
+                    },
+                    { key: 'tags', header: 'Tags', render: (row) => <Tags tags={row.tags} /> },
+                    { key: 'location', header: 'Location', render: (row) => <Location region={row.region} timezone={row.timezone} /> },
+                    {
+                      key: 'actions',
+                      header: 'Actions',
+                      width: 'minmax(0, 2fr)',
+                      render: (row) => (
+                        <Stack direction="horizontal" gap={1} wrap="wrap">
+                          <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit org ${row.orgId}`} onClick={() => setEditingOrg(row)} />
+                          <Button label={expanded.has(row.orgId) ? 'Hide units' : 'Show units'} variant="secondary" size="sm" aria-label={`${expanded.has(row.orgId) ? 'Hide' : 'Show'} units of org ${row.orgId}`} onClick={() => toggle(row.orgId)} />
+                          <Button label="Units" variant="ghost" size="sm" aria-label={`Manage units of org ${row.orgId}`} onClick={() => { setUnitsOrg(row); setUnitsDialogOpen(true); }} />
+                          <Button label="Portal profiles" variant="ghost" size="sm" aria-label={`Portal profiles of org ${row.orgId}`} onClick={() => setProfilesOrg(row)} />
+                          <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete org ${row.orgId}`} onClick={() => setOrgDelete({ org: row, stage: 'confirm' })} />
+                        </Stack>
+                      ),
+                    },
+                  ]}
+                />
+                {pageRows.filter((row) => expanded.has(row.orgId)).map((row) => (
+                  <Card key={row.orgId} padding={3}>
+                    <UnitsPanel orgId={row.orgId} version={unitsVersion} onEdit={setEditingUnit} onCreate={() => setCreateUnitFor(row)} onDelete={setDeletingUnit} />
+                  </Card>
+                ))}
+                {filteredOrgs.length > PAGE && (
+                  <Stack direction="horizontal" gap={3} align="center" justify="between" paddingBlockStart={3}>
+                    <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage}`}</Text>
+                    <Stack direction="horizontal" gap={2}>
+                      <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
+                      <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
+                    </Stack>
+                  </Stack>
+                )}
+              </Stack>
             )}
+          </section>
+        </Stack>
+      )}
 
-            <section className="org-directory-table-section" aria-label="Organizations">
-              <div className="org-directory-table-heading">
-                <Text weight="semibold">Organizations</Text>
-                <Text type="supporting" color="secondary">
-                  Showing {filteredOrgs.length} of {adminOrgs.length}
-                </Text>
-              </div>
-              <ModernTable
-                dataSource={filteredOrgs}
-                columns={adminOrgColumns}
-                rowKey={(row) => row.orgId}
-                pagination={{ pageSize: 12, hideOnSinglePage: true }}
-                loading={adminOrgsLoading}
-                size="small"
-                emptyState={{
-                  title: adminOrgs.length ? 'No organizations match these filters' : 'No organizations yet',
-                  description: adminOrgs.length
-                    ? 'Change or clear a filter to see the full directory.'
-                    : 'Create an organization to begin managing its units and portal access.',
-                }}
-                expandable={{
-                  expandedRowRender: (record) => (
-                    <OrgUnitsInline
-                      orgId={record.orgId}
-                      token={token}
-                      onEditUnit={(unit) => setEditingUnit(unit)}
-                      onCreateUnit={(orgId) => openCreateUnitFor(orgId)}
-                      messageApi={messageApi}
-                    />
-                  ),
-                  rowExpandable: () => true,
-                }}
-              />
-            </section>
-          </>
-        )}
-      </div>
+      <EntityDialog kind="org" mode="create" isOpen={createOrgOpen} title="Create organization" initial={unitsForm} isSaving={saving} onClose={() => setCreateOrgOpen(false)} onSave={saveOrg} />
+      <EntityDialog kind="org" mode="edit" isOpen={Boolean(editingOrg)} title={editingOrg ? `Edit org ${editingOrg.orgId}` : 'Edit org'} initial={editingOrg ? entityFrom(editingOrg) : unitsForm} isSaving={saving} onClose={() => setEditingOrg(null)} onSave={saveOrg} />
+      <EntityDialog kind="unit" mode="create" isOpen={Boolean(createUnitFor)} title={createUnitFor ? `Create unit for ${createUnitFor.orgId}` : 'Create unit'} initial={unitsForm} isSaving={saving} onClose={() => setCreateUnitFor(null)} onSave={saveUnit} />
+      <EntityDialog kind="unit" mode="edit" isOpen={Boolean(editingUnit)} title={editingUnit ? `Edit unit ${editingUnit.rid}` : 'Edit unit'} initial={editingUnit ? entityFrom(editingUnit, editingUnit.rid) : unitsForm} isSaving={saving} onClose={() => setEditingUnit(null)} onSave={saveUnit} />
 
-      <Modal
-        title={editingOrg ? `Edit Org ${editingOrg.orgId}` : 'Edit Org'}
-        open={!!editingOrg}
-        confirmLoading={orgEditSaving}
-        onCancel={() => setEditingOrg(null)}
-        onOk={async () => {
-          if (!editingOrg) return;
-          if (!orgEditDraft.name.trim()) {
-            messageApi.error('Name is required');
-            return;
-          }
-          if (!orgEditDraft.code.trim()) {
-            messageApi.error('Code is required');
-            return;
-          }
-          const phoneError = validatePhone(orgEditDraft.phone);
-          if (phoneError) {
-            setOrgEditPhoneError(phoneError);
-            messageApi.error(phoneError);
-            return;
-          }
-          setOrgEditSaving(true);
-          try {
-            await updateAdminOrg(editingOrg.orgId, {
-              name: orgEditDraft.name.trim(),
-              code: orgEditDraft.code.trim(),
-              email: orgEditDraft.email || undefined,
-              phone: orgEditDraft.phone || undefined,
-              address: orgEditDraft.address || undefined,
-              tags: orgEditDraft.tags ? parseTags(orgEditDraft.tags) : undefined,
-              region: orgEditDraft.region || undefined,
-              timezone: orgEditDraft.timezone || undefined,
-            });
-            await refetchAdminOrgs();
-            messageApi.success(`Updated org ${editingOrg.orgId}`);
-            setEditingOrg(null);
-          } catch (err: any) {
-            messageApi.error(err?.message || 'Failed to update org');
-          } finally {
-            setOrgEditSaving(false);
-          }
-        }}
-        width={620}
-      >
-        <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-          <Input
-            placeholder="Name (required)"
-            value={orgEditDraft.name}
-            onChange={(event) => setOrgEditDraft((prev) => ({ ...prev, name: event.target.value }))}
-          />
-          <Input
-            placeholder="Code (required)"
-            value={orgEditDraft.code}
-            onChange={(event) => setOrgEditDraft((prev) => ({ ...prev, code: event.target.value }))}
-          />
-          <Input
-            placeholder="Email"
-            value={orgEditDraft.email}
-            onChange={(event) => setOrgEditDraft((prev) => ({ ...prev, email: event.target.value }))}
-          />
-          <Input
-            placeholder="Phone"
-            value={orgEditDraft.phone}
-            onChange={(event) => {
-              const value = event.target.value;
-              setOrgEditDraft((prev) => ({ ...prev, phone: value }));
-              setOrgEditPhoneError(validatePhone(value));
-            }}
-            status={orgEditPhoneError ? 'error' : undefined}
-          />
-          {orgEditPhoneError && (
-            <Text type="supporting" style={{ fontSize: 'var(--console-type-caption)', color: token.colorError }}>
-              {orgEditPhoneError}
-            </Text>
-          )}
-          <Input
-            placeholder="Address"
-            value={orgEditDraft.address}
-            onChange={(event) => setOrgEditDraft((prev) => ({ ...prev, address: event.target.value }))}
-          />
-          <Input
-            placeholder="Tags (comma separated)"
-            value={orgEditDraft.tags}
-            onChange={(event) => setOrgEditDraft((prev) => ({ ...prev, tags: event.target.value }))}
-          />
-          <Input
-            placeholder="Region"
-            value={orgEditDraft.region}
-            onChange={(event) => setOrgEditDraft((prev) => ({ ...prev, region: event.target.value }))}
-          />
-          <Input
-            placeholder="Timezone"
-            value={orgEditDraft.timezone}
-            onChange={(event) => setOrgEditDraft((prev) => ({ ...prev, timezone: event.target.value }))}
-          />
-        </Space>
-      </Modal>
-
-      <Modal
-        title="Create Organization"
-        open={createOrgVisible}
-        confirmLoading={orgSaving}
-        onCancel={() => {
-          setCreateOrgVisible(false);
-          setOrgPhoneError('');
-        }}
-        onOk={async () => {
-          if (!orgForm.name.trim()) {
-            messageApi.error('Name is required');
-            return;
-          }
-          if (!orgForm.code.trim()) {
-            messageApi.error('Code is required');
-            return;
-          }
-          const phoneError = validatePhone(orgForm.phone);
-          if (phoneError) {
-            setOrgPhoneError(phoneError);
-            messageApi.error(phoneError);
-            return;
-          }
-          setOrgSaving(true);
-          try {
-            const created = await createAdminOrg({
-              orgId: orgForm.orgId,
-              name: orgForm.name.trim(),
-              code: orgForm.code.trim(),
-              email: orgForm.email || undefined,
-              phone: orgForm.phone || undefined,
-              address: orgForm.address || undefined,
-              tags: orgForm.tags ? parseTags(orgForm.tags) : undefined,
-              region: orgForm.region || undefined,
-              timezone: orgForm.timezone || undefined,
-            });
-            await refetchAdminOrgs();
-            setOrgForm({
-              orgId: undefined,
-              name: '',
-              code: '',
-              email: '',
-              phone: '',
-              address: '',
-              tags: '',
-              region: '',
-              timezone: '',
-            });
-            setOrgPhoneError('');
-            messageApi.success(`Created org ${created.orgId}`);
-            setCreateOrgVisible(false);
-          } catch (err: any) {
-            messageApi.error(err?.message || 'Failed to create org');
-          } finally {
-            setOrgSaving(false);
-          }
-        }}
-        width={700}
-      >
-        {/* overflowX: the grid gutter overhangs the dialog body by a few pixels and showed a scrollbar. */}
-        <Form layout="vertical" component="div" className="ui-extracted-69bd25f670">
-          <Row gutter={spacingToNumber(spacing[3])}>
-            <Col xs={24} md={8}>
-              <Form.Item
-                label="Org ID"
-                extra="Leave blank to assign the next free ID."
-                className="console-margin-bottom-3"
-              >
-                <InputNumber
-                  placeholder="Auto"
-                  min={1}
-                  value={orgForm.orgId}
-                  onChange={(value) => setOrgForm((prev) => ({ ...prev, orgId: value ?? undefined }))}
-                  className="console-width-full"
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item label="Name" required className="console-margin-bottom-3">
-                <Input
-                  placeholder="e.g. Acme Corp"
-                  value={orgForm.name}
-                  onChange={(event) => setOrgForm((prev) => ({ ...prev, name: event.target.value }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item
-                label="Code"
-                required
-                extra="A short unique identifier for this organization, shown in reports. e.g. ACME"
-                className="console-margin-bottom-3"
-              >
-                <Input
-                  placeholder="ACME"
-                  value={orgForm.code}
-                  onChange={(event) => setOrgForm((prev) => ({ ...prev, code: event.target.value }))}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={spacingToNumber(spacing[3])}>
-            <Col xs={24} md={8}>
-              <Form.Item
-                label="Contact email"
-                extra="Receives failure alert emails unless an override is set."
-                className="console-margin-bottom-3"
-              >
-                <Input
-                  placeholder="ops@example.com"
-                  value={orgForm.email}
-                  onChange={(event) => setOrgForm((prev) => ({ ...prev, email: event.target.value }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item
-                label="Phone"
-                validateStatus={orgPhoneError ? 'error' : undefined}
-                help={orgPhoneError || undefined}
-                className="console-margin-bottom-3"
-              >
-                <Input
-                  placeholder="+1 555 0100"
-                  value={orgForm.phone}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setOrgForm((prev) => ({ ...prev, phone: value }));
-                    setOrgPhoneError(validatePhone(value));
-                  }}
-                  status={orgPhoneError ? 'error' : undefined}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item label="Address" className="console-margin-bottom-3">
-                <Input
-                  value={orgForm.address}
-                  onChange={(event) => setOrgForm((prev) => ({ ...prev, address: event.target.value }))}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={spacingToNumber(spacing[3])}>
-            <Col xs={24} md={8}>
-              <Form.Item
-                label="Tags"
-                extra="Comma separated, used to filter the directory."
-                className="console-margin-bottom-3"
-              >
-                <Input
-                  placeholder="e.g. pilot, eu"
-                  value={orgForm.tags}
-                  onChange={(event) => setOrgForm((prev) => ({ ...prev, tags: event.target.value }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item label="Region" className="console-margin-bottom-3">
-                <Input
-                  placeholder="e.g. ap-south"
-                  value={orgForm.region}
-                  onChange={(event) => setOrgForm((prev) => ({ ...prev, region: event.target.value }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item label="Timezone" className="console-margin-bottom-3">
-                <Input
-                  placeholder="e.g. Asia/Kolkata"
-                  value={orgForm.timezone}
-                  onChange={(event) => setOrgForm((prev) => ({ ...prev, timezone: event.target.value }))}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-        </Form>
-      </Modal>
-
-      <Modal
-        title={orgUnitsOrg ? `Org Units for ${orgUnitsOrg.orgId}` : 'Org Units'}
-        open={orgUnitsVisible}
-        onCancel={() => {
-          setOrgUnitsVisible(false);
-          setOrgUnitsOrg(null);
-          setEditingUnit(null);
-          setCreateUnitVisible(false);
-        }}
-        footer={null}
-        width={920}
-      >
-        <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-          <div className="console-flex-between-center">
-            <Text type="supporting" color="secondary">
-              Units for org {orgUnitsOrg?.orgId ?? '—'}
-            </Text>
-            <Button type="primary" onClick={() => setCreateUnitVisible(true)}>
-              Create Unit
-            </Button>
-          </div>
-          <Row gutter={spacingToNumber(spacing[3])}>
-            <Col xs={24} md={12}>
-              <Input
-                placeholder="Filter units by tags (comma separated)"
-                value={unitTagFilter}
-                onChange={(event) => setUnitTagFilter(event.target.value)}
-              />
-            </Col>
-            <Col xs={24} md={12} className="ui-extracted-91d5a44878">
-              <Button
-                onClick={() => {
-                  setUnitTagFilter('');
-                }}
-              >
-                Clear Filters
-              </Button>
-            </Col>
-          </Row>
+      <Dialog isOpen={unitsDialogOpen} onOpenChange={(open) => { if (!open) { setUnitsDialogOpen(false); setUnitsOrg(null); } }} aria-label={unitsOrg ? `Org units for ${unitsOrg.orgId}` : 'Org units'} width={920}>
+        <Stack gap={3} padding={4}>
+          <Text type="large">{unitsOrg ? `Org units for ${unitsOrg.orgId}` : 'Org units'}</Text>
+          <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
+            <TextInput label="Filter units by tags" placeholder="Comma separated" value={unitTagFilter} onChange={setUnitTagFilter} />
+            <Button label="Clear filters" variant="secondary" onClick={() => setUnitTagFilter('')} />
+          </Stack>
           {unitTagTokens.length > 0 && (
-            <Space size={6} wrap>
+            <Stack direction="horizontal" gap={1} wrap="wrap">
               {unitTagTokens.map((tag) => (
-                <Button
-                  key={tag}
-                  type="text"
-                  size="small"
-                  icon={<GatewayIcon name="CloseOutlined" />}
-                  aria-label={`Remove ${tag} filter`}
-                  onClick={() => {
-                    const next = unitTagTokens.filter((t) => t.toLowerCase() !== tag.toLowerCase());
-                    setUnitTagFilter(next.join(', '));
-                  }}
-                >
-                  {tag}
-                </Button>
+                <Button key={tag} label={`${tag} ×`} variant="ghost" size="sm" aria-label={`Remove ${tag} filter`} onClick={() => setUnitTagFilter(unitTagTokens.filter((t) => t.toLowerCase() !== tag.toLowerCase()).join(', '))} />
               ))}
-            </Space>
+            </Stack>
           )}
-          <ModernTable
-            dataSource={filteredUnits}
-            columns={adminOrgUnitColumns}
-            rowKey={(row) => `${row.orgId}-${row.rid}`}
-            loading={adminOrgUnitsLoading}
-            pagination={{ pageSize: 8 }}
-            size="small"
-          />
-        </Space>
-      </Modal>
+          {unitsOrg && <UnitsPanel orgId={unitsOrg.orgId} tagFilter={unitTagFilter} version={unitsVersion} onEdit={setEditingUnit} onCreate={() => setCreateUnitFor(unitsOrg)} onDelete={setDeletingUnit} />}
+          <Stack direction="horizontal" justify="end">
+            <Button label="Close" variant="secondary" onClick={() => { setUnitsDialogOpen(false); setUnitsOrg(null); }} />
+          </Stack>
+        </Stack>
+      </Dialog>
 
-      <Modal
-        title={orgUnitsOrg ? `Create Unit for ${orgUnitsOrg.orgId}` : 'Create Unit'}
-        open={createUnitVisible}
-        confirmLoading={unitSaving}
-        onCancel={() => {
-          setCreateUnitVisible(false);
-          setUnitPhoneError('');
-        }}
-        onOk={async () => {
-          if (!orgUnitsOrgId) {
-            messageApi.error('Select an org first');
-            return;
-          }
-          if (!unitForm.rid) {
-            messageApi.error('RID is required');
-            return;
-          }
-          if (!unitForm.name.trim()) {
-            messageApi.error('Name is required');
-            return;
-          }
-          if (!unitForm.code.trim()) {
-            messageApi.error('Code is required');
-            return;
-          }
-          const phoneError = validatePhone(unitForm.phone);
-          if (phoneError) {
-            setUnitPhoneError(phoneError);
-            messageApi.error(phoneError);
-            return;
-          }
-          const createdRid = unitForm.rid;
-          setUnitSaving(true);
-          try {
-            await createAdminOrgUnit(orgUnitsOrgId, {
-              orgId: orgUnitsOrgId,
-              rid: unitForm.rid,
-              name: unitForm.name.trim(),
-              code: unitForm.code.trim(),
-              email: unitForm.email || undefined,
-              phone: unitForm.phone || undefined,
-              address: unitForm.address || undefined,
-              tags: unitForm.tags ? parseTags(unitForm.tags) : undefined,
-              region: unitForm.region || undefined,
-              timezone: unitForm.timezone || undefined,
-            });
-            await refetchAdminOrgUnits();
-            setUnitForm({
-              rid: undefined,
-              name: '',
-              code: '',
-              email: '',
-              phone: '',
-              address: '',
-              tags: '',
-              region: '',
-              timezone: '',
-            });
-            setUnitPhoneError('');
-            messageApi.success(`Added unit ${createdRid}`);
-            setCreateUnitVisible(false);
-          } catch (err: any) {
-            messageApi.error(err?.message || 'Failed to add unit');
-          } finally {
-            setUnitSaving(false);
-          }
-        }}
-        width={720}
-      >
-        <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-          <Row gutter={spacingToNumber(spacing[3])}>
-            <Col xs={24} md={6}>
-              <InputNumber
-                placeholder="RID"
-                value={unitForm.rid}
-                onChange={(value) => setUnitForm((prev) => ({ ...prev, rid: value ?? undefined }))}
-                className="console-width-full"
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Name (required)"
-                value={unitForm.name}
-                onChange={(event) => setUnitForm((prev) => ({ ...prev, name: event.target.value }))}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Code (required)"
-                value={unitForm.code}
-                onChange={(event) => setUnitForm((prev) => ({ ...prev, code: event.target.value }))}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Email"
-                value={unitForm.email}
-                onChange={(event) => setUnitForm((prev) => ({ ...prev, email: event.target.value }))}
-              />
-            </Col>
-          </Row>
-          <Row gutter={spacingToNumber(spacing[3])}>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Phone"
-                value={unitForm.phone}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setUnitForm((prev) => ({ ...prev, phone: value }));
-                  setUnitPhoneError(validatePhone(value));
-                }}
-                status={unitPhoneError ? 'error' : undefined}
-              />
-              {unitPhoneError && (
-                <Text type="supporting" style={{ fontSize: 'var(--console-type-caption)', color: token.colorError }}>
-                  {unitPhoneError}
-                </Text>
-              )}
-            </Col>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Address"
-                value={unitForm.address}
-                onChange={(event) => setUnitForm((prev) => ({ ...prev, address: event.target.value }))}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Tags (comma separated)"
-                value={unitForm.tags}
-                onChange={(event) => setUnitForm((prev) => ({ ...prev, tags: event.target.value }))}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Region"
-                value={unitForm.region}
-                onChange={(event) => setUnitForm((prev) => ({ ...prev, region: event.target.value }))}
-              />
-            </Col>
-          </Row>
-          <Row gutter={spacingToNumber(spacing[3])}>
-            <Col xs={24} md={6}>
-              <Input
-                placeholder="Timezone"
-                value={unitForm.timezone}
-                onChange={(event) => setUnitForm((prev) => ({ ...prev, timezone: event.target.value }))}
-              />
-            </Col>
-          </Row>
-        </Space>
-      </Modal>
+      <PortalProfilesDrawer org={profilesOrg} onClose={() => setProfilesOrg(null)} />
 
-      {/* Portal Profiles Drawer */}
-      <Drawer
-        title={profilesOrg ? `Portal Profiles — Org ${profilesOrg.orgId}` : 'Portal Profiles'}
-        width={720}
-        open={profilesVisible}
-        onClose={() => {
-          setProfilesVisible(false);
-          setProfilesOrg(null);
-          setProfiles([]);
-          setOrgIntegrations([]);
-          setOrgTags([]);
-          setCreateProfileVisible(false);
-          setCreateProfileResult(null);
-        }}
-        extra={
-          <Button
-            type="primary"
-            size="small"
-            onClick={() => {
-              setCreateProfileVisible(true);
-              setCreateProfileResult(null);
-            }}
-          >
-            Create Profile
-          </Button>
-        }
-      >
-        {createProfileVisible && !createProfileResult && (
-          <Card
-            size="small"
-            title="New Portal Profile"
-            className="console-margin-bottom-4"
-            extra={
-              <Button size="small" onClick={() => setCreateProfileVisible(false)}>
-                Cancel
-              </Button>
-            }
-          >
-            <Space direction="vertical" className="console-width-full" size={8}>
-              <Input
-                placeholder="Profile name (required)"
-                value={profileForm.name}
-                onChange={(e) => setProfileForm((prev) => ({ ...prev, name: e.target.value }))}
-              />
-              <Select
-                className="console-width-full"
-                value={profileForm.role}
-                onChange={(v) => setProfileForm((prev) => ({ ...prev, role: v }))}
-                options={[
-                  { value: 'VIEWER', label: 'Viewer (read-only)' },
-                  { value: 'INTEGRATION_EDITOR', label: 'Editor (read + write)' },
-                ]}
-              />
-              <Select
-                mode="multiple"
-                className="console-width-full"
-                placeholder={orgIntegrationsLoading ? 'Loading integrations…' : 'Allowed integrations (empty = all)'}
-                loading={orgIntegrationsLoading}
-                value={profileForm.allowedIntegrationIds}
-                onChange={(vals: string[]) => setProfileForm((prev) => ({ ...prev, allowedIntegrationIds: vals }))}
-                showSearch
-                optionFilterProp="label"
-                options={orgIntegrations.map((i) => ({
-                  value: i.id,
-                  label: i.name,
-                  title: `${i.direction === 'inbound' ? '↓ ' : '↑ '}${i.name} (${i.id})`,
-                }))}
-                notFoundContent={orgIntegrationsLoading ? <LoadingState /> : 'No integrations found'}
-                maxTagCount="responsive"
-              />
-              <Select
-                mode="multiple"
-                className="console-width-full"
-                placeholder="Allowed tags (empty = all)"
-                value={profileForm.allowedTags}
-                onChange={(vals: string[]) => setProfileForm((prev) => ({ ...prev, allowedTags: vals }))}
-                showSearch
-                options={orgTags.map((t) => ({ value: t, label: t }))}
-                notFoundContent={orgIntegrationsLoading ? <LoadingState /> : 'No tags found for this org'}
-                maxTagCount="responsive"
-              />
-              <div>
-                <Text type="supporting" color="secondary" className="console-type-caption">
-                  Allowed Views
-                </Text>
-                <div className="console-margin-top-1">
-                  <Checkbox.Group
-                    value={profileForm.allowedViews}
-                    onChange={(vals) => setProfileForm((prev) => ({ ...prev, allowedViews: vals as string[] }))}
-                    options={[
-                      { label: 'Dashboard', value: 'dashboard' },
-                      { label: 'Logs', value: 'logs' },
-                      { label: 'System Status', value: 'system_status' },
-                    ]}
-                  />
-                </div>
-              </div>
-              <Input
-                placeholder="Allowed Origins (comma-separated, empty = any)"
-                value={profileForm.allowedOrigins}
-                onChange={(e) => setProfileForm((prev) => ({ ...prev, allowedOrigins: e.target.value }))}
-              />
-              <div className="console-flex-center-gap-2">
-                <Switch
-                  checked={profileForm.isActive}
-                  onChange={(v) => setProfileForm((prev) => ({ ...prev, isActive: v }))}
-                  size="small"
-                />
-                <Text>Active</Text>
-              </div>
-              <Button
-                type="primary"
-                size="small"
-                loading={createProfileSaving}
-                onClick={async () => {
-                  if (!profileForm.name.trim()) {
-                    messageApi.error('Profile name is required');
-                    return;
-                  }
-                  if (!profilesOrg) return;
-                  setCreateProfileSaving(true);
-                  try {
-                    const parseOrigins = (s: string) =>
-                      s
-                        .split(',')
-                        .map((t) => t.trim())
-                        .filter(Boolean);
-                    const res = await createPortalProfile({
-                      orgId: profilesOrg.orgId,
-                      name: profileForm.name.trim(),
-                      role: profileForm.role,
-                      allowedIntegrationIds: profileForm.allowedIntegrationIds,
-                      allowedTags: profileForm.allowedTags,
-                      allowedViews: profileForm.allowedViews,
-                      allowedOrigins: parseOrigins(profileForm.allowedOrigins),
-                      isActive: profileForm.isActive,
-                    });
-                    setCreateProfileResult({ linkSecret: res.linkSecret, launchUrl: res.launchUrl });
-                    setProfileForm({
-                      name: '',
-                      role: 'VIEWER',
-                      allowedIntegrationIds: [],
-                      allowedTags: [],
-                      allowedViews: ['dashboard', 'logs'],
-                      isActive: true,
-                      allowedOrigins: '',
-                    });
-                    await loadProfiles(profilesOrg.orgId);
-                  } catch (err: any) {
-                    messageApi.error(err?.message || 'Failed to create profile');
-                  } finally {
-                    setCreateProfileSaving(false);
-                  }
-                }}
-              >
-                Create
-              </Button>
-            </Space>
-          </Card>
-        )}
-
-        {createProfileResult && (
-          <Notice
-            type="success"
-            message="Profile created — copy the launch URL now"
-            description={
-              <Space direction="vertical" className="console-width-full">
-                <Text type="supporting" color="secondary" className="console-type-caption">
-                  This launch URL will not be shown again. Rotate the link to generate a new one.
-                </Text>
-                <Input.TextArea
-                  rows={3}
-                  readOnly
-                  value={createProfileResult.launchUrl}
-                  className="console-mono-caption"
-                />
-                <Button
-                  size="small"
-                  icon={<GatewayIcon name="CopyOutlined" />}
-                  onClick={async () => {
-                    const copied = await copyTextToClipboard(createProfileResult.launchUrl);
-                    if (copied) {
-                      messageApi.success('Launch URL copied');
-                    } else {
-                      messageApi.error('Failed to copy to clipboard');
-                    }
-                  }}
-                >
-                  Copy URL
-                </Button>
-              </Space>
-            }
-            className="console-margin-bottom-4"
-            closable
-            onClose={() => {
-              setCreateProfileResult(null);
-              setCreateProfileVisible(false);
-            }}
-          />
-        )}
-
-        <ModernTable
-          loading={profilesLoading}
-          dataSource={profiles}
-          rowKey={(r) => r.id}
-          size="small"
-          pagination={false}
-          columns={[
-            {
-              title: 'Name',
-              dataIndex: 'name',
-              key: 'name',
-              render: (v: string, record: PortalAccessProfile) => (
-                <Space size={4}>
-                  {v}
-                  {!record.isActive && <StatusBadge label="Inactive" variant="neutral" showIcon={false} size="small" />}
-                </Space>
-              ),
-            },
-            {
-              title: 'Role',
-              dataIndex: 'role',
-              key: 'role',
-              render: (v: string) => (
-                <MetaTag variant="neutral">{v === 'INTEGRATION_EDITOR' ? 'Editor' : 'Viewer'}</MetaTag>
-              ),
-            },
-            {
-              title: 'Scope',
-              key: 'scope',
-              render: (_: any, record: PortalAccessProfile) => {
-                const ids = record.allowedIntegrationIds ?? [];
-                const tags = record.allowedTags ?? [];
-                if (!ids.length && !tags.length) return <MetaTag>All resources</MetaTag>;
-                return (
-                  <Space size={2} wrap>
-                    {ids.length > 0 && <MetaTag>{ids.length} integrations</MetaTag>}
-                    {tags.length > 0 && <MetaTag>{tags.length} tags</MetaTag>}
-                  </Space>
-                );
-              },
-            },
-            {
-              title: 'Views',
-              dataIndex: 'allowedViews',
-              key: 'allowedViews',
-              render: (v: string[]) =>
-                (v ?? []).map((view) => <MetaTag key={view}>{portalViewLabelMap[view] || view}</MetaTag>),
-            },
-            {
-              title: 'Active',
-              dataIndex: 'isActive',
-              key: 'isActive',
-              width: 70,
-              render: (v: boolean, record: PortalAccessProfile) => (
-                <Switch
-                  checked={v}
-                  size="small"
-                  loading={togglingId === record.id}
-                  onChange={async (checked, event) => {
-                    const origin = event.currentTarget;
-                    setTogglingId(record.id);
-                    try {
-                      await updatePortalProfile(record.id, { isActive: checked });
-                      if (checked) celebrateActivation(origin);
-                      if (profilesOrg) await loadProfiles(profilesOrg.orgId);
-                    } catch (err: any) {
-                      messageApi.error(err?.message || 'Failed to update profile');
-                    } finally {
-                      setTogglingId(null);
-                    }
-                  }}
-                />
-              ),
-            },
-            {
-              title: 'Actions',
-              key: 'actions',
-              render: (_: any, record: PortalAccessProfile) => (
-                <Space size={4}>
-                  <Tooltip title="Rotate launch link (invalidates all existing sessions)">
-                    <Button
-                      size="small"
-                      icon={<GatewayIcon name="ReloadOutlined" />}
-                      loading={rotatingId === record.id}
-                      onClick={() => {
-                        Modal.confirm({
-                          title: 'Rotate portal link?',
-                          content:
-                            'This will generate a new launch URL and invalidate all existing sessions. Active embeds will need to be re-authenticated.',
-                          okText: 'Rotate',
-                          cancelText: 'Cancel',
-                          onOk: async () => {
-                            setRotatingId(record.id);
-                            try {
-                              const res = await rotatePortalProfileLink(record.id);
-                              if (profilesOrg) await loadProfiles(profilesOrg.orgId);
-                              Modal.success({
-                                title: 'New launch URL',
-                                content: (
-                                  <Space direction="vertical" className="console-width-full">
-                                    <Input.TextArea
-                                      rows={3}
-                                      readOnly
-                                      value={res.launchUrl}
-                                      className="console-mono-caption"
-                                    />
-                                    <Button
-                                      size="small"
-                                      icon={<GatewayIcon name="CopyOutlined" />}
-                                      onClick={async () => {
-                                        const copied = await copyTextToClipboard(res.launchUrl);
-                                        if (copied) {
-                                          messageApi.success('Copied');
-                                        } else {
-                                          messageApi.error('Failed to copy to clipboard');
-                                        }
-                                      }}
-                                    >
-                                      Copy
-                                    </Button>
-                                  </Space>
-                                ),
-                                width: 540,
-                              });
-                            } catch (err: any) {
-                              messageApi.error(err?.message || 'Failed to rotate link');
-                            } finally {
-                              setRotatingId(null);
-                            }
-                          },
-                        });
-                      }}
-                    >
-                      Rotate
-                    </Button>
-                  </Tooltip>
-                  <Tooltip title="Revoke all active sessions (link stays valid for new sessions)">
-                    <Button
-                      size="small"
-                      icon={<GatewayIcon name="StopOutlined" />}
-                      loading={revokingId === record.id}
-                      onClick={() => {
-                        Modal.confirm({
-                          title: 'Revoke active sessions?',
-                          content:
-                            'All active sessions for this profile will be invalidated immediately. The launch URL remains valid for new sessions.',
-                          okText: 'Revoke',
-                          okButtonProps: { danger: true },
-                          cancelText: 'Cancel',
-                          onOk: async () => {
-                            setRevokingId(record.id);
-                            try {
-                              await revokePortalProfileSessions(record.id);
-                              messageApi.success('All sessions revoked');
-                            } catch (err: any) {
-                              messageApi.error(err?.message || 'Failed to revoke sessions');
-                            } finally {
-                              setRevokingId(null);
-                            }
-                          },
-                        });
-                      }}
-                    >
-                      Revoke
-                    </Button>
-                  </Tooltip>
-                  <Tooltip title="Get launch URL">
-                    <Button
-                      size="small"
-                      icon={<GatewayIcon name="KeyOutlined" />}
-                      onClick={() => {
-                        Modal.info({
-                          title: `Launch URL for "${record.name}"`,
-                          content: (
-                            <Space direction="vertical" className="console-width-full">
-                              <Text type="supporting" color="secondary" className="console-type-caption">
-                                Rotate the link to generate a fresh URL with a new secret.
-                              </Text>
-                              <Text type="supporting" color="secondary" className="console-type-caption">
-                                Profile ID: <code>{record.id}</code>
-                              </Text>
-                            </Space>
-                          ),
-                          width: 480,
-                        });
-                      }}
-                    >
-                      Info
-                    </Button>
-                  </Tooltip>
-                  <Tooltip title="Permanently delete this portal profile">
-                    <Button
-                      size="small"
-                      danger
-                      icon={<GatewayIcon name="DeleteOutlined" />}
-                      loading={deletingId === record.id}
-                      onClick={() => {
-                        Modal.confirm({
-                          title: 'Delete portal profile?',
-                          content: `This will permanently delete "${record.name}". All existing sessions for this profile will immediately stop working. This cannot be undone.`,
-                          okText: 'Delete',
-                          okButtonProps: { danger: true },
-                          cancelText: 'Cancel',
-                          onOk: async () => {
-                            setDeletingId(record.id);
-                            try {
-                              await deletePortalProfile(record.id);
-                              messageApi.success('Profile deleted');
-                              if (profilesOrg) await loadProfiles(profilesOrg.orgId);
-                            } catch (err: any) {
-                              messageApi.error(err?.message || 'Failed to delete profile');
-                            } finally {
-                              setDeletingId(null);
-                            }
-                          },
-                        });
-                      }}
-                    >
-                      Delete
-                    </Button>
-                  </Tooltip>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Drawer>
-
-      <Modal
-        title={editingUnit ? `Edit Unit ${editingUnit.rid}` : 'Edit Unit'}
-        open={!!editingUnit}
-        confirmLoading={unitEditSaving}
-        onCancel={() => setEditingUnit(null)}
-        onOk={async () => {
-          if (!editingUnit) return;
-          if (!unitEditDraft.name.trim()) {
-            messageApi.error('Name is required');
-            return;
-          }
-          if (!unitEditDraft.code.trim()) {
-            messageApi.error('Code is required');
-            return;
-          }
-          const phoneError = validatePhone(unitEditDraft.phone);
-          if (phoneError) {
-            setUnitEditPhoneError(phoneError);
-            messageApi.error(phoneError);
-            return;
-          }
-          setUnitEditSaving(true);
-          try {
-            await updateAdminOrgUnit(editingUnit.orgId, editingUnit.rid, {
-              name: unitEditDraft.name.trim(),
-              code: unitEditDraft.code.trim(),
-              email: unitEditDraft.email || undefined,
-              phone: unitEditDraft.phone || undefined,
-              address: unitEditDraft.address || undefined,
-              tags: unitEditDraft.tags ? parseTags(unitEditDraft.tags) : undefined,
-              region: unitEditDraft.region || undefined,
-              timezone: unitEditDraft.timezone || undefined,
-            });
-            await refetchAdminOrgUnits();
-            messageApi.success(`Updated unit ${editingUnit.rid}`);
-            setEditingUnit(null);
-          } catch (err: any) {
-            messageApi.error(err?.message || 'Failed to update unit');
-          } finally {
-            setUnitEditSaving(false);
-          }
-        }}
-        width={620}
-      >
-        <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-          <Input
-            placeholder="Name (required)"
-            value={unitEditDraft.name}
-            onChange={(event) => setUnitEditDraft((prev) => ({ ...prev, name: event.target.value }))}
-          />
-          <Input
-            placeholder="Code (required)"
-            value={unitEditDraft.code}
-            onChange={(event) => setUnitEditDraft((prev) => ({ ...prev, code: event.target.value }))}
-          />
-          <Input
-            placeholder="Email"
-            value={unitEditDraft.email}
-            onChange={(event) => setUnitEditDraft((prev) => ({ ...prev, email: event.target.value }))}
-          />
-          <Input
-            placeholder="Phone"
-            value={unitEditDraft.phone}
-            onChange={(event) => {
-              const value = event.target.value;
-              setUnitEditDraft((prev) => ({ ...prev, phone: value }));
-              setUnitEditPhoneError(validatePhone(value));
-            }}
-            status={unitEditPhoneError ? 'error' : undefined}
-          />
-          {unitEditPhoneError && (
-            <Text type="supporting" style={{ fontSize: 'var(--console-type-caption)', color: token.colorError }}>
-              {unitEditPhoneError}
-            </Text>
-          )}
-          <Input
-            placeholder="Address"
-            value={unitEditDraft.address}
-            onChange={(event) => setUnitEditDraft((prev) => ({ ...prev, address: event.target.value }))}
-          />
-          <Input
-            placeholder="Tags (comma separated)"
-            value={unitEditDraft.tags}
-            onChange={(event) => setUnitEditDraft((prev) => ({ ...prev, tags: event.target.value }))}
-          />
-          <Input
-            placeholder="Region"
-            value={unitEditDraft.region}
-            onChange={(event) => setUnitEditDraft((prev) => ({ ...prev, region: event.target.value }))}
-          />
-          <Input
-            placeholder="Timezone"
-            value={unitEditDraft.timezone}
-            onChange={(event) => setUnitEditDraft((prev) => ({ ...prev, timezone: event.target.value }))}
-          />
-        </Space>
-      </Modal>
+      <ConfirmDialog
+        isOpen={Boolean(deletingUnit)}
+        onClose={() => setDeletingUnit(null)}
+        title="Delete org unit?"
+        description={deletingUnit ? `Remove unit ${deletingUnit.rid} from org ${deletingUnit.orgId}.` : ''}
+        actionLabel="Delete"
+        destructive
+        isBusy={busy}
+        onConfirm={removeUnit}
+      />
+      <ConfirmDialog
+        isOpen={orgDelete?.stage === 'confirm'}
+        onClose={() => setOrgDelete(null)}
+        title="Delete organization?"
+        description={orgDelete ? `This will remove org ${orgDelete.org.orgId} and all its units.` : ''}
+        actionLabel="Delete"
+        destructive
+        isBusy={busy}
+        onConfirm={() => removeOrg(false)}
+      />
+      <ConfirmDialog
+        isOpen={orgDelete?.stage === 'inUse'}
+        onClose={() => setOrgDelete(null)}
+        title={orgDelete ? `Org ${orgDelete.org.orgId} is still in use` : ''}
+        description={orgDelete?.message ?? ''}
+        actionLabel="Deactivate and delete"
+        destructive
+        isBusy={busy}
+        onConfirm={() => removeOrg(true)}
+      />
     </PageTemplate>
   );
 };
