@@ -174,6 +174,32 @@ async function markDestinationNeedsReview(logId, reason) {
   }
 }
 
+/**
+ * A replay that sent the request and lost the answer: the partner may or may not have the message.
+ * Stop automatic retries until someone has checked the partner (status unchanged, so it can still
+ * be replayed deliberately after the check).
+ */
+async function markOutcomeUnknown(logId, reason = 'Check partner status') {
+  try {
+    if (useMongo()) {
+      const db = await mongodb.getDbSafe();
+      await db.collection('execution_logs').updateOne(
+        { _id: mongodb.toObjectId(logId) },
+        {
+          $set: { shouldRetry: false, outcomeUnknown: { at: new Date(), reason }, updatedAt: new Date() },
+          $unset: { deliveryLeaseOwner: '', deliveryLeaseUntil: '' },
+        }
+      );
+    } else {
+      return fallbackDisabledError('markOutcomeUnknown:fallback');
+    }
+    log('info', 'Delivery marked as outcome unknown', { logId, reason });
+  } catch (err) {
+    logError(err, { scope: 'markOutcomeUnknown', logId });
+    throw err;
+  }
+}
+
 async function markLogAsAbandoned(logId) {
   try {
     if (useMongo()) {
@@ -558,6 +584,7 @@ module.exports = {
   deferRetryLease,
   markLogAsAbandoned,
   markDestinationNeedsReview,
+  markOutcomeUnknown,
   cleanupOldData,
   cleanupStuckRetryingLogs,
   checkCircuitState,

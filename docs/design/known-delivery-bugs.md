@@ -9,7 +9,7 @@ Backend: `cd backend/test && npx jest tests/characterisation`. Frontend: `cd fro
 
 | Finding | Where | Test (known-wrong) | Fixed by |
 |---|---|---|---|
-| Replay always answers `queued` | `routes/logs.js` ~493-508 | `characterisation-replay-route.test.js` › should not say "queued" when the replay failed | #17 |
+| Replay always answers `queued` | `routes/logs.js` ~493-508 | `characterisation-replay-route.test.js` › reports the partner's answer… and never says queued | #17 (fixed; the tests now assert the correct behaviour) |
 | Automatic retry picks the destination by position | `processor/retry-handler.js` ~130 | `retry-destination-by-id.test.js` › should retry Partner A after a reorder | #16 (fixed; the test now asserts the correct behaviour) |
 | Manual replay picks the destination by position | `processor/retry-handler.js` ~318 | `retry-destination-by-id.test.js` › should replay to Partner A after a reorder | #16 (fixed; the test now asserts the correct behaviour) |
 | Dead-letter recovery picks the destination by position | `processor/dlq-worker.js` ~690 | `characterisation-dlq-destination.test.js` › retries the destination that failed after a reorder… | #16 (fixed; the test now asserts the correct behaviour) |

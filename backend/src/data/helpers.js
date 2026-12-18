@@ -250,6 +250,8 @@ function mapLogFromMongo(doc) {
     actionId: doc.actionId || null,
     // Set when the delivery's destination can no longer be identified: { required, reason, at }
     destinationReview: doc.destinationReview || null,
+    // Set when a replay sent the request and lost the answer: { at, reason }. Automatic retries stop until it is checked.
+    outcomeUnknown: doc.outcomeUnknown || null,
     status: doc.status,
     errorCategory: doc.errorCategory || doc.error?.category || null,
     // Set when field-level redaction changed what was stored (replay must not resend it).

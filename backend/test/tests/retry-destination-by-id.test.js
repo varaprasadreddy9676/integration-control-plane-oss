@@ -16,6 +16,7 @@ jest.mock('../../src/data', () => ({
   getLogById: jest.fn(),
   markLogAsAbandoned: jest.fn().mockResolvedValue(undefined),
   markDestinationNeedsReview: jest.fn().mockResolvedValue(undefined),
+  markOutcomeUnknown: jest.fn().mockResolvedValue(undefined),
   recordLog: jest.fn().mockResolvedValue('log-x'),
   renewRetryLease: jest.fn().mockResolvedValue(true),
   releaseRetryLease: jest.fn().mockResolvedValue(undefined),
@@ -61,6 +62,7 @@ describe('retry-handler resolves the destination by id', () => {
     mockDeliverSingleAction.mockResolvedValue({ status: 'SUCCESS' });
     data.markLogAsAbandoned.mockResolvedValue(undefined);
     data.markDestinationNeedsReview.mockResolvedValue(undefined);
+    data.markOutcomeUnknown.mockResolvedValue(undefined);
     data.getFailedLogsForRetry.mockResolvedValue([failedLogForPartnerA]);
     data.getLogById.mockResolvedValue(failedLogForPartnerA);
     data.getIntegrationById.mockResolvedValue(integrationBefore);
@@ -145,6 +147,44 @@ describe('retry-handler resolves the destination by id', () => {
       data.getIntegrationById.mockResolvedValue({ ...integrationBefore, actions: [partnerB] });
       await replayEvent('log-1', 5, {});
       expect(mockDeliverSingleAction.mock.calls[0][1]).toBe(partnerB);
+    });
+  });
+
+  describe('what a replay reports (issue #17)', () => {
+    const withUpdatedAt = { ...integrationBefore, updatedAt: new Date('2026-03-01T10:00:00Z') };
+    beforeEach(() => data.getIntegrationById.mockResolvedValue(withUpdatedAt));
+
+    it('reports the partner\'s real answer, the destination and the configuration revision', async () => {
+      mockDeliverSingleAction.mockResolvedValue({ status: 'SUCCESS', logId: 'log-1', responseStatus: 202 });
+      const result = await replayEvent('log-1', 5, {});
+      expect(result).toMatchObject({
+        success: true,
+        outcome: { state: 'completed', partner: 'accepted', httpStatus: 202 },
+        destination: { id: partnerA.id, name: 'Partner A', target: 'a.partner.example.test' },
+        revision: '2026-03-01T10:00:00.000Z',
+        logId: 'log-1',
+      });
+    });
+
+    it('reports a rejection with the status the partner sent', async () => {
+      mockDeliverSingleAction.mockResolvedValue({ status: 'RETRYING', logId: 'log-1', responseStatus: 503 });
+      const result = await replayEvent('log-1', 5, {});
+      expect(result.outcome).toEqual({ state: 'failed', partner: 'rejected', httpStatus: 503 });
+      expect(result.success).toBe(false);
+    });
+
+    it('a timeout after the request was sent is an unknown outcome, and the record is held back from automatic re-send', async () => {
+      mockDeliverSingleAction.mockResolvedValue({ status: 'RETRYING', logId: 'log-1', outcomeUnknown: true });
+      const result = await replayEvent('log-1', 5, {});
+      expect(result.outcome).toEqual({ state: 'outcome_unknown', partner: 'unknown', reason: 'Check partner status' });
+      expect(data.markOutcomeUnknown).toHaveBeenCalledWith('log-1', 'Check partner status');
+    });
+
+    it('a failure that never reached the partner is not an unknown outcome', async () => {
+      mockDeliverSingleAction.mockResolvedValue({ status: 'RETRYING', logId: 'log-1', noAnswer: true });
+      const result = await replayEvent('log-1', 5, {});
+      expect(result.outcome).toEqual({ state: 'failed', partner: 'no_answer' });
+      expect(data.markOutcomeUnknown).not.toHaveBeenCalled();
     });
   });
 });

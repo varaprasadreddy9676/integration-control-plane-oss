@@ -32,6 +32,7 @@ import { ReplayPayloadModal } from '../components/ReplayPayloadModal';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
+import { describeReplay, newOperationKey } from '../utils/replayOutcome';
 
 const { Panel } = Collapse;
 const { Text, Title } = Typography;
@@ -106,8 +107,10 @@ export const LogDetailRoute = () => {
     if (!id) return;
     setReplaying(true);
     try {
-      await retryLog(id, { reason: 'Manual replay from UI' });
-      message.success('Delivery replay initiated.');
+      const { tone, text } = describeReplay(
+        await retryLog(id, { reason: 'Manual replay from UI', operationKey: newOperationKey() })
+      );
+      message[tone](text);
       setReplayConfirmOpen(false);
       await Promise.all([
         refetch(),
@@ -125,10 +128,8 @@ export const LogDetailRoute = () => {
     if (!id) return;
     setReplaying(true);
     try {
-      await retryLog(id, options);
-      message.success(
-        options.force ? 'Force replay initiated with edited payload.' : 'Replay initiated with edited payload.'
-      );
+      const { tone, text } = describeReplay(await retryLog(id, { ...options, operationKey: newOperationKey() }));
+      message[tone](text);
       setReplayPayloadOpen(false);
       await Promise.all([
         refetch(),
@@ -605,7 +606,7 @@ export const LogDetailRoute = () => {
                   size="small"
                   type="primary"
                   icon={<GatewayIcon name="ReloadOutlined" />}
-                  disabled={isRedacted}
+                  disabled={isRedacted || replaying}
                   loading={replaying}
                   title={isRedacted ? 'Cannot replay: this delivery contains protected values' : 'Replay this delivery'}
                   onClick={() => setReplayConfirmOpen(true)}

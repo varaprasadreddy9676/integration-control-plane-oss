@@ -19,6 +19,7 @@ import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { logsCountLabel } from '../utils/countLabel';
+import { describeReplay, newOperationKey, summariseReplays } from '../utils/replayOutcome';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { RetainedTabs, type RetainedTabItem } from '../../../components/common/RetainedTabs';
 import { ModernTable } from '../../../components/common/ModernTable';
@@ -1054,15 +1055,14 @@ export const LogsRoute = () => {
     const forceRetry = Boolean(options.force);
     setRetryingLogs((prev) => ({ ...prev, [record.id]: true }));
     try {
-      await retryLog(record.id, {
+      const response = await retryLog(record.id, {
         force: forceRetry,
         reason: forceRetry ? 'Force retry from UI' : 'Manual retry from UI',
+        operationKey: newOperationKey(),
       });
-      msgApi.success(
-        forceRetry
-          ? 'Force retry initiated. Circuit breaker bypassed for this replay.'
-          : 'Delivery retry initiated. The integration will be retried shortly.'
-      );
+      const { tone, text } = describeReplay(response);
+      msgApi[tone](text);
+      refetchLogs();
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to retry delivery';
       msgApi.error(errorMessage);
@@ -1077,10 +1077,10 @@ export const LogsRoute = () => {
   ) => {
     setRetryingLogs((prev) => ({ ...prev, [record.id]: true }));
     try {
-      await retryLog(record.id, options);
-      msgApi.success(
-        options.force ? 'Force replay initiated with edited payload.' : 'Replay initiated with edited payload.'
-      );
+      const response = await retryLog(record.id, { ...options, operationKey: newOperationKey() });
+      const { tone, text } = describeReplay(response);
+      msgApi[tone](text);
+      refetchLogs();
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to replay delivery';
       msgApi.error(errorMessage);
@@ -1156,17 +1156,17 @@ export const LogsRoute = () => {
 
         try {
           const results = await Promise.allSettled(
-            logIds.map((id) => retryLog(id, { force: true, reason: 'Force retry from UI' }))
+            logIds.map((id) => retryLog(id, { force: true, reason: 'Force retry from UI', operationKey: newOperationKey() }))
           );
-          const successCount = results.filter((result) => result.status === 'fulfilled').length;
-          const failureCount = results.length - successCount;
-          if (successCount > 0) {
-            msgApi.success(`Force retried ${successCount} log(s)`);
-          }
-          if (failureCount > 0) {
-            msgApi.warning(`${failureCount} log(s) were skipped or failed (not in FAILED status or error occurred)`);
-          }
+          // One line that counts every outcome, from each log's own answer.
+          const { tone, text } = summariseReplays(
+            results.map((result) =>
+              result.status === 'fulfilled' ? result.value : result.reason instanceof Error ? result.reason : new Error('Not sent')
+            )
+          );
+          msgApi[tone](text);
           setSelectedRowKeys([]);
+          refetchLogs();
         } finally {
           const resetRetrying = logIds.reduce<Record<string, boolean>>((acc, id) => {
             acc[id] = false;

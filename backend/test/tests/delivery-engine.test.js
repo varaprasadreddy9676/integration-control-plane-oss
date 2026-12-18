@@ -457,7 +457,7 @@ describe('delivery-engine', () => {
 
     const result = await deliverToIntegration(integration, evt, false, 0, null, 'trace-2', true);
 
-    expect(result).toEqual({ status: 'FAILED', logId: 'exec-log-1', logIds: null });
+    expect(result).toEqual({ status: 'FAILED', logId: 'exec-log-1', logIds: null, noAnswer: true }); // issue #17: the request never left
     expect(mockFetch).not.toHaveBeenCalled();
     expect(mockRecordLog).toHaveBeenCalledWith(
       812,

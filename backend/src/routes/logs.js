@@ -30,6 +30,7 @@ function authHeaderNames(integration) {
 const router = express.Router();
 const { sendingPausedResponse } = require('../services/sending-guard');
 const config = require('../config');
+const replays = require('../data/replay-operations');
 require('./route-authorization').authorizeRouter(router, {
   GET: 'logs:view', POST: 'logs:delete', PUT: 'logs:delete', PATCH: 'logs:delete', DELETE: 'logs:delete',
 }, { permissionForPath(method, path, fallback) {
@@ -450,20 +451,44 @@ router.post(
   '/:id/replay',
   asyncHandler(async (req, res) => {
     if (config.sending?.paused) return sendingPausedResponse(res);
+
+    // The same Idempotency-Key (header, or operationKey in the body) within 24 hours returns the
+    // first answer and never sends again. A request without a key is not remembered.
+    const key = String(req.get('Idempotency-Key') || req.body?.operationKey || '').trim().slice(0, 200) || null;
+    const operation = await replays.beginReplay(req.orgId, req.params.id, key);
+    if (!operation.started) {
+      if (operation.state === 'done' && operation.response) {
+        res.set('Idempotent-Replay', 'true');
+        return res.status(operation.response.status).json(operation.response.body);
+      }
+      // The first request with this key is still sending: say so, and do not send again.
+      return res.status(202).json({ operationId: operation.operationId, state: 'running' });
+    }
+    const { operationId } = operation;
+    // Nothing was sent: forget the key so it can be used again, and answer as the route always has.
+    const unsent = async (status, body) => {
+      await replays.abandonReplay(req.orgId, req.params.id, key).catch(() => {});
+      return res.status(status).json(body);
+    };
+    const answer = async (status, body) => {
+      await replays.completeReplay(req.orgId, req.params.id, key, { status, body }).catch(() => {});
+      return res.status(status).json(body);
+    };
+
     try {
       const logEntry = await data.getLogById(req.orgId, req.params.id);
       if (!logEntry) {
-        return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
+        return unsent(404, { error: 'Log not found', code: 'NOT_FOUND' });
       }
 
       if (logEntry.redaction && logEntry.redaction.applied) {
         const { REDACTED_REPLAY_MESSAGE } = require('../stages/replay');
-        return res.status(409).json({ error: REDACTED_REPLAY_MESSAGE, code: 'REPLAY_REDACTED' });
+        return unsent(409, { error: REDACTED_REPLAY_MESSAGE, code: 'REPLAY_REDACTED' });
       }
 
       const replayableStatuses = ['FAILED', 'ABANDONED'];
       if (!replayableStatuses.includes(logEntry.status)) {
-        return res.status(400).json({
+        return unsent(400, {
           error: 'Can only replay failed or abandoned deliveries',
           code: 'INVALID_REPLAY',
         });
@@ -472,27 +497,17 @@ router.post(
       // Get integration configuration
       const integration = await data.getIntegrationById(logEntry.integrationConfigId);
       if (!integration || !integration.isActive) {
-        return res.status(400).json({
+        return unsent(400, {
           error: 'Integration configuration not found or inactive',
           code: 'WEBHOOK_INACTIVE',
         });
       }
 
-      // Create replay event with marker
-      const replayData = {
-        id: logEntry.id,
-        event_type: logEntry.eventType,
-        entity_rid: req.orgId,
-        payload: logEntry.requestPayload,
-        replayed: true,
-        original_log_id: req.params.id,
-        replay_reason: req.body.reason || 'Manual replay by user',
-      };
-
       // Process replay using existing delivery logic
       const { replayEvent } = require('../processor/retry-handler');
       const forceReplay = Boolean(req.body?.force);
-      await replayEvent(req.params.id, req.orgId, { ...req.body, force: forceReplay });
+      const replayed = await replayEvent(req.params.id, req.orgId, { ...req.body, force: forceReplay });
+      const outcome = replayed.outcome || {};
 
       log('info', 'Event replayed', {
         originalLogId: req.params.id,
@@ -500,19 +515,29 @@ router.post(
         eventType: logEntry.eventType,
         reason: req.body.reason || 'Manual replay',
         force: forceReplay,
+        operationId,
+        state: outcome.state,
       });
 
-      res.json({
-        message: 'Event replay initiated',
-        replayId: replayData.id,
-        status: 'queued',
+      return answer(200, {
+        operationId,
+        state: outcome.state,
+        result: {
+          partner: outcome.partner,
+          ...(outcome.httpStatus !== undefined ? { httpStatus: outcome.httpStatus } : {}),
+          logId: replayed.logId || req.params.id,
+          destination: replayed.destination || null,
+          revision: replayed.revision || null,
+        },
+        ...(outcome.reason ? { reason: outcome.reason } : {}),
       });
     } catch (error) {
       if (error && error.code === 'DESTINATION_CHANGED') {
-        return res.status(409).json({ error: error.message, code: 'DESTINATION_CHANGED' });
+        // Nothing was sent. The refusal is the answer for this key.
+        return answer(409, { operationId, state: 'refused', code: 'DESTINATION_CHANGED', reason: error.message, error: error.message });
       }
       log('error', 'Replay failed', { error: error.message, scope: 'replay-event' });
-      res.status(500).json({
+      return unsent(500, {
         error: 'Replay failed',
         code: 'INTERNAL_ERROR',
       });
