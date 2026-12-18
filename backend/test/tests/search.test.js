@@ -5,6 +5,7 @@
 
 const mockData = { integration_configs: [], execution_logs: [], event_audit: [] };
 const mockAudit = jest.fn();
+const mockFilters = [];
 
 const mockMatches = (doc, filter) =>
   Object.entries(filter).every(([key, cond]) => {
@@ -16,12 +17,13 @@ const mockMatches = (doc, filter) =>
   });
 const mockCollection = (name) => ({
   find: (filter) => {
+    mockFilters.push({ name, filter });
     let rows = mockData[name].filter((d) => mockMatches(d, filter));
     const cursor = { project: () => cursor, sort: () => cursor, limit: (n) => { rows = rows.slice(0, n); return cursor; }, toArray: async () => rows.map((r) => ({ ...r })) };
     return cursor;
   },
 });
-jest.mock('../../src/mongodb', () => ({ getDbSafe: async () => ({ collection: (name) => mockCollection(name) }), toObjectId: (id) => id }));
+jest.mock('../../src/mongodb', () => ({ getDbSafe: async () => ({ collection: (name) => mockCollection(name) }), toObjectId: (id) => ({ objectIdOf: id, toString: () => id }) }));
 jest.mock('../../src/services/audit-logger', () => ({ logAudit: (...args) => mockAudit(...args) }));
 jest.mock('../../src/logger', () => ({ log: jest.fn(), logError: jest.fn() }));
 
@@ -225,5 +227,19 @@ describe('search (issue #37, phase 1)', () => {
   it('refuses API keys and portal sessions', async () => {
     expect((await request(appAs({ id: 'k', role: 'API_KEY', orgId: 1 })).get('/search?q=orders')).status).toBe(403);
     expect((await request(appAs({ ...user(ALL), isPortalSession: true })).get('/search?q=orders')).status).toBe(403);
+  });
+});
+
+describe('record ids', () => {
+  it('matches a 24-character id as the stored ObjectId too, so a pasted delivery id is found', async () => {
+    mockFilters.length = 0;
+    search.resetLimiter();
+    const id = '6b2501327383bc36f7a6c557';
+    await search.runSearch({ orgId: 1, user: user(ALL), rawTerm: id });
+    const logs = mockFilters.find((f) => f.name === 'execution_logs');
+    const ids = logs.filter.$or.filter((clause) => '_id' in clause).map((clause) => clause._id);
+    expect(ids).toContain(id);
+    expect(ids.some((value) => value && value.objectIdOf === id)).toBe(true);
+    expect(logs.filter.orgId).toBe(1);
   });
 });

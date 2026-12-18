@@ -65,6 +65,15 @@ function checkRate(userKey, now = Date.now()) {
 const resetLimiter = () => attempts.clear();
 
 const idOf = (row) => String(row._id);
+/** A record id typed by the person: stored ids are ObjectIds, so a 24-hex term matches either form. */
+function idClauses(term) {
+  const clauses = [{ _id: term }];
+  if (/^[a-f0-9]{24}$/i.test(term)) {
+    const objectId = mongodb.toObjectId(term);
+    if (objectId) clauses.push({ _id: objectId });
+  }
+  return clauses;
+}
 const when = (value) => (value ? new Date(value).toISOString() : null);
 
 async function find(db, collection, filter, projection, sort) {
@@ -102,7 +111,7 @@ async function runSearch({ orgId, user, rawTerm, audit = null, meta = {} }) {
 
   if (userHasPermission(user, 'integration:view')) {
     searched.push('integrations');
-    const filter = { orgId: org, direction: { $in: ['OUTBOUND', 'INBOUND', null] }, $or: [{ _id: term }, ...(name ? [{ name }, { type: prefix }] : [])] };
+    const filter = { orgId: org, direction: { $in: ['OUTBOUND', 'INBOUND', null] }, $or: [...idClauses(term), ...(name ? [{ name }, { type: prefix }] : [])] };
     for (const row of await find(db, 'integration_configs', filter, { name: 1, type: 1, direction: 1, isActive: 1 })) {
       results.push({ kind: 'integration', id: idOf(row), title: mask(row.name), subtitle: [row.direction === 'INBOUND' ? 'Inbound' : 'Outbound', row.isActive === false ? 'inactive' : null].filter(Boolean).join(' · '), link: `/integrations/${idOf(row)}` });
     }
@@ -110,7 +119,7 @@ async function runSearch({ orgId, user, rawTerm, audit = null, meta = {} }) {
 
   if (userHasPermission(user, 'scheduled:view')) {
     searched.push('jobs');
-    const filter = { orgId: org, direction: { $in: ['SCHEDULED', 'SCRIPT_JOB'] }, $or: [{ _id: term }, ...(name ? [{ name }] : [])] };
+    const filter = { orgId: org, direction: { $in: ['SCHEDULED', 'SCRIPT_JOB'] }, $or: [...idClauses(term), ...(name ? [{ name }] : [])] };
     for (const row of await find(db, 'integration_configs', filter, { name: 1, direction: 1, isActive: 1 })) {
       results.push({ kind: 'job', id: idOf(row), title: mask(row.name), subtitle: [row.direction === 'SCRIPT_JOB' ? 'Script job' : 'Scheduled job', row.isActive === false ? 'inactive' : null].filter(Boolean).join(' · '), link: `/scheduled-jobs/${idOf(row)}` });
     }
@@ -119,7 +128,7 @@ async function runSearch({ orgId, user, rawTerm, audit = null, meta = {} }) {
   if (userHasPermission(user, 'logs:view')) {
     searched.push('deliveries');
     // Exact matches on identifiers only: a delivery id, the event it came from, or its trace.
-    const filter = { orgId: org, $or: [{ _id: term }, { eventId: term }, { correlationId: term }] };
+    const filter = { orgId: org, $or: [...idClauses(term), { eventId: term }, { correlationId: term }] };
     for (const row of await find(db, 'execution_logs', filter, { eventId: 1, integrationName: 1, status: 1, createdAt: 1 }, { createdAt: -1 })) {
       results.push({ kind: 'delivery', id: idOf(row), title: `Delivery ${idOf(row).slice(-8)}`, subtitle: [mask(row.integrationName), row.status, when(row.createdAt)].filter(Boolean).join(' · '), link: `/logs/${idOf(row)}` });
     }
