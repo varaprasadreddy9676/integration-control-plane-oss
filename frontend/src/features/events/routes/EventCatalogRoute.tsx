@@ -1,7 +1,10 @@
 import { useState, useMemo } from 'react';
-import { Space, Collapse, Grid, Popconfirm, Tooltip, message } from "@/components/common/LegacyAntdControls";
+import { Button } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from "../../../components/common/Icon";
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
+import { useNotify } from '../../../hooks/useNotify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAllEventTypes, deleteEventType, importEventTemplates } from '../../../services/api';
 import type { EventType } from '../../../services/api';
@@ -17,7 +20,6 @@ import { FilterBar } from '../../../components/common/FilterBar';
 import { SearchInput } from '../../../components/common/ListControls';
 import { MetaTag } from '../../../components/common/MetaTag';
 import { StatePanel } from '../../../components/common/StatePanel';
-import { Button } from '../../../components/common/LegacyButton';
 
 const EVENT_TYPE_CATALOG_QUERY_KEY = 'eventTypeCatalog';
 
@@ -29,8 +31,10 @@ const getEventCategoryLabel = (event: Partial<EventType>) => event.category?.tri
 const getEventDescription = (event: Partial<EventType>) => event.description?.trim() || '';
 
 export const EventCatalogRoute = () => {
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.md;
+  const isMobile = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches === true;
+  const notify = useNotify();
+  const [deleting, setDeleting] = useState<EventType | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
   const { orgId } = useTenant();
@@ -123,19 +127,22 @@ export const EventCatalogRoute = () => {
     navigate(`/integrations/new?eventType=${encodeURIComponent(eventType)}`);
   };
 
-  const handleEdit = (event: EventType, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleEdit = (event: EventType) => {
     setEditingEvent(event);
     setEditorOpen(true);
   };
 
   const handleDelete = async (event: EventType) => {
+    setDeleteBusy(true);
     try {
       await deleteEventType(event.eventType);
-      message.success(`Event type "${getEventDisplayLabel(event)}" deleted`);
+      notify.success(`Event type "${getEventDisplayLabel(event)}" deleted`);
       queryClient.invalidateQueries({ queryKey: [EVENT_TYPE_CATALOG_QUERY_KEY] });
     } catch (err: any) {
-      message.error(err?.message || 'Failed to delete event type');
+      notify.error(err?.message || 'Failed to delete event type');
+    } finally {
+      setDeleteBusy(false);
+      setDeleting(null);
     }
   };
 
@@ -143,10 +150,10 @@ export const EventCatalogRoute = () => {
     setImporting(true);
     try {
       const result = await importEventTemplates();
-      message.success(result.message);
+      notify.success(result.message);
       queryClient.invalidateQueries({ queryKey: [EVENT_TYPE_CATALOG_QUERY_KEY] });
     } catch (err: any) {
-      message.error(err?.message || 'Failed to import templates');
+      notify.error(err?.message || 'Failed to import templates');
     } finally {
       setImporting(false);
     }
@@ -170,13 +177,12 @@ export const EventCatalogRoute = () => {
         <div className="event-catalog-row-heading">
           <div className="event-catalog-row-title">
             <Button
-              type="link"
+              label={getEventDisplayLabel(event)}
+              variant="ghost"
               className="event-catalog-view-button"
               onClick={() => handleEventClick(event)}
               aria-label={`View details for ${getEventDisplayLabel(event)}`}
-            >
-              {getEventDisplayLabel(event)}
-            </Button>
+            />
             <MetaTag size="small" variant={isOrgSpecific(event) ? 'event' : 'neutral'}>
               {isOrgSpecific(event) ? 'Custom' : 'Global template'}
             </MetaTag>
@@ -184,57 +190,25 @@ export const EventCatalogRoute = () => {
           <Text color="secondary" className="event-catalog-description">
             {getEventDescription(event) || 'No description available'}
           </Text>
-          <Space size={6} wrap>
+          <Stack direction="horizontal" gap={1} wrap="wrap">
             <MetaTag size="small" variant="neutral">{event.eventType}</MetaTag>
             <MetaTag size="small" variant="category">{event.fields?.length || 0} fields</MetaTag>
             {event.samplePayload && <MetaTag size="small" variant="neutral">Sample available</MetaTag>}
-          </Space>
+          </Stack>
         </div>
         <div className="event-catalog-row-actions">
           {/* Edit/Delete — only for org-specific events */}
           <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
             {isOrgSpecific(event) && (
               <>
-                <Tooltip title="Edit">
-                  <Button
-                    icon={<GatewayIcon name="EditOutlined" />}
-                    size="small"
-                    onClick={(e) => handleEdit(event, e)}
-                  />
-                </Tooltip>
-                <Popconfirm
-                  title={`Delete "${getEventDisplayLabel(event)}"?`}
-                  description="This will permanently remove this event type from your catalogue."
-                  onConfirm={(e) => { e?.stopPropagation(); handleDelete(event); }}
-                  onCancel={(e) => e?.stopPropagation()}
-                  okText="Delete"
-                  okButtonProps={{ danger: true }}
-                >
-                  <Tooltip title="Delete">
-                    <Button
-                      icon={<GatewayIcon name="DeleteOutlined" />}
-                      size="small"
-                      danger
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  </Tooltip>
-                </Popconfirm>
+                <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit ${getEventDisplayLabel(event)}`} onClick={() => handleEdit(event)} />
+                <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${getEventDisplayLabel(event)}`} onClick={() => setDeleting(event)} />
               </>
             )}
           </PermissionGuard>
 
           {!isMobile && (
-            <Button
-              type="primary"
-              size="small"
-              icon={<GatewayIcon name="ThunderboltOutlined" />}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCreateIntegration(event.eventType);
-              }}
-            >
-              Create Integration
-            </Button>
+            <Button label="Create integration" variant="primary" size="sm" onClick={() => handleCreateIntegration(event.eventType)} />
           )}
         </div>
       </div>
@@ -249,20 +223,16 @@ export const EventCatalogRoute = () => {
       description="Browse shared event templates and organization-specific event types."
       actions={
         <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
-          <Space wrap size={8}>
-            <Button icon={<GatewayIcon name="DownloadOutlined" />} loading={importing} onClick={handleImportTemplates}>
-              Import templates
-            </Button>
-            <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleAddNew}>
-              Add event type
-            </Button>
-          </Space>
+          <Stack direction="horizontal" gap={2} wrap="wrap">
+            <Button label="Import templates" variant="secondary" isLoading={importing} onClick={handleImportTemplates} />
+            <Button label="Add event type" variant="primary" onClick={handleAddNew} />
+          </Stack>
         </PermissionGuard>
       }
     >
 
       <FilterBar rightSlot={
-        <Button onClick={() => refetch()} aria-label="Refresh event catalog">Refresh</Button>
+        <Button label="Refresh" variant="secondary" aria-label="Refresh event catalog" onClick={() => refetch()} />
       }>
         <SearchInput
           value={searchQuery}
@@ -287,12 +257,12 @@ export const EventCatalogRoute = () => {
                 <MetaTag size="small" variant="neutral">{item.count} recent</MetaTag>
                 <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
                   <Button
-                    size="small"
-                    loading={addingReceived === item.eventType}
+                    label="Add to catalog"
+                    variant="secondary"
+                    size="sm"
+                    isLoading={addingReceived === item.eventType}
                     onClick={() => handleAddReceived(item.eventType, item.latestEventId)}
-                  >
-                    Add to catalog
-                  </Button>
+                  />
                 </PermissionGuard>
               </div>
             ))}
@@ -315,34 +285,44 @@ export const EventCatalogRoute = () => {
           tone="critical"
           title="Event catalog could not be loaded"
           description={error instanceof Error ? error.message : 'The request failed. Try again.'}
-          actions={<Button onClick={() => refetch()}>Retry</Button>}
+          actions={<Button label="Retry" variant="secondary" onClick={() => refetch()} />}
         />
       ) : totalEvents === 0 ? (
         <StatePanel
           glyph="searching"
           title={searchQuery ? 'No event types match this search' : 'No event types available'}
           description={searchQuery ? 'Try another term or clear the search.' : 'Add a custom event type or import the shared templates.'}
-          actions={searchQuery ? <Button onClick={() => setSearchQuery('')}>Clear search</Button> : undefined}
+          actions={searchQuery ? <Button label="Clear search" variant="secondary" onClick={() => setSearchQuery('')} /> : undefined}
         />
       ) : (
-        <Collapse
-          className="event-catalog-categories"
-          defaultActiveKey={Object.keys(eventsByCategory)}
-          ghost
-          expandIconPosition="end"
-          items={Object.entries(eventsByCategory).map(([category, events]) => ({
-            key: category,
-            label: (
-              <div className="event-catalog-category-heading">
-                <GatewayIcon name="FolderOpenOutlined" aria-hidden="true" />
-                <Text weight="semibold">{category}</Text>
-                <MetaTag size="small" variant="neutral">{events.length} {events.length === 1 ? 'event' : 'events'}</MetaTag>
-              </div>
-            ),
-            children: <div className="event-catalog-category-list">{events.map(renderEventRow)}</div>,
-          }))}
-        />
+        <div className="event-catalog-categories">
+          {Object.entries(eventsByCategory).map(([category, events]) => (
+            <Collapsible
+              key={category}
+              defaultIsOpen
+              trigger={
+                <div className="event-catalog-category-heading">
+                  <Text weight="semibold">{category}</Text>
+                  <MetaTag size="small" variant="neutral">{events.length} {events.length === 1 ? 'event' : 'events'}</MetaTag>
+                </div>
+              }
+            >
+              <div className="event-catalog-category-list">{events.map(renderEventRow)}</div>
+            </Collapsible>
+          ))}
+        </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        title={deleting ? `Delete "${getEventDisplayLabel(deleting)}"?` : ''}
+        description="This will permanently remove this event type from your catalogue."
+        actionLabel="Delete"
+        destructive
+        isBusy={deleteBusy}
+        onConfirm={() => (deleting ? handleDelete(deleting) : undefined)}
+      />
 
       {/* Event Detail Drawer */}
       <EventDetailDrawer

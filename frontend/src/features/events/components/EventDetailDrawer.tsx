@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Drawer, Space, message, Grid, Divider } from '@/components/common/LegacyAntdControls';
+import { Button } from '@astryxdesign/core/Button';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Drawer } from '@astryxdesign/core/Drawer';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Tab, TabList } from '@astryxdesign/core';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { EventType, FieldSchema } from '../../../services/api';
-import { useDesignTokens, spacingToNumber } from '../../../design-system/utils';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { RowTable } from '../../../components/common/RowTable';
+import { useNotify } from '../../../hooks/useNotify';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { copyTextToClipboard } from '../../../utils/clipboard';
-import { Button } from '../../../components/common/LegacyButton';
 
 interface EventDetailDrawerProps {
   event: EventType | null;
@@ -21,17 +23,15 @@ interface EventDetailDrawerProps {
 export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }: EventDetailDrawerProps) => {
   const [activeTab, setActiveTab] = useState<'schema' | 'sample' | 'usage'>('schema');
   useEffect(() => setActiveTab('schema'), [event?.eventType, open]);
-  const { spacing } = useDesignTokens();
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.md;
+  const notify = useNotify();
 
   const handleCopySample = async () => {
     if (event?.samplePayload) {
       const copied = await copyTextToClipboard(JSON.stringify(event.samplePayload, null, 2));
       if (copied) {
-        message.success('Sample payload copied to clipboard');
+        notify.success('Sample payload copied to clipboard');
       } else {
-        message.error('Failed to copy to clipboard');
+        notify.error('Failed to copy to clipboard');
       }
     }
   };
@@ -40,9 +40,9 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
     if (event?.eventType) {
       const copied = await copyTextToClipboard(event.eventType);
       if (copied) {
-        message.success('Event type copied to clipboard');
+        notify.success('Event type copied to clipboard');
       } else {
-        message.error('Failed to copy to clipboard');
+        notify.error('Failed to copy to clipboard');
       }
     }
   };
@@ -69,54 +69,25 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
   if (!open) return null;
   if (!event) {
     return (
-      <Drawer
-        title={
-          <div className="console-flex-center-gap-2">
-            <GatewayIcon name="FileTextOutlined" className="console-text-accent" />
-            <span>Loading event...</span>
-          </div>
-        }
-        placement="right"
-        width={isMobile ? '100%' : 720}
-        open={open}
-        onClose={onClose}
-        extra={
-          <Space>
-            <Button type="primary" icon={<GatewayIcon name="ThunderboltOutlined" />} disabled>
-              Create Integration
-            </Button>
-          </Space>
-        }
-      >
-        <StatePanel title="Loading event" size="compact" />
+      <Drawer isOpen={open} onOpenChange={(next) => { if (!next) onClose(); }} label="Event details">
+        <Stack gap={3} padding={4}>
+          <Heading level={2}>Loading event...</Heading>
+          <StatePanel title="Loading event" size="compact" />
+        </Stack>
       </Drawer>
     );
   }
 
   return (
-    <Drawer
-      title={
-        <div className="console-flex-center-gap-2">
-          <GatewayIcon name="FileTextOutlined" className="console-text-accent" />
-          <span>{event?.label || 'Loading event...'}</span>
-        </div>
-      }
-      placement="right"
-      width={isMobile ? '100%' : 720}
-      open={open}
-      onClose={onClose}
-      extra={
-        <Space>
-          <Button type="primary" icon={<GatewayIcon name="ThunderboltOutlined" />} onClick={handleCreateIntegration}>
-            Create Integration
-          </Button>
-        </Space>
-      }
-    >
-      <Space direction="vertical" size={spacingToNumber(spacing[5])} className="console-width-full">
+    <Drawer isOpen={open} onOpenChange={(next) => { if (!next) onClose(); }} label={event.label || 'Event details'}>
+      <Stack gap={5} padding={4}>
+        <Stack direction="horizontal" justify="between" align="center" gap={2} wrap="wrap">
+          <Heading level={2}>{event.label || 'Event details'}</Heading>
+          <Button label="Create integration" variant="primary" onClick={handleCreateIntegration} />
+        </Stack>
         {/* Event Info */}
         <div>
-          <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
+          <Stack gap={3}>
             <div>
               <AstryxText type="supporting" color="secondary" className="console-block-margin-bottom-1" size="sm">
                 Event Type
@@ -125,13 +96,7 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
                 <AstryxText type="code" size="base">
                   {event.eventType}
                 </AstryxText>
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<GatewayIcon name="CopyOutlined" />}
-                  onClick={handleCopyEventType}
-                  aria-label="Copy event type"
-                />
+                <Button label="Copy" variant="ghost" size="sm" onClick={handleCopyEventType} aria-label="Copy event type" />
               </div>
             </div>
 
@@ -159,10 +124,10 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
                 {event.implementationClass}
               </AstryxText>
             </div>
-          </Space>
+          </Stack>
         </div>
 
-        <Divider className="console-margin-none" />
+        <Divider />
 
         <TabList
           role="tablist"
@@ -202,62 +167,40 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
         >
           <div className="event-detail-schema-scroll">
             {event.fields && event.fields.length > 0 ? (
-              <ModernTable
-                dataSource={schemaRows}
-                pagination={false}
-                size="small"
-                className="console-margin-top-2"
+              <RowTable<any>
+                label="Field schema"
+                rows={schemaRows}
+                rowKey={(row) => row.key}
                 columns={[
                   {
-                    title: 'Field',
-                    dataIndex: 'name',
                     key: 'name',
-                    render: (text: string, record: any) => (
+                    header: 'Field',
+                    render: (record) => (
                       <div style={{ paddingLeft: record.depth * 16 }}>
                         <div className="event-detail-field-name">
-                          <AstryxText type="code" size="sm">
-                            {text}
-                          </AstryxText>
-                          {record.required && (
-                            <AstryxText type="supporting" color="secondary">
-                              Required
-                            </AstryxText>
-                          )}
+                          <AstryxText type="code" size="sm">{record.name}</AstryxText>
+                          {record.required && <AstryxText type="supporting" color="secondary">Required</AstryxText>}
                         </div>
-                        <AstryxText type="supporting" color="secondary" size="sm">
-                          {record.path}
-                        </AstryxText>
+                        <AstryxText type="supporting" color="secondary" size="sm">{record.path}</AstryxText>
                       </div>
                     ),
                   },
                   {
-                    title: 'Type',
-                    dataIndex: 'type',
                     key: 'type',
-                    render: (type: string, record: any) => (
-                      <Space size={spacingToNumber(spacing[1])}>
-                        <AstryxText type="code">{type}</AstryxText>
-                        {record.itemType && (
-                          <AstryxText type="supporting" color="secondary">
-                            items: {record.itemType}
-                          </AstryxText>
-                        )}
-                      </Space>
+                    header: 'Type',
+                    width: '12rem',
+                    render: (record) => (
+                      <Stack direction="horizontal" gap={1} wrap="wrap">
+                        <AstryxText type="code">{record.type}</AstryxText>
+                        {record.itemType && <AstryxText type="supporting" color="secondary">items: {record.itemType}</AstryxText>}
+                      </Stack>
                     ),
-                    width: 220,
                   },
                   {
-                    title: 'Description',
-                    dataIndex: 'description',
                     key: 'description',
-                    render: (desc: string) =>
-                      desc ? (
-                        <AstryxText size="base">{desc}</AstryxText>
-                      ) : (
-                        <AstryxText type="supporting" color="secondary" size="sm">
-                          —
-                        </AstryxText>
-                      ),
+                    header: 'Description',
+                    width: 'minmax(0, 2fr)',
+                    render: (record) => (record.description ? <AstryxText size="base">{record.description}</AstryxText> : <AstryxText type="supporting" color="secondary" size="sm">—</AstryxText>),
                   },
                 ]}
               />
@@ -278,14 +221,7 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
           {event.samplePayload ? (
             <div>
               <div className="event-detail-copy-action">
-                <Button
-                  size="small"
-                  icon={<GatewayIcon name="CopyOutlined" />}
-                  onClick={handleCopySample}
-                  aria-label="Copy sample payload"
-                >
-                  Copy Sample
-                </Button>
+                <Button label="Copy sample" variant="secondary" size="sm" onClick={handleCopySample} aria-label="Copy sample payload" />
               </div>
               <pre
                 tabIndex={0}
@@ -309,7 +245,7 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
           tabIndex={0}
         >
           <div>
-            <Space direction="vertical" size={spacingToNumber(spacing[4])} className="console-width-full">
+            <Stack gap={4}>
               <div>
                 <Heading level={5}>When This Event Triggers</Heading>
                 <AstryxText as="p" display="block" type="supporting" color="secondary">
@@ -355,7 +291,7 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
                 </ul>
               </div>
               <div className="event-detail-pro-tip">
-                <Space direction="vertical" size={spacingToNumber(spacing[2])}>
+                <Stack gap={2}>
                   <AstryxText weight="semibold" className="console-text-info">
                     💡 Pro Tip
                   </AstryxText>
@@ -363,12 +299,12 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
                     Use the Field Schema tab to understand available fields, then use the Sample Payload tab to see the
                     actual data structure. This helps you write accurate transformations.
                   </AstryxText>
-                </Space>
+                </Stack>
               </div>
-            </Space>
+            </Stack>
           </div>
         </div>
-      </Space>
+      </Stack>
     </Drawer>
   );
 };
