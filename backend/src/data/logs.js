@@ -17,6 +17,7 @@ const { redactBase64 } = require('../utils/payload-sanitizer');
 const { applyCursorHint } = require('../utils/index-hints');
 const { AppError } = require('../utils/errors');
 const { normaliseLogRow, outcomeFields } = require('../utils/delivery-outcome');
+const { parseStatusSet, describeResponse, unitCountStages, unitCountsFromRow } = require('../utils/log-filter-contract');
 
 const ONE_MINUTE_MS = 60 * 1000;
 const ONE_HOUR_MS = 60 * ONE_MINUTE_MS;
@@ -292,17 +293,13 @@ function buildLogsQuery(orgId, filters = {}, options = {}) {
   const startDate = parseDateOrNull(filters.startDate);
   const endDate = parseDateOrNull(filters.endDate);
 
-  if (filters.status) {
-    const statusValue = String(filters.status).toUpperCase();
-    // Handle comma-separated status values (e.g., "FAILED,SKIPPED,ABANDONED")
-    if (statusValue.includes(',')) {
-      query.status = { $in: statusValue.split(',').map((s) => s.trim()) };
-    } else if (statusValue === 'FAILED') {
-      // Stats count FAILED+ABANDONED together as "failed", so the filter must match both
-      query.status = { $in: ['FAILED', 'ABANDONED'] };
-    } else {
-      query.status = statusValue;
-    }
+  const statuses = parseStatusSet(filters.status);
+  if (statuses.length > 0) {
+    // One set, applied before pagination. Stats count FAILED and ABANDONED together as "failed",
+    // so asking for FAILED matches both.
+    const expanded = new Set(statuses);
+    if (expanded.has('FAILED')) expanded.add('ABANDONED');
+    query.status = expanded.size === 1 ? [...expanded][0] : { $in: [...expanded] };
   }
   if (filters.direction) {
     query.direction = filters.direction;
@@ -661,6 +658,9 @@ async function getLogsPage(orgId, filters = {}) {
         },
         // summary intentionally omitted — consumed from /stats/summary cache by the frontend
         summary: null,
+        // The total is the server's count of rows matching the same filters (issue #20); when it
+        // could not be counted the response says so instead of reporting 0.
+        ...describeResponse({ filters, grouping: 'destination', total: typeof total === 'number' ? total : null }),
       };
     } catch (err) {
       logError(err, { scope: 'getLogsPage', filters });
@@ -771,6 +771,7 @@ async function getLogsPageGroupedByMessage(orgId, filters = {}) {
           hasNextPage: page < totalPages,
           hasPrevPage: page > 1,
         },
+        ...describeResponse({ filters, grouping: 'message', total: filteredTotalCount }),
       };
     } catch (err) {
       logError(err, { scope: 'getLogsPageGroupedByMessage', filters });
@@ -933,7 +934,18 @@ async function getLogStatsSummary(orgId, filters = {}) {
       });
 
       const result = stats[0] || { total: 0, success: 0, failed: 0, skipped: 0, pending: 0 };
-      const summary = normalizeLogSummary(result);
+      // The same filtered rows counted in each unit, so every screen quotes one number per question.
+      const unitRows = await runLogsSearchWithFallback(orgId, filtersWithoutStatus, 'getLogStatsSummary:units', (matchStage, searchOptions) =>
+        db
+          .collection('execution_logs')
+          .aggregate([{ $match: matchStage }, ...unitCountStages()], { allowDiskUse: true, ...searchOptions })
+          .toArray()
+      );
+      const summary = {
+        ...normalizeLogSummary(result),
+        counts: unitCountsFromRow(unitRows[0]),
+        ...describeResponse({ filters: filtersWithoutStatus, grouping: groupByMessage ? 'message' : 'destination', total: result.total || 0 }),
+      };
       if (_statsCache.size >= STATS_CACHE_MAX_SIZE) {
         const now = Date.now();
         for (const [key, entry] of _statsCache) {

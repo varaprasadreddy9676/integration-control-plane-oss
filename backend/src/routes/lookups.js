@@ -356,8 +356,10 @@ router.get(
       type,
       orgUnitRid: req.query.orgUnitRid !== undefined ? parseInt(req.query.orgUnitRid, 10) : undefined,
       category: req.query.category,
-      isActive: req.query.isActive !== undefined ? req.query.isActive === 'true' : true,
+      // No isActive means every mapping, as the screen shows when no status is chosen.
+      isActive: req.query.isActive !== undefined ? req.query.isActive === 'true' : undefined,
       search: req.query.search,
+      hierarchy: ['parent', 'entity'].includes(req.query.hierarchy) ? req.query.hierarchy : undefined,
     };
     const job = await startLookupExportJob(parseInt(orgId, 10), filters, format, req.user?.id);
     return res.status(202).json({

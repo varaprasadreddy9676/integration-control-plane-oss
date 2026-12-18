@@ -363,7 +363,7 @@ describe('Logs Routes', () => {
       const res = await request(app).get('/api/v1/logs/stats/summary?search=Jane');
 
       expect(res.status).toBe(200);
-      expect(mockCollection.aggregate).toHaveBeenCalledTimes(2);
+      expect(mockCollection.aggregate).toHaveBeenCalledTimes(3); // text search (fails), regex search, then the unit counts
       expect(mockCollection.aggregate.mock.calls[0][0][0]).toEqual({
         $match: expect.objectContaining({
           orgId: 1,

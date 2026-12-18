@@ -127,6 +127,8 @@ describe('Analytics Routes', () => {
     expect(res.status).toBe(200);
     // What a count means (issue #19): successful is the partner accepting the delivery.
     expect(res.body.unit).toBe('partner_accepted');
+    expect(res.body.summaryUnit).toBe('destination_deliveries');
+    expect(res.body.counts).toEqual({ messages: 0, destinationDeliveries: 0, attempts: 0 });
     expect(res.body.integrationPerformance).toHaveLength(1);
     expect(res.body.integrationPerformance[0]).toMatchObject({
       integrationConfigId: 'integration-1',
@@ -143,7 +145,7 @@ describe('Analytics Routes', () => {
         avgResponseTime: 60,
       },
     });
-    expect(executionCollection.aggregate).toHaveBeenCalledTimes(1);
+    expect(executionCollection.aggregate).toHaveBeenCalledTimes(2); // the overview, then the unit counts
     expect(integrationConfigCollection.find).toHaveBeenCalled();
   });
 
@@ -163,7 +165,7 @@ describe('Analytics Routes', () => {
     const res = await request(app).get('/api/v1/analytics/overview?days=90');
 
     expect(res.status).toBe(200);
-    expect(executionCollection.aggregate).toHaveBeenCalledTimes(1);
+    expect(executionCollection.aggregate).toHaveBeenCalledTimes(2); // the overview, then the unit counts
     expect(rollupMetaCollection.findOne).toHaveBeenCalled();
   });
 

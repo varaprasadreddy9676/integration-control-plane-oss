@@ -148,6 +148,27 @@ async function listLookups(orgId, filters = {}) {
  * Walk every lookup matching the supplied export filters without materializing
  * the result set. Export callers own presentation and can stop on disconnect.
  */
+const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The lookups screen's search, as a query: a case-insensitive substring of the source or target id
+ * or label, or of the type. The export uses this so it writes what the screen shows (issue #20).
+ */
+function addLookupSearch(query, search) {
+  const text = String(search || '').trim();
+  if (!text) return;
+  const pattern = new RegExp(escapeRegex(text), 'i');
+  const clause = { $or: ['source.id', 'target.id', 'type', 'source.label', 'target.label'].map((field) => ({ [field]: pattern })) };
+  query.$and = [...(query.$and || []), clause];
+}
+
+/** `parent`: mappings that apply to the whole organisation; `entity`: mappings for one unit. */
+function addLookupHierarchy(query, hierarchy) {
+  const unset = { $in: [null] }; // matches null and a missing field
+  if (hierarchy === 'parent') query.$and = [...(query.$and || []), { orgUnitRid: unset }, { entityRid: unset }];
+  else if (hierarchy === 'entity') query.$and = [...(query.$and || []), { $or: [{ orgUnitRid: { $nin: [null] } }, { entityRid: { $nin: [null] } }] }];
+}
+
 async function streamLookupsForExport(orgId, filters = {}, onLookup, options = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
   if (!normalizedOrgId) return 0;
@@ -159,7 +180,8 @@ async function streamLookupsForExport(orgId, filters = {}, onLookup, options = {
   if (orgUnitRid !== undefined) query.$or = [{ orgUnitRid }, { entityRid: orgUnitRid }];
   if (filters.category) query.category = filters.category;
   if (filters.isActive !== undefined) query.isActive = filters.isActive;
-  if (filters.search) query.$text = { $search: String(filters.search).trim() };
+  if (filters.search) addLookupSearch(query, filters.search);
+  addLookupHierarchy(query, filters.hierarchy);
   addOrgScope(query, normalizedOrgId);
 
   const db = await mongodb.getDbSafe();

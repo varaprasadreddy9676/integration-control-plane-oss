@@ -661,6 +661,8 @@ router.get(
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Transfer-Encoding', 'chunked');
+      // The count of rows actually written, sent after the last one (the body is streamed, so it cannot go first).
+      res.setHeader('Trailer', 'X-Export-Count');
 
       // Write CSV header row — use \r\n (RFC 4180) so Excel treats it as a row boundary
       const headerWritten = await writeWithBackpressure(
@@ -747,6 +749,7 @@ router.get(
 
       // End the stream
       if (!isAborted()) {
+        res.addTrailers({ 'X-Export-Count': String(exportCount) });
         res.end();
 
         log('info', 'CSV export completed', {
@@ -1134,3 +1137,5 @@ router.post(
 router.applyPortalLogFilters = applyPortalLogFilters;
 router.escapeCsvCell = escapeCsvCell;
 module.exports = router;
+// The writer behind both async exports, exposed so a test can count what it wrote against what it reported.
+module.exports.writeExport = writeExport;

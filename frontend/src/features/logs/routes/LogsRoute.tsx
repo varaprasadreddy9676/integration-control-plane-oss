@@ -19,6 +19,7 @@ import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { logsCountLabel } from '../utils/countLabel';
+import { exportDoneMessage, unitLabel } from '../utils/countUnits';
 import { describeReplay, newOperationKey, summariseReplays } from '../utils/replayOutcome';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
 import { outcomeLabel } from '../utils/outcomeLabel';
@@ -623,7 +624,8 @@ export const LogsRoute = () => {
     ],
     queryFn: () =>
       getLogs({
-        status: statusFilter === 'PENDING_OR_RETRYING' ? undefined : statusFilter, // Don't send special filter to backend
+        // Sent as is, including the Pending alias: the server filters before it paginates, so matches on any page appear.
+        status: statusFilter,
         integrationId: integrationFilter,
         provider: providerFilter,
         eventType: eventTypeFilter,
@@ -901,14 +903,8 @@ export const LogsRoute = () => {
     integrations,
   ]);
 
-  const filtered = useMemo(() => {
-    // Handle "Pending" filter - show both PENDING and RETRYING
-    // (backend counts both as "pending" in stats)
-    if (statusFilter === 'PENDING_OR_RETRYING') {
-      return logs.filter((log) => log.status === 'PENDING' || log.status === 'RETRYING');
-    }
-    return logs;
-  }, [logs, statusFilter]);
+  // The server applied every filter before pagination; the page is shown as it came.
+  const filtered = logs;
 
   // Feeds the empty state: naming the filters that produced "nothing" is what
   // turns a dead end into something the reader can act on.
@@ -931,16 +927,21 @@ export const LogsRoute = () => {
     [dateRange]
   );
 
-  const exportCount = pagination?.total ?? filtered.length;
+  // A number on the button only when the server counted; otherwise the button says nothing about size.
+  const exportCount = logsResponse?.totalUnknown ? null : (pagination?.total ?? filtered.length);
   const exportLabel =
-    exportFilterChips.length > 0
-      ? `Export filtered (${exportCount.toLocaleString()})`
-      : `Export (${exportCount.toLocaleString()})`;
+    exportCount === null
+      ? exportFilterChips.length > 0
+        ? 'Export filtered'
+        : 'Export'
+      : exportFilterChips.length > 0
+        ? `Export filtered (${exportCount.toLocaleString()})`
+        : `Export (${exportCount.toLocaleString()})`;
 
   const handleExportCsv = async () => {
     const { onProgress, finish } = createExportProgress(msgApi, 'Export CSV');
     try {
-      await exportLogsToCsv(
+      const result = await exportLogsToCsv(
         {
           status: statusFilter,
           integrationId: integrationFilter,
@@ -958,7 +959,7 @@ export const LogsRoute = () => {
         },
         { onProgress }
       );
-      finish('Export complete');
+      finish(exportDoneMessage(result?.written, 'logs'));
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to export logs';
       finish(errorMessage, true);
@@ -1260,22 +1261,17 @@ export const LogsRoute = () => {
 
       if (exportType === 'selected') {
         // Server-side export for selected logs
-        await exportSelectedLogs(selectedRowKeys as string[], format, {
+        const result = await exportSelectedLogs(selectedRowKeys as string[], format, {
           onProgress,
         });
-        finish(`Exported ${count} log(s)`);
+        finish(exportDoneMessage(result?.written, 'logs'));
       } else {
         // For all/filtered, use backend export
-        if (format === 'csv') {
-          await exportLogsToCsv(exportType === 'all' ? {} : filters, {
-            onProgress,
-          });
-        } else {
-          await exportLogsToJson(exportType === 'all' ? {} : filters, {
-            onProgress,
-          });
-        }
-        finish(`Exported ${count} log(s)`);
+        const result =
+          format === 'csv'
+            ? await exportLogsToCsv(exportType === 'all' ? {} : filters, { onProgress })
+            : await exportLogsToJson(exportType === 'all' ? {} : filters, { onProgress });
+        finish(exportDoneMessage(result?.written, 'logs'));
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to export logs';
@@ -2015,6 +2011,7 @@ export const LogsRoute = () => {
             statusFilter,
             allStatusesTotal: stats?.total,
           })}
+          {(logsResponse?.unit || stats?.unit) && ` · Counting ${unitLabel(logsResponse?.unit || stats?.unit).toLowerCase()}`}
           {logsUpdatedAt > 0 && ` · Updated ${formatDateTimeWithSeconds(new Date(logsUpdatedAt).toISOString())}`}
         </>
       }
@@ -2418,7 +2415,8 @@ export const LogsRoute = () => {
               loading={isInitialLogsLoading}
               pagination={{
                 ...getPaginationConfig(pagination?.total || 0),
-                showTotal: (total, range) => `${range[0]}-${range[1]} of ${total.toLocaleString()} delivery logs`,
+                showTotal: (total, range) =>
+                  `${range[0]}-${range[1]} of ${total.toLocaleString()} ${logsResponse?.unit ? unitLabel(logsResponse.unit).toLowerCase() : 'delivery logs'}`,
                 showQuickJumper: pagination && pagination.totalPages > 10,
               }}
               onRow={(record) => ({
