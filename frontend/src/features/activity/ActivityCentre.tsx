@@ -7,6 +7,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { LoadingState } from '../../components/common/ConsoleStates';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import * as api from '../../services/api';
 import { describeOperation, isActive, KIND_LABEL, type OperationRecord } from './activityState';
@@ -91,7 +92,7 @@ export function ActivityCentre({ open, onOpenChange }: { open: boolean; onOpenCh
     <Drawer isOpen={open} onOpenChange={onOpenChange} label="Background activity" width={440} padding={4}>
       <Stack gap={4}>
         <Heading level={2}>Background activity</Heading>
-        {isPending && <Text color="secondary">Loading…</Text>}
+        {isPending && <LoadingState />}
         {isError && (
           <Banner
             status="error"
