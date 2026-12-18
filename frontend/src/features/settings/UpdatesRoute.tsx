@@ -12,7 +12,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { App, Card, Popconfirm, Table } from '@/components/common/LegacyAntdControls';
+import { Stack } from '@astryxdesign/core/Stack';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { RowTable } from '../../components/common/RowTable';
+import { TitledCard } from '../../components/common/TitledCard';
+import { useNotify } from '../../hooks/useNotify';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -56,7 +60,8 @@ function stepBadge(status: UpdateStep['status'] | undefined) {
 
 export const UpdatesRoute = () => {
   const { user } = useAuth();
-  const { message: messageApi } = App.useApp();
+  const notify = useNotify();
+  const [confirm, setConfirm] = useState<'update' | 'restart' | null>(null);
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [logLines, setLogLines] = useState<string[] | null>(null);
@@ -126,10 +131,10 @@ export const UpdatesRoute = () => {
     setAsking(true);
     try {
       await work();
-      messageApi.success(started);
+      notify.success(started);
       await queryClient.invalidateQueries({ queryKey: ['updates'] });
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'That did not work');
+      notify.error(error instanceof Error ? error.message : 'That did not work');
     } finally {
       setAsking(false);
     }
@@ -142,7 +147,7 @@ export const UpdatesRoute = () => {
     try {
       setLogLines((await getUpdateLog()).lines);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'Could not load the log');
+      notify.error(error instanceof Error ? error.message : 'Could not load the log');
     }
   };
 
@@ -188,68 +193,81 @@ export const UpdatesRoute = () => {
         <Banner status="warning" title="Could not look for updates" description={data.checkError} />
       )}
 
-      <Card title="Version" loading={isLoading} className="console-margin-top-3">
-        <Text>Running now: {describe(data?.current)}</Text>
-        <Text>Latest: {describe(data?.latest)}</Text>
-        {upToDate && <StatusBadge label="Up to date" variant="success" size="small" showIcon={false} />}
-        {behind !== null && behind > 0 && (
-          <StatusBadge label={`${behind} new ${behind === 1 ? 'change' : 'changes'}`} variant="info" size="small" showIcon={false} />
+      <Stack gap={4}>
+        <TitledCard title="Version">
+          {isLoading && <Text color="secondary">Loading version information</Text>}
+          <Text>Running now: {describe(data?.current)}</Text>
+          <Text>Latest: {describe(data?.latest)}</Text>
+          <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
+            {upToDate && <StatusBadge label="Up to date" variant="success" size="small" showIcon={false} />}
+            {behind !== null && behind > 0 && (
+              <StatusBadge label={`${behind} new ${behind === 1 ? 'change' : 'changes'}`} variant="info" size="small" showIcon={false} />
+            )}
+          </Stack>
+          {data?.checkedAt && <Text>Last checked: {new Date(data.checkedAt).toLocaleString()}</Text>}
+          <Stack direction="horizontal" gap={2} wrap="wrap">
+            <AstryxButton label="Check for updates" variant="secondary" isLoading={asking || data?.state === 'checking'} isDisabled={working} onClick={() => void handleCheck()} />
+            <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />
+            {!upToDate && data?.latest?.sha && (
+              <AstryxButton label="Update now" variant="primary" isDisabled={working || asking} onClick={() => setConfirm('update')} />
+            )}
+          </Stack>
+        </TitledCard>
+
+        <TitledCard title="Restart">
+          <Text>Restarts the gateway without changing anything. It is back in about a minute.</Text>
+          <div>
+            <AstryxButton label="Restart the gateway" variant="secondary" isDisabled={working || asking} onClick={() => setConfirm('restart')} />
+          </div>
+        </TitledCard>
+
+        {data?.state === 'applying' || data?.state === 'restarting' || (data?.steps?.length ?? 0) > 0 ? (
+          <TitledCard title="Progress">
+            <RowTable<{ name: UpdateStep['name'] }>
+              label="Update progress"
+              rowKey={(row) => row.name}
+              rows={(data?.action === 'restart' ? RESTART_STEPS : UPDATE_STEPS).map((name) => ({ name }))}
+              columns={[
+                { key: 'step', header: 'Step', render: (row) => <Text>{STEP_LABELS[row.name]}</Text> },
+                { key: 'result', header: 'Result', width: '8rem', render: (row) => stepBadge(steps.get(row.name)) },
+              ]}
+            />
+            {working && data?.message && <Text>{data.message}</Text>}
+          </TitledCard>
+        ) : null}
+
+        {data?.commits && data.commits.length > 0 && (
+          <TitledCard title="What is new">
+            {data.commits.map((commit) => (
+              <Text key={commit.sha}>{commit.subject}</Text>
+            ))}
+          </TitledCard>
         )}
-        {data?.checkedAt && <Text>Last checked: {new Date(data.checkedAt).toLocaleString()}</Text>}
-        <AstryxButton label="Check for updates" variant="secondary" isLoading={asking || data?.state === 'checking'} isDisabled={working} onClick={() => void handleCheck()} />
-        <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />
-        {!upToDate && data?.latest?.sha && (
-          <Popconfirm
-            title="Install the new version now?"
-            description="The gateway restarts for about a minute. If the new version is not healthy, it goes back to the current one by itself."
-            okText="Update now"
-            onConfirm={() => void handleUpdate()}
-          >
-            <AstryxButton label="Update now" variant="primary" isDisabled={working || asking} />
-          </Popconfirm>
-        )}
-      </Card>
 
-      <Card title="Restart" className="console-margin-top-3">
-        <Text>Restarts the gateway without changing anything. It is back in about a minute.</Text>
-        <Popconfirm
-          title="Restart the gateway now?"
-          description="It stops for about a minute and picks up where it left off. Nothing is lost."
-          okText="Restart"
-          onConfirm={() => void handleRestart()}
-        >
-          <AstryxButton label="Restart the gateway" variant="secondary" isDisabled={working || asking} />
-        </Popconfirm>
-      </Card>
+        <TitledCard title="Details">
+          <div>
+            <AstryxButton label="Show the update log" variant="secondary" onClick={() => void handleLog()} />
+          </div>
+          {logLines && (logLines.length ? logLines.map((line, index) => <Text key={`${index}-${line}`}>{line}</Text>) : <Text>Nothing logged yet.</Text>)}
+        </TitledCard>
+      </Stack>
 
-      {data?.state === 'applying' || data?.state === 'restarting' || (data?.steps?.length ?? 0) > 0 ? (
-        <Card title="Progress" className="console-margin-top-3">
-          <Table<{ name: UpdateStep['name'] }>
-            size="small"
-            rowKey="name"
-            pagination={false}
-            dataSource={(data?.action === 'restart' ? RESTART_STEPS : UPDATE_STEPS).map((name) => ({ name }))}
-            columns={[
-              { title: 'Step', render: (_: unknown, row) => <Text>{STEP_LABELS[row.name]}</Text> },
-              { title: 'Result', render: (_: unknown, row) => stepBadge(steps.get(row.name)) },
-            ]}
-          />
-          {working && data?.message && <Text>{data.message}</Text>}
-        </Card>
-      ) : null}
-
-      {data?.commits && data.commits.length > 0 && (
-        <Card title="What is new" className="console-margin-top-3">
-          {data.commits.map((commit) => (
-            <Text key={commit.sha}>{commit.subject}</Text>
-          ))}
-        </Card>
-      )}
-
-      <Card title="Details" className="console-margin-top-3">
-        <AstryxButton label="Show the update log" variant="secondary" onClick={() => void handleLog()} />
-        {logLines && (logLines.length ? logLines.map((line, index) => <Text key={`${index}-${line}`}>{line}</Text>) : <Text>Nothing logged yet.</Text>)}
-      </Card>
+      <ConfirmDialog
+        isOpen={confirm === 'update'}
+        onClose={() => setConfirm(null)}
+        title="Install the new version now?"
+        description="The gateway restarts for about a minute. If the new version is not healthy, it goes back to the current one by itself."
+        actionLabel="Update now"
+        onConfirm={() => { setConfirm(null); void handleUpdate(); }}
+      />
+      <ConfirmDialog
+        isOpen={confirm === 'restart'}
+        onClose={() => setConfirm(null)}
+        title="Restart the gateway now?"
+        description="It stops for about a minute and picks up where it left off. Nothing is lost."
+        actionLabel="Restart"
+        onConfirm={() => { setConfirm(null); void handleRestart(); }}
+      />
     </PageTemplate>
   );
 };

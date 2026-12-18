@@ -11,8 +11,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { App, Card, Form, Popconfirm, Table } from '@/components/common/LegacyAntdControls';
-import { Input, InputNumber, Select, Switch } from '@/components/common/LegacyAntdControls';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { RowTable } from '../../components/common/RowTable';
+import { TitledCard } from '../../components/common/TitledCard';
+import { useNotify } from '../../hooks/useNotify';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -28,9 +35,22 @@ import {
   updateBackupSettings,
   type BackupRestore,
   type BackupRun,
-  type BackupSettings,
   type LogCleanupPreview,
 } from '../../services/api';
+
+export interface BackupForm {
+  enabled: boolean;
+  timeOfDay: string;
+  place: string;
+  folder: string;
+  keepStateCopies: number | null;
+  keepLogDays: number | null;
+  restoreCheck: boolean;
+  removeOldLogs: boolean;
+  logRetentionDays: number | null;
+}
+
+const EMPTY_FORM: BackupForm = { enabled: false, timeOfDay: '02:00', place: 'local', folder: '', keepStateCopies: 14, keepLogDays: 30, restoreCheck: true, removeOldLogs: false, logRetentionDays: 90 };
 
 const PLACES: Record<string, string> = { local: 'A folder on this server' };
 
@@ -58,9 +78,11 @@ function checkText(run: BackupRun): string {
 
 export const BackupsRoute = () => {
   const { user } = useAuth();
-  const { message: messageApi } = App.useApp();
+  const notify = useNotify();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm<BackupSettings & { place: string; folder: string; removeOldLogs: boolean }>();
+  const [form, setForm] = useState<BackupForm>(EMPTY_FORM);
+  const [confirm, setConfirm] = useState<'live' | 'cleanup' | null>(null);
+  const patch = (change: Partial<BackupForm>) => setForm((prev) => ({ ...prev, ...change }));
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -78,18 +100,18 @@ export const BackupsRoute = () => {
 
   useEffect(() => {
     if (!data) return;
-    form.setFieldsValue({
+    setForm({
       enabled: data.settings.enabled,
       timeOfDay: data.settings.timeOfDay,
       place: data.settings.destination.type,
-      folder: data.settings.destination.path,
+      folder: data.settings.destination.path ?? '',
       keepStateCopies: data.settings.keepStateCopies,
       keepLogDays: data.settings.keepLogDays,
       restoreCheck: data.settings.restoreCheck,
       removeOldLogs: data.settings.logRetentionDays !== null,
       logRetentionDays: data.settings.logRetentionDays ?? 90,
     });
-  }, [data, form]);
+  }, [data]);
 
   const header = {
     title: 'Backups',
@@ -126,8 +148,7 @@ export const BackupsRoute = () => {
   }
 
   const destinationFromForm = () => {
-    const values = form.getFieldsValue();
-    return { type: values.place, path: values.folder };
+    return { type: form.place, path: form.folder };
   };
 
   const handleTest = async () => {
@@ -143,22 +164,26 @@ export const BackupsRoute = () => {
   };
 
   const handleSave = async () => {
-    const values = form.getFieldsValue();
+    const values = form;
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(values.timeOfDay)) {
+      notify.error('Use 24-hour time, like 02:00');
+      return;
+    }
     setSaving(true);
     try {
       await updateBackupSettings({
         enabled: values.enabled,
         timeOfDay: values.timeOfDay,
         destination: destinationFromForm(),
-        keepStateCopies: values.keepStateCopies,
-        keepLogDays: values.keepLogDays,
+        keepStateCopies: values.keepStateCopies ?? EMPTY_FORM.keepStateCopies ?? 14,
+        keepLogDays: values.keepLogDays ?? EMPTY_FORM.keepLogDays ?? 30,
         restoreCheck: values.restoreCheck,
-        logRetentionDays: values.removeOldLogs ? values.logRetentionDays : null,
+        logRetentionDays: values.removeOldLogs ? Math.max(7, values.logRetentionDays ?? 90) : null,
       });
-      messageApi.success('Backup settings saved');
+      notify.success('Backup settings saved');
       await queryClient.invalidateQueries({ queryKey: ['backups'] });
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'Could not save the settings');
+      notify.error(error instanceof Error ? error.message : 'Could not save the settings');
     } finally {
       setSaving(false);
     }
@@ -168,11 +193,11 @@ export const BackupsRoute = () => {
     setStarting(true);
     try {
       const result = await runBackupNow();
-      if (result.started) messageApi.success('Backup started. Refresh in a few minutes to see how it went.');
-      else messageApi.info(result.message);
+      if (result.started) notify.success('Backup started. Refresh in a few minutes to see how it went.');
+      else notify.info(result.message);
       await queryClient.invalidateQueries({ queryKey: ['backups'] });
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'Could not start a backup');
+      notify.error(error instanceof Error ? error.message : 'Could not start a backup');
     } finally {
       setStarting(false);
     }
@@ -181,10 +206,10 @@ export const BackupsRoute = () => {
   const act = async (work: () => Promise<string>) => {
     setBusy(true);
     try {
-      messageApi.success(await work());
+      notify.success(await work());
       await queryClient.invalidateQueries({ queryKey: ['backups'] });
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'That did not work');
+      notify.error(error instanceof Error ? error.message : 'That did not work');
     } finally {
       setBusy(false);
     }
@@ -237,27 +262,27 @@ export const BackupsRoute = () => {
         />
       )}
 
-      <Card title="When and where" loading={isLoading} className="console-margin-top-3">
-        <Form form={form} layout="vertical" size="middle">
-          <Form.Item name="enabled" label="Back up automatically every day" valuePropName="checked">
-            <Switch />
-          </Form.Item>
-          <Form.Item name="timeOfDay" label="Time of day" extra="Uses the server's clock.">
-            <Input type="time" />
-          </Form.Item>
-          <Form.Item name="place" label="Keep backups in">
-            <Select
-              options={(data?.destinationTypes ?? ['local']).map((value) => ({ value, label: PLACES[value] ?? value }))}
-            />
-          </Form.Item>
-          <Form.Item
-            name="folder"
+      <Stack gap={4}>
+        <TitledCard title="When and where">
+          {isLoading && <Text color="secondary">Loading backup settings</Text>}
+          <Switch label="Back up automatically every day" value={form.enabled} onChange={(value) => patch({ enabled: value })} />
+          <TextInput label="Time of day" placeholder="02:00" status={/^([01]\d|2[0-3]):[0-5]\d$/.test(form.timeOfDay) ? undefined : { type: 'error', message: 'Use 24-hour time, like 02:00' }} description="24-hour time on the server's clock." value={form.timeOfDay} onChange={(value) => patch({ timeOfDay: value })} />
+          <Selector
+            label="Keep backups in"
+            value={form.place}
+            options={(data?.destinationTypes ?? ['local']).map((value) => ({ value, label: PLACES[value] ?? value }))}
+            onChange={(value) => patch({ place: value })}
+          />
+          <TextInput
             label="Folder"
-            extra="A full path. Backups kept on the same disk as the data do not protect against losing the machine; use another drive if you can."
-          >
-            <Input placeholder="/backups" />
-          </Form.Item>
-          <AstryxButton label="Test this place" variant="secondary" isLoading={testing} onClick={() => void handleTest()} />
+            description="A full path. Backups kept on the same disk as the data do not protect against losing the machine; use another drive if you can."
+            placeholder="/backups"
+            value={form.folder}
+            onChange={(value) => patch({ folder: value })}
+          />
+          <div>
+            <AstryxButton label="Test this place" variant="secondary" isLoading={testing} onClick={() => void handleTest()} />
+          </div>
           {testResult && (
             <Banner
               status={testResult.ok ? 'success' : 'error'}
@@ -265,122 +290,103 @@ export const BackupsRoute = () => {
               description={testResult.ok && testResult.freeBytes ? `${testResult.message}. ${size(testResult.freeBytes)} free.` : testResult.message}
             />
           )}
-        </Form>
-      </Card>
+        </TitledCard>
 
-      <Card title="How long to keep them" className="console-margin-top-3">
-        <Form form={form} layout="vertical" size="middle">
-          <Form.Item name="keepStateCopies" label="Copies of settings and state to keep" extra="One is made each day.">
-            <InputNumber min={1} max={365} />
-          </Form.Item>
-          <Form.Item name="keepLogDays" label="Days of log copies to keep" extra="Older logs are covered by the monthly full copy.">
-            <InputNumber min={1} max={3650} />
-          </Form.Item>
-          <Form.Item name="restoreCheck" label="Check each backup by restoring it" valuePropName="checked" extra="Proves the copy can be read back. Takes a few extra minutes.">
-            <Switch />
-          </Form.Item>
-          <Form.Item name="removeOldLogs" label="Remove old logs" valuePropName="checked" extra="Only after a full backup of the logs has been saved and checked, so they can still be restored.">
-            <Switch />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={(a, b) => a.removeOldLogs !== b.removeOldLogs}>
-            {({ getFieldValue }) =>
-              getFieldValue('removeOldLogs') ? (
-                <Form.Item name="logRetentionDays" label="Keep logs for this many days (7 or more)">
-                  <InputNumber min={7} max={3650} />
-                </Form.Item>
-              ) : null
-            }
-          </Form.Item>
-          <AstryxButton label="Save" variant="primary" isLoading={saving} onClick={() => void handleSave()} />
-        </Form>
-      </Card>
+        <TitledCard title="How long to keep them">
+          <NumberInput label="Copies of settings and state to keep" description="One is made each day." min={1} max={365} value={form.keepStateCopies} onChange={(value) => patch({ keepStateCopies: value })} />
+          <NumberInput label="Days of log copies to keep" description="Older logs are covered by the monthly full copy." min={1} max={3650} value={form.keepLogDays} onChange={(value) => patch({ keepLogDays: value })} />
+          <Switch label="Check each backup by restoring it" description="Proves the copy can be read back. Takes a few extra minutes." value={form.restoreCheck} onChange={(value) => patch({ restoreCheck: value })} />
+          <Switch label="Remove old logs" description="Only after a full backup of the logs has been saved and checked, so they can still be restored." value={form.removeOldLogs} onChange={(value) => patch({ removeOldLogs: value })} />
+          {form.removeOldLogs && (
+            <NumberInput label="Keep logs for this many days (7 or more)" min={7} max={3650} value={form.logRetentionDays} onChange={(value) => patch({ logRetentionDays: value })} />
+          )}
+          <div>
+            <AstryxButton label="Save" variant="primary" isLoading={saving} onClick={() => void handleSave()} />
+          </div>
+        </TitledCard>
 
-      {settings?.logRetentionDays ? (
-        <Card title="Old logs" className="console-margin-top-3">
+        {settings?.logRetentionDays ? (
+          <TitledCard title="Old logs">
+            <Text>Logs older than {settings.logRetentionDays} days are removed after each successful nightly backup.</Text>
+            <div>
+              <AstryxButton label="See what would be removed" variant="secondary" isLoading={busy} onClick={() => void handlePreviewCleanup()} />
+            </div>
+            {cleanupPreview && (
+              <Banner
+                status={cleanupPreview.total > 0 ? 'warning' : 'info'}
+                title={`${cleanupPreview.total.toLocaleString()} log rows are older than ${cleanupPreview.days} days`}
+                description={cleanupPreview.total > 0 ? 'They stay in the backups until those are replaced (about two months).' : 'Nothing to remove right now.'}
+              />
+            )}
+            {cleanupPreview && cleanupPreview.total > 0 && (
+              <div>
+                <AstryxButton label="Remove them now" variant="secondary" onClick={() => setConfirm('cleanup')} />
+              </div>
+            )}
+          </TitledCard>
+        ) : null}
+
+        <TitledCard title="Restore">
           <Text>
-            Logs older than {settings.logRetentionDays} days are removed after each successful nightly backup.
+            {data?.restorePoints?.length
+              ? `The newest backup set has ${data.restorePoints.length} files, ${size(data.restorePoints.reduce((sum, f) => sum + f.bytes, 0))} in all.`
+              : 'There are no backups to restore yet.'}
           </Text>
-          <AstryxButton label="See what would be removed" variant="secondary" isLoading={busy} onClick={() => void handlePreviewCleanup()} />
-          {cleanupPreview && (
+          <Stack direction="horizontal" gap={2} wrap="wrap">
+            <AstryxButton label="Restore into a preview copy" variant="secondary" isDisabled={!data?.restorePoints?.length} isLoading={busy} onClick={() => void handleRestore(false)} />
+            <AstryxButton label="Add missing records to live data" variant="secondary" isDisabled={!data?.restorePoints?.length} onClick={() => setConfirm('live')} />
+            <AstryxButton label="Remove the preview copy" variant="ghost" isLoading={busy} onClick={() => void act(async () => { await removeRestorePreview(); return 'Preview copy removed'; })} />
+          </Stack>
+          {lastRestore && (
             <Banner
-              status={cleanupPreview.total > 0 ? 'warning' : 'info'}
-              title={`${cleanupPreview.total.toLocaleString()} log rows are older than ${cleanupPreview.days} days`}
-              description={
-                cleanupPreview.total > 0
-                  ? 'They stay in the backups until those are replaced (about two months).'
-                  : 'Nothing to remove right now.'
-              }
+              status={lastRestore.status === 'ok' ? 'success' : lastRestore.status === 'running' ? 'info' : 'error'}
+              title={`${lastRestore.live ? 'Live restore' : 'Preview restore'}: ${lastRestore.status === 'ok' ? 'finished' : lastRestore.status === 'running' ? 'running' : 'failed'}`}
+              description={lastRestore.error ?? new Date(lastRestore.startedAt).toLocaleString()}
             />
           )}
-          {cleanupPreview && cleanupPreview.total > 0 && (
-            <Popconfirm
-              title={`Remove ${cleanupPreview.total.toLocaleString()} log rows now?`}
-              description="They can be restored from the backups until those are replaced."
-              okText="Remove"
-              onConfirm={() => void handleCleanup()}
-            >
-              <AstryxButton label="Remove them now" variant="secondary" />
-            </Popconfirm>
-          )}
-        </Card>
-      ) : null}
+        </TitledCard>
 
-      <Card title="Restore" className="console-margin-top-3">
-        <Text>
-          {data?.restorePoints?.length
-            ? `The newest backup set has ${data.restorePoints.length} files, ${size(data.restorePoints.reduce((sum, f) => sum + f.bytes, 0))} in all.`
-            : 'There are no backups to restore yet.'}
-        </Text>
-        <AstryxButton
-          label="Restore into a preview copy"
-          variant="secondary"
-          isDisabled={!data?.restorePoints?.length}
-          isLoading={busy}
-          onClick={() => void handleRestore(false)}
-        />
-        <Popconfirm
-          title="Add missing records back into live data?"
-          description="Records that exist now are left exactly as they are. Only what is missing is added back."
-          okText="Add them back"
-          onConfirm={() => void handleRestore(true)}
+        <TitledCard
+          title="Recent backups"
+          actions={
+            <Stack direction="horizontal" gap={2}>
+              <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />
+              <AstryxButton label="Back up now" variant="secondary" isLoading={starting || Boolean(data?.running)} onClick={() => void handleRunNow()} />
+            </Stack>
+          }
         >
-          <AstryxButton label="Add missing records to live data" variant="secondary" isDisabled={!data?.restorePoints?.length} />
-        </Popconfirm>
-        <AstryxButton label="Remove the preview copy" variant="ghost" isLoading={busy} onClick={() => void act(async () => { await removeRestorePreview(); return 'Preview copy removed'; })} />
-        {lastRestore && (
-          <Banner
-            status={lastRestore.status === 'ok' ? 'success' : lastRestore.status === 'running' ? 'info' : 'error'}
-            title={`${lastRestore.live ? 'Live restore' : 'Preview restore'}: ${lastRestore.status === 'ok' ? 'finished' : lastRestore.status === 'running' ? 'running' : 'failed'}`}
-            description={lastRestore.error ?? new Date(lastRestore.startedAt).toLocaleString()}
+          <RowTable<BackupRun>
+            label="Recent backups"
+            rowKey={(run) => run._id}
+            rows={data?.runs ?? []}
+            emptyText="No backups yet"
+            columns={[
+              { key: 'started', header: 'Started', render: (run) => <Text>{new Date(run.startedAt).toLocaleString()}</Text> },
+              { key: 'result', header: 'Result', width: '9rem', render: (run) => resultBadge(run) },
+              { key: 'size', header: 'Size', width: '6rem', render: (run) => <Text>{run.items.length ? size(run.items.reduce((sum, item) => sum + item.bytes, 0)) : ''}</Text> },
+              { key: 'check', header: 'Restore check', render: (run) => <Text>{checkText(run)}</Text> },
+              { key: 'how', header: 'How', width: '7rem', render: (run) => <Text>{run.trigger === 'manual' ? 'By hand' : 'Automatic'}</Text> },
+            ]}
           />
-        )}
-      </Card>
+        </TitledCard>
+      </Stack>
 
-      <Card
-        title="Recent backups"
-        className="console-margin-top-3"
-        extra={
-          <>
-            <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />
-            <AstryxButton label="Back up now" variant="secondary" isLoading={starting || Boolean(data?.running)} onClick={() => void handleRunNow()} />
-          </>
-        }
-      >
-        <Table<BackupRun>
-          size="small"
-          rowKey="_id"
-          pagination={false}
-          dataSource={data?.runs ?? []}
-          locale={{ emptyText: 'No backups yet' }}
-          columns={[
-            { title: 'Started', dataIndex: 'startedAt', render: (value: string) => new Date(value).toLocaleString() },
-            { title: 'Result', render: (_: unknown, run) => resultBadge(run) },
-            { title: 'Size', render: (_: unknown, run) => (run.items.length ? size(run.items.reduce((sum, item) => sum + item.bytes, 0)) : '') },
-            { title: 'Restore check', render: (_: unknown, run) => <Text>{checkText(run)}</Text> },
-            { title: 'How', dataIndex: 'trigger', render: (value: string) => (value === 'manual' ? 'By hand' : 'Automatic') },
-          ]}
-        />
-      </Card>
+      <ConfirmDialog
+        isOpen={confirm === 'cleanup'}
+        onClose={() => setConfirm(null)}
+        title={`Remove ${(cleanupPreview?.total ?? 0).toLocaleString()} log rows now?`}
+        description="They can be restored from the backups until those are replaced."
+        actionLabel="Remove"
+        onConfirm={() => { setConfirm(null); void handleCleanup(); }}
+      />
+      <ConfirmDialog
+        isOpen={confirm === 'live'}
+        onClose={() => setConfirm(null)}
+        title="Add missing records back into live data?"
+        description="Records that exist now are left exactly as they are. Only what is missing is added back."
+        actionLabel="Add them back"
+        onConfirm={() => { setConfirm(null); void handleRestore(true); }}
+      />
     </PageTemplate>
   );
 };
