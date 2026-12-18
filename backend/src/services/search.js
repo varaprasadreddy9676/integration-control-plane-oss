@@ -45,7 +45,7 @@ const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$
 
 function normaliseTerm(raw) {
   if (typeof raw !== 'string') throw new ValidationError('Enter something to search for');
-  // eslint-disable-next-line no-control-regex
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters from search input on purpose
   const term = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   if (term.length < MIN_TERM) throw new ValidationError(`Enter at least ${MIN_TERM} characters`);
   if (term.length > MAX_TERM) throw new ValidationError(`Search terms can be at most ${MAX_TERM} characters`);
