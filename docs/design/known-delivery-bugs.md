@@ -10,11 +10,11 @@ Backend: `cd backend/test && npx jest tests/characterisation`. Frontend: `cd fro
 | Finding | Where | Test (known-wrong) | Fixed by |
 |---|---|---|---|
 | Replay always answers `queued` | `routes/logs.js` ~493-508 | `characterisation-replay-route.test.js` › should not say "queued" when the replay failed | #17 |
-| Automatic retry picks the destination by position | `processor/retry-handler.js` ~130 | `characterisation-retry-destination.test.js` › should retry Partner A after a reorder | #16 |
-| Manual replay picks the destination by position | `processor/retry-handler.js` ~318 | `characterisation-retry-destination.test.js` › should replay to Partner A after a reorder | #16 |
-| Dead-letter recovery picks the destination by position | `processor/dlq-worker.js` ~690 | `characterisation-dlq-destination.test.js` › resolves reordered retry by stable destination id… | #16 |
-| Scheduled "all destinations succeeded" compares index lists | `processor/scheduler-worker.js` ~393 | `characterisation-scheduler-destinations.test.js` (see the file) | #16 |
-| Provider check chosen by position | `stages/verified-replay.js` ~38 | `characterisation-verified-replay-destination.test.js` › should keep using Partner A check after a reorder | #16 |
+| Automatic retry picks the destination by position | `processor/retry-handler.js` ~130 | `retry-destination-by-id.test.js` › should retry Partner A after a reorder | #16 (fixed; the test now asserts the correct behaviour) |
+| Manual replay picks the destination by position | `processor/retry-handler.js` ~318 | `retry-destination-by-id.test.js` › should replay to Partner A after a reorder | #16 (fixed; the test now asserts the correct behaviour) |
+| Dead-letter recovery picks the destination by position | `processor/dlq-worker.js` ~690 | `characterisation-dlq-destination.test.js` › retries the destination that failed after a reorder… | #16 (fixed; the test now asserts the correct behaviour) |
+| Scheduled "all destinations succeeded" compares index lists | `processor/scheduler-worker.js` ~393 | `scheduler-destination-ids.test.js` › after a reorder, sends only the destination that has not succeeded | #16 (fixed; the test now asserts the correct behaviour) |
+| Provider check chosen by position | `stages/verified-replay.js` ~38 | `verified-replay-destination-ids.test.js` › uses the check of the destination in the record, even after a reorder | #16 (fixed; the test now asserts the correct behaviour) |
 | Held event logged with `responseStatus: 202` | `processor/event-processor.js` ~389 | `characterisation-held-outcome-codes.test.js` › should not record an HTTP status for a held event | #19 |
 | Condition-held event logged `PENDING` with 202 | `processor/event-processor.js` ~479 | same file › … for an event held for conditions | #19 |
 | HL7 acknowledgement stored as 200 / 422 | `processor/delivery-engine.js` ~651 | `characterisation-hl7-outcome.test.js` › should not record an HTTP status for an HL7 acknowledgement | #19 |

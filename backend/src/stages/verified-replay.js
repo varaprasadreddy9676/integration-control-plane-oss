@@ -23,20 +23,25 @@ const { executeStage } = require('./executor');
 const { normalizeStage } = require('./config');
 const { targetOf } = require('./targets');
 const { scopeFromLog, ReplayError, assertReplayable } = require('./replay');
+const { resolveDestination } = require('../processor/resolve-destination');
 
 const REPLAYABLE = ['FAILED', 'ABANDONED'];
 
 /** The check that asks the provider about this delivery: the first enabled one marked `verification`. */
-function verifyingStage(integration, actionIndex) {
-  const target = targetOf(integration, actionIndex);
+function verifyingStage(integration, record) {
+  // The destination the delivery was for, by its permanent id; nothing else may stand in for it.
+  const destination = resolveDestination(integration, record);
+  if (destination.ambiguous) return null;
+  const target = targetOf(integration, destination.index);
   const stages = (target && target.stages) || [];
   return stages.find((stage) => stage && stage.hook === 'after_delivery' && stage.enabled !== false && stage.verification && Array.isArray(stage.verification.resendWhen) && stage.verification.resendWhen.length > 0) || null;
 }
 
 /** Run the check once. Resolves to { verdict, stage, status, reason, run } (run is the stored record, or null). */
 async function verifyDelivery(orgId, logDoc, integration, deps) {
-  const actionIndex = Number.isInteger(logDoc.actionIndex) ? logDoc.actionIndex : null;
-  const configured = verifyingStage(integration, actionIndex);
+  const destination = resolveDestination(integration, logDoc);
+  const actionIndex = destination.ambiguous ? null : destination.index;
+  const configured = verifyingStage(integration, logDoc);
   if (!configured) return { verdict: 'unverifiable', stage: null, status: null, reason: 'No check is set up to ask the provider about this delivery', run: null };
 
   const stage = normalizeStage(configured);
@@ -91,6 +96,10 @@ async function checkAndReplay(orgId, logId, { reason, acceptUnverified = false, 
   }
   const integration = await deps.loadIntegration(orgId, String(logDoc.integrationConfigId));
   if (!integration) throw new ReplayError(409, 'The integration no longer exists', { code: 'NOT_REPLAYABLE' });
+
+  // Which destination the delivery was for must be certain before anything is checked or sent.
+  const destination = resolveDestination(integration, logDoc);
+  if (destination.ambiguous) throw new ReplayError(409, destination.reason, { code: 'DESTINATION_CHANGED' });
 
   const check = await verifyDelivery(orgId, logDoc, integration, deps.executeDeps);
   const summary = { verdict: check.verdict, status: check.status, stage: check.stage, runId: check.run ? check.run.runId : null, reason: check.reason };

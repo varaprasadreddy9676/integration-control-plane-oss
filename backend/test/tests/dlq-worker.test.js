@@ -235,7 +235,11 @@ describe('dlq-worker', () => {
     );
   });
 
-  it('fails safely when inbound DLQ metadata cannot resolve an action', async () => {
+  it('parks an inbound DLQ entry whose destination cannot be identified', async () => {
+    mockFindOne.mockResolvedValue({
+      _id: 'integration-1', isActive: true, orgId: 812, name: 'Retry Integration', direction: 'INBOUND',
+      actions: [{ name: 'Send Message', kind: 'COMMUNICATION' }, { name: 'Send Email', kind: 'COMMUNICATION' }],
+    });
     mockGetDLQEntriesForRetry.mockResolvedValue([
       {
         dlqId: 'dlq-3',
@@ -256,7 +260,9 @@ describe('dlq-worker', () => {
     await processDLQRetries();
 
     expect(mockDeliverSingleAction).not.toHaveBeenCalled();
-    expect(mockRecordRetryAttempt).toHaveBeenCalledWith('dlq-3', 812, 'failed');
+    // Issue #16: an entry whose destination cannot be identified is parked for review, not rescheduled.
+    expect(mockRecordRetryAttempt).not.toHaveBeenCalled();
+    expect(mockUpdateDLQEntry).toHaveBeenCalledWith('dlq-3', 812, expect.objectContaining({ status: 'abandoned', resolutionMethod: 'destination_changed' }));
   });
 
   it('replays direct inbound runtime DLQ entries through the buffered inbound proxy path', async () => {

@@ -22,7 +22,8 @@ function mapActionsToStages(integration, delayMs = 0, triggerType = 'EVENT') {
       id: sendId, name: action.name || `Action ${index + 1}`, hook: 'after_delivery', effect: 'observe',
       runner: { type: 'send', config: {
         target: { url: targetUrl || 'https://invalid.invalid', method: action.httpMethod || integration.httpMethod || 'POST', body: '{{ event }}' },
-        actionIndex: index, triggerType,
+        // The permanent id names the destination when the step runs, possibly after the actions were reordered.
+        actionIndex: index, ...(action.id ? { actionId: action.id } : {}), triggerType,
         ...(index > 0 && delayMs > 0 ? { delay: { afterMilliseconds: delayMs } } : {}),
       } },
     }));

@@ -126,4 +126,13 @@ describe('characterisation: POST /logs/:id/replay', () => {
     const res = await request(buildApp()).post('/api/v1/logs/log-id-1/replay').send({});
     expect(res.body.status).not.toBe('queued');
   });
+
+  // Issue #16: a delivery whose destination cannot be identified is refused, with the reason.
+  it('answers 409 with the reason when the destination cannot be identified', async () => {
+    const { DestinationChangedError } = require('../../src/processor/resolve-destination');
+    replayEvent.mockRejectedValue(new DestinationChangedError('Destination changed since this delivery: review before sending'));
+    const res = await request(buildApp()).post('/api/v1/logs/log-id-1/replay').send({});
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'DESTINATION_CHANGED', error: 'Destination changed since this delivery: review before sending' });
+  });
 });

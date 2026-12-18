@@ -233,9 +233,9 @@ describe('actions-to-steps request parity', () => {
     const integration = {
       id: 'parity-fixture', orgId: 3, targetUrl: 'https://fallback.example.test/hook',
       actions: [
-        { name: 'Create', targetUrl: 'https://partner.test/create', httpMethod: 'POST', customHeaders: { 'X-Action': 'create' } },
-        { name: 'Update', targetUrl: 'https://partner.test/update', httpMethod: 'PATCH', customHeaders: { 'X-Action': 'update' } },
-        { name: 'Notify', targetUrl: 'https://partner.test/notify', httpMethod: 'POST', customHeaders: { 'X-Action': 'notify' } },
+        { id: 'act_createcreate', name: 'Create', targetUrl: 'https://partner.test/create', httpMethod: 'POST', customHeaders: { 'X-Action': 'create' } },
+        { id: 'act_updateupdate', name: 'Update', targetUrl: 'https://partner.test/update', httpMethod: 'PATCH', customHeaders: { 'X-Action': 'update' } },
+        { id: 'act_notifynotify', name: 'Notify', targetUrl: 'https://partner.test/notify', httpMethod: 'POST', customHeaders: { 'X-Action': 'notify' } },
       ],
     };
     const event = { id: 'parity-event', event_type: 'APPT', payload: { patientId: 'patient-7', status: 'ready' }, orgId: 3 };
@@ -251,7 +251,7 @@ describe('actions-to-steps request parity', () => {
     for (const stage of stages.filter((candidate) => candidate.runner.type === 'send')) {
       const actionIndex = stage.runner.config.actionIndex;
       await executeDeps().sendDelivery({
-        actionIndex, integration, url: integration.actions[actionIndex].targetUrl,
+        actionIndex, actionId: stage.runner.config.actionId, integration, url: integration.actions[actionIndex].targetUrl,
         method: integration.actions[actionIndex].httpMethod, headers: stage.runner.config.target.headers,
         body: event.payload, orgId: 3, eventId: event.id, eventType: event.event_type,
         traceId: 'parity-trace', parentDeliveryId: 'parity-parent', triggerType: 'EVENT',

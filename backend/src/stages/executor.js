@@ -18,6 +18,7 @@ const { AbortController, uuidv4 } = require('../utils/runtime');
 const { createRecorder } = require('./recorder');
 const { resolveMap, BindingError } = require('./binding');
 const { INLINE_HOOKS, STATUS_WORD } = require('./config');
+const { resolveDestination } = require('../processor/resolve-destination');
 const { getContract } = require('./contracts');
 
 const RESULT_KEYS = new Set(['status', 'done', 'data']);
@@ -110,9 +111,16 @@ function executeDeps() {
     resolveCredential,
     async sendDelivery(args) {
       const { deliverSingleAction } = require('../processor/delivery-engine');
-      if (Number.isInteger(args.actionIndex) && Array.isArray(args.integration.actions)) {
-        const action = args.integration.actions[args.actionIndex];
-        if (!action) throw Object.assign(new Error('The mapped action no longer exists'), { code: 'ACTION_MISSING' });
+      if ((Number.isInteger(args.actionIndex) || args.actionId) && Array.isArray(args.integration.actions)) {
+        // The step names its destination by permanent id; the position it was saved with is only a hint.
+        const destination = resolveDestination(args.integration, {
+          actionId: args.actionId, actionIndex: args.actionIndex, actionName: args.actionName, targetUrl: args.url,
+        });
+        if (destination.ambiguous || !destination.action) {
+          throw Object.assign(new Error(destination.reason || 'Destination changed since this delivery: review before sending'), { code: 'ACTION_MISSING' });
+        }
+        const action = destination.action;
+        args = { ...args, actionIndex: destination.index };
         return deliverSingleAction(args.integration, action, {
           id: args.eventId || args.integrationEventId, eventId: args.eventId || args.integrationEventId, event_type: args.eventType, payload: args.body, orgId: args.orgId,
         }, 0, args.actionIndex, args.traceId, null, {

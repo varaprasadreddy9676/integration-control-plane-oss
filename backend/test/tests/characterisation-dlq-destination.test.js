@@ -16,33 +16,47 @@ jest.mock('../../src/services/destination-http-client', () => ({ requestFetchFor
 jest.mock('../../src/config', () => ({ worker: {} })); jest.mock('../../src/logger', () => ({ log: jest.fn() }));
 const { processDLQRetries } = require('../../src/processor/dlq-worker');
 
-describe('DLQ destination position characterization', () => {
-  const partnerA = { id: 'partner-a', name: 'A', targetUrl: 'https://a.example.test' };
-  const partnerB = { id: 'partner-b', name: 'B', targetUrl: 'https://b.example.test' };
+describe('DLQ recovery resolves the destination by id', () => {
+  const partnerA = { id: 'act_aaaaaaaaaaaa', name: 'A', targetUrl: 'https://a.example.test' };
+  const partnerB = { id: 'act_bbbbbbbbbbbb', name: 'B', targetUrl: 'https://b.example.test' };
+  const entry = (extra = {}) => ({ dlqId: 'dlq-1', traceId: 'trace-1', orgId: 9, direction: 'INBOUND', retryCount: 0, maxRetries: 3, integrationConfigId: 'integration-1', payload: {}, metadata: {}, ...extra });
   beforeEach(() => {
     jest.clearAllMocks();
     mockFindOne.mockResolvedValue({ _id: 'integration-1', id: 'integration-1', isActive: true, orgId: 9, actions: [partnerB, partnerA] });
-    mockEntries.mockResolvedValue([{ dlqId: 'dlq-1', traceId: 'trace-1', orgId: 9, direction: 'INBOUND', retryCount: 0, maxRetries: 3, integrationConfigId: 'integration-1', payload: {}, metadata: { actionIndex: 0, actionId: 'partner-a' } }]);
+    mockEntries.mockResolvedValue([entry({ actionId: partnerA.id, metadata: { actionIndex: 0, actionId: partnerA.id } })]);
     mockExecution.mockResolvedValue({ eventType: 'test.event' }); mockLog.mockResolvedValue('log-1'); mockDeliver.mockResolvedValue({ status: 'SUCCESS', logId: 'log-1' });
   });
-  // Current behavior: actionIndex 0 is resolved against the current array, so B receives A's logged retry.
-  it('uses the current action at the stored index after reorder', async () => {
+  it('retries the destination that failed after a reorder, and logs its new position', async () => {
     await processDLQRetries();
-    expect(mockDeliver.mock.calls[0][1]).toBe(partnerB);
+    expect(mockDeliver.mock.calls[0][1]).toBe(partnerA);
+    expect(mockDeliver.mock.calls[0][4]).toBe(1);
   });
-  // KNOWN BUG: #16
-  test.failing('resolves reordered retry by stable destination id recorded at log time', async () => {
+  it('does not send when the destination was removed, and parks the entry with the reason', async () => {
+    mockFindOne.mockResolvedValue({ _id: 'integration-1', id: 'integration-1', isActive: true, orgId: 9, actions: [partnerB] });
+    await processDLQRetries();
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(mockUpdate).toHaveBeenCalledWith('dlq-1', 9, expect.objectContaining({ status: 'abandoned', resolutionMethod: 'destination_changed', resolutionNotes: 'Destination was removed' }));
+    expect(mockRetry).not.toHaveBeenCalled();
+  });
+  it('old entry with a name and an unchanged URL resolves', async () => {
+    mockEntries.mockResolvedValue([entry({ metadata: { actionName: 'A', targetUrl: partnerA.targetUrl } })]);
     await processDLQRetries();
     expect(mockDeliver.mock.calls[0][1]).toBe(partnerA);
   });
-  it('uses actionName when actionIndex is absent', async () => {
-    mockEntries.mockResolvedValue([{ dlqId:'dlq-2', traceId:'trace-2', orgId:9, direction:'INBOUND', retryCount:0, maxRetries:3, integrationConfigId:'integration-1', payload:{}, metadata:{ actionName:'A' } }]);
+  it('old entry with only a name and two destinations is blocked', async () => {
+    mockEntries.mockResolvedValue([entry({ metadata: { actionName: 'A' } })]);
     await processDLQRetries();
-    expect(mockDeliver.mock.calls[0][1]).toBe(partnerA);
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(mockUpdate).toHaveBeenCalledWith('dlq-1', 9, expect.objectContaining({ resolutionNotes: 'Destination changed since this delivery: review before sending' }));
   });
-  it('uses the sole action when neither index nor name resolves', async () => {
+  it('old entry with a position only and two destinations is blocked', async () => {
+    mockEntries.mockResolvedValue([entry({ metadata: { actionIndex: 0 } })]);
+    await processDLQRetries();
+    expect(mockDeliver).not.toHaveBeenCalled();
+  });
+  it('old entry resolves to the sole destination', async () => {
     mockFindOne.mockResolvedValue({ _id:'integration-1', id:'integration-1', isActive:true, orgId:9, actions:[partnerA] });
-    mockEntries.mockResolvedValue([{ dlqId:'dlq-3', traceId:'trace-3', orgId:9, direction:'INBOUND', retryCount:0, maxRetries:3, integrationConfigId:'integration-1', payload:{}, metadata:{} }]);
+    mockEntries.mockResolvedValue([entry({ dlqId: 'dlq-3' })]);
     await processDLQRetries();
     expect(mockDeliver.mock.calls[0][1]).toBe(partnerA);
   });

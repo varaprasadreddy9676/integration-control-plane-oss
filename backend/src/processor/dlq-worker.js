@@ -33,6 +33,7 @@ const transformer = require('../services/transformer');
 const config = require('../config');
 const { deliverSingleAction } = require('./delivery-engine');
 const { maskSensitiveData } = require('../utils/mask');
+const { resolveDestination } = require('./resolve-destination');
 const {
   markWorkerRunError,
   markWorkerRunStart,
@@ -673,6 +674,8 @@ async function retryOutboundIntegration(dlqEntry, integration) {
  * Retry inbound integration
  * Inbound integrations receive data from external sources
  */
+const NEEDS_REVIEW = 'needs_review';
+
 async function retryInboundIntegration(dlqEntry, _integration) {
   try {
     if (dlqEntry.metadata?.replayMode === 'INBOUND_RUNTIME') {
@@ -687,27 +690,28 @@ async function retryInboundIntegration(dlqEntry, _integration) {
     const metadata = dlqEntry.metadata || {};
     const actions = Array.isArray(integration.actions) ? integration.actions : [];
 
-    let actionIndex = Number.isFinite(metadata.actionIndex) ? metadata.actionIndex : null;
-    if (!Number.isFinite(actionIndex) && typeof metadata.actionName === 'string' && metadata.actionName.trim()) {
-      actionIndex = actions.findIndex((action) => action?.name === metadata.actionName);
-      if (actionIndex < 0) {
-        actionIndex = null;
-      }
-    }
-    if (!Number.isFinite(actionIndex) && actions.length === 1) {
-      actionIndex = 0;
-    }
-
-    if (!Number.isFinite(actionIndex) || !actions[actionIndex]) {
-      log('warn', 'INBOUND DLQ retry skipped - failed action could not be resolved', {
+    // The destination that failed, by its permanent id; never by where it sits now.
+    const destination = resolveDestination(integration, dlqEntry);
+    if (destination.ambiguous || !destination.action) {
+      const reason = destination.ambiguous ? destination.reason : 'Destination changed since this delivery: review before sending';
+      log('warn', 'INBOUND DLQ retry skipped - failed destination could not be identified', {
         dlqId: dlqEntry.dlqId,
         integrationId: integration.id,
-        actionIndex: metadata.actionIndex,
-        actionName: metadata.actionName,
+        actionId: dlqEntry.actionId || metadata.actionId || null,
+        reason,
         actionCount: actions.length,
       });
-      return false;
+      // Never send automatically: park the entry with a visible reason for a person to review.
+      await dlqData.updateDLQEntry(dlqEntry.dlqId, dlqEntry.orgId, {
+        status: 'abandoned',
+        resolutionMethod: 'destination_changed',
+        resolutionNotes: reason,
+        destinationReview: { required: true, reason, at: new Date() },
+        resolvedAt: new Date(),
+      });
+      return NEEDS_REVIEW;
     }
+    const actionIndex = destination.index;
 
     const evt = {
       id: dlqEntry.messageId || dlqEntry.dlqId,
@@ -722,12 +726,12 @@ async function retryInboundIntegration(dlqEntry, _integration) {
       dlqId: dlqEntry.dlqId,
       integrationId: integration.id,
       actionIndex,
-      actionName: actions[actionIndex]?.name || null,
+      actionName: destination.action.name || null,
     });
 
     const result = await deliverSingleAction(
       integration,
-      actions[actionIndex],
+      destination.action,
       evt,
       0,
       actionIndex,
@@ -971,6 +975,9 @@ async function processDLQRetries() {
         });
 
         const success = await retryIntegration(entry);
+
+        // The destination could not be identified: the entry is parked for review, not retried.
+        if (success === NEEDS_REVIEW) return 'abandoned';
 
         if (success) {
           await dlqData.recordRetryAttempt(entry.dlqId, entry.orgId, 'success');
