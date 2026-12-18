@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
 import { ThemeProvider } from '../app/theme-provider';
 
 // Regression test: handleClearFilters used to reset statusFilter back to the hardcoded
@@ -31,11 +30,9 @@ const renderRoute = async () => {
   return render(
     <ThemeProvider>
       <QueryClientProvider client={qc}>
-        <App>
-          <MemoryRouter initialEntries={['/alert-center']}>
-            <AlertCenterRoute />
-          </MemoryRouter>
-        </App>
+        <MemoryRouter initialEntries={['/alert-center']}>
+          <AlertCenterRoute />
+        </MemoryRouter>
       </QueryClientProvider>
     </ThemeProvider>
   );
@@ -44,6 +41,8 @@ const renderRoute = async () => {
 describe('Alert Center Clear Filters', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
     mockApi.getAlertCenterLogs.mockResolvedValue([]);
     mockApi.getAlertCenterStatsSummary.mockResolvedValue({ total: 0, sent: 0, failed: 0, skipped: 0 });
     mockApi.getAlertCenterStatus.mockResolvedValue({});
@@ -104,7 +103,7 @@ describe('Alert Center Clear Filters', () => {
     expect(screen.queryByText('SENT')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Alert totals')).toHaveTextContent('Total alerts4Delivered3Failed1Skipped0');
     expect(container.querySelector('.alert-center-summary .ant-tag')).not.toBeInTheDocument();
-    fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
     expect(await screen.findByRole('option', { name: 'Delivered' })).toBeInTheDocument();
   });
 
@@ -122,5 +121,23 @@ describe('Alert Center Clear Filters', () => {
       expect(lastCall).toBeDefined();
       expect(lastCall.status).toBeUndefined();
     });
+  });
+
+  it('reads typed days as a range only when both are complete', async () => {
+    const { typedRange, lastDays } = await import('../features/alert-center/routes/AlertCenterRoute');
+    expect(typedRange('2026-01-01', '2026-01-31')).toEqual(['2026-01-01', '2026-01-31']);
+    expect(typedRange('2026-01-01', '')).toBeNull();
+    expect(typedRange('1/1/26', '2026-01-31')).toBeNull();
+    expect(lastDays(7)).toHaveLength(2);
+  });
+
+  it('opens an alert in a drawer with its error and a copy button', async () => {
+    mockApi.getAlertCenterLogs.mockResolvedValue([
+      { id: 'a1', type: 'DELIVERY_FAILURE_REPORT', channel: 'EMAIL', status: 'FAILED', subject: 'Failures detected', recipients: ['ops@example.test'], totalFailures: 2, errorMessage: 'SMTP refused', createdAt: new Date().toISOString() },
+    ]);
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'View Failures detected' }));
+    expect(await screen.findByText('SMTP refused')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy error message' })).toBeInTheDocument();
   });
 });
