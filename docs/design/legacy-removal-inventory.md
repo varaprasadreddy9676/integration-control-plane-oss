@@ -40,7 +40,7 @@ Twelve files, all expected: `LegacyAntdControls.ts`, `LegacySpace.tsx`, eight in
 
 ## Old URLs that must keep working
 
-Routes in `app/App.tsx`: 66, with only two redirects today (`/` to `/dashboard`, `/inbound-integrations` to `/integrations?tab=inbound`) and a catch-all to `/dashboard`. #29 (new shell with five destinations) and #36 will move or rename pages, so the redirect table should be built from this list, then checked by a test that visits every one:
+Routes in `app/App.tsx`: 57, with only two redirects today (`/` to `/dashboard`, `/inbound-integrations` to `/integrations?tab=inbound`) and a catch-all to `/dashboard`. #29 (new shell with five destinations) and #36 will move or rename pages, so the redirect table should be built from this list, then checked by a test that visits every one:
 
 `/dashboard`, `/integrations`, `/integrations/:id`, `/inbound-integrations(/:id)`, `/flow-builder` (`/new`, `/:integrationId`), `/events` (`/catalog`), `/lookups` (`/stats`, `/:id`), `/logs` (`/:id`), `/dlq`, `/scheduled`, `/scheduled-jobs` (`/:id`), `/alert-center`, `/system-logs`, `/templates` (`/new`, `/:id`), `/examples`, `/bulk`, `/versions/:integrationName`, `/settings` and its ten sub-pages (`appearance`, `event-source`, `mysql-pool`, `backups`, `updates`, `sending`, `health-check`, `sender-profiles`, `providers`), `/admin/*` (users, orgs, roles, api-keys, permissions, rate-limits, audit-logs, user-activity, storage, system-status, instance/:section?, components), `/status/system`, `/help` (`/lookup-guide`), `/docs` (`/:slug`), `/portal/launch`.
 
