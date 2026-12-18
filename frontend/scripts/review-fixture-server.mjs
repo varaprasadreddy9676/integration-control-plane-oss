@@ -1319,6 +1319,18 @@ const api = http.createServer((req, res) => {
 const apiPort = Number(process.env.REVIEW_API_PORT || 3546);
 const appPort = Number(process.env.REVIEW_APP_PORT || 5177);
 api.listen(apiPort, '127.0.0.1');
+// REVIEW_API_ONLY=1 serves just the synthetic API (used by the performance baseline,
+// which serves a production build itself).
+if (process.env.REVIEW_API_ONLY === '1') {
+  console.log(`Synthetic fixture API: http://127.0.0.1:${apiPort}/api/v1`);
+  const stop = () => {
+    api.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  await new Promise(() => {});
+}
 process.env.VITE_API_BASE_URL = `http://127.0.0.1:${apiPort}/api/v1`;
 process.env.VITE_API_BASE_URL_val = '';
 const vite = await createServer({ server: { host: '127.0.0.1', port: appPort, strictPort: true } });

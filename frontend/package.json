@@ -10,6 +10,8 @@
     "dev": "vite --port 5175",
     "dev:review": "node scripts/review-fixture-server.mjs",
     "capture:review": "node scripts/capture-review.mjs",
+    "perf:baseline": "node scripts/perf-baseline.mjs",
+    "perf:baseline:quick": "PERF_QUICK=1 PERF_NAME=smoke node scripts/perf-baseline.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
