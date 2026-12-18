@@ -21,7 +21,7 @@ Backend: `cd backend/test && npx jest tests/characterisation`. Frontend: `cd fro
 | "Pending" filter dropped from the server query and applied per page in the browser | `LogsRoute.tsx` ~623, ~902 | `characterisation-logs-route.test.tsx` › should send the pending filter to the server | fixed by #20 (see `filters-counts-exports.md`) |
 | Export completion label uses the loaded page length, not the written count | `LogsRoute.tsx` handleExport | `characterisation-logs-route.test.tsx` › should report the number of rows the export wrote | fixed by #20 (see `filters-counts-exports.md`) |
 | Lookups export says only "Export complete" | `LookupsRoute.tsx` ~183 | `characterisation-lookups-export.test.tsx` › should report the number of rows the export wrote | fixed by #20 (see `filters-counts-exports.md`) |
-| Dashboard "vs previous period" compares two halves of one series | `DashboardRoute.tsx` ~670-764 | `characterisation-dashboard-trends.test.tsx` › should request the previous equal window to compare against | #21 |
+| Dashboard "vs previous period" compares two halves of one series | `DashboardRoute.tsx` ~670-764 | `characterisation-dashboard-trends.test.tsx` › should request the previous equal window to compare against | fixed by #21 (see `dashboard-trends.md`) |
 
 ## Differences from the issue text, and extra findings
 

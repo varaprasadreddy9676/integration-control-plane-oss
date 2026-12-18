@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { Text } from '@astryxdesign/core/Text';
 import { Metric, MetricStrip } from '../../../design-system/primitives';
 import { AnimatedNumber } from '../../../components/motion/AnimatedNumber';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
@@ -7,6 +8,10 @@ import { StatePanel } from '../../../components/common/StatePanel';
 interface DashboardKpiSectionProps {
   /** Spoken form of the selected window, e.g. "today" or "the last 7 days". */
   rangePhrase?: string;
+  /** "vs previous period", only when the server has a real previous window. */
+  comparisonLabel?: string;
+  /** Why there is no trend, when there is none. */
+  comparisonNote?: string;
   metrics: Array<{
     label: string;
     value: string;
@@ -16,6 +21,9 @@ interface DashboardKpiSectionProps {
     /** Metric is genuinely in a bad state (e.g. failures > 0), not just a red-themed category. */
     critical?: boolean;
     trend?: number;
+    /** The change as worded: "+12.5%" for a volume, "+1.2 pts" for a rate. */
+    trendText?: string;
+    trendKind?: 'percent' | 'points';
     trendLabel?: string;
     onClick?: () => void;
   }>;
@@ -27,7 +35,7 @@ interface DashboardKpiSectionProps {
  * floating cards. A serious figure colours the value only; the rest of the
  * strip stays neutral so the failure count is the one thing that stands out.
  */
-export const DashboardKpiSection = ({ metrics, loading }: DashboardKpiSectionProps) => {
+export const DashboardKpiSection = ({ metrics, loading, comparisonLabel, comparisonNote }: DashboardKpiSectionProps) => {
   if (loading) {
     return (
       <section className="dashboard-overview" aria-label="Key performance indicators">
@@ -40,7 +48,7 @@ export const DashboardKpiSection = ({ metrics, loading }: DashboardKpiSectionPro
     <section className="dashboard-overview" aria-label="Key performance indicators">
       <MetricStrip className="ds-metrics--five">
         {metrics.map((metric) => {
-          const hasTrend = metric.trend !== undefined && metric.trend !== 0;
+          const hasTrend = metric.trend !== undefined && metric.trend !== 0 && Boolean(metric.trendText);
           return (
             <Metric
               key={metric.label}
@@ -55,7 +63,7 @@ export const DashboardKpiSection = ({ metrics, loading }: DashboardKpiSectionPro
                       size="xsm"
                       name={metric.trend! > 0 ? 'ArrowUpOutlined' : 'ArrowDownOutlined'}
                     />
-                    {Math.abs(metric.trend!).toFixed(1)}%
+                    {metric.trendText?.replace(/^[+−]/, '')}
                   </>
                 ) : undefined
               }
@@ -70,6 +78,11 @@ export const DashboardKpiSection = ({ metrics, loading }: DashboardKpiSectionPro
           );
         })}
       </MetricStrip>
+      {(comparisonLabel || comparisonNote) && (
+        <Text as="p" type="supporting" className="dashboard-comparison-note">
+          {comparisonLabel ? `Changes are ${comparisonLabel}` : comparisonNote}
+        </Text>
+      )}
     </section>
   );
 };

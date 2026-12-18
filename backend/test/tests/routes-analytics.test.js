@@ -5,6 +5,7 @@ const request = require('supertest');
 
 const executionCollection = {
   aggregate: jest.fn(),
+  findOne: jest.fn(),
 };
 
 const integrationConfigCollection = {
@@ -145,7 +146,7 @@ describe('Analytics Routes', () => {
         avgResponseTime: 60,
       },
     });
-    expect(executionCollection.aggregate).toHaveBeenCalledTimes(2); // the overview, then the unit counts
+    expect(executionCollection.aggregate).toHaveBeenCalledTimes(3); // the overview, the unit counts, then the previous window
     expect(integrationConfigCollection.find).toHaveBeenCalled();
   });
 
@@ -165,7 +166,7 @@ describe('Analytics Routes', () => {
     const res = await request(app).get('/api/v1/analytics/overview?days=90');
 
     expect(res.status).toBe(200);
-    expect(executionCollection.aggregate).toHaveBeenCalledTimes(2); // the overview, then the unit counts
+    expect(executionCollection.aggregate).toHaveBeenCalledTimes(3); // the overview, the unit counts, then the previous window
     expect(rollupMetaCollection.findOne).toHaveBeenCalled();
   });
 
@@ -191,6 +192,63 @@ describe('Analytics Routes', () => {
     expect(integrationConfigCollection.find.mock.calls[0][0]).toMatchObject({
       orgId: 1,
       provider: { $options: 'i' },
+    });
+  });
+
+  describe('comparison with the previous window (issue #21)', () => {
+    const agg = (statuses, total) => ({
+      toArray: jest.fn().mockResolvedValue([
+        { statusAgg: statuses, totalAgg: [{ total }], eventTypeAgg: [], integrationAgg: [], responseAgg: [], bucketAgg: [] },
+      ]),
+    });
+    const unitRows = { toArray: jest.fn().mockResolvedValue([]) };
+    // overview, unit counts, then the previous window
+    const arrange = ({ previous, earliest }) => {
+      executionCollection.aggregate.mockReset();
+      executionCollection.aggregate
+        .mockReturnValueOnce(agg([{ _id: 'SUCCESS', count: 90 }, { _id: 'FAILED', count: 10 }], 100))
+        .mockReturnValueOnce(unitRows)
+        .mockReturnValueOnce(previous);
+      executionCollection.findOne.mockResolvedValue(earliest === undefined ? { startedAt: new Date('2020-01-01') } : earliest);
+    };
+
+    it('a real previous window gives changes: volume in percent, success rate in points', async () => {
+      arrange({ previous: agg([{ _id: 'SUCCESS', count: 40 }, { _id: 'FAILED', count: 10 }], 50) });
+      const res = await request(app).get('/api/v1/analytics/overview?days=11');
+      expect(res.body.comparison).toMatchObject({ available: true, reason: null });
+      expect(res.body.comparison.changes.total).toEqual({ kind: 'percent', value: 100 });
+      expect(res.body.comparison.changes.successRate).toEqual({ kind: 'points', value: 10 });
+      expect(res.body.comparison.previous).toMatchObject({ total: 50, successful: 40, failed: 10 });
+    });
+
+    it('a zero baseline is not a comparison (no "+100%")', async () => {
+      arrange({ previous: agg([], 0) });
+      const res = await request(app).get('/api/v1/analytics/overview?days=12');
+      expect(res.body.comparison).toMatchObject({ available: false, reason: 'no_data', previous: null, changes: {} });
+    });
+
+    it('a previous window the history only partly covers is not a comparison', async () => {
+      arrange({ previous: agg([{ _id: 'SUCCESS', count: 5 }], 5), earliest: { startedAt: new Date() } });
+      const res = await request(app).get('/api/v1/analytics/overview?days=13');
+      expect(res.body.comparison).toMatchObject({ available: false, reason: 'incomplete', changes: {} });
+    });
+
+    it('the previous window is the same length, ending where the current one starts, and uses the same filters', async () => {
+      arrange({ previous: agg([{ _id: 'SUCCESS', count: 5 }], 5) });
+      const res = await request(app).get('/api/v1/analytics/overview?days=14&direction=OUTBOUND');
+      const [current, , previous] = executionCollection.aggregate.mock.calls.map((call) => call[0][0].$match);
+      expect(previous.direction).toBe('OUTBOUND');
+      expect(previous.startedAt.$lte.getTime()).toBe(current.startedAt.$gte.getTime() - 1);
+      const length = current.startedAt.$lte - current.startedAt.$gte;
+      expect(previous.startedAt.$lte - previous.startedAt.$gte).toBe(length - 1);
+      expect(res.body.comparison.window.end).toBe(previous.startedAt.$lte.toISOString());
+    });
+
+    it('a failure reading the previous window is "no comparison", not an error', async () => {
+      arrange({ previous: { toArray: jest.fn().mockRejectedValue(new Error('boom')) } });
+      const res = await request(app).get('/api/v1/analytics/overview?days=15');
+      expect(res.status).toBe(200);
+      expect(res.body.comparison.available).toBe(false);
     });
   });
 });
