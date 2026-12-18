@@ -53,14 +53,12 @@ describe('Admin audit workspace', () => {
 
     expect(await screen.findByText('Audit events')).toBeInTheDocument();
     expect(screen.getByTestId('page-template')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Export CSV/ }).closest('.ant-space')).toHaveStyle({
-      flexWrap: 'wrap',
-    });
-    expect(screen.getByRole('combobox', { name: 'Action' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Resource' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export CSV/ })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Action/ })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Resource/ })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Status/ })).toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Action' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /^Action/ }));
     expect(await screen.findByText('integration update')).toBeInTheDocument();
   });
 
@@ -68,7 +66,7 @@ describe('Admin audit workspace', () => {
     await renderRoute();
     await waitFor(() => expect(mockApi.getAdminAuditLogs).toHaveBeenCalled());
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Action' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /^Action/ }));
     fireEvent.click(await screen.findByText('integration update'));
 
     await waitFor(() => {

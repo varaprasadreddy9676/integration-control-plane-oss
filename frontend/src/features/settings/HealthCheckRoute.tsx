@@ -12,7 +12,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { App, Card, Table } from '@/components/common/LegacyAntdControls';
+import { Card } from '@astryxdesign/core/Card';
+import { Stack } from '@astryxdesign/core/Stack';
+import { RowTable } from '../../components/common/RowTable';
+import { useNotify } from '../../hooks/useNotify';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -33,7 +36,7 @@ const resultBadge = (ok: boolean) =>
 
 export const HealthCheckRoute = () => {
   const { user } = useAuth();
-  const { message: messageApi } = App.useApp();
+  const notify = useNotify();
   const queryClient = useQueryClient();
   const [running, setRunning] = useState(false);
   const [justRan, setJustRan] = useState<HealthCheckRun | null>(null);
@@ -84,7 +87,7 @@ export const HealthCheckRoute = () => {
       if (result.run) setJustRan(result.run);
       else setStillRunning(true);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'Could not run the check');
+      notify.error(error instanceof Error ? error.message : 'Could not run the check');
     } finally {
       setRunning(false);
       await queryClient.invalidateQueries({ queryKey: ['health-check'] });
@@ -107,42 +110,54 @@ export const HealthCheckRoute = () => {
         />
       )}
 
-      <Card title="Run the check" loading={isLoading} className="console-margin-top-3">
-        <Text>Takes about 20 seconds. It sends one test event to the gateway&apos;s own test destination, never to a partner.</Text>
-        <AstryxButton label="Run the check" variant="primary" isLoading={running} isDisabled={busy} onClick={() => void handleRun()} />
-        <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />
-      </Card>
-
-      {latest && (
-        <Card title={`Result of ${new Date(latest.startedAt).toLocaleString()}`} className="console-margin-top-3">
-          <Table<HealthCheckLine>
-            size="small"
-            rowKey="name"
-            pagination={false}
-            dataSource={latest.checks}
-            columns={[
-              { title: 'Check', render: (_: unknown, line) => <Text>{LABELS[line.name] ?? line.name}</Text> },
-              { title: 'Result', render: (_: unknown, line) => resultBadge(line.ok) },
-              { title: 'Detail', render: (_: unknown, line) => <Text>{line.detail}</Text> },
-            ]}
-          />
+      <Stack gap={4}>
+        <Card padding={4}>
+          <Stack gap={3}>
+            <Text weight="semibold">Run the check</Text>
+            <Text>Takes about 20 seconds. It sends one test event to the gateway&apos;s own test destination, never to a partner.</Text>
+            <Stack direction="horizontal" gap={2}>
+              <AstryxButton label="Run the check" variant="primary" isLoading={running} isDisabled={busy} onClick={() => void handleRun()} />
+              <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />
+            </Stack>
+            {isLoading && <Text color="secondary">Loading earlier results</Text>}
+          </Stack>
         </Card>
-      )}
 
-      <Card title="Earlier checks" className="console-margin-top-3">
-        <Table<HealthCheckRun>
-          size="small"
-          rowKey="_id"
-          pagination={false}
-          dataSource={runs}
-          locale={{ emptyText: 'No checks yet' }}
-          columns={[
-            { title: 'Started', dataIndex: 'startedAt', render: (value: string) => new Date(value).toLocaleString() },
-            { title: 'Result', render: (_: unknown, run) => resultBadge(run.status === 'passed') },
-            { title: 'Asked by', dataIndex: 'by', render: (value?: string) => value || 'Unknown' },
-          ]}
-        />
-      </Card>
+        {latest && (
+          <Card padding={4}>
+            <Stack gap={3}>
+              <Text weight="semibold">{`Result of ${new Date(latest.startedAt).toLocaleString()}`}</Text>
+              <RowTable<HealthCheckLine>
+                label="Latest health check result"
+                rows={latest.checks}
+                rowKey={(line) => line.name}
+                columns={[
+                  { key: 'check', header: 'Check', render: (line) => <Text>{LABELS[line.name] ?? line.name}</Text> },
+                  { key: 'result', header: 'Result', width: '7rem', render: (line) => resultBadge(line.ok) },
+                  { key: 'detail', header: 'Detail', render: (line) => <Text>{line.detail}</Text> },
+                ]}
+              />
+            </Stack>
+          </Card>
+        )}
+
+        <Card padding={4}>
+          <Stack gap={3}>
+            <Text weight="semibold">Earlier checks</Text>
+            <RowTable<HealthCheckRun>
+              label="Earlier health checks"
+              rows={runs}
+              rowKey={(run) => run._id}
+              emptyText="No checks yet"
+              columns={[
+                { key: 'started', header: 'Started', render: (run) => <Text>{new Date(run.startedAt).toLocaleString()}</Text> },
+                { key: 'result', header: 'Result', width: '7rem', render: (run) => resultBadge(run.status === 'passed') },
+                { key: 'by', header: 'Asked by', render: (run) => <Text>{run.by || 'Unknown'}</Text> },
+              ]}
+            />
+          </Stack>
+        </Card>
+      </Stack>
     </PageTemplate>
   );
 };

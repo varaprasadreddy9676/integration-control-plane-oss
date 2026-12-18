@@ -13,7 +13,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { App, Card, Popconfirm } from '@/components/common/LegacyAntdControls';
+import { Card } from '@astryxdesign/core/Card';
+import { Stack } from '@astryxdesign/core/Stack';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { useNotify } from '../../hooks/useNotify';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -26,7 +29,8 @@ const SETTING_KEY = 'sendingPaused';
 
 export const SendingRoute = () => {
   const { user } = useAuth();
-  const { message: messageApi } = App.useApp();
+  const notify = useNotify();
+  const [confirm, setConfirm] = useState<'pause' | 'resume' | 'undo' | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
@@ -83,12 +87,12 @@ export const SendingRoute = () => {
       await updateInstanceSetting(SETTING_KEY, pause);
       if (canRestart && !restarting) {
         await restartGateway();
-        messageApi.success(`${pause ? 'Pausing' : 'Resuming'}: the gateway restarts now and is back in about a minute.`);
+        notify.success(`${pause ? 'Pausing' : 'Resuming'}: the gateway restarts now and is back in about a minute.`);
       } else {
-        messageApi.success('Saved. Restart the gateway to apply it.');
+        notify.success('Saved. Restart the gateway to apply it.');
       }
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'Could not change sending');
+      notify.error(error instanceof Error ? error.message : 'Could not change sending');
     } finally {
       setSaving(false);
       await refreshAll();
@@ -100,9 +104,9 @@ export const SendingRoute = () => {
     setSaving(true);
     try {
       await updateInstanceSetting(SETTING_KEY, running);
-      messageApi.success('The saved change was cancelled.');
+      notify.success('The saved change was cancelled.');
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'Could not cancel the change');
+      notify.error(error instanceof Error ? error.message : 'Could not cancel the change');
     } finally {
       setSaving(false);
       await refreshAll();
@@ -113,9 +117,9 @@ export const SendingRoute = () => {
     setSaving(true);
     try {
       await restartGateway();
-      messageApi.success('Restart started. The gateway is back in about a minute.');
+      notify.success('Restart started. The gateway is back in about a minute.');
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : 'Could not start the restart');
+      notify.error(error instanceof Error ? error.message : 'Could not start the restart');
     } finally {
       setSaving(false);
       await refreshAll();
@@ -135,57 +139,75 @@ export const SendingRoute = () => {
         />
       )}
 
-      <Card title="Sending" loading={loading} className="console-margin-top-3">
-        {running ? (
-          <StatusBadge label="Paused" variant="warning" size="small" showIcon={false} />
-        ) : (
-          <StatusBadge label="Sending" variant="success" size="small" showIcon={false} />
-        )}
-        <Text>
-          {running
-            ? 'Nothing is delivered, polled or emailed. Events from MySQL sources wait and are picked up when you resume. Applications that push events to the gateway get an error until then.'
-            : 'The gateway is delivering, polling sources and running scheduled jobs.'}
-        </Text>
-        {!running && !wanted && (
-          <Popconfirm
-            title="Pause all sending?"
-            description="The gateway restarts for about a minute and comes back paused. Nothing is delivered, polled or emailed until you resume. Applications that push events to the gateway get an error meanwhile."
-            okText="Pause sending"
-            onConfirm={() => void change(true)}
-          >
-            <AstryxButton label="Pause sending" variant="secondary" isLoading={saving} isDisabled={restarting} />
-          </Popconfirm>
-        )}
-        {running && wanted && (
-          <Popconfirm
-            title="Resume sending?"
-            description="Make sure no other gateway is reading the same sources, or both will send. The gateway restarts for about a minute."
-            okText="Resume sending"
-            onConfirm={() => void change(false)}
-          >
-            <AstryxButton label="Resume sending" variant="primary" isLoading={saving} isDisabled={restarting} />
-          </Popconfirm>
-        )}
-        {restartPending && canRestart && (
-          <AstryxButton label="Restart now to apply" variant="primary" isLoading={saving} isDisabled={restarting} onClick={() => void restartNow()} />
-        )}
-        {restartPending && (
-          <Popconfirm
-            title={wanted ? 'Cancel the pause?' : 'Cancel the resume?'}
-            description="The saved choice goes back to what is running now."
-            okText="Cancel it"
-            onConfirm={() => void undo()}
-          >
-            <AstryxButton label="Undo the saved change" variant="ghost" isDisabled={saving || restarting} />
-          </Popconfirm>
-        )}
-        <AstryxButton label="Refresh" variant="ghost" isLoading={health.isFetching || settings.isFetching} onClick={() => void refreshAll()} />
-      </Card>
+      <Stack gap={4}>
+        <Card padding={4}>
+          <Stack gap={3}>
+            <Text weight="semibold">Sending</Text>
+            {loading ? (
+              <Text color="secondary">Loading the current state</Text>
+            ) : running ? (
+              <StatusBadge label="Paused" variant="warning" size="small" showIcon={false} />
+            ) : (
+              <StatusBadge label="Sending" variant="success" size="small" showIcon={false} />
+            )}
+            <Text>
+              {running
+                ? 'Nothing is delivered, polled or emailed. Events from MySQL sources wait and are picked up when you resume. Applications that push events to the gateway get an error until then.'
+                : 'The gateway is delivering, polling sources and running scheduled jobs.'}
+            </Text>
+            <Stack direction="horizontal" gap={2} wrap="wrap">
+              {!running && !wanted && (
+                <AstryxButton label="Pause sending" variant="secondary" isLoading={saving} isDisabled={restarting} onClick={() => setConfirm('pause')} />
+              )}
+              {running && wanted && (
+                <AstryxButton label="Resume sending" variant="primary" isLoading={saving} isDisabled={restarting} onClick={() => setConfirm('resume')} />
+              )}
+              {restartPending && canRestart && (
+                <AstryxButton label="Restart now to apply" variant="primary" isLoading={saving} isDisabled={restarting} onClick={() => void restartNow()} />
+              )}
+              {restartPending && (
+                <AstryxButton label="Undo the saved change" variant="ghost" isDisabled={saving || restarting} onClick={() => setConfirm('undo')} />
+              )}
+              <AstryxButton label="Refresh" variant="ghost" isLoading={health.isFetching || settings.isFetching} onClick={() => void refreshAll()} />
+            </Stack>
+          </Stack>
+        </Card>
 
-      <Card title="After a change" className="console-margin-top-3">
-        <Text>After pausing or resuming, run the health check to see that everything came back as it should.</Text>
-        <AstryxButton label="Open the health check" variant="secondary" onClick={() => navigate('/settings/health-check')} />
-      </Card>
+        <Card padding={4}>
+          <Stack gap={3}>
+            <Text weight="semibold">After a change</Text>
+            <Text>After pausing or resuming, run the health check to see that everything came back as it should.</Text>
+            <div>
+              <AstryxButton label="Open the health check" variant="secondary" onClick={() => navigate('/settings/health-check')} />
+            </div>
+          </Stack>
+        </Card>
+      </Stack>
+
+      <ConfirmDialog
+        isOpen={confirm === 'pause'}
+        onClose={() => setConfirm(null)}
+        title="Pause all sending?"
+        description="The gateway restarts for about a minute and comes back paused. Nothing is delivered, polled or emailed until you resume. Applications that push events to the gateway get an error meanwhile."
+        actionLabel="Pause sending"
+        onConfirm={() => { setConfirm(null); void change(true); }}
+      />
+      <ConfirmDialog
+        isOpen={confirm === 'resume'}
+        onClose={() => setConfirm(null)}
+        title="Resume sending?"
+        description="Make sure no other gateway is reading the same sources, or both will send. The gateway restarts for about a minute."
+        actionLabel="Resume sending"
+        onConfirm={() => { setConfirm(null); void change(false); }}
+      />
+      <ConfirmDialog
+        isOpen={confirm === 'undo'}
+        onClose={() => setConfirm(null)}
+        title={wanted ? 'Cancel the pause?' : 'Cancel the resume?'}
+        description="The saved choice goes back to what is running now."
+        actionLabel="Cancel it"
+        onConfirm={() => { setConfirm(null); void undo(); }}
+      />
     </PageTemplate>
   );
 };

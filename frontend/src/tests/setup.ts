@@ -63,3 +63,26 @@ if (!window.matchMedia) {
     }),
   });
 }
+
+// jsdom has no <dialog> methods; Astryx Dialog calls showModal/close. Toggle the
+// `open` attribute so dialogs render and close as they do in a browser.
+if (typeof HTMLDialogElement !== 'undefined') {
+  const proto = HTMLDialogElement.prototype as HTMLDialogElement & { showModal?: () => void; show?: () => void; close?: (value?: string) => void };
+  if (typeof proto.showModal !== 'function') {
+    proto.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+  }
+  if (typeof proto.show !== 'function') {
+    proto.show = function show(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+  }
+  if (typeof proto.close !== 'function') {
+    proto.close = function close(this: HTMLDialogElement, value?: string) {
+      if (value !== undefined) this.returnValue = value;
+      this.removeAttribute('open');
+      this.dispatchEvent(new Event('close'));
+    };
+  }
+}

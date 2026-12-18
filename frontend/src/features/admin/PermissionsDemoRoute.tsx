@@ -1,15 +1,17 @@
-import { Space, Descriptions } from '@/components/common/LegacyAntdControls';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Heading } from '@astryxdesign/core';
-import { Text } from '../../components/common/LegacyTypography';
-import { Icon as GatewayIcon } from '../../components/common/Icon';
-import { PageTemplate } from '../../components/common/PageTemplate';
-import { ConfigSection } from '../../components/common/ConfigSection';
-import { cssVar, useDesignTokens } from '../../design-system/utils';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
 import { useAuth } from '../../app/auth-context';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { RowTable, type RowTableColumn } from '../../components/common/RowTable';
+import { TitledCard } from '../../components/common/TitledCard';
 import { usePermissions } from '../../hooks/usePermissions';
-import { FEATURES, OPERATIONS, getRoleFeatures } from '../../utils/permissions';
-import { ModernTable } from '../../components/common/ModernTable';
+import { FEATURES, OPERATIONS } from '../../utils/permissions';
+
+type Operation = 'read' | 'write' | 'delete' | 'execute' | 'configure' | 'export';
 
 interface PermissionRow {
   feature: string;
@@ -21,234 +23,129 @@ interface PermissionRow {
   export: boolean;
 }
 
+const OPERATION_COLUMNS: { key: Operation; header: string; op: string }[] = [
+  { key: 'read', header: 'Read', op: OPERATIONS.READ },
+  { key: 'write', header: 'Write', op: OPERATIONS.WRITE },
+  { key: 'delete', header: 'Delete', op: OPERATIONS.DELETE },
+  { key: 'execute', header: 'Execute', op: OPERATIONS.EXECUTE },
+  { key: 'configure', header: 'Configure', op: OPERATIONS.CONFIGURE },
+  { key: 'export', header: 'Export', op: OPERATIONS.EXPORT },
+];
+
+const hasAny = (row: PermissionRow) => OPERATION_COLUMNS.some(({ key }) => row[key]);
+
+const ROLES: [string, string][] = [
+  ['SUPER_ADMIN', 'Global access'],
+  ['ADMIN', 'Organization admin'],
+  ['ORG_ADMIN', 'Organization admin'],
+  ['INTEGRATION_EDITOR', 'Can edit integrations'],
+  ['VIEWER', 'Read-only access'],
+  ['ORG_USER', 'Basic user'],
+];
+
+const OPERATION_HELP: [string, string][] = [
+  ['READ', 'View and list items'],
+  ['WRITE', 'Create and edit items'],
+  ['DELETE', 'Remove items'],
+  ['EXECUTE', 'Run operations (test, retry, and so on)'],
+  ['CONFIGURE', 'Change settings and configuration'],
+  ['EXPORT', 'Export data to files'],
+];
+
 export const PermissionsDemoRoute = () => {
-  const { spacing } = useDesignTokens();
   const { user } = useAuth();
-  const { can, role } = usePermissions();
+  const { can } = usePermissions();
 
-  const roleFeatures = getRoleFeatures(user?.role);
-
-  // Build permission matrix
-  const permissionMatrix: PermissionRow[] = Object.keys(FEATURES).map((featureKey) => {
+  const matrix: PermissionRow[] = Object.keys(FEATURES).map((featureKey) => {
     const feature = FEATURES[featureKey as keyof typeof FEATURES];
-    return {
-      feature,
-      read: can(feature, OPERATIONS.READ),
-      write: can(feature, OPERATIONS.WRITE),
-      delete: can(feature, OPERATIONS.DELETE),
-      execute: can(feature, OPERATIONS.EXECUTE),
-      configure: can(feature, OPERATIONS.CONFIGURE),
-      export: can(feature, OPERATIONS.EXPORT),
-    };
+    const row: PermissionRow = { feature, read: false, write: false, delete: false, execute: false, configure: false, export: false };
+    for (const { key, op } of OPERATION_COLUMNS) row[key] = can(feature, op as never);
+    return row;
   });
 
-  const columns = [
+  const columns: RowTableColumn<PermissionRow>[] = [
     {
-      title: 'Feature',
-      dataIndex: 'feature',
       key: 'feature',
-      width: 200,
-      render: (text: string) => <Text strong>{text.replace(/_/g, ' ')}</Text>,
+      header: 'Feature',
+      width: 'minmax(0, 2fr)',
+      render: (row) => (
+        <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
+          <Text weight="semibold">{row.feature.replace(/_/g, ' ')}</Text>
+          {!hasAny(row) && <Text type="supporting" color="secondary">No access</Text>}
+        </Stack>
+      ),
     },
-    {
-      title: 'Read',
-      dataIndex: 'read',
-      key: 'read',
-      width: 80,
-      align: 'center' as const,
-      render: (hasAccess: boolean) =>
-        hasAccess ? (
-          <GatewayIcon name="CheckCircleOutlined" className="console-text-success-control" />
-        ) : (
-          <GatewayIcon name="CloseCircleOutlined" className="console-text-disabled-control" />
-        ),
-    },
-    {
-      title: 'Write',
-      dataIndex: 'write',
-      key: 'write',
-      width: 80,
-      align: 'center' as const,
-      render: (hasAccess: boolean) =>
-        hasAccess ? (
-          <GatewayIcon name="CheckCircleOutlined" className="console-text-success-control" />
-        ) : (
-          <GatewayIcon name="CloseCircleOutlined" className="console-text-disabled-control" />
-        ),
-    },
-    {
-      title: 'Delete',
-      dataIndex: 'delete',
-      key: 'delete',
-      width: 80,
-      align: 'center' as const,
-      render: (hasAccess: boolean) =>
-        hasAccess ? (
-          <GatewayIcon name="CheckCircleOutlined" className="console-text-success-control" />
-        ) : (
-          <GatewayIcon name="CloseCircleOutlined" className="console-text-disabled-control" />
-        ),
-    },
-    {
-      title: 'Execute',
-      dataIndex: 'execute',
-      key: 'execute',
-      width: 80,
-      align: 'center' as const,
-      render: (hasAccess: boolean) =>
-        hasAccess ? (
-          <GatewayIcon name="CheckCircleOutlined" className="console-text-success-control" />
-        ) : (
-          <GatewayIcon name="CloseCircleOutlined" className="console-text-disabled-control" />
-        ),
-    },
-    {
-      title: 'Configure',
-      dataIndex: 'configure',
-      key: 'configure',
-      width: 90,
-      align: 'center' as const,
-      render: (hasAccess: boolean) =>
-        hasAccess ? (
-          <GatewayIcon name="CheckCircleOutlined" className="console-text-success-control" />
-        ) : (
-          <GatewayIcon name="CloseCircleOutlined" className="console-text-disabled-control" />
-        ),
-    },
-    {
-      title: 'Export',
-      dataIndex: 'export',
-      key: 'export',
-      width: 80,
-      align: 'center' as const,
-      render: (hasAccess: boolean) =>
-        hasAccess ? (
-          <GatewayIcon name="CheckCircleOutlined" className="console-text-success-control" />
-        ) : (
-          <GatewayIcon name="CloseCircleOutlined" className="console-text-disabled-control" />
-        ),
-    },
+    ...OPERATION_COLUMNS.map(({ key, header }) => ({
+      key,
+      header,
+      width: '5.5rem',
+      // Words, not colour or an icon alone, so the matrix reads the same for everyone.
+      render: (row: PermissionRow) => (row[key] ? <StatusBadge label="Allowed" variant="success" size="small" showIcon={false} /> : <Text color="secondary">Not allowed</Text>),
+    })),
   ];
 
   return (
-    <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]} title="Permissions & RBAC" description="View your role-based access control permissions">
-      <Space direction="vertical" size={spacingToNumber(spacing[4])} className="console-width-full">
-        {/* Current User Info */}
-        <ConfigSection title="Your account" icon={<GatewayIcon name="SafetyOutlined" />}>
-          <Descriptions column={2}>
-            <Descriptions.Item label="Email">{user?.email}</Descriptions.Item>
-            <Descriptions.Item label="User ID">{user?.id}</Descriptions.Item>
-            <Descriptions.Item label="Role">
+    <PageTemplate breadcrumb={[{ label: 'Administration' }]} title="Permissions & RBAC" description="View your role-based access control permissions">
+      <Stack gap={4}>
+        <TitledCard title="Your account">
+          <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
+            <Stack gap={0}>
+              <Text type="supporting" color="secondary">Email</Text>
+              <Text>{user?.email}</Text>
+            </Stack>
+            <Stack gap={0}>
+              <Text type="supporting" color="secondary">User ID</Text>
+              <Text>{user?.id}</Text>
+            </Stack>
+            <Stack gap={0}>
+              <Text type="supporting" color="secondary">Role</Text>
               <Text weight="semibold">{user?.role}</Text>
-            </Descriptions.Item>
-            <Descriptions.Item label="Organization ID">
-              {user?.orgId || <Text type="secondary">Global Access</Text>}
-            </Descriptions.Item>
-            {user?.impersonated && (
-              <Descriptions.Item label="Impersonation Status" span={2}>
-                <Banner
-                  status="warning"
-                  title={`You are being impersonated by: ${user.impersonatedBy}`}
-                  collapsible={false}
-                />
-              </Descriptions.Item>
-            )}
-          </Descriptions>
-        </ConfigSection>
+            </Stack>
+            <Stack gap={0}>
+              <Text type="supporting" color="secondary">Organization ID</Text>
+              {user?.orgId ? <Text>{user.orgId}</Text> : <Text color="secondary">Global access</Text>}
+            </Stack>
+          </Grid>
+          {user?.impersonated && <Banner status="warning" title={`You are being impersonated by: ${user.impersonatedBy}`} />}
+        </TitledCard>
 
-        {/* Permission Matrix */}
-        <ConfigSection
+        <TitledCard
           title="Permission matrix"
           actions={
             <Text type="supporting" color="secondary">
-              {user?.role === 'SUPER_ADMIN' ? (
-                <Text color="success">Full Access to All Features</Text>
-              ) : (
-                `${permissionMatrix.filter((p) => p.read || p.write || p.delete || p.execute || p.configure || p.export).length} / ${permissionMatrix.length} features accessible`
-              )}
+              {user?.role === 'SUPER_ADMIN' ? 'Full access to all features' : `${matrix.filter(hasAny).length} / ${matrix.length} features accessible`}
             </Text>
           }
         >
-          <ModernTable
-            columns={columns}
-            dataSource={permissionMatrix}
-            rowKey="feature"
-            pagination={false}
-            size="small"
-            scroll={{ x: 800 }}
-            rowClassName={(record) => {
-              const hasAnyAccess =
-                record.read || record.write || record.delete || record.execute || record.configure || record.export;
-              return hasAnyAccess ? '' : 'disabled-row';
-            }}
-          />
-        </ConfigSection>
+          <RowTable<PermissionRow> label="Permission matrix" rows={matrix} rowKey={(row) => row.feature} columns={columns} />
+        </TitledCard>
 
-        {/* RBAC System Info */}
-        <ConfigSection title="About role-based access">
-          <Space direction="vertical" size={spacingToNumber(spacing[3])}>
-            <div>
-              <Heading level={5}>Feature-Based Permissions</Heading>
-              <Text as="p" display="block">
-                This application uses a simple, feature-based RBAC (Role-Based Access Control) system. Each feature has
-                standard operations (read, write, delete, execute, configure, export), and roles are mapped to these
-                features.
+        <TitledCard title="About role-based access">
+          <Stack gap={3}>
+            <Stack gap={1}>
+              <Heading level={5}>Feature-based permissions</Heading>
+              <Text>
+                Each feature has standard operations (read, write, delete, execute, configure, export), and roles are mapped to these features.
               </Text>
-            </div>
-
-            <div>
-              <Heading level={5}>Available Roles</Heading>
-              <Text as="p" display="block">
-                SUPER_ADMIN - Global Access
-              </Text>
-              <Text as="p" display="block">
-                ADMIN - Organization Admin
-              </Text>
-              <Text as="p" display="block">
-                ORG_ADMIN - Organization Admin
-              </Text>
-              <Text as="p" display="block">
-                INTEGRATION_EDITOR - Can Edit Integrations
-              </Text>
-              <Text as="p" display="block">
-                VIEWER - Read-Only Access
-              </Text>
-              <Text as="p" display="block">
-                ORG_USER - Basic User
-              </Text>
-            </div>
-
-            <div>
-              <Heading level={5}>Standard Operations</Heading>
-              <ul>
-                <li>
-                  <Text weight="semibold">READ:</Text> View and list items
-                </li>
-                <li>
-                  <Text weight="semibold">WRITE:</Text> Create and edit items
-                </li>
-                <li>
-                  <Text weight="semibold">DELETE:</Text> Remove items
-                </li>
-                <li>
-                  <Text weight="semibold">EXECUTE:</Text> Run operations (test, retry, etc.)
-                </li>
-                <li>
-                  <Text weight="semibold">CONFIGURE:</Text> Modify settings and configurations
-                </li>
-                <li>
-                  <Text weight="semibold">EXPORT:</Text> Export data to files
-                </li>
-              </ul>
-            </div>
-          </Space>
-        </ConfigSection>
-      </Space>
+            </Stack>
+            <Stack gap={1}>
+              <Heading level={5}>Available roles</Heading>
+              {ROLES.map(([name, meaning]) => (
+                <Text key={name}>{`${name} - ${meaning}`}</Text>
+              ))}
+            </Stack>
+            <Stack gap={1}>
+              <Heading level={5}>Standard operations</Heading>
+              {OPERATION_HELP.map(([name, meaning]) => (
+                <Stack key={name} direction="horizontal" gap={1}>
+                  <Text weight="semibold">{`${name}:`}</Text>
+                  <Text>{meaning}</Text>
+                </Stack>
+              ))}
+            </Stack>
+          </Stack>
+        </TitledCard>
+      </Stack>
     </PageTemplate>
   );
-};
-
-const spacingToNumber = (spacing: string): number => {
-  return parseInt(spacing.replace('px', ''), 10);
 };

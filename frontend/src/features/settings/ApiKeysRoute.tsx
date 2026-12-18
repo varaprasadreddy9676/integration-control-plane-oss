@@ -1,29 +1,36 @@
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Grid } from '@astryxdesign/core/Grid';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Modal, Form, Input, Select, Space, Popconfirm, message, Collapse, Tooltip, Radio } from "@/components/common/LegacyAntdControls";
-import { Icon as GatewayIcon } from '../../components/common/Icon';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PageTemplate } from '../../components/common/PageTemplate';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { FilterBar } from '../../components/common/FilterBar';
-import { ModernTable } from '../../components/common/ModernTable';
-import { StatusBadge } from '../../components/common/StatusBadge';
 import { MetaTag } from '../../components/common/MetaTag';
-import { useDesignTokens } from '../../design-system/utils';
-import { copyTextToClipboard } from '../../utils/clipboard';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { RowTable } from '../../components/common/RowTable';
+import { StatePanel } from '../../components/common/StatePanel';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { scrambleReveal } from '../../design-system/delight';
+import { useNotify } from '../../hooks/useNotify';
 import {
-  listApiKeys,
-  createApiKey,
-  revokeApiKey,
-  purgeApiKey,
-  downloadMcpServer,
-  getApiBaseUrl,
   type ApiKey,
   type CreatedApiKey,
+  createApiKey,
+  downloadMcpServer,
+  getApiBaseUrl,
+  listApiKeys,
+  purgeApiKey,
+  revokeApiKey,
 } from '../../services/api';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { formatDateTime } from '../../utils/format';
-import { scrambleReveal } from '../../design-system/delight';
-import { Button } from '../../components/common/LegacyButton';
-import { Text as AstryxText } from '@astryxdesign/core/Text';
-import { InlineNotice as Notice } from '../../components/common';
 
 /** Ready-to-paste .mcp.json using the key that was just created. */
 const buildMcpConfigSnippet = (rawKey: string): string => {
@@ -35,11 +42,7 @@ const buildMcpConfigSnippet = (rawKey: string): string => {
         'integration-gateway': {
           command: 'node',
           args: ['/path/to/icp-mcp-server/src/index.js'],
-          env: {
-            ICP_ENV: env,
-            ICP_API_BASE_URL: baseUrl,
-            ICP_API_KEY: rawKey,
-          },
+          env: { ICP_ENV: env, ICP_API_BASE_URL: baseUrl, ICP_API_KEY: rawKey },
         },
       },
     },
@@ -48,192 +51,97 @@ const buildMcpConfigSnippet = (rawKey: string): string => {
   );
 };
 
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'active', label: 'Active' },
+  { value: 'revoked', label: 'Revoked' },
+];
+
 export const ApiKeysRoute = () => {
-  const { spacing } = useDesignTokens();
   const queryClient = useQueryClient();
+  const notify = useNotify();
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'revoked'>('all');
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [scope, setScope] = useState<'user' | 'integrations'>('user');
   const [createdKey, setCreatedKey] = useState<CreatedApiKey | null>(null);
   // The new key decodes into view; copy always uses the real value.
   const [shownKey, setShownKey] = useState('');
   useEffect(() => scrambleReveal(createdKey?.key ?? '', setShownKey), [createdKey?.key]);
   const [isDownloadingMcp, setIsDownloadingMcp] = useState(false);
-  const [form] = Form.useForm();
+  const [pending, setPending] = useState<{ key: ApiKey; action: 'revoke' | 'delete' } | null>(null);
 
   const handleDownloadMcpServer = async () => {
     setIsDownloadingMcp(true);
     try {
       await downloadMcpServer();
-      message.success('MCP server downloaded — see the README inside for setup');
+      notify.success('MCP server downloaded. See the README inside for setup.');
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'unexpected error';
-      message.error(`Couldn't download the MCP server: ${detail}`);
+      notify.error(`Couldn't download the MCP server: ${detail}`);
     } finally {
       setIsDownloadingMcp(false);
     }
   };
 
-  const {
-    data: keys = [],
-    isLoading,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey: ['api-keys'],
-    queryFn: listApiKeys,
-  });
+  const { data: keys = [], isLoading, error, refetch } = useQuery({ queryKey: ['api-keys'], queryFn: listApiKeys });
 
   const filteredKeys = keys.filter((key) => {
     const search = searchText.trim().toLowerCase();
-    const matchesSearch =
-      !search || key.name.toLowerCase().includes(search) || key.prefix.toLowerCase().includes(search);
-    const matchesStatus =
-      statusFilter === 'all' || (statusFilter === 'active' ? !key.revokedAt : Boolean(key.revokedAt));
+    const matchesSearch = !search || key.name.toLowerCase().includes(search) || key.prefix.toLowerCase().includes(search);
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? !key.revokedAt : Boolean(key.revokedAt));
     return matchesSearch && matchesStatus;
   });
 
   const createMutation = useMutation({
-    mutationFn: ({ name, scope }: { name: string; scope: 'user' | 'integrations' }) => createApiKey(name, scope),
+    mutationFn: (input: { name: string; scope: 'user' | 'integrations' }) => createApiKey(input.name, input.scope),
     onSuccess: (key) => {
-      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
-      setIsCreateModalOpen(false);
-      form.resetFields();
+      void queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+      setIsCreateOpen(false);
+      setName('');
+      setScope('user');
       setCreatedKey(key);
     },
-    onError: (error: any) => {
-      message.error(error.message || 'Failed to create API key');
-    },
+    onError: (err: any) => notify.error(err.message || 'Failed to create API key'),
   });
 
   const revokeMutation = useMutation({
     mutationFn: revokeApiKey,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
-      message.success('API key revoked');
+      void queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+      notify.success('API key revoked');
     },
-    onError: (error: any) => {
-      message.error(error.message || 'Failed to revoke API key');
-    },
+    onError: (err: any) => notify.error(err.message || 'Failed to revoke API key'),
+    onSettled: () => setPending(null),
   });
 
   const purgeMutation = useMutation({
     mutationFn: purgeApiKey,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
-      message.success('API key deleted');
+      void queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+      notify.success('API key deleted');
     },
-    onError: (error: any) => {
-      message.error(error.message || 'Failed to delete API key');
-    },
+    onError: (err: any) => notify.error(err.message || 'Failed to delete API key'),
+    onSettled: () => setPending(null),
   });
 
   const handleCopy = async (text: string) => {
     const success = await copyTextToClipboard(text);
-    message[success ? 'success' : 'error'](
-      success ? 'Copied to clipboard' : 'Could not copy — select and copy manually'
-    );
+    if (success) notify.success('Copied to clipboard');
+    else notify.error('Could not copy. Select and copy manually.');
   };
 
-  const columns = [
-    {
-      title: 'Name',
-      dataIndex: 'name',
-      key: 'name',
-      render: (name: string, record: ApiKey) => (
-        <Space direction="vertical" size={0}>
-          <AstryxText weight="semibold">{name}</AstryxText>
-          <AstryxText type="code" size="sm" color="secondary">
-            {record.prefix}…
-          </AstryxText>
-        </Space>
-      ),
-    },
-    {
-      title: 'Role',
-      dataIndex: 'role',
-      key: 'role',
-      render: (role: string) =>
-        role === 'API_KEY' ? (
-          <Tooltip title="Can only run and view this organization's integrations">
-            <StatusBadge label="Integrations only" variant="info" showIcon={false} size="small" />
-          </Tooltip>
-        ) : (
-          <MetaTag variant="neutral">{role}</MetaTag>
-        ),
-    },
-    {
-      title: 'Created',
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      render: (value: string) => formatDateTime(value),
-    },
-    {
-      title: 'Last Used',
-      dataIndex: 'lastUsedAt',
-      key: 'lastUsedAt',
-      render: (value: string | null) =>
-        value ? (
-          formatDateTime(value)
-        ) : (
-          <AstryxText type="supporting" color="secondary">
-            Never
-          </AstryxText>
-        ),
-    },
-    {
-      title: 'Status',
-      dataIndex: 'revokedAt',
-      key: 'status',
-      render: (revokedAt: string | null) =>
-        revokedAt ? (
-          <StatusBadge label="Revoked" variant="neutral" showIcon={false} size="small" />
-        ) : (
-          <StatusBadge label="Active" variant="success" showIcon={false} size="small" />
-        ),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      fixed: 'right' as const,
-      render: (_: unknown, record: ApiKey) =>
-        record.revokedAt ? (
-          <Popconfirm
-            title="Permanently delete this API key?"
-            description="This removes it from the list entirely and cannot be undone."
-            okText="Delete"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => purgeMutation.mutate(record.id)}
-          >
-            <Button
-              size="small"
-              danger
-              type="text"
-              icon={<GatewayIcon name="DeleteOutlined" />}
-              aria-label={`Delete ${record.name}`}
-              loading={purgeMutation.isPending && purgeMutation.variables === record.id}
-            />
-          </Popconfirm>
-        ) : (
-          <Popconfirm
-            title="Revoke this API key?"
-            description="Anything using this key will immediately lose access. This cannot be undone."
-            okText="Revoke"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => revokeMutation.mutate(record.id)}
-          >
-            <Button
-              size="small"
-              danger
-              type="text"
-              icon={<GatewayIcon name="DeleteOutlined" />}
-              aria-label={`Revoke ${record.name}`}
-              loading={revokeMutation.isPending && revokeMutation.variables === record.id}
-            />
-          </Popconfirm>
-        ),
-    },
-  ];
+  const submitCreate = () => {
+    if (!name.trim()) {
+      setNameError('Give this key a name so you can identify it later');
+      return;
+    }
+    createMutation.mutate({ name: name.trim(), scope });
+  };
+
+  const filtered = Boolean(searchText || statusFilter !== 'all');
 
   return (
     <PageTemplate
@@ -242,252 +150,200 @@ export const ApiKeysRoute = () => {
       className="api-key-workspace"
       contentClassName="api-key-workspace__content"
       title="API Keys"
-      description="Personal access tokens for scripts, CI pipelines, or MCP clients. A key authenticates as you — same role and org access — and can be revoked at any time."
+      description="Personal access tokens for scripts, CI pipelines, or MCP clients. A key authenticates as you, with the same role and org access, and can be revoked at any time."
       actions={
-        <Space wrap>
-          <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()} loading={isLoading}>
-            Refresh
-          </Button>
-          <Tooltip title="Get the MCP server package (zip) to run with Claude Code, Codex, or any MCP client — pair it with an API key from this page">
-            <Button
-              icon={<GatewayIcon name="DownloadOutlined" />}
-              loading={isDownloadingMcp}
-              onClick={handleDownloadMcpServer}
-            >
-              Download MCP Server
-            </Button>
-          </Tooltip>
+        <Stack direction="horizontal" gap={2} wrap="wrap">
+          <Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />
           <Button
-            type="primary"
-            icon={<GatewayIcon name="PlusOutlined" />}
-            onClick={() => setIsCreateModalOpen(true)}
-          >
-            Create API Key
-          </Button>
-        </Space>
+            label="Download MCP Server"
+            variant="secondary"
+            isLoading={isDownloadingMcp}
+            tooltip="Get the MCP server package (zip) to run with Claude Code, Codex, or any MCP client. Pair it with an API key from this page."
+            onClick={() => void handleDownloadMcpServer()}
+          />
+          <Button label="Create API Key" variant="primary" onClick={() => setIsCreateOpen(true)} />
+        </Stack>
       }
     >
-      <FilterBar
-        rightSlot={
-          searchText || statusFilter !== 'all' ? (
-            <Button
-              size="small"
-              onClick={() => {
-                setSearchText('');
-                setStatusFilter('all');
-              }}
-            >
-              Clear filters
-            </Button>
-          ) : null
-        }
-      >
-        <div className="api-key-filter-grid">
-          <label className="api-key-filter-field">
-            <span>Search keys</span>
-            <Input
-              aria-label="Search API keys"
-              placeholder="Name or key prefix"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              allowClear
-            />
-          </label>
-          <label className="api-key-filter-field">
-            <span>Status</span>
-            <Select aria-label="Filter API keys by status" value={statusFilter} onChange={setStatusFilter}>
-              <Select.Option value="all">All statuses</Select.Option>
-              <Select.Option value="active">Active</Select.Option>
-              <Select.Option value="revoked">Revoked</Select.Option>
-            </Select>
-          </label>
-        </div>
-      </FilterBar>
-
-      {error && (
-        <Notice
-          type="error"
-          message="Could not load API keys"
-          description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
-          action={
-            <Button size="small" onClick={() => refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      )}
-
-      <section className="api-key-table-section" aria-label="API key directory">
-        <div className="api-key-table-heading">
-          <AstryxText weight="semibold">API keys</AstryxText>
-          <AstryxText type="supporting" color="secondary">
-            Showing {filteredKeys.length} of {keys.length}
-          </AstryxText>
-        </div>
-        <ModernTable<ApiKey>
-          columns={columns}
-          dataSource={filteredKeys}
-          rowKey="id"
-          loading={isLoading}
-          pagination={{ pageSize: 20 }}
-          emptyState={{
-            icon: <GatewayIcon name="KeyOutlined" className="ui-extracted-f2cf2c9518" />,
-            title: keys.length ? 'No API keys match these filters' : 'No API keys yet',
-            description: keys.length
-              ? 'Change or clear a filter to see the full list.'
-              : 'Create one to authenticate scripts, CI pipelines, or MCP clients as yourself.',
-            action: keys.length ? undefined : (
-              <Button
-                type="primary"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => setIsCreateModalOpen(true)}
-              >
-                Create API Key
-              </Button>
-            ),
-          }}
-        />
-      </section>
-
-      <Modal
-        title="Create API Key"
-        open={isCreateModalOpen}
-        onCancel={() => setIsCreateModalOpen(false)}
-        onOk={() => form.submit()}
-        okText="Create"
-        confirmLoading={createMutation.isPending}
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={{ scope: 'user' }}
-          onFinish={(values) => createMutation.mutate({ name: values.name, scope: values.scope })}
+      <Stack gap={4}>
+        <FilterBar
+          rightSlot={filtered ? <Button label="Clear filters" variant="ghost" size="sm" onClick={() => { setSearchText(''); setStatusFilter('all'); }} /> : null}
         >
-          <Form.Item
-            label="Name"
-            name="name"
-            rules={[{ required: true, message: 'Give this key a name so you can identify it later' }]}
-          >
-            <Input placeholder="e.g. CI pipeline, MCP server, laptop script" autoFocus maxLength={100} />
-          </Form.Item>
-          <Form.Item label="Access" name="scope">
-            <Radio.Group>
-              <Space direction="vertical">
-                <Radio value="user">
-                  Same as me
-                  <AstryxText as="div" display="block" type="supporting" size="sm" color="secondary">
-                    For your own scripts and MCP clients.
-                  </AstryxText>
-                </Radio>
-                <Radio value="integrations">
-                  Run integrations only
-                  <AstryxText as="div" display="block" type="supporting" size="sm" color="secondary">
-                    For a partner or system that calls this organization's integrations. It can run and view them, and
-                    nothing else.
-                  </AstryxText>
-                </Radio>
-              </Space>
-            </Radio.Group>
-          </Form.Item>
-        </Form>
-      </Modal>
+          <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
+            <TextInput label="Search API keys" placeholder="Name or key prefix" value={searchText} onChange={setSearchText} />
+            <Selector label="Status" value={statusFilter} options={STATUS_OPTIONS} onChange={(value) => setStatusFilter(value as typeof statusFilter)} />
+          </Grid>
+        </FilterBar>
 
-      <Modal
-        title="API key created"
-        open={!!createdKey}
-        onCancel={() => setCreatedKey(null)}
-        footer={
-          <Button type="primary" onClick={() => setCreatedKey(null)}>
-            Done — I've copied it
-          </Button>
-        }
-        closable={false}
-        maskClosable={false}
-      >
-        <Notice
-          type="warning"
-          message="Copy this key now — you won't be able to see it again"
-          description="If you lose it, revoke this key and create a new one."
-          className="console-margin-bottom-3"
-        />
-        <AstryxText as="p" display="block" className="console-margin-bottom-2">
-          <AstryxText weight="semibold">{createdKey?.name}</AstryxText>
-        </AstryxText>
-        <Space.Compact className="console-width-full">
-          <Input readOnly value={shownKey} aria-label="New API key" className="console-font-mono" />
-          <Button icon={<GatewayIcon name="CopyOutlined" />} onClick={() => createdKey && handleCopy(createdKey.key)}>
-            Copy
-          </Button>
-        </Space.Compact>
-        <Collapse
-          ghost
-          size="small"
-          className="console-margin-top-3"
-          items={[
-            {
-              key: 'mcp-setup',
-              label: 'Use with an MCP client (Claude Code, Codex, Cursor)',
-              children: (
+        {error && (
+          <Banner
+            status="error"
+            title="Could not load API keys"
+            description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
+            endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />}
+          />
+        )}
+
+        <section aria-label="API key directory">
+          <Stack direction="horizontal" justify="between" align="center" wrap="wrap">
+            <Text weight="semibold">API keys</Text>
+            <Text type="supporting" color="secondary">
+              Showing {filteredKeys.length} of {keys.length}
+            </Text>
+          </Stack>
+          {isLoading ? (
+            <Text color="secondary">Loading API keys</Text>
+          ) : filteredKeys.length === 0 && !error ? (
+            <StatePanel
+              glyph="searching"
+              tone="neutral"
+              size="compact"
+              title={keys.length ? 'No API keys match these filters' : 'No API keys yet'}
+              description={keys.length ? 'Change or clear a filter to see the full list.' : 'Create one to authenticate scripts, CI pipelines, or MCP clients as yourself.'}
+              actions={keys.length ? undefined : <Button label="Create API Key" variant="primary" onClick={() => setIsCreateOpen(true)} />}
+            />
+          ) : (
+            <RowTable<ApiKey>
+              label="API keys"
+              rows={filteredKeys}
+              rowKey={(key) => key.id}
+              columns={[
+                {
+                  key: 'name',
+                  header: 'Name',
+                  width: 'minmax(0, 2fr)',
+                  render: (key) => (
+                    <Stack gap={0}>
+                      <Text weight="semibold">{key.name}</Text>
+                      <Text type="code" size="sm" color="secondary">{key.prefix}…</Text>
+                    </Stack>
+                  ),
+                },
+                {
+                  key: 'role',
+                  header: 'Role',
+                  render: (key) =>
+                    key.role === 'API_KEY' ? (
+                      <StatusBadge label="Integrations only" variant="info" showIcon={false} size="small" />
+                    ) : (
+                      <MetaTag variant="neutral">{key.role}</MetaTag>
+                    ),
+                },
+                { key: 'created', header: 'Created', render: (key) => <Text>{formatDateTime(key.createdAt)}</Text> },
+                {
+                  key: 'used',
+                  header: 'Last used',
+                  render: (key) => (key.lastUsedAt ? <Text>{formatDateTime(key.lastUsedAt)}</Text> : <Text type="supporting" color="secondary">Never</Text>),
+                },
+                {
+                  key: 'status',
+                  header: 'Status',
+                  width: '6rem',
+                  render: (key) => (key.revokedAt ? <StatusBadge label="Revoked" variant="neutral" showIcon={false} size="small" /> : <StatusBadge label="Active" variant="success" showIcon={false} size="small" />),
+                },
+                {
+                  key: 'actions',
+                  header: 'Actions',
+                  width: '7rem',
+                  render: (key) =>
+                    key.revokedAt ? (
+                      <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${key.name}`} onClick={() => setPending({ key, action: 'delete' })} />
+                    ) : (
+                      <Button label="Revoke" variant="destructive" size="sm" aria-label={`Revoke ${key.name}`} onClick={() => setPending({ key, action: 'revoke' })} />
+                    ),
+                },
+              ]}
+            />
+          )}
+        </section>
+      </Stack>
+
+      <Dialog isOpen={isCreateOpen} onOpenChange={setIsCreateOpen} aria-label="Create API key" purpose="form" width={480}>
+        <Stack gap={3} padding={4}>
+          <Text type="large">Create API Key</Text>
+          <TextInput
+            label="Name"
+            isRequired
+            placeholder="e.g. CI pipeline, MCP server, laptop script"
+            value={name}
+            status={nameError ? { type: 'error', message: nameError } : undefined}
+            onChange={(value) => { setName(value.slice(0, 100)); setNameError(''); }}
+          />
+          <RadioList label="Access" value={scope} onChange={(value) => setScope(value as typeof scope)}>
+            <RadioListItem value="user" label="Same as me" description="For your own scripts and MCP clients." />
+            <RadioListItem value="integrations" label="Run integrations only" description="For a partner or system that calls this organization's integrations. It can run and view them, and nothing else." />
+          </RadioList>
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" onClick={() => setIsCreateOpen(false)} />
+            <Button label="Create" variant="primary" isLoading={createMutation.isPending} onClick={submitCreate} />
+          </Stack>
+        </Stack>
+      </Dialog>
+
+      {/* The key is shown once. Escape and clicking outside do not close this; only the button does. */}
+      <Dialog isOpen={Boolean(createdKey)} onOpenChange={() => {}} aria-label="API key created" purpose="form" width={560}>
+        <Stack gap={3} padding={4}>
+          <Text type="large">API key created</Text>
+          <Banner status="warning" title="Copy this key now. You won't be able to see it again." description="If you lose it, revoke this key and create a new one." />
+          <Text weight="semibold">{createdKey?.name}</Text>
+          <Stack direction="horizontal" gap={2} align="end">
+            <TextInput label="New API key" isReadOnly value={shownKey} onChange={() => {}} />
+            <Button label="Copy" variant="secondary" onClick={() => createdKey && void handleCopy(createdKey.key)} />
+          </Stack>
+          <Collapsible trigger={<Text weight="semibold">Use with an MCP client (Claude Code, Codex, Cursor)</Text>}>
+            <Stack gap={2} paddingBlockStart={2}>
+              <ol style={{ paddingLeft: 'var(--spacing-5)', margin: 0 }}>
+                <li>
+                  Click <Text as="span" weight="semibold">Download MCP Server</Text> on this page and unzip it.
+                </li>
+                <li>
+                  In the unzipped folder, run <Text as="span" type="code">npm install</Text> (needs Node.js 18 or newer). Without it the server can't start and your client only says it couldn't connect.
+                </li>
+                <li>
+                  Paste the config below into your client's MCP config and change <Text as="span" type="code">args</Text> to the absolute path of <Text as="span" type="code">src/index.js</Text> in that folder. It already includes your new key, which won't be shown again.
+                </li>
+                <li>
+                  Restart the client and ask it to run <Text as="span" type="code">gateway_health</Text>. <Text as="span" type="code">auth.ok</Text> should be <Text as="span" type="code">true</Text>. The bundled README has the Claude Code and Codex versions.
+                </li>
+              </ol>
+              {createdKey && (
                 <>
-                  <ol
-                    style={{
-                      fontSize: 'var(--console-type-body)',
-                      paddingLeft: 'var(--spacing-5)',
-                      marginBottom: spacing[2],
-                    }}
-                  >
-                    <li>
-                      Click <AstryxText weight="semibold">Download MCP Server</AstryxText> on this page and unzip it.
-                    </li>
-                    <li>
-                      In the unzipped folder, run <AstryxText type="code">npm install</AstryxText> (needs Node.js 18 or
-                      newer). Without it the server can't start and your client only says it couldn't connect.
-                    </li>
-                    <li>
-                      Paste the config below into your client's MCP config and change{' '}
-                      <AstryxText type="code">args</AstryxText> to the absolute path of{' '}
-                      <AstryxText type="code">src/index.js</AstryxText> in that folder. It already includes your new
-                      key, which won't be shown again.
-                    </li>
-                    <li>
-                      Restart the client and ask it to run <AstryxText type="code">gateway_health</AstryxText>.{' '}
-                      <AstryxText type="code">auth.ok</AstryxText> should be <AstryxText type="code">true</AstryxText>.
-                      The bundled README has the Claude Code and Codex versions.
-                    </li>
-                  </ol>
-                  {createdKey && (
-                    <>
-                      <pre
-                        style={{
-                          fontFamily: 'monospace',
-                          fontSize: 'var(--console-type-caption)',
-                          lineHeight: 1.6,
-                          padding: spacing[2],
-                          margin: 'var(--spacing-0)',
-                          borderRadius: 8,
-                          border: '1px solid rgba(128, 128, 128, 0.25)',
-                          background: 'rgba(128, 128, 128, 0.08)',
-                          overflowX: 'auto',
-                          maxHeight: 260,
-                        }}
-                      >
-                        {buildMcpConfigSnippet(createdKey.key)}
-                      </pre>
-                      <Button
-                        icon={<GatewayIcon name="CopyOutlined" />}
-                        size="small" className="console-margin-top-2"
-                        onClick={() => handleCopy(buildMcpConfigSnippet(createdKey.key))}
-                      >
-                        Copy config
-                      </Button>
-                    </>
-                  )}
+                  <pre style={{ fontFamily: 'monospace', fontSize: 'var(--console-type-caption)', margin: 0, overflowX: 'auto', maxHeight: 260 }}>
+                    {buildMcpConfigSnippet(createdKey.key)}
+                  </pre>
+                  <div>
+                    <Button label="Copy config" variant="secondary" size="sm" onClick={() => void handleCopy(buildMcpConfigSnippet(createdKey.key))} />
+                  </div>
                 </>
-              ),
-            },
-          ]}
-        />
-      </Modal>
+              )}
+            </Stack>
+          </Collapsible>
+          <Stack direction="horizontal" justify="end">
+            <Button label="Done, I've copied it" variant="primary" onClick={() => setCreatedKey(null)} />
+          </Stack>
+        </Stack>
+      </Dialog>
+
+      <ConfirmDialog
+        isOpen={pending?.action === 'revoke'}
+        onClose={() => setPending(null)}
+        title="Revoke this API key?"
+        description="Anything using this key will immediately lose access. This cannot be undone."
+        actionLabel="Revoke"
+        destructive
+        isBusy={revokeMutation.isPending}
+        onConfirm={() => { if (pending) revokeMutation.mutate(pending.key.id); }}
+      />
+      <ConfirmDialog
+        isOpen={pending?.action === 'delete'}
+        onClose={() => setPending(null)}
+        title="Permanently delete this API key?"
+        description="This removes it from the list entirely and cannot be undone."
+        actionLabel="Delete"
+        destructive
+        isBusy={purgeMutation.isPending}
+        onConfirm={() => { if (pending) purgeMutation.mutate(pending.key.id); }}
+      />
     </PageTemplate>
   );
 };
