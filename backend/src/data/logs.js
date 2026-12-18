@@ -1658,6 +1658,8 @@ async function bulkDeleteLogs(orgId, ids) {
 }
 
 module.exports = {
+  LEGACY_INTEGRATION_CONFIG_ID_FIELD,
+  runLogsSearchWithFallback,
   buildLogKey,
   buildSearchableText,
   buildLogsQuery,

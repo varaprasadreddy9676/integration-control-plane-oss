@@ -8,6 +8,8 @@ const mongodb = require('../mongodb');
 const asyncHandler = require('../utils/async-handler');
 const dashboardRollups = require('../services/dashboard-analytics-rollups');
 
+const { userHasPermission } = require('../rbac/permissions');
+const { messageOverview } = require('../services/message-overview');
 const router = express.Router();
 require('./route-authorization').authorizeRouter(router, {
   GET: 'analytics:view', POST: 'analytics:export', PUT: 'analytics:export', PATCH: 'analytics:export', DELETE: 'analytics:export',
@@ -881,10 +883,35 @@ async function compareWithPreviousWindow({ db, req, start, end, current }) {
   }
 }
 
+router.post('/overview/acknowledge', asyncHandler(async (req, res) => {
+  const version = req.body?.version;
+  if (!req.user?.id) return res.sendStatus(403);
+  if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) return res.sendStatus(400);
+  const db = await mongodb.getDbSafe();
+  const receipt = { actor: String(req.user.id), at: new Date() };
+  await db.collection('overview_acknowledgements').updateOne(
+    { _id: req.orgId + ':' + version, orgId: req.orgId },
+    { $set: receipt }, { upsert: true }
+  );
+  res.json(receipt);
+}));
+
 router.get(
   '/overview',
   asyncHandler(async (req, res) => {
     try {
+      let messages;
+      if (req.query.includeMessages === 'true') {
+        const { startDate, endDate, direction, triggerType, integrationId, provider, timezone = 'UTC' } = req.query;
+        const duration = Date.parse(endDate) - Date.parse(startDate);
+        if (![startDate, endDate, direction, triggerType, integrationId, provider, timezone].every(
+          value => value === undefined || typeof value === 'string'
+        ) || !Number.isFinite(duration) || duration < 0 || duration > 91 * 86400000) return res.sendStatus(400);
+        messages = await messageOverview(await mongodb.getDbSafe(), req.orgId, {
+          startDate, endDate, direction, triggerType, integrationConfigId: integrationId, provider,
+        }, timezone, req.query.days === '1');
+        messages.canAcknowledge = Boolean(req.user?.id && userHasPermission(req.user, 'analytics:export'));
+      }
       const cacheKey = _analyticsKey(req.orgId, 'overview', req.query);
       const result = await _withAnalyticsCache(cacheKey, async () => {
         const { days = 30 } = req.query;
@@ -1047,7 +1074,8 @@ router.get(
           integrationPerformance,
         };
       }, { shouldCache: (value) => value.summary.total > 0 });
-      res.json(result);
+      // Keep the existing detail tabs and cached response independent of live acknowledgements.
+      res.json(messages ? { ...result, messages } : result);
     } catch (error) {
       log('error', 'Analytics overview failed', {
         error: error.message,
