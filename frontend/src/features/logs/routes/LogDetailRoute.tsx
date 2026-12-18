@@ -33,6 +33,7 @@ import { StatePanel } from '../../../components/common/StatePanel';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { describeReplay, newOperationKey } from '../utils/replayOutcome';
+import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
 
 const { Panel } = Collapse;
 const { Text, Title } = Typography;
@@ -103,12 +104,12 @@ export const LogDetailRoute = () => {
     writeStoredPanels(LOG_DETAIL_ATTEMPT_PANELS_KEY, next);
   };
 
-  const handleReplay = async () => {
+  const handleReplay = async (choices: { confirmChangedTarget?: boolean } = {}) => {
     if (!id) return;
     setReplaying(true);
     try {
       const { tone, text } = describeReplay(
-        await retryLog(id, { reason: 'Manual replay from UI', operationKey: newOperationKey() })
+        await retryLog(id, { reason: 'Manual replay from UI', operationKey: newOperationKey(), confirmChangedTarget: choices.confirmChangedTarget })
       );
       message[tone](text);
       setReplayConfirmOpen(false);
@@ -1384,17 +1385,16 @@ export const LogDetailRoute = () => {
           </Collapse>
         </Space>
       )}
-      <Modal
+      <ReplayConfirmModal
         open={replayConfirmOpen}
+        id={id || null}
         title="Replay this delivery?"
         okText="Replay"
-        cancelText="Cancel"
+        description="This sends a live replay using the current integration configuration."
         confirmLoading={replaying}
-        onOk={() => void handleReplay()}
+        onConfirm={({ confirmChangedTarget }) => handleReplay({ confirmChangedTarget })}
         onCancel={() => setReplayConfirmOpen(false)}
-      >
-        <Text>This will queue a live replay using the current integration configuration.</Text>
-      </Modal>
+      />
       {data && (
         <ReplayPayloadModal
           open={replayPayloadOpen}

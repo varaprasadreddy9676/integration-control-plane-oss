@@ -31,6 +31,7 @@ const router = express.Router();
 const { sendingPausedResponse } = require('../services/sending-guard');
 const config = require('../config');
 const replays = require('../data/replay-operations');
+const eligibility = require('../processor/replay-eligibility');
 require('./route-authorization').authorizeRouter(router, {
   GET: 'logs:view', POST: 'logs:delete', PUT: 'logs:delete', PATCH: 'logs:delete', DELETE: 'logs:delete',
 }, { permissionForPath(method, path, fallback) {
@@ -303,7 +304,21 @@ router.post(
       });
     }
 
-    const result = await data.bulkRetryLogs(req.orgId, ids);
+    // The same policy as a single replay, per log. Only the ones that are safe are marked for retry;
+    // the rest are reported with the reasons.
+    const allowed = [];
+    const skipped = [];
+    for (const id of ids) {
+      const logEntry = await data.getLogById(req.orgId, id).catch(() => null);
+      if (!logEntry) {
+        skipped.push({ id, verdict: 'blocked', reasons: ['Log not found'] });
+        continue;
+      }
+      const verdict = await eligibility.replayEligibility(req.orgId, logEntry, req.user, { permission: 'dlq:retry' });
+      if (verdict.verdict === 'safe') allowed.push(id);
+      else skipped.push({ id, verdict: verdict.verdict, reasons: verdict.reasons, requires: verdict.requires });
+    }
+    const result = allowed.length > 0 ? await data.bulkRetryLogs(req.orgId, allowed) : { retriedCount: 0, failedIds: [] };
 
     log('info', 'Bulk log retry', {
       orgId: req.orgId,
@@ -315,6 +330,7 @@ router.post(
       message: `Successfully queued ${result.retriedCount} log(s) for retry`,
       retriedCount: result.retriedCount,
       failedIds: result.failedIds,
+      skipped,
     });
   })
 );
@@ -447,6 +463,21 @@ router.get(
   })
 );
 
+/**
+ * GET /logs/:id/replay-eligibility
+ * May this delivery be sent again, and what would the person need to do first? Read only:
+ * it sends nothing and writes nothing (it never runs the combined check-and-send).
+ */
+router.get(
+  '/:id/replay-eligibility',
+  asyncHandler(async (req, res) => {
+    const logEntry = await data.getLogById(req.orgId, req.params.id);
+    if (!logEntry) return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
+    const result = await eligibility.replayEligibility(req.orgId, logEntry, req.user);
+    return res.json({ logId: String(req.params.id), ...result });
+  })
+);
+
 router.post(
   '/:id/replay',
   asyncHandler(async (req, res) => {
@@ -503,6 +534,13 @@ router.post(
         });
       }
 
+      // The server decides again here, whatever the screen showed.
+      await eligibility.assertReplayAllowed(req.orgId, logEntry, req.user, {
+        satisfied: eligibility.satisfiedBy(req.body),
+        payload: req.body && req.body.payload,
+        deps: { loadIntegration: async () => integration },
+      });
+
       // Process replay using existing delivery logic
       const { replayEvent } = require('../processor/retry-handler');
       const forceReplay = Boolean(req.body?.force);
@@ -532,6 +570,11 @@ router.post(
         ...(outcome.reason ? { reason: outcome.reason } : {}),
       });
     } catch (error) {
+      if (error && (error.code === 'REPLAY_BLOCKED' || error.code === 'REPLAY_NEEDS_CHECK')) {
+        // Nothing was sent, so the key is free again.
+        await replays.abandonReplay(req.orgId, req.params.id, key).catch(() => {});
+        return res.status(error.status || 409).json({ operationId, ...eligibility.blockedBody(error) });
+      }
       if (error && error.code === 'DESTINATION_CHANGED') {
         // Nothing was sent. The refusal is the answer for this key.
         return answer(409, { operationId, state: 'refused', code: 'DESTINATION_CHANGED', reason: error.message, error: error.message });

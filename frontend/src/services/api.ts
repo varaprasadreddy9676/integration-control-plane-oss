@@ -16,6 +16,7 @@ import type {
 import { getAuthToken, clearAuthStorage } from '../utils/auth-storage';
 import { resolveApiBase } from '../utils/api-base';
 import { newOperationKey, type ReplayResponse } from '../features/logs/utils/replayOutcome';
+import type { ReplayEligibility } from '../features/logs/utils/replayEligibility';
 import { isRealtimeConnected, subscribeRealtimeEvents, waitForRealtimeConnection } from './realtime-events';
 
 const _resolveApiBaseUrl = (): string => {
@@ -1424,6 +1425,8 @@ export const retryLog = async (
     targetUrl?: string;
     /** Sent as the Idempotency-Key. Give one per user action; the same key never sends twice. */
     operationKey?: string;
+    /** The person saw the original and the current destination and chose to send to the current one. */
+    confirmChangedTarget?: boolean;
   } = {}
 ): Promise<ReplayResponse> => {
   const { reason = 'Manual retry from UI', force = false, payload, eventType, targetUrl } = options;
@@ -1432,7 +1435,7 @@ export const retryLog = async (
     return await request<ReplayResponse>(`/logs/${logId}/replay`, {
       method: 'POST',
       headers: { 'Idempotency-Key': operationKey },
-      body: JSON.stringify({ reason, force, payload, eventType, targetUrl }),
+      body: JSON.stringify({ reason, force, payload, eventType, targetUrl, confirmChangedTarget: options.confirmChangedTarget === true }),
     });
   } catch (error) {
     // A refusal is an answer (nothing was sent), not a failure of the request.
@@ -1443,10 +1446,22 @@ export const retryLog = async (
   }
 };
 
+/** May this delivery be sent again? Read only: sends nothing, writes nothing. */
+export const getReplayEligibility = async (logId: string): Promise<ReplayEligibility> =>
+  request(`/logs/${logId}/replay-eligibility`);
+
+export const getDlqReplayEligibility = async (dlqId: string): Promise<ReplayEligibility> =>
+  request(`/dlq/${dlqId}/replay-eligibility`);
+
 // Bulk operations for logs
+export interface SkippedRetry {
+  id: string;
+  verdict: 'blocked' | 'check_first';
+  reasons: string[];
+}
 export const bulkRetryLogs = async (
   ids: string[]
-): Promise<{ message: string; retriedCount: number; failedIds: string[] }> =>
+): Promise<{ message: string; retriedCount: number; failedIds: string[]; skipped?: SkippedRetry[] }> =>
   request('/logs/bulk/retry', {
     method: 'POST',
     body: JSON.stringify({ ids }),
@@ -3887,9 +3902,10 @@ export const getDLQEntry = async (dlqId: string): Promise<DLQEntry> => {
   return response.data;
 };
 
-export const retryDLQEntry = async (dlqId: string): Promise<void> => {
+export const retryDLQEntry = async (dlqId: string, options: { confirmChangedTarget?: boolean } = {}): Promise<void> => {
   await request(`/dlq/${dlqId}/retry`, {
     method: 'POST',
+    body: JSON.stringify({ confirmChangedTarget: options.confirmChangedTarget === true }),
   });
 };
 
@@ -3908,10 +3924,10 @@ export const deleteDLQEntry = async (dlqId: string): Promise<void> => {
 
 export const bulkRetryDLQ = async (
   dlqIds: string[]
-): Promise<{ success: string[]; failed: Array<{ dlqId: string; error: string }> }> => {
+): Promise<{ success: string[]; failed: Array<{ dlqId: string; error: string; reasons?: string[] }> }> => {
   const response = await request<{
     success: boolean;
-    data: { success: string[]; failed: Array<{ dlqId: string; error: string }> };
+    data: { success: string[]; failed: Array<{ dlqId: string; error: string; reasons?: string[] }> };
   }>('/dlq/bulk/retry', {
     method: 'POST',
     body: JSON.stringify({ dlqIds }),

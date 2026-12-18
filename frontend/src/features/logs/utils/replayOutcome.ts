@@ -18,6 +18,7 @@ export interface ReplayResponse {
     revision?: string | null;
   };
   reason?: string;
+  reasons?: string[];
   error?: string;
   code?: string;
 }
@@ -49,6 +50,10 @@ export const describeReplay = (response: ReplayResponse): ReplayMessage => {
       return { tone: 'error', text: 'No answer from the partner: the request did not reach it' };
     }
     case 'refused':
+      // The policy's own reasons when it refused; the destination message is for a destination that cannot be identified.
+      if (response.code === 'REPLAY_BLOCKED' || response.code === 'REPLAY_NEEDS_CHECK') {
+        return { tone: 'warning', text: `Refused: ${(response.reasons && response.reasons[0]) || 'this cannot be sent again'}` };
+      }
       return { tone: 'warning', text: 'Refused: destination changed since this delivery' };
     case 'outcome_unknown':
       return { tone: 'warning', text: 'Outcome unknown: check partner status' };

@@ -3,6 +3,14 @@ const asyncHandler = require('../utils/async-handler');
 const dlqData = require('../data/dlq');
 const { log } = require('../logger');
 const { maskLogResponses } = require('../middleware/mask-log-responses');
+const eligibility = require('../processor/replay-eligibility');
+
+/** The server's decision for one dead letter, with the permission the dead-letter screens use. */
+const dlqEligibility = async (req, dlqId) => {
+  const entry = await dlqData.getDLQEntry(dlqId, req.orgId);
+  if (!entry) return { entry: null };
+  return { entry, verdict: await eligibility.replayEligibility(req.orgId, entry, req.user, { permission: 'dlq:retry' }) };
+};
 
 const router = express.Router();
 require('./route-authorization').authorizeRouter(router, {
@@ -122,6 +130,12 @@ router.post(
 
     for (const dlqId of dlqIds) {
       try {
+        // Same policy as a single retry: a blocked or check-first entry is reported, not retried.
+        const { entry, verdict } = await dlqEligibility(req, dlqId);
+        if (entry && verdict.verdict !== 'safe') {
+          results.failed.push({ dlqId, error: verdict.reasons.join('. '), verdict: verdict.verdict, reasons: verdict.reasons });
+          continue;
+        }
         await dlqData.manualRetryDLQ(dlqId, req.orgId, userId);
         results.success.push(dlqId);
       } catch (error) {
@@ -320,6 +334,19 @@ router.delete(
 );
 
 /**
+ * GET /api/v1/dlq/:dlqId/replay-eligibility
+ * May this dead letter be sent again? Read only: nothing is sent or written.
+ */
+router.get(
+  '/:dlqId/replay-eligibility',
+  asyncHandler(async (req, res) => {
+    const { entry, verdict } = await dlqEligibility(req, req.params.dlqId);
+    if (!entry) return res.status(404).json({ success: false, error: 'Dead letter not found', code: 'NOT_FOUND' });
+    res.json({ dlqId: req.params.dlqId, ...verdict });
+  })
+);
+
+/**
  * POST /api/v1/dlq/:dlqId/retry
  * Manually retry a DLQ entry
  */
@@ -329,6 +356,20 @@ router.post(
     const { dlqId } = req.params;
     const userId = req.user?.id || 'system';
 
+    try {
+      const existing = await dlqData.getDLQEntry(dlqId, req.orgId);
+      if (existing) {
+        await eligibility.assertReplayAllowed(req.orgId, existing, req.user, {
+          permission: 'dlq:retry',
+          satisfied: eligibility.satisfiedBy(req.body),
+        });
+      }
+    } catch (error) {
+      if (error.code === 'REPLAY_BLOCKED' || error.code === 'REPLAY_NEEDS_CHECK') {
+        return res.status(error.status || 409).json({ success: false, ...eligibility.blockedBody(error) });
+      }
+      throw error;
+    }
     const entry = await dlqData.manualRetryDLQ(dlqId, req.orgId, userId);
 
     log('info', 'DLQ manual retry initiated', {

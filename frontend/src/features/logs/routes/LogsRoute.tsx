@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { logsCountLabel } from '../utils/countLabel';
 import { describeReplay, newOperationKey, summariseReplays } from '../utils/replayOutcome';
+import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { RetainedTabs, type RetainedTabItem } from '../../../components/common/RetainedTabs';
 import { ModernTable } from '../../../components/common/ModernTable';
@@ -1051,7 +1052,7 @@ export const LogsRoute = () => {
     }
   };
 
-  const handleRetry = async (record: DeliveryLog, options: { force?: boolean } = {}) => {
+  const handleRetry = async (record: DeliveryLog, options: { force?: boolean; confirmChangedTarget?: boolean } = {}) => {
     const forceRetry = Boolean(options.force);
     setRetryingLogs((prev) => ({ ...prev, [record.id]: true }));
     try {
@@ -1059,6 +1060,7 @@ export const LogsRoute = () => {
         force: forceRetry,
         reason: forceRetry ? 'Force retry from UI' : 'Manual retry from UI',
         operationKey: newOperationKey(),
+        confirmChangedTarget: options.confirmChangedTarget,
       });
       const { tone, text } = describeReplay(response);
       msgApi[tone](text);
@@ -1090,19 +1092,9 @@ export const LogsRoute = () => {
     }
   };
 
-  const confirmForceRetry = (record: DeliveryLog) => {
-    modal.confirm({
-      title: 'Force retry delivery?',
-      content:
-        'This will bypass the circuit breaker and attempt delivery immediately. Use only if the target endpoint is healthy.',
-      okText: 'Force retry',
-      okType: 'danger',
-      cancelText: 'Cancel',
-      onOk: async () => {
-        await handleRetry(record, { force: true });
-      },
-    });
-  };
+  // Retry and force retry both go through the same confirm step, which asks the server's replay policy first.
+  const [replayAsk, setReplayAsk] = useState<{ record: DeliveryLog; force: boolean } | null>(null);
+  const confirmForceRetry = (record: DeliveryLog) => setReplayAsk({ record, force: true });
 
   // Bulk retry handler
   const handleBulkRetry = () => {
@@ -1122,7 +1114,12 @@ export const LogsRoute = () => {
           if (result.retriedCount > 0) {
             msgApi.success(`Queued ${result.retriedCount} log(s) for retry`);
           }
-          if (result.retriedCount < selectedRowKeys.length) {
+          // The server's replay policy decides each log; say why the others were left alone.
+          const skipped = result.skipped || [];
+          if (skipped.length > 0) {
+            const first = skipped[0]?.reasons?.[0];
+            msgApi.warning(`${skipped.length} log(s) were not retried${first ? `: ${first}` : ''}`);
+          } else if (result.retriedCount < selectedRowKeys.length) {
             msgApi.info(`${selectedRowKeys.length - result.retriedCount} log(s) were skipped (not in FAILED status)`);
           }
           setSelectedRowKeys([]);
@@ -1304,12 +1301,7 @@ export const LogsRoute = () => {
     }
   };
 
-  const confirmRetry = (record: DeliveryLog) => modal.confirm({
-    title: 'Retry this delivery?',
-    content: 'This sends a live request using the current integration configuration.',
-    okText: 'Retry live',
-    onOk: () => handleRetry(record),
-  });
+  const confirmRetry = (record: DeliveryLog) => setReplayAsk({ record, force: false });
 
   const handleManualRefresh = async () => {
     setManualRefreshPending(true);
@@ -2735,6 +2727,26 @@ export const LogsRoute = () => {
       >
         {detailRecord && renderDeliveryDetail(detailRecord)}
       </Drawer>}
+      <ReplayConfirmModal
+        open={replayAsk !== null}
+        id={replayAsk ? replayAsk.record.id : null}
+        title={replayAsk?.force ? 'Force retry delivery?' : 'Retry this delivery?'}
+        okText={replayAsk?.force ? 'Force retry' : 'Retry live'}
+        danger={replayAsk?.force}
+        description={
+          replayAsk?.force
+            ? 'This bypasses the circuit breaker and sends a live request now. Use only if the destination is healthy.'
+            : 'This sends a live request using the current integration configuration.'
+        }
+        confirmLoading={replayAsk ? Boolean(retryingLogs[replayAsk.record.id]) : false}
+        onCancel={() => setReplayAsk(null)}
+        onConfirm={async ({ confirmChangedTarget }) => {
+          if (!replayAsk) return;
+          const { record, force } = replayAsk;
+          setReplayAsk(null);
+          await handleRetry(record, { force, confirmChangedTarget });
+        }}
+      />
       {correction && (
         <ReplayPayloadModal open validateFirst initialPayload={correction.payload}
           submitting={retryingLogs[correction.record.id]} onCancel={() => setCorrection(null)}

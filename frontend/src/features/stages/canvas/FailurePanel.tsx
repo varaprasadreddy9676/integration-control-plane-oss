@@ -5,6 +5,9 @@ import { useNavigate } from 'react-router-dom';
 import type { DeliveryLog } from '../../../mocks/types';
 import type { CheckAndReplayResult } from '../../../services/stages-api';
 import { checkAndReplay, getSimilarFailures } from '../../../services/stages-api';
+import { getReplayEligibility } from '../../../services/api';
+import { ReplayVerdict } from '../../logs/components/ReplayVerdict';
+import { sendBlockedBecause } from '../../logs/utils/replayEligibility';
 import { buildStageCurl } from '../components/StageRunView';
 
 type Refusal = { code: string; message: string; check?: CheckAndReplayResult };
@@ -65,10 +68,26 @@ export const FailurePanel = ({
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
   const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [confirmedTarget, setConfirmedTarget] = useState(false);
+  // The server's replay policy, asked when the dialog opens (read only). This dialog is the partner check.
+  const eligibility = useQuery({
+    queryKey: ['replay-eligibility', 'log', log.id],
+    queryFn: () => getReplayEligibility(log.id),
+    enabled: asking,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const blockedBecause = eligibility.isError
+    ? 'Could not check whether this can be sent again'
+    : sendBlockedBecause(
+        eligibility.data && { ...eligibility.data, requires: eligibility.data.requires.filter((item) => item !== 'partner_check') },
+        { confirmedChangedTarget: confirmedTarget }
+      );
   const [toast, holder] = message.useMessage();
 
   const replay = useMutation({
-    mutationFn: (acceptUnverified: boolean) => checkAndReplay(log.id, { reason: reason.trim(), acceptUnverified }),
+    mutationFn: (acceptUnverified: boolean) => checkAndReplay(log.id, { reason: reason.trim(), acceptUnverified, confirmChangedTarget: confirmedTarget }),
     onSuccess: (result) => {
       setAsking(false);
       setRefusal(null);
@@ -188,7 +207,7 @@ export const FailurePanel = ({
         okText={refusal?.code === 'UNVERIFIED' ? 'Send anyway' : 'Check and replay'}
         okButtonProps={{
           loading: replay.isPending,
-          disabled: !reason.trim() || refusal?.code === 'PROVIDER_HAS_MESSAGE',
+          disabled: !reason.trim() || refusal?.code === 'PROVIDER_HAS_MESSAGE' || blockedBecause !== null,
           danger: refusal?.code === 'UNVERIFIED',
         }}
         onOk={() => replay.mutate(refusal?.code === 'UNVERIFIED')}
@@ -199,6 +218,13 @@ export const FailurePanel = ({
           The delivery&apos;s own check asks the provider whether it has the message. It is sent again only if the
           provider says it does not.
         </p>
+        <ReplayVerdict
+          eligibility={eligibility.data}
+          loading={eligibility.isLoading}
+          failed={eligibility.isError}
+          confirmed={confirmedTarget}
+          onConfirmChange={setConfirmedTarget}
+        />
         <Input.TextArea
           aria-label="Why send it again"
           rows={2}

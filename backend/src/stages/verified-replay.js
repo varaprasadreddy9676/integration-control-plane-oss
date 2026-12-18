@@ -80,7 +80,7 @@ async function verifyDelivery(orgId, logDoc, integration, deps) {
 
 /**
  * checkAndReplay(orgId, logId, { reason, acceptUnverified, user }, deps)
- * deps: { loadIntegration, executeDeps, audit, replay(logId, orgId, options) }
+ * deps: { loadIntegration, executeDeps, audit, replay(logId, orgId, options), eligibility?(logDoc, integration) }
  * Resolves to { verdict, status, stage, replayed: true }; throws ReplayError
  * (400 no reason, 404, 409 with code PROVIDER_HAS_MESSAGE / UNVERIFIED / NOT_REPLAYABLE).
  */
@@ -96,6 +96,9 @@ async function checkAndReplay(orgId, logId, { reason, acceptUnverified = false, 
   }
   const integration = await deps.loadIntegration(orgId, String(logDoc.integrationConfigId));
   if (!integration) throw new ReplayError(409, 'The integration no longer exists', { code: 'NOT_REPLAYABLE' });
+
+  // The one replay policy decides first. The check below is the partner check it may ask for.
+  if (deps.eligibility) await deps.eligibility(logDoc, integration);
 
   // Which destination the delivery was for must be certain before anything is checked or sent.
   const destination = resolveDestination(integration, logDoc);

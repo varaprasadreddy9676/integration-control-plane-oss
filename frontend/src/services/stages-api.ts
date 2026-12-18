@@ -268,7 +268,7 @@ export interface CheckAndReplayResult {
   replayed?: boolean;
 }
 
-export const checkAndReplay = async (deliveryId: string, body: { reason: string; acceptUnverified?: boolean }): Promise<CheckAndReplayResult> =>
+export const checkAndReplay = async (deliveryId: string, body: { reason: string; acceptUnverified?: boolean; confirmChangedTarget?: boolean }): Promise<CheckAndReplayResult> =>
   apiRequest(`/stages/deliveries/${deliveryId}/check-and-replay`, json(body));
 
 export interface SimilarFailures {

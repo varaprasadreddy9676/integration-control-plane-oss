@@ -59,3 +59,23 @@ describe('check-and-replay with an unidentifiable destination', () => {
     expect(replay).not.toHaveBeenCalled();
   });
 });
+
+describe('check-and-replay asks the one replay policy first (issue #18)', () => {
+  const integration = { id: 'cfg-1', actions: [partnerA] };
+  const baseDeps = (eligibility) => ({
+    loadIntegration: jest.fn(async () => integration),
+    executeDeps: {},
+    audit: jest.fn(),
+    replay: jest.fn(),
+    eligibility,
+  });
+
+  it('a blocked delivery stops before the partner is asked and before anything is sent', async () => {
+    const blocked = Object.assign(new Error('The partner already accepted this delivery'), { code: 'REPLAY_BLOCKED', status: 409 });
+    const deps = baseDeps(jest.fn().mockRejectedValue(blocked));
+    await expect(checkAndReplay(1, 'log-1', { reason: 'again' }, deps)).rejects.toBe(blocked);
+    expect(deps.eligibility).toHaveBeenCalledWith(expect.objectContaining({ _id: 'log-1' }), integration);
+    expect(deps.replay).not.toHaveBeenCalled();
+    expect(deps.audit).not.toHaveBeenCalled();
+  });
+});
