@@ -411,6 +411,7 @@ async function bootstrap() {
   app.use(requestIdMiddleware); // Add request ID first for tracking
   app.use(requestContextMiddleware); // Lets the data layer see who is making a change
   app.use(requestLogger);
+  app.use(require('./utils/request-actor').rememberRequest);
   app.use(rateLimit); // Rate limiting before auth
   app.use(require('./middleware/search-length-cap'));
 
@@ -465,6 +466,7 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/inbound-integrations`, auth, inboundIntegrationsRouter);
   app.use(`${config.api.basePrefix}/integrations`, auth, inboundIntegrationsRouter); // Runtime proxy endpoint
   app.use(`${config.api.basePrefix}/logs`, auth, logsRouter);
+  app.use(`${config.api.basePrefix}/operations`, auth, require('./routes/operations'));
   app.use(`${config.api.basePrefix}/stages`, auth, stagesRouter);
   app.use(`${config.api.basePrefix}/system-status`, auth, systemStatusRouter);
   app.use(`${config.api.basePrefix}/events`, auth, eventsRouter);

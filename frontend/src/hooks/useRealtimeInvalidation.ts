@@ -49,6 +49,7 @@ const QUERY_KEYS_BY_VIEW: Record<string, string[][]> = {
   admin: [['adminUsers'], ['roles'], ['api-keys'], ['adminOrgsSummary'], ['adminOrgUnits'], ['adminRateLimits'], ['admin-rate-limits']],
   settings: [['uiConfig'], ['uiConfigOverride'], ['ui-config'], ['tenant'], ['tenant-info'], ['ui-branding'], ['adminUiConfig'], ['adminSystemConfig'], ['workerCheckpoint'], ['senderProfiles']],
   'system-logs': [['system-logs'], ['admin-system-logs']],
+  operations: [['operations']],
   'system-status': [['systemStatus'], ['gatewayHealth'], ['service-status']],
   storage: [['adminStorageStats']],
   stages: [['stage-outcomes'], ['save-impact'], ['stage-issues'], ['canvas-delivery'], ['canvas-delivery-stages'], ['delivery-flow-integration'], ['similar-failures'], ['stage-credentials'], ['stage-runners'], ['stage-runtime'], ['stage-templates']],
@@ -85,6 +86,9 @@ mapCollections(['event_audit_export_jobs', 'admin_audit_export_jobs'], 'audit');
 mapCollections(['alert_center_export_jobs'], 'alerts');
 mapCollections(['system_log_export_jobs'], 'system-logs');
 mapCollections(['ops_recovery_jobs'], 'logs');
+mapCollections(['operations', 'integration_hold_release_jobs'], 'operations');
+// Exports are background operations too: their own job collections refresh the activity list.
+mapCollections(['log_export_jobs', 'event_audit_export_jobs', 'admin_audit_export_jobs', 'alert_center_export_jobs', 'system_log_export_jobs'], 'operations');
 mapCollections(['execution_logs', 'pending_events', 'pending_deliveries', 'scheduled_jobs', 'stage_jobs', 'event_source_configs', 'integration_configs', 'failed_deliveries', 'ops_recovery_jobs'], 'system-status');
 
 // Derived exports keep callers/tests declarative while the crosswalk above remains authoritative.

@@ -27,12 +27,13 @@ const WATCHED_COLLECTIONS = new Set([
   'scheduled_job_logs', 'error_logs', 'integration_revisions', 'org_units',
   'dashboard_analytics_rollups', 'dashboard_analytics_rollup_meta',
   'delivery_failure_health', 'dlq_backlog_health', 'sender_profiles', 'lookup_types',
-  'log_export_jobs', 'event_audit_export_jobs', 'alert_center_export_jobs',
+  'operations', 'integration_hold_release_jobs', 'log_export_jobs', 'event_audit_export_jobs', 'alert_center_export_jobs',
   'system_log_export_jobs', 'admin_audit_export_jobs', 'ops_recovery_jobs',
 ]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function viewForCollection(name) {
+  if (name === 'operations' || name === 'integration_hold_release_jobs') return 'operations';
   if (name === 'scheduled_jobs' || name === 'stage_jobs' || name === 'scheduled_integrations' || name === 'scheduled_job_logs') return 'scheduled-jobs';
   if (name === 'pending_events' || name === 'pending_deliveries' || name === 'execution_logs' || name === 'delivery_follow_ups') return 'logs';
   if (['failed_deliveries'].includes(name)) return 'dlq';

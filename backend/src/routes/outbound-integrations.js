@@ -174,6 +174,12 @@ router.post('/:id/resume', assertPortalNotReadOnly, asyncHandler(async (req, res
     throw error;
   }
   if (!result.locked) return res.status(409).json({ error: 'Another backend is already resuming this integration', code: 'RESUME_IN_PROGRESS' });
+  // Show the release in the activity centre, under the release job's own id (issue #39).
+  require('../data/operations').start({
+    id: result.job._id, orgId: req.orgId, kind: 'held_release', requestedBy: req.user?.id, total: result.job.total,
+    scope: { label: `Release held events: ${integration.name || 'integration'}`, integrationId: String(req.params.id) },
+    resultLink: `/integrations/${encodeURIComponent(req.params.id)}`,
+  }).catch(() => {});
   await auditIntegration.updated(req, req.params.id, { resumeJob: { before: null, after: result.job._id } }, { operation: 'resume-job-created', ratePerSecond, total: result.job.total });
   return res.status(202).json({ integrationId: req.params.id, held: true, ...result.job });
 }));

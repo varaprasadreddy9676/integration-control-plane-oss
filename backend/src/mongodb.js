@@ -533,6 +533,9 @@ async function ensureIndexes() {
       { key: { orgId: 1, createdAt: -1 }, name: 'org_created_idx' },
     ]);
 
+    // Background operations: the activity centre (issue #39)
+    await require('./data/operations').ensureIndexes(db, safeCreateIndexes);
+
     // Scheduled job logs indexes - for execution history and monitoring
     await safeCreateIndexes(db.collection('scheduled_job_logs'), [
       { key: { orgId: 1, startedAt: -1 }, name: 'org_started_idx' },
