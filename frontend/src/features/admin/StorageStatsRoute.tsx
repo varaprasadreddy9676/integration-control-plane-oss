@@ -1,7 +1,12 @@
 import { useState } from 'react';
-import { Card, Col, Progress, Row, Space, Statistic, Tooltip } from "@/components/common/LegacyAntdControls";
+import { Card } from '@astryxdesign/core/Card';
+import { Grid } from '@astryxdesign/core/Grid';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { RowTable } from '../../components/common/RowTable';
+import { TitledCard } from '../../components/common/TitledCard';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../app/auth-context';
 import { PageTemplate } from '../../components/common/PageTemplate';
@@ -9,11 +14,9 @@ import { SecondsAgo } from '../../components/common/RefreshCountdown';
 import { BarChart } from '../../components/charts/BarChart';
 import { PieChart } from '../../components/charts/PieChart';
 import { getAdminStorageStats, type CollectionStat } from '../../services/api';
-import { ModernTable } from '../../components/common/ModernTable';
 import { StatePanel } from '../../components/common/StatePanel';
 import { InlineHint } from '../../components/common/InlineHint';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { cssVar } from '../../design-system/utils';
 
 function formatBytes(bytes: number): string {
   if (!bytes) return '0 B';
@@ -23,10 +26,38 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
+const SORTS: { value: string; label: string; by: (row: CollectionStat) => number }[] = [
+  { value: 'storageSize', label: 'Stored on disk', by: (r) => r.storageSize },
+  { value: 'count', label: 'Documents', by: (r) => r.count },
+  { value: 'dataSize', label: 'Data size', by: (r) => r.dataSize },
+  { value: 'indexSize', label: 'Index size', by: (r) => r.indexSize },
+  { value: 'percentOfTotal', label: '% of total', by: (r) => r.percentOfTotal },
+  { value: 'avgObjSize', label: 'Average document', by: (r) => r.avgObjSize },
+];
+
+/** Collections, largest first for the chosen measure. */
+export function sortCollections(rows: CollectionStat[], key: string): CollectionStat[] {
+  const by = (SORTS.find((s) => s.value === key) ?? SORTS[0]).by;
+  return [...rows].sort((a, b) => by(b) - by(a));
+}
+
+function Metric({ title, value, hint, loading }: { title: string; value: string; hint: string; loading: boolean }) {
+  return (
+    <Card padding={3}>
+      <Stack gap={1}>
+        <Text type="supporting" color="secondary">{title}</Text>
+        <Text type="large" weight="semibold">{loading ? 'Loading' : value}</Text>
+        <Text type="supporting" color="secondary">{hint}</Text>
+      </Stack>
+    </Card>
+  );
+}
+
 export const StorageStatsRoute = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || user?.role === 'ORG_ADMIN';
   const [manualRefreshPending, setManualRefreshPending] = useState(false);
+  const [sortKey, setSortKey] = useState('storageSize');
 
   const { data, isLoading, error, dataUpdatedAt, refetch } = useQuery({
     queryKey: ['adminStorageStats'],
@@ -75,7 +106,6 @@ export const StorageStatsRoute = () => {
             <AstryxButton
               label="Retry"
               variant="secondary"
-              icon={<GatewayIcon name="ReloadOutlined" />}
               onClick={handleManualRefresh}
               isLoading={manualRefreshPending}
             />
@@ -101,104 +131,21 @@ export const StorageStatsRoute = () => {
     ...(otherSum > 0 ? [{ name: 'Other', value: otherSum }] : []),
   ];
 
-  const columns = [
-    {
-      title: 'Collection',
-      key: 'collection',
-      render: (_: unknown, row: CollectionStat) => (
-        <Space direction="vertical" size={0}>
-          <Space size={4}>
-            <Text weight="semibold">{row.label}</Text>
-            {row.percentOfTotal > 50 && <Text color="secondary">Dominant</Text>}
-          </Space>
-          <Text color="secondary" className="console-type-caption">
-            {row.name}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: 'Documents',
-      dataIndex: 'count',
-      key: 'count',
-      align: 'right' as const,
-      sorter: (a: CollectionStat, b: CollectionStat) => a.count - b.count,
-      render: (v: number) => v.toLocaleString(),
-    },
-    {
-      title: <Tooltip title="Raw size before compression">Data Size</Tooltip>,
-      dataIndex: 'dataSize',
-      key: 'dataSize',
-      align: 'right' as const,
-      sorter: (a: CollectionStat, b: CollectionStat) => a.dataSize - b.dataSize,
-      render: (v: number, row: CollectionStat) =>
-        row.count === 0 && row.storageSize === 0 ? <Text color="secondary">—</Text> : formatBytes(v),
-    },
-    {
-      title: <Tooltip title="Actual disk usage">Stored on Disk</Tooltip>,
-      dataIndex: 'storageSize',
-      key: 'storageSize',
-      align: 'right' as const,
-      defaultSortOrder: 'descend' as const,
-      sorter: (a: CollectionStat, b: CollectionStat) => a.storageSize - b.storageSize,
-      render: (v: number, row: CollectionStat) =>
-        row.count === 0 && row.storageSize === 0 ? <Text color="secondary">empty</Text> : formatBytes(v),
-    },
-    {
-      title: 'Index Size',
-      dataIndex: 'indexSize',
-      key: 'indexSize',
-      align: 'right' as const,
-      sorter: (a: CollectionStat, b: CollectionStat) => a.indexSize - b.indexSize,
-      render: (v: number) => (v === 0 ? <Text color="secondary">—</Text> : formatBytes(v)),
-    },
-    {
-      title: '% of Total',
-      dataIndex: 'percentOfTotal',
-      key: 'percentOfTotal',
-      sorter: (a: CollectionStat, b: CollectionStat) => a.percentOfTotal - b.percentOfTotal,
-      render: (v: number, record: CollectionStat) =>
-        v === 0 ? (
-          <Text color="secondary">—</Text>
-        ) : (
-          <Progress
-            aria-label={`${record.name} storage used`}
-            percent={v}
-            size="small"
-            strokeColor={cssVar.border.default}
-            trailColor={cssVar.border.subtle}
-          />
-        ),
-      width: 160,
-    },
-    {
-      title: 'Avg Doc',
-      dataIndex: 'avgObjSize',
-      key: 'avgObjSize',
-      align: 'right' as const,
-      sorter: (a: CollectionStat, b: CollectionStat) => a.avgObjSize - b.avgObjSize,
-      render: (v: number) => (v === 0 ? <Text color="secondary">—</Text> : formatBytes(v)),
-    },
-  ];
-
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Administration' }]}
       title="Storage & Usage"
       description={dataUpdatedAt ? <SecondsAgo since={dataUpdatedAt} /> : undefined}
       actions={
-        <Space wrap>
-          <AstryxButton
-            label={manualRefreshPending ? 'Refreshing…' : 'Refresh'}
-            variant="secondary"
-            icon={<GatewayIcon name="ReloadOutlined" />}
-            onClick={handleManualRefresh}
-            isLoading={manualRefreshPending}
-          />
-        </Space>
+        <AstryxButton
+          label={manualRefreshPending ? 'Refreshing…' : 'Refresh'}
+          variant="secondary"
+          onClick={handleManualRefresh}
+          isLoading={manualRefreshPending}
+        />
       }
     >
-      <div className="storage-workspace">
+      <Stack gap={4}>
         {isOrgView && (
           <Text type="supporting" color="secondary">
             Organization scope: document counts are specific to your organization; disk and index sizes are
@@ -206,88 +153,92 @@ export const StorageStatsRoute = () => {
           </Text>
         )}
 
-        {error && data && (
-          <InlineHint tone="warning">The latest refresh failed. Showing the most recently loaded values.</InlineHint>
-        )}
+        {error && data && <InlineHint tone="warning">The latest refresh failed. Showing the most recently loaded values.</InlineHint>}
 
-        {/* Summary metrics */}
-        <Row className="storage-metrics" gutter={[16, 12]}>
-          <Col xs={12} md={6}>
-            <Tooltip title="Actual disk space used (after MongoDB compression)">
-              <Statistic title="Total storage" value={db ? formatBytes(db.storageSize) : '—'} loading={isLoading} />
-            </Tooltip>
-          </Col>
-          <Col xs={12} md={6}>
-            <Tooltip
-              title={
-                isOrgView ? 'Total records belonging to your organization' : 'Total records across all collections'
-              }
-            >
-              <Statistic
-                title={isOrgView ? 'Your documents' : 'Documents stored'}
-                value={db ? db.objects.toLocaleString() : '—'}
-                loading={isLoading}
-              />
-            </Tooltip>
-          </Col>
-          <Col xs={12} md={6}>
-            <Tooltip title="Space used by query indexes">
-              <Statistic title="Index size" value={db ? formatBytes(db.indexSize) : '—'} loading={isLoading} />
-            </Tooltip>
-          </Col>
-          <Col xs={12} md={6}>
-            <Tooltip title="Ratio of logical data size to on-disk storage">
-              <Statistic
-                title="Compression ratio"
-                value={db && db.storageSize > 0 ? `${compressionRatio}×` : '—'}
-                loading={isLoading}
-              />
-            </Tooltip>
-          </Col>
-        </Row>
-
-        {/* Charts */}
-        <Row className="storage-charts" gutter={[16, 16]}>
-          <Col xs={24} md={14}>
-            <Card className="storage-chart-panel" title="Top collections by disk usage" loading={isLoading}>
-              {barData.length > 0 ? (
-                <BarChart
-                  data={barData}
-                  bars={[{ dataKey: 'storageMB', name: 'Storage (MB)' }]}
-                  xAxisKey="label"
-                  layout="vertical"
-                  height={320}
-                  showLegend={false}
-                  yAxisWidth={130}
-                  tooltipFormatter={(value: number) => [`${value} MB`, 'Storage']}
-                />
-              ) : (
-                !isLoading && <StatePanel size="compact" glyph="searching" title="No collection data" />
-              )}
-            </Card>
-          </Col>
-          <Col xs={24} md={10}>
-            <Card className="storage-chart-panel" title="Storage distribution" loading={isLoading}>
-              {pieData.length > 0 ? (
-                <PieChart data={pieData} innerRadius={60} height={320} />
-              ) : (
-                !isLoading && <StatePanel size="compact" glyph="searching" title="No storage data" />
-              )}
-            </Card>
-          </Col>
-        </Row>
-
-        {/* Collections Table */}
-        <Card className="storage-collections-panel" title="Collections" loading={isLoading}>
-          <ModernTable
-            dataSource={collections}
-            columns={columns}
-            rowKey="name"
-            size="small"
-            pagination={{ pageSize: 20, showSizeChanger: false }}
+        <Grid columns={{ minWidth: 200, max: 4 }} gap={3} width="100%">
+          <Metric title="Total storage" value={db ? formatBytes(db.storageSize) : '—'} hint="Disk space used, after compression" loading={isLoading} />
+          <Metric
+            title={isOrgView ? 'Your documents' : 'Documents stored'}
+            value={db ? db.objects.toLocaleString() : '—'}
+            hint={isOrgView ? 'Records belonging to your organization' : 'Records across all collections'}
+            loading={isLoading}
           />
-        </Card>
-      </div>
+          <Metric title="Index size" value={db ? formatBytes(db.indexSize) : '—'} hint="Space used by query indexes" loading={isLoading} />
+          <Metric title="Compression ratio" value={db && db.storageSize > 0 ? `${compressionRatio}×` : '—'} hint="Logical data size to on-disk size" loading={isLoading} />
+        </Grid>
+
+        <Grid columns={{ minWidth: 320, max: 2 }} gap={3} width="100%">
+          <TitledCard title="Top collections by disk usage">
+            {isLoading ? (
+              <Text color="secondary">Loading</Text>
+            ) : barData.length > 0 ? (
+              <BarChart
+                data={barData}
+                bars={[{ dataKey: 'storageMB', name: 'Storage (MB)' }]}
+                xAxisKey="label"
+                layout="vertical"
+                height={320}
+                showLegend={false}
+                yAxisWidth={130}
+                tooltipFormatter={(value: number) => [`${value} MB`, 'Storage']}
+              />
+            ) : (
+              <StatePanel size="compact" glyph="searching" title="No collection data" />
+            )}
+          </TitledCard>
+          <TitledCard title="Storage distribution">
+            {isLoading ? (
+              <Text color="secondary">Loading</Text>
+            ) : pieData.length > 0 ? (
+              <PieChart data={pieData} innerRadius={60} height={320} />
+            ) : (
+              <StatePanel size="compact" glyph="searching" title="No storage data" />
+            )}
+          </TitledCard>
+        </Grid>
+
+        <TitledCard
+          title="Collections"
+          actions={<Selector label="Sort by" value={sortKey} options={SORTS.map(({ value, label }) => ({ value, label }))} onChange={(value) => setSortKey(value)} />}
+        >
+          {isLoading ? (
+            <Text color="secondary">Loading</Text>
+          ) : (
+            <RowTable<CollectionStat>
+              label="Collections"
+              rows={sortCollections(collections, sortKey)}
+              rowKey={(row) => row.name}
+              emptyText="No collections"
+              columns={[
+                {
+                  key: 'collection',
+                  header: 'Collection',
+                  width: 'minmax(0, 2fr)',
+                  render: (row) => (
+                    <Stack gap={0}>
+                      <Stack direction="horizontal" gap={1}>
+                        <Text weight="semibold">{row.label}</Text>
+                        {row.percentOfTotal > 50 && <Text color="secondary">Dominant</Text>}
+                      </Stack>
+                      <Text color="secondary" className="console-type-caption">{row.name}</Text>
+                    </Stack>
+                  ),
+                },
+                { key: 'count', header: 'Documents', render: (row) => <Text hasTabularNumbers>{row.count.toLocaleString()}</Text> },
+                { key: 'dataSize', header: 'Data size (raw)', render: (row) => (row.count === 0 && row.storageSize === 0 ? <Text color="secondary">—</Text> : <Text hasTabularNumbers>{formatBytes(row.dataSize)}</Text>) },
+                { key: 'storageSize', header: 'Stored on disk', render: (row) => (row.count === 0 && row.storageSize === 0 ? <Text color="secondary">empty</Text> : <Text hasTabularNumbers>{formatBytes(row.storageSize)}</Text>) },
+                { key: 'indexSize', header: 'Index size', render: (row) => (row.indexSize === 0 ? <Text color="secondary">—</Text> : <Text hasTabularNumbers>{formatBytes(row.indexSize)}</Text>) },
+                {
+                  key: 'percent',
+                  header: '% of total',
+                  render: (row) => (row.percentOfTotal === 0 ? <Text color="secondary">—</Text> : <ProgressBar label={`${row.name} storage used`} isLabelHidden value={row.percentOfTotal} max={100} />),
+                },
+                { key: 'avg', header: 'Avg doc', render: (row) => (row.avgObjSize === 0 ? <Text color="secondary">—</Text> : <Text hasTabularNumbers>{formatBytes(row.avgObjSize)}</Text>) },
+              ]}
+            />
+          )}
+        </TitledCard>
+      </Stack>
     </PageTemplate>
   );
 };

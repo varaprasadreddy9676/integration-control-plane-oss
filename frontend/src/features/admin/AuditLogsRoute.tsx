@@ -1,41 +1,31 @@
-import { useEffect, useState } from 'react';
-import { Typography } from '@/components/common/LegacyTypography';
-import {
-  Form,
-  Input,
-  Select,
-  Space,
-  DatePicker,
-  Row,
-  Col,
-  Statistic,
-  Modal,
-  Descriptions,
-  Divider,
-  message,
-} from '@/components/common/LegacyAntdControls';
-import { Icon as GatewayIcon } from '../../components/common/Icon';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery } from '@tanstack/react-query';
-import { PageTemplate } from '../../components/common/PageTemplate';
+import dayjs from 'dayjs';
+import { useState } from 'react';
+import { LoadingState } from '../../components/common/ConsoleStates';
 import { FilterBar } from '../../components/common/FilterBar';
 import { MetaTag } from '../../components/common/MetaTag';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { RowTable } from '../../components/common/RowTable';
+import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { useDesignTokens, spacingToNumber } from '../../design-system/utils';
 import { Metric, MetricStrip, Panel } from '../../design-system/primitives';
+import { useNotify } from '../../hooks/useNotify';
 import {
+  exportAuditLogs,
   getAdminAuditActionTypes,
   getAdminAuditLogs,
   getAdminAuditResourceTypes,
   getAdminAuditStats,
-  exportAuditLogs,
 } from '../../services/api';
-import dayjs from 'dayjs';
-import { ModernTable } from '../../components/common/ModernTable';
 import { createExportProgress } from '../../utils/export-progress';
-import { Button } from '../../components/common/LegacyButton';
-
-const { Text } = Typography;
-const { RangePicker } = DatePicker;
 
 const safeStr = (val: unknown): string => {
   if (val == null) return '-';
@@ -53,10 +43,7 @@ interface AuditLog {
   userEmail?: string;
   userRole?: string;
   orgId?: number;
-  changes?: {
-    before?: any;
-    after?: any;
-  };
+  changes?: { before?: any; after?: any };
   metadata?: Record<string, any>;
   ipAddress?: string;
   userAgent?: string;
@@ -64,194 +51,75 @@ interface AuditLog {
   errorMessage?: string;
 }
 
-interface AuditStats {
-  totalLogs: number;
-  failedActions: number;
-  successRate: string;
-  actionsByType: Array<{ action: string; count: number }>;
-  topUsers: Array<{ userId: string; userEmail: string; count: number }>;
-}
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const STATUS_OPTIONS = [
+  { value: 'true', label: 'Success only' },
+  { value: 'false', label: 'Failed only' },
+];
+const PAGE_SIZES = ['25', '50', '100'].map((value) => ({ label: `${value} per page`, value }));
+
+export const getActionVariant = (action: string) => {
+  const normalized = action.toLowerCase();
+  if (normalized.includes('create')) return 'success' as const;
+  if (normalized.includes('update')) return 'blue' as const;
+  if (normalized.includes('delete') || normalized.includes('failed')) return 'error' as const;
+  if (normalized.includes('login')) return 'info' as const;
+  return 'neutral' as const;
+};
+
+const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <Stack gap={0}>
+    <Text type="supporting" color="secondary">{label}</Text>
+    {typeof children === 'string' ? <Text>{children}</Text> : children}
+  </Stack>
+);
 
 export const AuditLogsRoute = () => {
-  const { spacing, token } = useDesignTokens();
+  const notify = useNotify();
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [searchInput, setSearchInput] = useState('');
+  const [fromDay, setFromDay] = useState('');
+  const [toDay, setToDay] = useState('');
   const [filters, setFilters] = useState({
-    startDate: undefined as string | undefined,
-    endDate: undefined as string | undefined,
     action: undefined as string | undefined,
     resourceType: undefined as string | undefined,
     success: undefined as boolean | undefined,
-    search: undefined as string | undefined,
     page: 1,
     limit: 50,
   });
+  const startDate = DATE.test(fromDay) ? fromDay : undefined;
+  const endDate = DATE.test(toDay) ? toDay : undefined;
+  const search = searchInput.trim() || undefined;
 
-
-
-  // Fetch audit logs
-  const {
-    data: logsData,
-    isLoading,
-    refetch,
-  } = useQuery({
-    queryKey: ['audit-logs', filters],
-    queryFn: async () => {
-      return await getAdminAuditLogs({
-        startDate: filters.startDate,
-        endDate: filters.endDate,
-        action: filters.action,
-        resourceType: filters.resourceType,
-        success: filters.success,
-        search: searchInput.trim() || undefined,
-        page: filters.page,
-        limit: filters.limit,
-      });
-    },
+  const { data: logsData, isLoading, isError, refetch } = useQuery({
+    queryKey: ['audit-logs', filters, startDate, endDate, search],
+    queryFn: () =>
+      getAdminAuditLogs({ startDate, endDate, action: filters.action, resourceType: filters.resourceType, success: filters.success, search, page: filters.page, limit: filters.limit }),
     staleTime: 30_000,
   });
 
-  // Fetch audit stats
   const { data: stats } = useQuery({
-    queryKey: ['audit-stats', filters.startDate, filters.endDate],
-    queryFn: async () => {
-      return await getAdminAuditStats({
-        startDate: filters.startDate,
-        endDate: filters.endDate,
-      });
-    },
+    queryKey: ['audit-stats', startDate, endDate],
+    queryFn: () => getAdminAuditStats({ startDate, endDate }),
     staleTime: 30_000,
   });
-
-  const { data: actionTypes = [] } = useQuery({
-    queryKey: ['admin-audit-action-types'],
-    queryFn: getAdminAuditActionTypes,
-    staleTime: 5 * 60_000,
-  });
-
-  const { data: resourceTypes = [] } = useQuery({
-    queryKey: ['admin-audit-resource-types'],
-    queryFn: getAdminAuditResourceTypes,
-    staleTime: 5 * 60_000,
-  });
+  const { data: actionTypes = [] } = useQuery({ queryKey: ['admin-audit-action-types'], queryFn: getAdminAuditActionTypes, staleTime: 5 * 60_000 });
+  const { data: resourceTypes = [] } = useQuery({ queryKey: ['admin-audit-resource-types'], queryFn: getAdminAuditResourceTypes, staleTime: 5 * 60_000 });
 
   const handleExport = async (format: 'json' | 'csv') => {
-    const { onProgress, finish } = createExportProgress(message, `Export ${format.toUpperCase()}`);
+    const { onProgress, finish } = createExportProgress(notify.progress, `Export ${format.toUpperCase()}`);
     try {
-      await exportAuditLogs(
-        {
-          format,
-          startDate: filters.startDate,
-          endDate: filters.endDate,
-          action: filters.action,
-          resourceType: filters.resourceType,
-          success: filters.success,
-          search: searchInput.trim() || undefined,
-        },
-        { onProgress }
-      );
+      await exportAuditLogs({ format, startDate, endDate, action: filters.action, resourceType: filters.resourceType, success: filters.success, search }, { onProgress });
       finish('Export complete');
-    } catch (error) {
+    } catch {
       finish('Export failed', true);
     }
   };
 
-  const getActionVariant = (action: string) => {
-    const normalized = action.toLowerCase();
-    if (normalized.includes('create')) return 'success' as const;
-    if (normalized.includes('update')) return 'blue' as const;
-    if (normalized.includes('delete') || normalized.includes('failed')) return 'error' as const;
-    if (normalized.includes('login')) return 'info' as const;
-    return 'neutral' as const;
-  };
-
-  const columns = [
-    {
-      title: 'Timestamp',
-      dataIndex: 'timestamp',
-      key: 'timestamp',
-      width: 180,
-      render: (timestamp: string) => (
-        <Space direction="vertical" size={0}>
-          <Text>{dayjs(timestamp).format('MMM DD, YYYY')}</Text>
-          <Text type="secondary" className="console-type-caption">
-            {dayjs(timestamp).format('HH:mm:ss')}
-          </Text>
-        </Space>
-      ),
-      sorter: (a: AuditLog, b: AuditLog) => dayjs(a.timestamp).unix() - dayjs(b.timestamp).unix(),
-    },
-    {
-      title: 'Action',
-      dataIndex: 'action',
-      key: 'action',
-      width: 150,
-      render: (action: string) => (
-        <StatusBadge
-          label={action.replace(/_/g, ' ').toUpperCase()}
-          variant={getActionVariant(action)}
-          showIcon={false}
-          size="small"
-        />
-      ),
-    },
-    {
-      title: 'Resource',
-      dataIndex: 'resourceType',
-      key: 'resourceType',
-      width: 120,
-      render: (type: unknown, record: AuditLog) => (
-        <Space direction="vertical" size={0}>
-          <Text strong className="ui-extracted-058475f4e6">
-            {safeStr(type)}
-          </Text>
-          {record.resourceId && (
-            <Text type="secondary" className="console-type-caption">
-              ID: {safeStr(record.resourceId)}
-            </Text>
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: 'User',
-      dataIndex: 'userEmail',
-      key: 'userEmail',
-      width: 200,
-      render: (email: unknown, record: AuditLog) => (
-        <Space direction="vertical" size={0}>
-          <Text>{email == null ? 'System' : safeStr(email)}</Text>
-          {record.userRole && <MetaTag size="small">{safeStr(record.userRole)}</MetaTag>}
-        </Space>
-      ),
-    },
-    {
-      title: 'Status',
-      dataIndex: 'success',
-      key: 'success',
-      width: 100,
-      align: 'center' as const,
-      render: (success: boolean) => <StatusBadge status={success ? 'SUCCESS' : 'FAILED'} label={success ? 'Success' : 'Failed'} size="small" />,
-    },
-    {
-      title: 'IP Address',
-      dataIndex: 'ipAddress',
-      key: 'ipAddress',
-      width: 130,
-      render: (ip: unknown) => <Text type="secondary">{safeStr(ip)}</Text>,
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 80,
-      align: 'center' as const,
-      render: (_: any, record: AuditLog) => (
-        <Button size="small" icon={<GatewayIcon name="EyeOutlined" />} onClick={() => setSelectedLog(record)}>
-          Details
-        </Button>
-      ),
-    },
-  ];
+  const change = (next: Partial<typeof filters>) => setFilters((current) => ({ ...current, ...next, page: 1 }));
+  const anyFilter = Boolean(startDate || endDate || fromDay || toDay || filters.action || filters.resourceType || filters.success !== undefined || searchInput);
+  const logs: AuditLog[] = logsData?.logs || [];
+  const pagination = logsData?.pagination;
 
   return (
     <PageTemplate
@@ -259,240 +127,174 @@ export const AuditLogsRoute = () => {
       title="Audit Logs"
       description="Track all system activities and user actions"
       actions={
-        <Space wrap>
-          <Button icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()}>
-            Refresh
-          </Button>
-          <Button icon={<GatewayIcon name="DownloadOutlined" />} onClick={() => handleExport('json')}>
-            Export JSON
-          </Button>
-          <Button icon={<GatewayIcon name="DownloadOutlined" />} onClick={() => handleExport('csv')}>
-            Export CSV
-          </Button>
-        </Space>
+        <Stack direction="horizontal" gap={2} wrap="wrap">
+          <Button label="Refresh" variant="secondary" onClick={() => void refetch()} />
+          <Button label="Export JSON" variant="secondary" onClick={() => void handleExport('json')} />
+          <Button label="Export CSV" variant="secondary" onClick={() => void handleExport('csv')} />
+        </Stack>
       }
     >
-      <div className="audit-workspace">
-        {/* Statistics */}
+      <Stack gap={4}>
         {stats && (
           <MetricStrip className="ds-metrics--four audit-stats-strip" aria-label="Audit summary">
             <Metric label="Total events" value={stats.totalLogs.toLocaleString()} />
             <Metric label="Success rate" value={`${stats.successRate}%`} />
-            <Metric
-              label="Failed actions"
-              value={stats.failedActions.toLocaleString()}
-              tone={stats.failedActions > 0 ? 'bad' : 'neutral'}
-            />
+            <Metric label="Failed actions" value={stats.failedActions.toLocaleString()} tone={stats.failedActions > 0 ? 'bad' : 'neutral'} />
             <Metric label="Action types" value={stats.actionsByType.length} />
           </MetricStrip>
         )}
 
-        {/* Filters */}
         <FilterBar
           rightSlot={
-            filters.startDate ||
-            filters.endDate ||
-            filters.action ||
-            filters.resourceType ||
-            filters.success !== undefined ||
-            searchInput ? (
+            anyFilter ? (
               <Button
-                size="small"
+                label="Clear filters"
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   setSearchInput('');
-                  setFilters({
-                    startDate: undefined,
-                    endDate: undefined,
-                    action: undefined,
-                    resourceType: undefined,
-                    success: undefined,
-                    search: undefined,
-                    page: 1,
-                    limit: filters.limit,
-                  });
+                  setFromDay('');
+                  setToDay('');
+                  setFilters((current) => ({ action: undefined, resourceType: undefined, success: undefined, page: 1, limit: current.limit }));
                 }}
-              >
-                Clear filters
-              </Button>
+              />
             ) : null
           }
         >
-          <Form className="audit-filter-grid" layout="vertical">
-            <Form.Item label="Date range">
-              <RangePicker
-                value={[
-                  filters.startDate ? dayjs(filters.startDate) : null,
-                  filters.endDate ? dayjs(filters.endDate) : null,
-                ]}
-                onChange={(dates) => {
-                  setFilters({
-                    ...filters,
-                    startDate: dates?.[0]?.format('YYYY-MM-DD'),
-                    endDate: dates?.[1]?.format('YYYY-MM-DD'),
-                    page: 1,
-                  });
-                }}
-                className="console-width-full"
-              />
-            </Form.Item>
-            <Form.Item label="Search">
-              <Input
-                placeholder="Search user, action, resource..."
-                prefix={<GatewayIcon name="SearchOutlined" />}
-                value={searchInput}
-                onChange={(e) => { const search = e.target.value.trim() || undefined; setSearchInput(e.target.value); setFilters((current) => current.search === search ? current : { ...current, search, page: 1 }); }}
-                allowClear
-              />
-            </Form.Item>
-            <Form.Item label="Action">
-              <Select
-                aria-label="Action"
-                placeholder="All actions"
-                value={filters.action}
-                onChange={(value) => setFilters({ ...filters, action: value, page: 1 })}
-                allowClear
-                options={actionTypes.map((action) => ({ value: action, label: action.replace(/_/g, ' ') }))}
-              />
-            </Form.Item>
-            <Form.Item label="Resource">
-              <Select
-                aria-label="Resource"
-                placeholder="All resources"
-                value={filters.resourceType}
-                onChange={(value) => setFilters({ ...filters, resourceType: value, page: 1 })}
-                allowClear
-                options={resourceTypes.map((resource) => ({ value: resource, label: resource }))}
-              />
-            </Form.Item>
-            <Form.Item label="Status">
-              <Select
-                aria-label="Status"
-                placeholder="All statuses"
-                value={filters.success}
-                onChange={(value) => setFilters({ ...filters, success: value, page: 1 })}
-                allowClear
-              >
-                <Select.Option value={true}>Success Only</Select.Option>
-                <Select.Option value={false}>Failed Only</Select.Option>
-              </Select>
-            </Form.Item>
-          </Form>
+          <Grid columns={{ minWidth: 170, max: 6 }} gap={3} width="100%">
+            <TextInput label="From day" placeholder="YYYY-MM-DD" value={fromDay} status={fromDay && !DATE.test(fromDay) ? { type: 'error', message: 'Use YYYY-MM-DD' } : undefined} onChange={(value) => { setFromDay(value); setFilters((c) => ({ ...c, page: 1 })); }} />
+            <TextInput label="To day" placeholder="YYYY-MM-DD" value={toDay} status={toDay && !DATE.test(toDay) ? { type: 'error', message: 'Use YYYY-MM-DD' } : undefined} onChange={(value) => { setToDay(value); setFilters((c) => ({ ...c, page: 1 })); }} />
+            <TextInput label="Search" placeholder="Search user, action, resource..." value={searchInput} onChange={(value) => { setSearchInput(value); setFilters((c) => ({ ...c, page: 1 })); }} />
+            <Selector label="Action" placeholder="All actions" hasClear value={filters.action ?? null} options={actionTypes.map((action) => ({ value: action, label: action.replace(/_/g, ' ') }))} onChange={(value) => change({ action: value || undefined })} />
+            <Selector label="Resource" placeholder="All resources" hasClear value={filters.resourceType ?? null} options={resourceTypes.map((resource) => ({ value: resource, label: resource }))} onChange={(value) => change({ resourceType: value || undefined })} />
+            <Selector label="Status" placeholder="All statuses" hasClear value={filters.success === undefined ? null : String(filters.success)} options={STATUS_OPTIONS} onChange={(value) => change({ success: value ? value === 'true' : undefined })} />
+          </Grid>
         </FilterBar>
 
-        {/* Audit Logs Table */}
-        <section className="audit-table-section" aria-label="Audit events">
-          <div className="audit-table-heading">
-            <div>
-              <Text strong>Audit events</Text>
-              {logsData && <Text type="secondary">{logsData.pagination.total.toLocaleString()} total</Text>}
-            </div>
-            {logsData && (
-              <Text type="secondary">
-                Page {logsData.pagination.page} of {logsData.pagination.totalPages}
-              </Text>
-            )}
-          </div>
-          <ModernTable
-            columns={columns}
-            dataSource={logsData?.logs || []}
-            rowKey="_id"
-            loading={isLoading}
-            pagination={{
-              current: filters.page,
-              pageSize: filters.limit,
-              total: logsData?.pagination.total || 0,
-              showSizeChanger: true,
-              showTotal: (total) => `Total ${total} events`,
-              onChange: (page, pageSize) => {
-                setFilters({ ...filters, page, limit: pageSize });
-              },
-            }}
-            size="small"
-            scroll={{ x: 1200 }}
-            emptyState={{
-              title: 'No audit events match these filters',
-              description: 'Change or clear a filter to see more activity.',
-            }}
-          />
+        <section aria-label="Audit events">
+          <Stack direction="horizontal" justify="between" align="center" wrap="wrap">
+            <Stack direction="horizontal" gap={2}>
+              <Text weight="semibold">Audit events</Text>
+              {pagination && <Text color="secondary">{pagination.total.toLocaleString()} total</Text>}
+            </Stack>
+            {pagination && <Text color="secondary">{`Page ${pagination.page} of ${pagination.totalPages}`}</Text>}
+          </Stack>
+          {isLoading ? (
+            <LoadingState />
+          ) : isError ? (
+            <StatePanel glyph="disrupted" tone="critical" size="compact" title="Could not load audit events" description="Nothing was changed." actions={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />} />
+          ) : logs.length === 0 ? (
+            <StatePanel glyph="searching" tone="neutral" size="compact" title="No audit events match these filters" description="Change or clear a filter to see more activity." />
+          ) : (
+            <RowTable<AuditLog>
+              label="Audit events"
+              rows={logs}
+              rowKey={(row) => row._id}
+              columns={[
+                {
+                  key: 'time',
+                  header: 'Timestamp',
+                  render: (row) => (
+                    <Stack gap={0}>
+                      <Text>{dayjs(row.timestamp).format('MMM DD, YYYY')}</Text>
+                      <Text color="secondary" className="console-type-caption">{dayjs(row.timestamp).format('HH:mm:ss')}</Text>
+                    </Stack>
+                  ),
+                },
+                { key: 'action', header: 'Action', render: (row) => <StatusBadge label={row.action.replace(/_/g, ' ').toUpperCase()} variant={getActionVariant(row.action)} showIcon={false} size="small" /> },
+                {
+                  key: 'resource',
+                  header: 'Resource',
+                  render: (row) => (
+                    <Stack gap={0}>
+                      <Text weight="semibold">{safeStr(row.resourceType)}</Text>
+                      {row.resourceId && <Text color="secondary" className="console-type-caption">ID: {safeStr(row.resourceId)}</Text>}
+                    </Stack>
+                  ),
+                },
+                {
+                  key: 'user',
+                  header: 'User',
+                  render: (row) => (
+                    <Stack gap={0}>
+                      <Text>{row.userEmail == null ? 'System' : safeStr(row.userEmail)}</Text>
+                      {row.userRole && <MetaTag size="small">{safeStr(row.userRole)}</MetaTag>}
+                    </Stack>
+                  ),
+                },
+                { key: 'status', header: 'Status', width: '6rem', render: (row) => <StatusBadge status={row.success ? 'SUCCESS' : 'FAILED'} label={row.success ? 'Success' : 'Failed'} size="small" /> },
+                { key: 'ip', header: 'IP address', render: (row) => <Text color="secondary">{safeStr(row.ipAddress)}</Text> },
+                { key: 'details', header: 'Details', width: '6rem', render: (row) => <Button label="Details" variant="secondary" size="sm" aria-label={`Details for ${row.action} ${row._id}`} onClick={() => setSelectedLog(row)} /> },
+              ]}
+            />
+          )}
+          {pagination && pagination.total > 0 && (
+            <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap" paddingBlockStart={3}>
+              <Text color="secondary">{`Total ${pagination.total.toLocaleString()} events`}</Text>
+              <Stack direction="horizontal" gap={2} align="center">
+                <Selector label="Rows per page" value={String(filters.limit)} options={PAGE_SIZES} onChange={(value) => setFilters((c) => ({ ...c, limit: Number(value), page: 1 }))} />
+                <Button label="Previous" variant="secondary" size="sm" isDisabled={filters.page <= 1} onClick={() => setFilters((c) => ({ ...c, page: c.page - 1 }))} />
+                <Button label="Next" variant="secondary" size="sm" isDisabled={filters.page >= pagination.totalPages} onClick={() => setFilters((c) => ({ ...c, page: c.page + 1 }))} />
+              </Stack>
+            </Stack>
+          )}
         </section>
-      </div>
+      </Stack>
 
-      {/* Detail Modal */}
-      <Modal
-        title="Audit Log Details"
-        open={!!selectedLog}
-        onCancel={() => setSelectedLog(null)}
-        footer={[
-          <Button key="close" onClick={() => setSelectedLog(null)}>
-            Close
-          </Button>,
-        ]}
-        width={800}
-      >
+      <Dialog isOpen={Boolean(selectedLog)} onOpenChange={(open) => { if (!open) setSelectedLog(null); }} aria-label="Audit log details" width={800}>
         {selectedLog && (
-          <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-            <Descriptions column={2} size="small">
-              <Descriptions.Item label="Timestamp" span={2}>
-                {dayjs(selectedLog.timestamp).format('YYYY-MM-DD HH:mm:ss')}
-              </Descriptions.Item>
-              <Descriptions.Item label="Action">
-                <StatusBadge
-                  label={selectedLog.action.replace(/_/g, ' ').toUpperCase()}
-                  variant={getActionVariant(selectedLog.action)}
-                  showIcon={false}
-                />
-              </Descriptions.Item>
-              <Descriptions.Item label="Status">
+          <Stack gap={3} padding={4}>
+            <Text type="large">Audit log details</Text>
+            <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
+              <Field label="Timestamp">{dayjs(selectedLog.timestamp).format('YYYY-MM-DD HH:mm:ss')}</Field>
+              <Field label="Action">
+                <StatusBadge label={selectedLog.action.replace(/_/g, ' ').toUpperCase()} variant={getActionVariant(selectedLog.action)} showIcon={false} />
+              </Field>
+              <Field label="Status">
                 <StatusBadge status={selectedLog.success ? 'SUCCESS' : 'FAILED'} label={selectedLog.success ? 'Success' : 'Failed'} />
-              </Descriptions.Item>
-              <Descriptions.Item label="Resource Type">{safeStr(selectedLog.resourceType)}</Descriptions.Item>
-              <Descriptions.Item label="Resource ID">{safeStr(selectedLog.resourceId)}</Descriptions.Item>
-              <Descriptions.Item label="User Email">{safeStr(selectedLog.userEmail) || 'System'}</Descriptions.Item>
-              <Descriptions.Item label="User Role">{safeStr(selectedLog.userRole)}</Descriptions.Item>
-              <Descriptions.Item label="Organization ID">{safeStr(selectedLog.orgId)}</Descriptions.Item>
-              <Descriptions.Item label="User ID">{safeStr(selectedLog.userId)}</Descriptions.Item>
-              <Descriptions.Item label="IP Address">{safeStr(selectedLog.ipAddress)}</Descriptions.Item>
-              <Descriptions.Item label="User Agent" span={2}>
-                {safeStr(selectedLog.userAgent)}
-              </Descriptions.Item>
+              </Field>
+              <Field label="Resource type">{safeStr(selectedLog.resourceType)}</Field>
+              <Field label="Resource ID">{safeStr(selectedLog.resourceId)}</Field>
+              <Field label="User email">{safeStr(selectedLog.userEmail) || 'System'}</Field>
+              <Field label="User role">{safeStr(selectedLog.userRole)}</Field>
+              <Field label="Organization ID">{safeStr(selectedLog.orgId)}</Field>
+              <Field label="User ID">{safeStr(selectedLog.userId)}</Field>
+              <Field label="IP address">{safeStr(selectedLog.ipAddress)}</Field>
+              <Field label="User agent">{safeStr(selectedLog.userAgent)}</Field>
               {selectedLog.errorMessage && (
-                <Descriptions.Item label="Error Message" span={2}>
-                  <Text type="danger">{safeStr(selectedLog.errorMessage)}</Text>
-                </Descriptions.Item>
+                <Field label="Error message">
+                  <StatusBadge label={safeStr(selectedLog.errorMessage)} variant="error" showIcon={false} />
+                </Field>
               )}
-            </Descriptions>
+            </Grid>
 
             {selectedLog.changes && (
               <>
-                <Divider>Changes</Divider>
-                <Row gutter={16}>
-                  <Col span={12}>
-                    <Panel title="Before">
-                      <pre className="console-code-scroll-caption">
-                        {JSON.stringify(selectedLog.changes.before ?? null, null, 2)}
-                      </pre>
-                    </Panel>
-                  </Col>
-                  <Col span={12}>
-                    <Panel title="After">
-                      <pre className="console-code-scroll-caption">
-                        {JSON.stringify(selectedLog.changes.after ?? null, null, 2)}
-                      </pre>
-                    </Panel>
-                  </Col>
-                </Row>
+                <Divider label="Changes" />
+                <Grid columns={{ minWidth: 280, max: 2 }} gap={3} width="100%">
+                  <Panel title="Before">
+                    <pre className="console-code-scroll-caption">{JSON.stringify(selectedLog.changes.before ?? null, null, 2)}</pre>
+                  </Panel>
+                  <Panel title="After">
+                    <pre className="console-code-scroll-caption">{JSON.stringify(selectedLog.changes.after ?? null, null, 2)}</pre>
+                  </Panel>
+                </Grid>
               </>
             )}
 
             {selectedLog.metadata && Object.keys(selectedLog.metadata).length > 0 && (
               <>
-                <Divider>Metadata</Divider>
+                <Divider label="Metadata" />
                 <pre className="console-code-scroll-caption">{JSON.stringify(selectedLog.metadata, null, 2)}</pre>
               </>
             )}
-          </Space>
+
+            <Stack direction="horizontal" justify="end">
+              <Button label="Close" variant="secondary" onClick={() => setSelectedLog(null)} />
+            </Stack>
+          </Stack>
         )}
-      </Modal>
+      </Dialog>
     </PageTemplate>
   );
 };
