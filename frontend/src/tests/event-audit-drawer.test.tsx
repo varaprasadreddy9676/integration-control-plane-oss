@@ -40,6 +40,8 @@ vi.mock('../utils/navigation', async () => {
 
 describe('EventAuditDrawer', () => {
   beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
     themeState.mode = 'light';
   });
 
@@ -70,7 +72,7 @@ describe('EventAuditDrawer', () => {
     expect(link).toHaveAttribute('target', '_blank');
   });
 
-  it('uses semantic theme surfaces for timeline entries and elapsed-time tags', () => {
+  it('shows each timeline step with the time since the previous one', () => {
     themeState.mode = 'dark';
     window.history.pushState({}, '', `${import.meta.env.BASE_URL}events?orgId=648`);
 
@@ -90,13 +92,37 @@ describe('EventAuditDrawer', () => {
       </BrowserRouter>
     );
 
-    expect(screen.getAllByTestId('event-audit-timeline-item')[0]).toHaveClass('event-audit-timeline-item');
     expect(
       within(screen.getAllByTestId('event-audit-timeline-item')[0]).getByText('Pending')
     ).toBeInTheDocument();
     expect(
       within(screen.getAllByTestId('event-audit-timeline-item')[1]).getByText('Pending')
     ).toBeInTheDocument();
-    expect(screen.getByText('+2s').closest('.ant-tag')).toBeNull();
+    expect(screen.getByText('+2s')).toBeInTheDocument();
+  });
+
+  it('lists the timeline oldest first with the time since the step before', async () => {
+    const { timelineSteps, formatDuration } = await import('../features/events/components/EventAuditDrawer');
+    const steps = timelineSteps([
+      { stage: 'DELIVERED', ts: '2026-01-01T00:00:05Z' },
+      { stage: 'RECEIVED', ts: '2026-01-01T00:00:00Z' },
+    ] as any);
+    expect(steps.map((step) => step.stage)).toEqual(['RECEIVED', 'DELIVERED']);
+    expect(steps.map((step) => step.deltaMs)).toEqual([null, 5000]);
+    expect(formatDuration(500)).toBe('500ms');
+    expect(formatDuration(5000)).toBe('5s');
+    expect(formatDuration(120000)).toBe('2m');
+  });
+
+  it('says when no payload was captured and offers the error stack on demand', () => {
+    render(
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <EventAuditDrawer open onClose={vi.fn()} event={{ eventId: 'evt-2', status: 'FAILED', errorMessage: 'Boom', errorStack: 'at x', timeline: [] } as any} />
+      </BrowserRouter>
+    );
+    expect(screen.getByText('No payload captured for this event.')).toBeInTheDocument();
+    expect(screen.getByText('No timeline data available.')).toBeInTheDocument();
+    expect(screen.getByText('Boom')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy payload' })).toHaveAttribute('aria-disabled', 'true');
   });
 });

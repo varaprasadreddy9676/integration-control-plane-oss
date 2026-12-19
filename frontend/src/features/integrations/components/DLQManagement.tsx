@@ -1,21 +1,14 @@
 import { useState, useEffect } from 'react';
-import {
-  App,
-  Dropdown,
-  Space,
-  Modal,
-  Input,
-  Select,
-  Card,
-  Grid,
-  Popconfirm,
-  Drawer,
-  Descriptions,
-  Tooltip,
-  type MenuProps,
-} from '@/components/common/LegacyAntdControls';
-import { Text } from '../../../components/common/LegacyTypography';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Drawer } from '@astryxdesign/core/Drawer';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
 import {
   listDLQEntries,
   getDLQEntry,
@@ -28,30 +21,51 @@ import {
   bulkDeleteDLQ,
   DLQEntry,
 } from '../../../services/api';
-import { cssVar, useDesignTokens, spacingToNumber } from '../../../design-system/utils';
+import { cssVar } from '../../../design-system/utils';
 import { TraceViewer } from './TraceViewer';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { FilterBar } from '../../../components/common/FilterBar';
+import { RowTable } from '../../../components/common/RowTable';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { ListActions } from '../../../components/common/ListControls';
-import type { Breakpoint } from '@/components/common/LegacyAntdControls';
-import { Button } from '../../../components/common/LegacyButton';
+import { useNotify } from '../../../hooks/useNotify';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { ReplayConfirmModal } from '../../logs/components/ReplayConfirmModal';
-
-const { TextArea } = Input;
 
 interface DLQManagementProps {
   integrationConfigId?: string;
 }
 
+const PAGE_SIZES = ['10', '20', '50', '100'];
+const ERROR_CATEGORIES = ['TIMEOUT', 'NETWORK', 'SERVER_ERROR', 'RATE_LIMIT', 'CLIENT_ERROR', 'AUTH_ERROR', 'DATA_ERROR', 'VALIDATION_ERROR', 'UNKNOWN'];
+
+/** One sentence on how a dead letter ended up where it is. */
+export function resolutionSummary(entry: Pick<DLQEntry, 'status' | 'resolutionMethod'>): string {
+  if (entry.status === 'resolved') {
+    if (entry.resolutionMethod === 'auto_retry') return 'Succeeded after retry';
+    if (entry.resolutionMethod === 'manual_retry') return 'Succeeded after manual retry';
+    if (entry.resolutionMethod === 'fixed') return 'Resolved after fix';
+    return 'Resolved';
+  }
+  if (entry.status === 'abandoned') {
+    if (entry.resolutionMethod === 'max_retries_exceeded') return 'Abandoned after max retries';
+    if (entry.resolutionMethod === 'manual_abandon') return 'Abandoned manually';
+    return 'Abandoned';
+  }
+  if (entry.status === 'retrying') return 'Retry in progress';
+  return 'Pending retry';
+}
+
+const isTerminal = (entry: Pick<DLQEntry, 'status'>) => entry.status === 'resolved' || entry.status === 'abandoned';
+const statusBadge = (status: string) => <StatusBadge status={status === 'resolved' ? 'SUCCESS' : status.toUpperCase()} size="small" />;
+const pretty = (value: string) => value.replace(/_/g, ' ');
+
+type BulkAction = 'abandon' | 'delete' | null;
+
 export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   const { retryDLQ, deleteDLQ } = usePermissions();
-  const { message: messageApi, modal } = App.useApp();
-  const { spacing } = useDesignTokens();
-  const colors = cssVar.legacy;
-  const screens = Grid.useBreakpoint();
+  const notify = useNotify();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [entries, setEntries] = useState<DLQEntry[]>([]);
@@ -61,11 +75,13 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [traceViewerOpen, setTraceViewerOpen] = useState(false);
   const [detailsDrawerOpen, setDetailsDrawerOpen] = useState(false);
-  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [abandonNotes, setAbandonNotes] = useState('');
+  const [bulkAction, setBulkAction] = useState<BulkAction>(null);
+  const [abandonId, setAbandonId] = useState<string | null>(null);
   const [deleteEntryId, setDeleteEntryId] = useState<string | null>(null);
+  const [retryAsk, setRetryAsk] = useState<string | null>(null);
 
-  // Filters
   const [filters, setFilters] = useState({
     status: undefined as 'pending' | 'retrying' | 'resolved' | 'abandoned' | undefined,
     errorCategory: undefined as string | undefined,
@@ -75,22 +91,15 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   });
 
   useEffect(() => {
-    setSelectedRowKeys([]);
-    loadData();
+    setSelectedIds([]);
+    void loadData();
   }, [integrationConfigId, filters]);
 
   const loadData = async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [entriesRes, statsRes] = await Promise.all([
-        listDLQEntries({
-          ...filters,
-          integrationConfigId,
-        }),
-        getDLQStats({ integrationConfigId }),
-      ]);
-
+      const [entriesRes, statsRes] = await Promise.all([listDLQEntries({ ...filters, integrationConfigId }), getDLQStats({ integrationConfigId })]);
       setEntries(entriesRes.data);
       setTotal(entriesRes.pagination.total);
       setStats(statsRes);
@@ -102,129 +111,68 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   };
 
   // Every retry asks the server's replay policy first (read only), then sends the choice back.
-  const [retryAsk, setRetryAsk] = useState<string | null>(null);
   const handleRetry = async (dlqId: string, choices: { confirmChangedTarget?: boolean } = {}) => {
     try {
       await retryDLQEntry(dlqId, choices);
-      messageApi.success('Retry initiated successfully');
-      loadData();
+      notify.success('Retry initiated successfully');
+      void loadData();
     } catch (error: any) {
-      messageApi.error('Failed to retry: ' + error.message);
+      notify.error('Failed to retry: ' + error.message);
     }
   };
 
   const handleAbandon = async (dlqId: string, notes?: string) => {
     try {
       await abandonDLQEntry(dlqId, notes);
-      messageApi.success('Entry abandoned successfully');
+      notify.success('Entry abandoned successfully');
       setAbandonNotes('');
-      loadData();
+      setDetailsDrawerOpen(false);
+      void loadData();
     } catch (error: any) {
-      messageApi.error('Failed to abandon: ' + error.message);
+      notify.error('Failed to abandon: ' + error.message);
     }
   };
 
   const handleDelete = async (dlqId: string) => {
     try {
       await deleteDLQEntry(dlqId);
-      messageApi.success('Entry deleted successfully');
-      loadData();
+      notify.success('Entry deleted successfully');
+      void loadData();
     } catch (error: any) {
-      messageApi.error('Failed to delete: ' + error.message);
+      notify.error('Failed to delete: ' + error.message);
     }
-  };
-
-  const confirmAbandon = (entry: DLQEntry) => {
-    modal.confirm({
-      title: 'Abandon this entry?',
-      content: 'This action cannot be undone.',
-      okText: 'Abandon',
-      okButtonProps: { danger: true },
-      cancelText: 'Cancel',
-      onOk: () => handleAbandon(entry.dlqId),
-    });
-  };
-
-  const confirmDelete = (entry: DLQEntry) => {
-    setDeleteEntryId(entry.dlqId);
   };
 
   const handleBulkRetry = async () => {
     try {
-      const dlqIds = selectedRowKeys as string[];
-      const result = await bulkRetryDLQ(dlqIds);
-      messageApi.success(`Initiated retry for ${result.success.length} entries`);
+      const result = await bulkRetryDLQ(selectedIds);
+      notify.success(`Initiated retry for ${result.success.length} entries`);
       if (result.failed.length > 0) {
         const why = result.failed[0]?.reasons?.[0] || result.failed[0]?.error;
-        messageApi.warning(`${result.failed.length} entries were not retried${why ? `: ${why}` : ''}`);
+        notify.warning(`${result.failed.length} entries were not retried${why ? `: ${why}` : ''}`);
       }
-      setSelectedRowKeys([]);
-      loadData();
+      setSelectedIds([]);
+      void loadData();
     } catch (error: any) {
-      messageApi.error('Bulk retry failed: ' + error.message);
+      notify.error('Bulk retry failed: ' + error.message);
     }
   };
 
-  const handleBulkAbandon = async () => {
-    modal.confirm({
-      title: 'Abandon Multiple Entries',
-      content: (
-        <div>
-          <p>Are you sure you want to abandon {selectedRowKeys.length} entries?</p>
-          <TextArea
-            placeholder="Enter reason for abandonment (optional)"
-            rows={3}
-            onChange={(e) => setAbandonNotes(e.target.value)}
-          />
-        </div>
-      ),
-      onOk: async () => {
-        try {
-          const dlqIds = selectedRowKeys as string[];
-          const result = await bulkAbandonDLQ(dlqIds, abandonNotes);
-          const successCount = result?.success?.length ?? 0;
-          const failedCount = result?.failed?.length ?? 0;
-          messageApi.success(`Abandoned ${successCount} entries`);
-          if (failedCount > 0) {
-            messageApi.warning(`${failedCount} entries failed to abandon`);
-          }
-          setSelectedRowKeys([]);
-          setAbandonNotes('');
-          loadData();
-        } catch (error: any) {
-          messageApi.error('Bulk abandon failed: ' + error.message);
-        }
-      },
-    });
-  };
-
-  const handleBulkDelete = async () => {
-    modal.confirm({
-      title: 'Delete Multiple Entries',
-      content: (
-        <div>
-          <p>Are you sure you want to delete {selectedRowKeys.length} entries?</p>
-          <Text type="secondary">This action cannot be undone.</Text>
-        </div>
-      ),
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          const dlqIds = selectedRowKeys as string[];
-          const result = await bulkDeleteDLQ(dlqIds);
-          const successCount = result?.success?.length ?? 0;
-          const failedCount = result?.failed?.length ?? 0;
-          messageApi.success(`Deleted ${successCount} entries`);
-          if (failedCount > 0) {
-            messageApi.warning(`${failedCount} entries failed to delete`);
-          }
-          setSelectedRowKeys([]);
-          loadData();
-        } catch (error: any) {
-          messageApi.error('Bulk delete failed: ' + error.message);
-        }
-      },
-    });
+  const runBulk = async () => {
+    const action = bulkAction;
+    setBulkAction(null);
+    try {
+      const result = action === 'abandon' ? await bulkAbandonDLQ(selectedIds, abandonNotes) : await bulkDeleteDLQ(selectedIds);
+      const verb = action === 'abandon' ? 'Abandoned' : 'Deleted';
+      notify.success(`${verb} ${result?.success?.length ?? 0} entries`);
+      const failedCount = result?.failed?.length ?? 0;
+      if (failedCount > 0) notify.warning(`${failedCount} entries failed to ${action}`);
+      setSelectedIds([]);
+      setAbandonNotes('');
+      void loadData();
+    } catch (error: any) {
+      notify.error(`Bulk ${action} failed: ` + error.message);
+    }
   };
 
   const viewDetails = async (dlqId: string) => {
@@ -233,194 +181,25 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
       setSelectedEntry(entry);
       setDetailsDrawerOpen(true);
     } catch (error: any) {
-      messageApi.error('Failed to load details: ' + error.message);
+      notify.error('Failed to load details: ' + error.message);
     }
   };
 
-  const getStatusTag = (status: string) => (
-    <StatusBadge status={status === 'resolved' ? 'SUCCESS' : status.toUpperCase()} size="small" />
-  );
-
-  const getResolutionTag = (entry: DLQEntry) => {
-    return getStatusTag(entry.status);
-  };
-
-  const getResolutionSummary = (entry: DLQEntry) => {
-    if (entry.status === 'resolved') {
-      if (entry.resolutionMethod === 'auto_retry') return 'Succeeded after retry';
-      if (entry.resolutionMethod === 'manual_retry') return 'Succeeded after manual retry';
-      if (entry.resolutionMethod === 'fixed') return 'Resolved after fix';
-      return 'Resolved';
-    }
-    if (entry.status === 'abandoned') {
-      if (entry.resolutionMethod === 'max_retries_exceeded') return 'Abandoned after max retries';
-      if (entry.resolutionMethod === 'manual_abandon') return 'Abandoned manually';
-      return 'Abandoned';
-    }
-    if (entry.status === 'retrying') return 'Retry in progress';
-    return 'Pending retry';
-  };
-
-  const columns = [
-    {
-      title: 'DLQ ID',
-      dataIndex: 'dlqId',
-      key: 'dlqId',
-      width: 130,
-      render: (id: string) => (
-        <Text
-          code
-          copyable
-          className="ui-extracted-ca70eb2124"
-          ellipsis={{ tooltip: id }}
-        >
-          {id.substring(0, 16)}...
-        </Text>
-      ),
-    },
-    {
-      title: 'Status',
-      dataIndex: 'status',
-      key: 'status',
-      width: 100,
-      render: (status: string) => getStatusTag(status),
-    },
-    {
-      title: 'Direction',
-      dataIndex: 'direction',
-      key: 'direction',
-      width: 100,
-      render: (direction: string) => (
-        <Text type="secondary">
-          {direction === 'OUTBOUND' ? 'Outbound' : direction === 'INBOUND' ? 'Inbound' : 'Scheduled'}
-        </Text>
-      ),
-    },
-    {
-      title: 'Error Category',
-      dataIndex: ['error', 'category'],
-      key: 'errorCategory',
-      width: 128,
-      render: (category: string) => <Text code>{category.replace(/_/g, ' ')}</Text>,
-    },
-    {
-      title: 'Error Message',
-      dataIndex: ['error', 'message'],
-      key: 'errorMessage',
-      ellipsis: true,
-      width: 230,
-      render: (message: string) => (
-        <Tooltip title={message}>
-          <Text type="danger" className="console-type-caption">
-            {message}
-          </Text>
-        </Tooltip>
-      ),
-    },
-    {
-      title: 'Retry Count',
-      dataIndex: 'retryCount',
-      key: 'retryCount',
-      width: 82,
-      render: (count: number, record: DLQEntry) => (
-        <Text>
-          {count} / {record.maxRetries}
-        </Text>
-      ),
-    },
-    {
-      title: 'Next Retry',
-      dataIndex: 'nextRetryAt',
-      key: 'nextRetryAt',
-      width: 140,
-      responsive: ['xxl'] as Breakpoint[],
-      render: (nextRetryAt: string | null, record: DLQEntry) => {
-        if (record.status !== 'pending') return '-';
-        if (record.permanentFailure) {
-          return (
-            <Text type="warning" className="console-type-caption">
-              {record.parkedReason ? `Needs a person: ${record.parkedReason}` : 'Needs a person'}
-            </Text>
-          );
-        }
-        if (!nextRetryAt) return '-';
-        const date = new Date(nextRetryAt);
-        return (
-          <Text type="secondary" className="console-type-caption">
-            {date.toLocaleString()}
-          </Text>
-        );
-      },
-    },
-    {
-      title: 'Failed At',
-      dataIndex: 'failedAt',
-      key: 'failedAt',
-      width: 140,
-      render: (date: string) => new Date(date).toLocaleString(),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 88,
-      render: (_: unknown, record: DLQEntry) => {
-        const terminal = record.status === 'resolved' || record.status === 'abandoned';
-        const items: MenuProps['items'] = [
-          ...(retryDLQ() ? [{ key: 'retry', label: 'Retry', icon: <GatewayIcon name="ReloadOutlined" />, disabled: terminal }] : []),
-          ...(deleteDLQ() ? [{
-            key: 'abandon',
-            label: 'Abandon',
-            icon: <GatewayIcon name="StopOutlined" />,
-            danger: true,
-            disabled: terminal,
-          }, { type: 'divider' as const }, { key: 'delete', label: 'Delete', icon: <GatewayIcon name="DeleteOutlined" />, danger: true }] : []),
-        ];
-
-        return (
-          <Space size="small" className="dlq-row-actions">
-            <Tooltip title="View details">
-              <Button
-                size="small"
-                aria-label={`View details for ${record.dlqId}`}
-                icon={<GatewayIcon name="EyeOutlined" />}
-                onClick={() => viewDetails(record.dlqId)}
-              />
-            </Tooltip>
-            {(retryDLQ() || deleteDLQ()) && <Dropdown
-              trigger={['click']}
-              placement="bottomRight"
-              menu={{
-                items,
-                onClick: ({ key }) => {
-                  if (key === 'retry') setRetryAsk(record.dlqId);
-                  if (key === 'abandon') confirmAbandon(record);
-                  if (key === 'delete') confirmDelete(record);
-                },
-              }}
-            >
-              <Tooltip title="More actions">
-                <Button
-                  size="small"
-                  aria-label={`More actions for ${record.dlqId}`}
-                  icon={<GatewayIcon name="MoreOutlined" />}
-                />
-              </Tooltip>
-            </Dropdown>}
-          </Space>
-        );
-      },
-    },
-  ];
-
-  const rowSelection = {
-    selectedRowKeys,
-    onChange: setSelectedRowKeys,
-    getCheckboxProps: (record: DLQEntry) => ({
-      disabled: record.status === 'resolved' || record.status === 'abandoned' || (!retryDLQ() && !deleteDLQ()),
-    }),
-  };
-
+  const canAct = retryDLQ() || deleteDLQ();
+  const selectable = entries.filter((entry) => !isTerminal(entry) && canAct);
+  const allSelected = selectable.length > 0 && selectable.every((entry) => selectedIds.includes(entry.dlqId));
+  const toggle = (id: string, checked: boolean) => setSelectedIds((prev) => (checked ? [...prev, id] : prev.filter((key) => key !== id)));
   const hasActiveFilters = Boolean(filters.status || filters.errorCategory || filters.direction);
+  const clearFilters = () => setFilters({ status: undefined, errorCategory: undefined, direction: undefined, limit: 50, offset: 0 });
+  const page = Math.floor(filters.offset / filters.limit) + 1;
+  const lastPage = Math.max(1, Math.ceil(total / filters.limit));
+
+  const field = (name: string, value: React.ReactNode) => (
+    <Stack direction="horizontal" gap={2} align="start" wrap="wrap">
+      <Text type="supporting" color="secondary">{name}</Text>
+      {typeof value === 'string' ? <Text>{value}</Text> : value}
+    </Stack>
+  );
 
   return (
     <div className="dlq-management">
@@ -457,339 +236,203 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
       <FilterBar
         rightSlot={
           <>
-            {selectedRowKeys.length > 0 && (
-              <div className="dlq-bulk-actions" aria-label={`${selectedRowKeys.length} entries selected`}>
-                {retryDLQ() && <Button
-                  type="primary"
-                  icon={<GatewayIcon name="ReloadOutlined" />}
-                  onClick={handleBulkRetry}
-                  size="small"
-                >
-                  Retry ({selectedRowKeys.length})
-                </Button>}
-                {deleteDLQ() && <Button danger icon={<GatewayIcon name="StopOutlined" />} onClick={handleBulkAbandon} size="small">
-                  Abandon ({selectedRowKeys.length})
-                </Button>}
-                {deleteDLQ() && <Button danger icon={<GatewayIcon name="DeleteOutlined" />} onClick={handleBulkDelete} size="small">
-                  Delete ({selectedRowKeys.length})
-                </Button>}
+            {selectedIds.length > 0 && (
+              <div className="dlq-bulk-actions" aria-label={`${selectedIds.length} entries selected`}>
+                {retryDLQ() && <Button label={`Retry (${selectedIds.length})`} variant="primary" size="sm" onClick={() => void handleBulkRetry()} />}
+                {deleteDLQ() && <Button label={`Abandon (${selectedIds.length})`} variant="destructive" size="sm" onClick={() => setBulkAction('abandon')} />}
+                {deleteDLQ() && <Button label={`Delete (${selectedIds.length})`} variant="destructive" size="sm" onClick={() => setBulkAction('delete')} />}
               </div>
             )}
-            <ListActions
-              onReset={() =>
-                setFilters({ status: undefined, errorCategory: undefined, direction: undefined, limit: 50, offset: 0 })
-              }
-              onRefresh={loadData}
-              refreshLabel="Refresh dead letter queue"
-            />
+            <ListActions onReset={clearFilters} onRefresh={loadData} refreshLabel="Refresh dead letter queue" />
           </>
         }
       >
-        <Select
-          aria-label="Direction"
-          placeholder="All directions"
-          className="ui-extracted-ea667f835f"
-          allowClear
-          value={filters.direction}
-          onChange={(direction) => setFilters({ ...filters, direction, offset: 0 })}
-          options={[
-            { value: 'OUTBOUND', label: 'Outbound' },
-            { value: 'INBOUND', label: 'Inbound' },
-            { value: 'SCHEDULED', label: 'Scheduled' },
-          ]}
-          size="middle"
-        />
-        <Select
-          aria-label="Status"
-          placeholder="All statuses"
-          className="ui-extracted-ea667f835f"
-          allowClear
-          value={filters.status}
-          onChange={(status) => setFilters({ ...filters, status, offset: 0 })}
-          options={[
-            { value: 'pending', label: 'Pending' },
-            { value: 'retrying', label: 'Retrying' },
-            { value: 'resolved', label: 'Resolved' },
-            { value: 'abandoned', label: 'Abandoned' },
-          ]}
-          size="middle"
-        />
-        <Select
-          aria-label="Error category"
-          placeholder="All error categories"
-          className="ui-extracted-ed88572ce3"
-          allowClear
-          value={filters.errorCategory}
-          onChange={(errorCategory) => setFilters({ ...filters, errorCategory, offset: 0 })}
-          options={[
-            'TIMEOUT',
-            'NETWORK',
-            'SERVER_ERROR',
-            'RATE_LIMIT',
-            'CLIENT_ERROR',
-            'AUTH_ERROR',
-            'DATA_ERROR',
-            'VALIDATION_ERROR',
-            'UNKNOWN',
-          ].map((value) => ({ value, label: value.replace(/_/g, ' ') }))}
-          size="middle"
-        />
+        <Selector label="Direction" isLabelHidden placeholder="All directions" hasClear value={filters.direction ?? null} onChange={(value) => setFilters({ ...filters, direction: (value ?? undefined) as typeof filters.direction, offset: 0 })} options={[{ value: 'OUTBOUND', label: 'Outbound' }, { value: 'INBOUND', label: 'Inbound' }, { value: 'SCHEDULED', label: 'Scheduled' }]} />
+        <Selector label="Status" isLabelHidden placeholder="All statuses" hasClear value={filters.status ?? null} onChange={(value) => setFilters({ ...filters, status: (value ?? undefined) as typeof filters.status, offset: 0 })} options={[{ value: 'pending', label: 'Pending' }, { value: 'retrying', label: 'Retrying' }, { value: 'resolved', label: 'Resolved' }, { value: 'abandoned', label: 'Abandoned' }]} />
+        <Selector label="Error category" isLabelHidden placeholder="All error categories" hasClear value={filters.errorCategory ?? null} onChange={(value) => setFilters({ ...filters, errorCategory: value ?? undefined, offset: 0 })} options={ERROR_CATEGORIES.map((value) => ({ value, label: pretty(value) }))} />
       </FilterBar>
 
       <div className="dlq-table-section">
         <div className="dlq-table-heading">
           <Text weight="semibold">Delivery failures</Text>
-          <Text type="supporting" color="secondary">
-            {total.toLocaleString()} entries
-          </Text>
+          <Text type="supporting" color="secondary">{total.toLocaleString()} entries</Text>
         </div>
         {entries.length === 0 && !loading ? (
           <StatePanel
             glyph="searching"
             size="compact"
-            title={
-              loadError
-                ? 'Entries are temporarily unavailable'
-                : hasActiveFilters
-                  ? 'No entries match these filters'
-                  : 'No failed deliveries'
-            }
-            description={
-              loadError
-                ? 'Retry the request to restore the delivery queue.'
-                : hasActiveFilters
-                  ? 'Clear one or more filters to see other failures.'
-                  : 'New failures will appear here for investigation and recovery.'
-            }
-            actions={
-              loadError ? (
-                <Button onClick={loadData}>Retry</Button>
-              ) : hasActiveFilters ? (
-                <Button
-                  onClick={() =>
-                    setFilters({
-                      status: undefined,
-                      errorCategory: undefined,
-                      direction: undefined,
-                      limit: 50,
-                      offset: 0,
-                    })
-                  }
-                >
-                  Clear filters
-                </Button>
-              ) : undefined
-            }
+            title={loadError ? 'Entries are temporarily unavailable' : hasActiveFilters ? 'No entries match these filters' : 'No failed deliveries'}
+            description={loadError ? 'Retry the request to restore the delivery queue.' : hasActiveFilters ? 'Clear one or more filters to see other failures.' : 'New failures will appear here for investigation and recovery.'}
+            actions={loadError ? <Button label="Retry" variant="secondary" onClick={() => void loadData()} /> : hasActiveFilters ? <Button label="Clear filters" variant="secondary" onClick={clearFilters} /> : undefined}
           />
         ) : (
-          <div className="full-bleed-table">
-            <ModernTable
-              rowSelection={rowSelection}
-              columns={columns}
-              dataSource={entries}
-              rowKey="dlqId"
-              loading={loading}
-              size="small"
-              tableLayout="fixed"
-              pagination={{
-                current: Math.floor(filters.offset / filters.limit) + 1,
-                pageSize: filters.limit,
-                total,
-                showSizeChanger: true,
-                showTotal: (count) => `Showing ${entries.length} of ${count} entries`,
-                onChange: (page, pageSize) => {
-                  setFilters({
-                    ...filters,
-                    offset: (page - 1) * pageSize,
-                    limit: pageSize,
-                  });
+          <Stack gap={2}>
+            {canAct && selectable.length > 0 && (
+              <CheckboxInput label={`Select all ${selectable.length} open entries`} value={allSelected} onChange={(checked) => setSelectedIds(checked ? selectable.map((entry) => entry.dlqId) : [])} />
+            )}
+            <RowTable<DLQEntry>
+              label="Dead letter entries"
+              rows={entries}
+              rowKey={(entry) => entry.dlqId}
+              columns={[
+                ...(canAct ? [{ key: 'select', header: 'Select', width: '4.5rem', render: (entry: DLQEntry) => <CheckboxInput label={`Select ${entry.dlqId}`} isLabelHidden value={selectedIds.includes(entry.dlqId)} isDisabled={isTerminal(entry)} onChange={(checked) => toggle(entry.dlqId, checked)} /> }] : []),
+                { key: 'dlqId', header: 'DLQ ID', render: (entry) => <Text type="code" maxLines={1} hasTruncateTooltip>{`${entry.dlqId.substring(0, 16)}...`}</Text> },
+                { key: 'status', header: 'Status', render: (entry) => statusBadge(entry.status) },
+                { key: 'direction', header: 'Direction', render: (entry) => <Text color="secondary">{entry.direction === 'OUTBOUND' ? 'Outbound' : entry.direction === 'INBOUND' ? 'Inbound' : 'Scheduled'}</Text> },
+                { key: 'category', header: 'Error category', render: (entry) => <Text type="code">{pretty(entry.error.category)}</Text> },
+                { key: 'message', header: 'Error message', width: 'minmax(0, 2fr)', render: (entry) => <Text type="supporting" maxLines={2} hasTruncateTooltip>{entry.error.message}</Text> },
+                { key: 'retries', header: 'Retries', render: (entry) => <Text>{`${entry.retryCount} / ${entry.maxRetries}`}</Text> },
+                {
+                  key: 'next',
+                  header: 'Next retry',
+                  render: (entry) => {
+                    if (entry.status !== 'pending') return <Text>-</Text>;
+                    if (entry.permanentFailure) return <Text type="supporting" weight="semibold">{entry.parkedReason ? `Needs a person: ${entry.parkedReason}` : 'Needs a person'}</Text>;
+                    return <Text type="supporting" color="secondary">{entry.nextRetryAt ? new Date(entry.nextRetryAt).toLocaleString() : '-'}</Text>;
+                  },
                 },
-              }}
-              scroll={{ x: 1040 }}
+                { key: 'failedAt', header: 'Failed at', render: (entry) => <Text>{new Date(entry.failedAt).toLocaleString()}</Text> },
+                {
+                  key: 'actions',
+                  header: 'Actions',
+                  width: 'minmax(0, 2fr)',
+                  render: (entry) => (
+                    <Stack direction="horizontal" gap={1} wrap="wrap" className="dlq-row-actions">
+                      <Button label="Details" variant="secondary" size="sm" aria-label={`View details for ${entry.dlqId}`} onClick={() => void viewDetails(entry.dlqId)} />
+                      {retryDLQ() && <Button label="Retry" variant="secondary" size="sm" aria-label={`Retry ${entry.dlqId}`} isDisabled={isTerminal(entry)} onClick={() => setRetryAsk(entry.dlqId)} />}
+                      {deleteDLQ() && <Button label="Abandon" variant="destructive" size="sm" aria-label={`Abandon ${entry.dlqId}`} isDisabled={isTerminal(entry)} onClick={() => setAbandonId(entry.dlqId)} />}
+                      {deleteDLQ() && <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${entry.dlqId}`} onClick={() => setDeleteEntryId(entry.dlqId)} />}
+                    </Stack>
+                  ),
+                },
+              ]}
             />
-          </div>
+            <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
+              <Text color="secondary">{`Showing ${entries.length} of ${total} entries · page ${page} of ${lastPage}`}</Text>
+              <Stack direction="horizontal" gap={2} align="end">
+                <Selector label="Rows per page" value={String(filters.limit)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => setFilters({ ...filters, limit: Number(value ?? 50), offset: 0 })} />
+                <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setFilters({ ...filters, offset: (page - 2) * filters.limit })} />
+                <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setFilters({ ...filters, offset: page * filters.limit })} />
+              </Stack>
+            </Stack>
+          </Stack>
         )}
       </div>
 
-      {/* Details Drawer */}
-      <Drawer
-        title="DLQ Entry Details"
-        placement="right"
-        width={screens.md ? 700 : '100%'}
-        open={detailsDrawerOpen}
-        onClose={() => setDetailsDrawerOpen(false)}
-      >
+      <Drawer label="DLQ entry details" isOpen={detailsDrawerOpen} onOpenChange={setDetailsDrawerOpen} width={700}>
         {selectedEntry && (
-          <Space direction="vertical" size={spacingToNumber(spacing[4])} className="console-width-full">
-            <Space>
-              {getResolutionTag(selectedEntry)}
-              <Text type="secondary">{getResolutionSummary(selectedEntry)}</Text>
-            </Space>
+          <Stack gap={4} padding={4}>
+            <Text type="large">DLQ entry details</Text>
+            <Stack gap={2}>
+              {field('Outcome', <Stack direction="horizontal" gap={2} align="center">{statusBadge(selectedEntry.status)}<Text color="secondary">{resolutionSummary(selectedEntry)}</Text></Stack>)}
+              {selectedEntry.resolutionMethod && field('Resolution method', <Text type="code">{pretty(selectedEntry.resolutionMethod)}</Text>)}
+              {selectedEntry.resolvedAt && field('Resolved at', new Date(selectedEntry.resolvedAt).toLocaleString())}
+              {selectedEntry.resolvedBy && field('Resolved by', selectedEntry.resolvedBy)}
+              {selectedEntry.resolutionNotes && field('Resolution notes', selectedEntry.resolutionNotes)}
+              {field('DLQ ID', <Text type="code">{selectedEntry.dlqId}</Text>)}
+              {field(
+                'Trace ID',
+                <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
+                  <Text type="code">{selectedEntry.traceId}</Text>
+                  <Button label="View trace" variant="secondary" size="sm" onClick={() => { setSelectedTraceId(selectedEntry.traceId); setTraceViewerOpen(true); }} />
+                </Stack>
+              )}
+              {field('Direction', selectedEntry.direction)}
+              {field('Retry count', `${selectedEntry.retryCount} / ${selectedEntry.maxRetries}`)}
+              {field('Retry strategy', selectedEntry.retryStrategy)}
+              {selectedEntry.nextRetryAt && field('Next retry at', new Date(selectedEntry.nextRetryAt).toLocaleString())}
+              {field('Failed at', new Date(selectedEntry.failedAt).toLocaleString())}
+            </Stack>
 
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="Outcome">
-                <Space>
-                  {getResolutionTag(selectedEntry)}
-                  <Text type="secondary">{getResolutionSummary(selectedEntry)}</Text>
-                </Space>
-              </Descriptions.Item>
-              {selectedEntry.resolutionMethod && (
-                <Descriptions.Item label="Resolution Method">
-                  <Text code>{selectedEntry.resolutionMethod.replace(/_/g, ' ')}</Text>
-                </Descriptions.Item>
-              )}
-              {selectedEntry.resolvedAt && (
-                <Descriptions.Item label="Resolved At">
-                  {new Date(selectedEntry.resolvedAt).toLocaleString()}
-                </Descriptions.Item>
-              )}
-              {selectedEntry.resolvedBy && (
-                <Descriptions.Item label="Resolved By">{selectedEntry.resolvedBy}</Descriptions.Item>
-              )}
-              {selectedEntry.resolutionNotes && (
-                <Descriptions.Item label="Resolution Notes">{selectedEntry.resolutionNotes}</Descriptions.Item>
-              )}
-              <Descriptions.Item label="DLQ ID">
-                <Text code copyable>
-                  {selectedEntry.dlqId}
-                </Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="Trace ID">
-                <Space>
-                  <Text code copyable>
-                    {selectedEntry.traceId}
-                  </Text>
-                  <Button
-                    size="small"
-                    icon={<GatewayIcon name="EyeOutlined" />}
-                    onClick={() => {
-                      setSelectedTraceId(selectedEntry.traceId);
-                      setTraceViewerOpen(true);
-                    }}
-                  >
-                    View Trace
-                  </Button>
-                </Space>
-              </Descriptions.Item>
-              <Descriptions.Item label="Direction">{selectedEntry.direction}</Descriptions.Item>
-              <Descriptions.Item label="Retry Count">
-                {selectedEntry.retryCount} / {selectedEntry.maxRetries}
-              </Descriptions.Item>
-              <Descriptions.Item label="Retry Strategy">{selectedEntry.retryStrategy}</Descriptions.Item>
-              {selectedEntry.nextRetryAt && (
-                <Descriptions.Item label="Next Retry At">
-                  {new Date(selectedEntry.nextRetryAt).toLocaleString()}
-                </Descriptions.Item>
-              )}
-              <Descriptions.Item label="Failed At">
-                {new Date(selectedEntry.failedAt).toLocaleString()}
-              </Descriptions.Item>
-            </Descriptions>
+            <Divider />
 
-            <Card title="Error Details" size="small">
-              <Space direction="vertical" size={spacingToNumber(spacing[2])} className="console-width-full">
-                <div>
-                  <Text strong>Category: </Text>
-                  <Text code>{selectedEntry.error.category.replace(/_/g, ' ')}</Text>
-                </div>
-                <div>
-                  <Text strong>Code: </Text>
-                  <Text code>{selectedEntry.error.code}</Text>
-                </div>
-                <div>
-                  <Text strong>Message: </Text>
-                  <Text type="danger">{selectedEntry.error.message}</Text>
-                </div>
-                {selectedEntry.error.statusCode && (
-                  <div>
-                    <Text strong>HTTP Status: </Text>
-                    <Text code type={selectedEntry.error.statusCode >= 400 ? 'danger' : undefined}>
-                      {selectedEntry.error.statusCode}
-                    </Text>
-                  </div>
-                )}
+            <Card padding={3}>
+              <Stack gap={2}>
+                <Text weight="semibold">Error details</Text>
+                {field('Category', <Text type="code">{pretty(selectedEntry.error.category)}</Text>)}
+                {field('Code', <Text type="code">{selectedEntry.error.code}</Text>)}
+                {field('Message', selectedEntry.error.message)}
+                {selectedEntry.error.statusCode && field('HTTP status', <Text type="code">{String(selectedEntry.error.statusCode)}</Text>)}
                 {selectedEntry.error.stack && (
-                  <div>
-                    <Text strong>Stack Trace:</Text>
-                    <pre
-                      className="clamped-code-block"
-                      style={{
-                        background: cssVar.table.codeBg,
-                        color: cssVar.text.primary,
-                        padding: spacing[2],
-                        borderRadius: 4,
-                        fontSize: 'var(--console-type-caption)',
-                        maxHeight: 200,
-                        overflow: 'auto',
-                      }}
-                    >
+                  <Stack gap={1}>
+                    <Text type="supporting" color="secondary">Stack trace</Text>
+                    <pre className="clamped-code-block" style={{ background: cssVar.table.codeBg, color: cssVar.text.primary, padding: 'var(--spacing-2)', borderRadius: 4, fontSize: 'var(--console-type-caption)', maxHeight: 200, overflow: 'auto' }}>
                       {selectedEntry.error.stack}
                     </pre>
-                  </div>
+                  </Stack>
                 )}
-              </Space>
+              </Stack>
             </Card>
 
-            <Card title="Original Payload" size="small">
-              <pre
-                className="clamped-code-block"
-                style={{
-                  background: cssVar.table.codeBg,
-                  padding: spacing[2],
-                  borderRadius: 4,
-                  fontSize: 'var(--console-type-caption)',
-                  maxHeight: 400,
-                  overflow: 'auto',
-                }}
-              >
-                {JSON.stringify(selectedEntry.payload, null, 2)}
-              </pre>
+            <Card padding={3}>
+              <Stack gap={2}>
+                <Text weight="semibold">Original payload</Text>
+                <pre className="clamped-code-block" style={{ background: cssVar.table.codeBg, padding: 'var(--spacing-2)', borderRadius: 4, fontSize: 'var(--console-type-caption)', maxHeight: 400, overflow: 'auto' }}>
+                  {JSON.stringify(selectedEntry.payload, null, 2)}
+                </pre>
+              </Stack>
             </Card>
 
-            {selectedEntry.status !== 'resolved' && selectedEntry.status !== 'abandoned' && (
-              <Space>
-                <Button
-                  type="primary"
-                  icon={<GatewayIcon name="ReloadOutlined" />}
-                  onClick={() => setRetryAsk(selectedEntry.dlqId)}
-                >
-                  Retry Now
-                </Button>
-                <Popconfirm
-                  title="Abandon this entry?"
-                  description="This action cannot be undone"
-                  onConfirm={() => handleAbandon(selectedEntry.dlqId)}
-                  okText="Yes"
-                  cancelText="No"
-                >
-                  <Button danger icon={<GatewayIcon name="StopOutlined" />}>
-                    Abandon
-                  </Button>
-                </Popconfirm>
-              </Space>
+            {!isTerminal(selectedEntry) && (
+              <Stack direction="horizontal" gap={2}>
+                <Button label="Retry now" variant="primary" onClick={() => setRetryAsk(selectedEntry.dlqId)} />
+                <Button label="Abandon" variant="destructive" onClick={() => setAbandonId(selectedEntry.dlqId)} />
+              </Stack>
             )}
-          </Space>
+          </Stack>
         )}
       </Drawer>
 
-      <Modal
-        title="Delete this entry?"
-        open={deleteEntryId !== null}
-        okText="Delete"
-        okButtonProps={{ danger: true }}
-        cancelText="Cancel"
-        onCancel={() => setDeleteEntryId(null)}
-        onOk={async () => {
-          if (!deleteEntryId) return;
-          const dlqId = deleteEntryId;
-          setDeleteEntryId(null);
-          await handleDelete(dlqId);
+      <ConfirmDialog
+        isOpen={abandonId !== null}
+        onClose={() => setAbandonId(null)}
+        title="Abandon this entry?"
+        description="This action cannot be undone."
+        actionLabel="Abandon"
+        destructive
+        onConfirm={async () => {
+          const id = abandonId;
+          setAbandonId(null);
+          if (id) await handleAbandon(id);
         }}
-      >
-        This action cannot be undone.
-      </Modal>
+      />
 
-      {/* Trace Viewer */}
+      <ConfirmDialog
+        isOpen={deleteEntryId !== null}
+        onClose={() => setDeleteEntryId(null)}
+        title="Delete this entry?"
+        description="This action cannot be undone."
+        actionLabel="Delete"
+        destructive
+        onConfirm={async () => {
+          const id = deleteEntryId;
+          setDeleteEntryId(null);
+          if (id) await handleDelete(id);
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={bulkAction === 'delete'}
+        onClose={() => setBulkAction(null)}
+        title="Delete multiple entries"
+        description={`Are you sure you want to delete ${selectedIds.length} entries? This action cannot be undone.`}
+        actionLabel="Delete"
+        destructive
+        onConfirm={runBulk}
+      />
+
+      <Dialog isOpen={bulkAction === 'abandon'} onOpenChange={(open) => { if (!open) setBulkAction(null); }} aria-label="Abandon multiple entries" purpose="form" width={480}>
+        <Stack gap={3} padding={4}>
+          <Text type="large">Abandon multiple entries</Text>
+          <Text>{`Are you sure you want to abandon ${selectedIds.length} entries? This action cannot be undone.`}</Text>
+          <TextArea label="Reason for abandonment" isOptional value={abandonNotes} onChange={setAbandonNotes} />
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Keep as is" variant="secondary" onClick={() => setBulkAction(null)} />
+            <Button label="Abandon" variant="destructive" onClick={() => void runBulk()} />
+          </Stack>
+        </Stack>
+      </Dialog>
+
       {selectedTraceId && (
         <TraceViewer
           traceId={selectedTraceId}

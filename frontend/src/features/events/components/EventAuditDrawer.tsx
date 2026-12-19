@@ -1,18 +1,17 @@
 import { useMemo } from 'react';
-import { Typography } from '@/components/common/LegacyTypography';
-import { Drawer, Space, Divider, Timeline, Card, Collapse } from '@/components/common/LegacyAntdControls';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Drawer } from '@astryxdesign/core/Drawer';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
 import { Link } from 'react-router-dom';
 import type { EventAuditRecord } from '../../../mocks/types';
-import { cssVar, useDesignTokens, spacingToNumber } from '../../../design-system/utils';
 import { formatDateTime, formatDateTimeWithSeconds } from '../../../utils/format';
-import { useNavigateWithParams } from '../../../utils/navigation';
 import { useObjectLink } from '../../../utils/object-links';
 import { copyTextToClipboard } from '../../../utils/clipboard';
-import { Button } from '../../../components/common/LegacyButton';
 import { getStatusLabel, StatusBadge } from '../../../components/common/StatusBadge';
-
-const { Text, Title } = Typography;
 
 interface EventAuditDrawerProps {
   event: EventAuditRecord | null;
@@ -20,74 +19,30 @@ interface EventAuditDrawerProps {
   onClose: () => void;
 }
 
+export const formatDuration = (ms: number) => {
+  if (ms < 1000) return `${ms}ms`;
+  if (ms < 60000) return `${Math.round(ms / 1000)}s`;
+  if (ms < 3600000) return `${Math.round(ms / 60000)}m`;
+  return `${Math.round(ms / 3600000)}h`;
+};
+
+/** Timeline entries oldest first, each with the time since the one before it. */
+export function timelineSteps(timeline: EventAuditRecord['timeline']) {
+  return [...(timeline || [])]
+    .sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime())
+    .map((entry, index, all) => {
+      const prev = all[index - 1];
+      const deltaMs = prev ? new Date(entry.ts).getTime() - new Date(prev.ts).getTime() : null;
+      return { ...entry, deltaMs };
+    });
+}
+
+const stageTone = (stage: string) =>
+  stage === 'FAILED' || stage === 'STUCK' ? 'error' : stage === 'DELIVERED' ? 'success' : stage === 'SKIPPED' ? 'warning' : 'neutral';
+
 export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps) => {
-  const { spacing } = useDesignTokens();
-  const colors = cssVar.legacy;
-  const navigate = useNavigateWithParams();
   const objectLink = useObjectLink();
-
-  const formatDuration = (ms: number) => {
-    if (ms < 1000) return `${ms}ms`;
-    if (ms < 60000) return `${Math.round(ms / 1000)}s`;
-    if (ms < 3600000) return `${Math.round(ms / 60000)}m`;
-    return `${Math.round(ms / 3600000)}h`;
-  };
-
-  const timelineItems = useMemo(() => {
-    if (!event?.timeline || event.timeline.length === 0) return [];
-    const sorted = [...event.timeline]
-      .sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime())
-      .map((entry, index, all) => {
-        const prev = all[index - 1];
-        const deltaMs = prev ? new Date(entry.ts).getTime() - new Date(prev.ts).getTime() : null;
-        return {
-          color:
-            entry.stage === 'FAILED' || entry.stage === 'STUCK'
-              ? colors.error[500]
-              : entry.stage === 'DELIVERED'
-                ? colors.success[500]
-                : entry.stage === 'SKIPPED'
-                  ? colors.warning[500]
-                  : colors.primary[500],
-          dot:
-            entry.stage === 'DELIVERED' ? (
-              <GatewayIcon name="CheckCircleOutlined" />
-            ) : entry.stage === 'FAILED' || entry.stage === 'STUCK' ? (
-              <GatewayIcon name="CloseCircleOutlined" />
-            ) : entry.stage === 'SKIPPED' ? (
-              <GatewayIcon name="WarningOutlined" />
-            ) : (
-              <GatewayIcon name="ClockCircleOutlined" />
-            ),
-          children: (
-            <div className="event-audit-timeline-item" data-testid="event-audit-timeline-item">
-              <Space size={spacingToNumber(spacing[2])} align="center" wrap>
-                <Text type="supporting" color="secondary" weight="semibold">
-                  {getStatusLabel(entry.stage)}
-                </Text>
-                <Text type="secondary" className="console-type-caption">
-                  {formatDateTimeWithSeconds(entry.ts)}
-                </Text>
-                {deltaMs !== null && deltaMs >= 0 && (
-                  <Text type="supporting" color="secondary">
-                    +{formatDuration(deltaMs)}
-                  </Text>
-                )}
-              </Space>
-              {entry.details && (
-                <Typography.Paragraph
-                  className="console-margin-top-1 console-type-caption console-margin-bottom-0"
-                  ellipsis={{ rows: 2, expandable: true, symbol: 'More' }}
-                >
-                  {entry.details}
-                </Typography.Paragraph>
-              )}
-            </div>
-          ),
-        };
-      });
-    return sorted;
-  }, [event?.timeline, colors, spacing]);
+  const steps = useMemo(() => timelineSteps(event?.timeline), [event?.timeline]);
 
   if (!event) return null;
 
@@ -102,7 +57,7 @@ export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps
   const formatJson = (value: unknown) => {
     try {
       return JSON.stringify(value, null, 2);
-    } catch (err) {
+    } catch {
       return String(value);
     }
   };
@@ -111,210 +66,102 @@ export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps
   const hasSummaryPayload = Boolean(event.payloadSummary && Object.keys(event.payloadSummary).length > 0);
   const payloadValue = hasFullPayload ? event.payload : hasSummaryPayload ? event.payloadSummary : null;
   const payloadText = payloadValue !== null && payloadValue !== undefined ? formatJson(payloadValue) : '';
+  const status = event.status || 'RECEIVED';
+  const statusVariant = status === 'DELIVERED' ? 'SUCCESS' : status === 'SKIPPED' ? 'SKIPPED' : status === 'FAILED' || status === 'STUCK' ? 'FAILED' : 'PENDING';
+
+  const field = (name: string, value: React.ReactNode) => (
+    <Stack gap={1}>
+      <Text type="supporting" color="secondary">{name}</Text>
+      {typeof value === 'string' ? <Text>{value}</Text> : value}
+    </Stack>
+  );
 
   return (
-    <Drawer
-      title={
-        <Space size={spacingToNumber(spacing[2])}>
-          <GatewayIcon name="WarningOutlined" className="console-text-accent" />
-          <span>Event Audit</span>
-        </Space>
-      }
-      placement="right"
-      width={760}
-      open={open}
-      onClose={onClose}
-      extra={
-        <Space>
-          <Button type="text" icon={<GatewayIcon name="CopyOutlined" />} onClick={() => handleCopy(event.eventId)}>
-            Copy Event ID
-          </Button>
-        </Space>
-      }
-    >
-      <Space direction="vertical" size={spacingToNumber(spacing[4])} className="console-width-full">
-        <Card className="event-audit-card" styles={{ body: { padding: spacing[4] } }}>
-          <Space direction="vertical" size={spacingToNumber(spacing[2])} className="console-width-full">
-            <div className="event-audit-summary-row">
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Event ID
-                </Text>
-                <div className="console-font-mono console-type-caption">{event.eventId}</div>
-              </div>
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Status
-                </Text>
-                <div>
-                  <StatusBadge
-                    label={getStatusLabel(event.status || 'RECEIVED')}
-                    status={
-                      event.status === 'DELIVERED'
-                        ? 'SUCCESS'
-                        : event.status === 'SKIPPED'
-                          ? 'SKIPPED'
-                          : event.status === 'FAILED' || event.status === 'STUCK'
-                            ? 'FAILED'
-                            : 'PENDING'
-                    }
-                  />
-                </div>
-              </div>
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Event Type
-                </Text>
-                <div className="console-font-weight-semibold">{event.eventType || '—'}</div>
-              </div>
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Source
-                </Text>
-                <div>
-                  {event.source || '—'} {event.sourceId ? `(${event.sourceId})` : ''}
-                </div>
-              </div>
-            </div>
+    <Drawer label="Event Audit" isOpen={open} onOpenChange={(next) => { if (!next) onClose(); }} width={760}>
+      <Stack gap={4} padding={4}>
+        <Stack direction="horizontal" gap={2} align="center" justify="between" wrap="wrap">
+          <Text type="large">Event Audit</Text>
+          <Button label="Copy event ID" variant="secondary" size="sm" onClick={() => handleCopy(event.eventId)} />
+        </Stack>
 
-            <Divider className="console-margin-y-2" />
-
-            <div className="event-audit-metadata-grid">
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Received
-                </Text>
-                <div>{event.receivedAt ? formatDateTime(event.receivedAt) : '—'}</div>
-              </div>
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Processed
-                </Text>
-                <div>{processedAt ? formatDateTime(processedAt) : '—'}</div>
-              </div>
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Processing Time
-                </Text>
-                <div>{typeof event.processingTimeMs === 'number' ? `${event.processingTimeMs} ms` : '—'}</div>
-              </div>
-              <div>
-                <Text type="secondary" className="console-type-caption">
-                  Delivery
-                </Text>
-                <div>
-                  {delivery.integrationsMatched ?? 0} matched · {delivery.deliveredCount ?? 0} ok ·{' '}
-                  {delivery.failedCount ?? 0} failed
-                </div>
-                {delivery.deliveryLogIds && delivery.deliveryLogIds.length > 0 && (
-                  <Space size={spacingToNumber(spacing[1])} className="event-audit-log-links">
-                    {delivery.deliveryLogIds.map((logId) => (
-                      <Link
-                        key={logId}
-                        to={objectLink({ type: 'delivery', id: logId, mode: 'full' })}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="console-type-caption"
-                      >
-                        View log {logId}
-                      </Link>
-                    ))}
-                  </Space>
-                )}
-              </div>
-            </div>
+        <Card padding={3}>
+          <Stack gap={3}>
+            <Stack direction="horizontal" gap={4} wrap="wrap">
+              {field('Event ID', <Text type="code">{event.eventId}</Text>)}
+              {field('Status', <StatusBadge label={getStatusLabel(status)} status={statusVariant} />)}
+              {field('Event type', event.eventType || '—')}
+              {field('Source', `${event.source || '—'}${event.sourceId ? ` (${event.sourceId})` : ''}`)}
+            </Stack>
+            <Divider />
+            <Stack direction="horizontal" gap={4} wrap="wrap">
+              {field('Received', event.receivedAt ? formatDateTime(event.receivedAt) : '—')}
+              {field('Processed', processedAt ? formatDateTime(processedAt) : '—')}
+              {field('Processing time', typeof event.processingTimeMs === 'number' ? `${event.processingTimeMs} ms` : '—')}
+              {field(
+                'Delivery',
+                <Stack gap={1}>
+                  <Text>{`${delivery.integrationsMatched ?? 0} matched · ${delivery.deliveredCount ?? 0} ok · ${delivery.failedCount ?? 0} failed`}</Text>
+                  {delivery.deliveryLogIds?.map((logId) => (
+                    <Link key={logId} to={objectLink({ type: 'delivery', id: logId, mode: 'full' })} target="_blank" rel="noreferrer">
+                      View log {logId}
+                    </Link>
+                  ))}
+                </Stack>
+              )}
+            </Stack>
 
             {(event.skipCategory || event.skipReason || event.errorMessage) && (
-              <div className="console-margin-top-2">
-                <Text type="secondary" className="console-type-caption">
-                  Skip / Failure
-                </Text>
-                <div className="event-audit-failure-detail">
-                  {event.skipCategory && (
-                    <Text type="supporting" color="secondary">
-                      {event.skipCategory}
-                    </Text>
-                  )}
-                  <Text strong className="console-text-error">
-                    {event.skipReason || event.errorMessage || '—'}
-                  </Text>
-                </div>
+              <Stack gap={1}>
+                <Text type="supporting" color="secondary">Skip / failure</Text>
+                {event.skipCategory && <Text type="supporting" color="secondary">{event.skipCategory}</Text>}
+                <Text weight="semibold">{event.skipReason || event.errorMessage || '—'}</Text>
                 {event.errorStack && (
-                  <Collapse
-                    ghost
-                    size="small"
-                    className="console-margin-top-2"
-                    items={[
-                      {
-                        key: 'error-details',
-                        label: (
-                          <Space size={spacingToNumber(spacing[1])}>
-                            <GatewayIcon name="ExclamationCircleOutlined" className="console-text-error" />
-                            <Text type="secondary" className="console-type-caption">
-                              View Error Stack Trace
-                            </Text>
-                          </Space>
-                        ),
-                        children: (
-                          <Card size="small" className="event-audit-error-card">
-                            <pre className="event-audit-error-stack">{event.errorStack}</pre>
-                          </Card>
-                        ),
-                      },
-                    ]}
-                  />
+                  <Collapsible trigger={<Text type="supporting" color="secondary">View error stack trace</Text>}>
+                    <pre className="event-audit-error-stack">{event.errorStack}</pre>
+                  </Collapsible>
                 )}
-              </div>
+              </Stack>
             )}
-          </Space>
+          </Stack>
         </Card>
 
-        <div>
-          <Title level={5} className="console-margin-bottom-2">
-            Timeline
-          </Title>
-          {timelineItems.length > 0 ? (
-            <Timeline items={timelineItems} />
+        <Stack gap={2}>
+          <Text type="large">Timeline</Text>
+          {steps.length > 0 ? (
+            <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)' }}>
+              {steps.map((entry, index) => (
+                <li key={`${entry.stage}-${entry.ts}-${index}`} data-testid="event-audit-timeline-item">
+                  <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
+                    <StatusBadge label={getStatusLabel(entry.stage)} variant={stageTone(entry.stage)} showIcon={false} size="small" />
+                    <Text type="supporting" color="secondary">{formatDateTimeWithSeconds(entry.ts)}</Text>
+                    {entry.deltaMs !== null && entry.deltaMs >= 0 && <Text type="supporting" color="secondary">{`+${formatDuration(entry.deltaMs)}`}</Text>}
+                  </Stack>
+                  {entry.details && <Text type="supporting" maxLines={2} hasTruncateTooltip>{entry.details}</Text>}
+                </li>
+              ))}
+            </ol>
           ) : (
-            <Text type="secondary">No timeline data available.</Text>
+            <Text color="secondary">No timeline data available.</Text>
           )}
-        </div>
+        </Stack>
 
-        <div>
-          <div className="event-audit-payload-heading">
-            <Title level={5} className="console-margin-none">
-              Payload
-            </Title>
-            <Button
-              size="small"
-              icon={<GatewayIcon name="CopyOutlined" />}
-              onClick={() => handleCopy(payloadText)}
-              disabled={!payloadText}
-            >
-              Copy Payload
-            </Button>
-          </div>
-          <div className="console-margin-top-2">
-            <Card className="event-audit-card" styles={{ body: { padding: spacing[3] } }}>
-              {payloadText ? (
-                <>
-                  {!hasFullPayload && hasSummaryPayload && (
-                    <Text
-                      type="secondary"
-                      className="console-type-caption console-display-block console-margin-bottom-2"
-                    >
-                      Full payload not stored. Showing summary only.
-                    </Text>
-                  )}
-                  <pre className="clamped-code-block console-type-caption event-audit-payload-code">{payloadText}</pre>
-                </>
-              ) : (
-                <Text type="secondary">No payload captured for this event.</Text>
-              )}
-            </Card>
-          </div>
-        </div>
-      </Space>
+        <Stack gap={2}>
+          <Stack direction="horizontal" gap={2} align="center" justify="between">
+            <Text type="large">Payload</Text>
+            <Button label="Copy payload" variant="secondary" size="sm" isDisabled={!payloadText} onClick={() => handleCopy(payloadText)} />
+          </Stack>
+          <Card padding={3}>
+            {payloadText ? (
+              <Stack gap={2}>
+                {!hasFullPayload && hasSummaryPayload && <Text type="supporting" color="secondary">Full payload not stored. Showing summary only.</Text>}
+                <pre className="clamped-code-block console-type-caption event-audit-payload-code">{payloadText}</pre>
+              </Stack>
+            ) : (
+              <Text color="secondary">No payload captured for this event.</Text>
+            )}
+          </Card>
+        </Stack>
+      </Stack>
     </Drawer>
   );
 };

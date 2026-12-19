@@ -23,6 +23,8 @@ vi.mock('../services/api', () => mockApi);
 describe('Dead letter queue workspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
     mockApi.listDLQEntries.mockResolvedValue({
       data: [],
       pagination: { total: 0, limit: 50, offset: 0, hasMore: false },
@@ -69,7 +71,7 @@ describe('Dead letter queue workspace', () => {
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
   });
 
-  it('keeps row actions reachable in a compact menu and confirms deletion', async () => {
+  it('keeps row actions reachable and confirms deletion', async () => {
     const user = userEvent.setup();
     const timestamp = new Date().toISOString();
     mockApi.listDLQEntries.mockResolvedValue({
@@ -101,17 +103,35 @@ describe('Dead letter queue workspace', () => {
     mockApi.deleteDLQEntry.mockResolvedValue({ success: true });
     const { container } = await renderManagement();
 
-    await user.click(await screen.findByRole('button', { name: 'More actions for review-dlq-1' }));
-    const menu = await screen.findByRole('menu');
-    expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Delete review-dlq-1' }));
     expect(container.querySelectorAll('.ant-tag, .ant-alert')).toHaveLength(0);
-
-    await user.click(within(menu).getByRole('menuitem', { name: 'Delete' }));
     expect(await screen.findByText('Delete this entry?', { exact: true })).toBeInTheDocument();
-    const confirmButton = document.querySelector('.ant-modal-footer .ant-btn-dangerous');
-    expect(confirmButton).not.toBeNull();
-    fireEvent.click(confirmButton as HTMLButtonElement);
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(mockApi.deleteDLQEntry).toHaveBeenCalledWith('review-dlq-1'));
+  });
+
+  it('says how an entry ended, in one sentence', async () => {
+    const { resolutionSummary } = await import('../features/integrations/components/DLQManagement');
+    expect(resolutionSummary({ status: 'resolved', resolutionMethod: 'manual_retry' })).toBe('Succeeded after manual retry');
+    expect(resolutionSummary({ status: 'abandoned', resolutionMethod: 'max_retries_exceeded' })).toBe('Abandoned after max retries');
+    expect(resolutionSummary({ status: 'retrying' })).toBe('Retry in progress');
+    expect(resolutionSummary({ status: 'pending' })).toBe('Pending retry');
+  });
+
+  it('asks before abandoning, then sends the reason with the selected entries', async () => {
+    const user = userEvent.setup();
+    mockApi.listDLQEntries.mockResolvedValue({
+      data: [{ dlqId: 'dlq-a', status: 'pending', direction: 'OUTBOUND', error: { category: 'TIMEOUT', code: 'E', message: 'slow' }, retryCount: 1, maxRetries: 3, failedAt: '2026-01-01T00:00:00Z', payload: {} }],
+      pagination: { total: 1, limit: 50, offset: 0, hasMore: false },
+    });
+    mockApi.bulkAbandonDLQ.mockResolvedValue({ success: ['dlq-a'], failed: [] });
+    await renderManagement();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select dlq-a' }));
+    await user.click(await screen.findByRole('button', { name: 'Abandon (1)' }));
+    expect(mockApi.bulkAbandonDLQ).not.toHaveBeenCalled();
+    fireEvent.change(await screen.findByLabelText(/^Reason for abandonment/), { target: { value: 'Duplicate' } });
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Abandon' }));
+    await waitFor(() => expect(mockApi.bulkAbandonDLQ).toHaveBeenCalledWith(['dlq-a'], 'Duplicate'));
   });
 });
