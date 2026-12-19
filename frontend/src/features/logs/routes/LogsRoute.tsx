@@ -83,6 +83,9 @@ import { DeliveryTraceTimeline } from '../components/DeliveryTraceTimeline';
 import { SourceEventPanel, hasSourceEvent } from '../components/SourceEventPanel';
 import { usePaginatedTable } from '../../../hooks/usePaginatedTable';
 import { useWorkspacePreferences } from '../../../hooks/useWorkspacePreferences';
+import { SavedViewsMenu } from '../components/SavedViewsMenu';
+import { filtersFromView, filtersToSave, rangeToSave, resolveViewRange } from '../utils/savedViews';
+import { createSavedView, deleteSavedView, listSavedViews, type SavedView } from '../../../services/saved-views';
 import { applyColumnPreferences, type WorkspaceFilters } from '../../../services/workspace-preferences';
 import { ColumnPreferencesButton, type ColumnPreferenceOption } from '../../../components/common/ColumnPreferencesButton';
 import { useAuth } from '../../../app/auth-context';
@@ -794,6 +797,58 @@ const DeliveryWorkspace = () => {
       }),
     staleTime: logsQueryStaleTime,
   });
+
+  // Saved views for this list, scoped to the signed-in user and organization by the server.
+  const { data: savedViewsData, refetch: refetchSavedViews } = useQuery({
+    queryKey: ['saved-views', 'logs', orgId],
+    queryFn: () => listSavedViews('logs'),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const applySavedView = (view: SavedView) => {
+    const filters = filtersFromView(view);
+    setStatusFilter(filters.status);
+    setIntegrationFilter(filters.integrationId);
+    setProviderFilter(filters.provider);
+    setEventTypeFilter(filters.eventType);
+    setFlowFilter(filters.flow);
+    setErrorCategoryFilter(filters.errorCategory);
+    setHourFilter(normalizeHourFilter(filters.hour ?? null));
+    setDayOfWeekFilter(normalizeDayOfWeekFilter(filters.dayOfWeek ?? null));
+    if (filters.eventType || filters.errorCategory || filters.hour || filters.dayOfWeek) setShowMoreFilters(true);
+    setDateRangeWithUrl(resolveViewRange(view.dateRange));
+    msgApi.success(`Opened view "${view.name}"`);
+  };
+
+  const saveCurrentView = async (name: string, shared: boolean) => {
+    try {
+      await createSavedView({
+        list: 'logs',
+        name,
+        shared,
+        filters: filtersToSave({
+          status: statusFilter, integrationId: integrationFilter, provider: providerFilter, eventType: eventTypeFilter,
+          flow: flowFilter, errorCategory: errorCategoryFilter, hour: hourFilter, dayOfWeek: dayOfWeekFilter,
+        }),
+        dateRange: rangeToSave(dateRange),
+      });
+      msgApi.success(`Saved view "${name}"`);
+      void refetchSavedViews();
+    } catch (error) {
+      msgApi.error(error instanceof Error ? error.message : 'Could not save the view');
+    }
+  };
+
+  const removeSavedView = async (view: SavedView) => {
+    try {
+      await deleteSavedView(view.id);
+      msgApi.success(`Deleted view "${view.name}"`);
+      void refetchSavedViews();
+    } catch (error) {
+      msgApi.error(error instanceof Error ? error.message : 'Could not delete the view');
+    }
+  };
 
   const { data: integrations = [] } = useQuery({
     queryKey: ['integrations', orgId],
@@ -2558,6 +2613,13 @@ const DeliveryWorkspace = () => {
               setDateRangeWithUrl(null);
             }
           }}
+        />
+        <SavedViewsMenu
+          views={savedViewsData?.views ?? []}
+          canShare={savedViewsData?.canShare === true}
+          onApply={applySavedView}
+          onSave={saveCurrentView}
+          onDelete={removeSavedView}
         />
         <Button size="small" icon={<GatewayIcon name="FilterOutlined" />}
           aria-expanded={showMoreFilters} aria-controls="logs-secondary-filters"

@@ -96,6 +96,7 @@ const portalProfilesRouter = require('./routes/portal-profiles');
 const connectionProfilesRouter = require('./routes/connection-profiles');
 const gatewaySecretsRouter = require('./routes/gateway-secrets');
 const workspacePreferencesRouter = require('./routes/workspace-preferences');
+const savedViewsRouter = require('./routes/saved-views');
 const searchRouter = require('./routes/search');
 const setupRouter = require('./routes/setup');
 const { createRealtimeRouter } = require('./services/realtime');
@@ -501,6 +502,7 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/connection-profiles`, auth, connectionProfilesRouter);
   app.use(`${config.api.basePrefix}/gateway-secrets`, auth, gatewaySecretsRouter);
   app.use(`${config.api.basePrefix}/workspace-preferences`, auth, workspacePreferencesRouter);
+  app.use(`${config.api.basePrefix}/saved-views`, auth, savedViewsRouter);
   app.use(`${config.api.basePrefix}/search`, auth, searchRouter);
 
   // Internal routes — no auth, localhost-only use by transform scripts

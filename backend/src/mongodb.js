@@ -807,6 +807,8 @@ async function ensureIndexes() {
       { key: { orgId: 1 }, name: 'org_idx' },
     ]);
 
+    await require('./data/saved-views').ensureIndexes(db, safeCreateIndexes);
+
     await primeAllIndexCaches();
 
     log('info', 'MongoDB indexes created/verified');
