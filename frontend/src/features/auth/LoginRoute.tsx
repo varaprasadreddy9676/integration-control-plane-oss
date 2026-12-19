@@ -1,18 +1,28 @@
 import { useEffect, useState } from 'react';
 import { useBranding } from '../../app/branding-provider';
-import { Form, Input } from "@/components/common/LegacyAntdControls";
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
-import { Button } from '../../components/common/LegacyButton';
-import { InlineNotice as Notice } from '../../components/common';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
 
 import { resolveApiBase } from '../../utils/api-base';
 import { ProviderMark } from './ProviderMark';
 import './login.css';
+
+/** What must be filled in before the sign-in form is sent. */
+export function validateLogin(values: { email: string; password: string }): { email?: string; password?: string } {
+  const errors: { email?: string; password?: string } = {};
+  const email = values.email.trim();
+  if (!email) errors.email = 'Enter your email address';
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email address';
+  if (!values.password) errors.password = 'Enter your password';
+  return errors;
+}
 
 const CHIPS = ['Multi-tenant', 'DLQ + Retries', 'Rate Limits', 'Execution Traces', 'OAuth2 / HMAC'];
 
@@ -91,6 +101,9 @@ export const LoginRoute = () => {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [sso, setSso] = useState<{ providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }> }>({ providers: [] });
 
   useEffect(() => {
@@ -153,12 +166,15 @@ export const LoginRoute = () => {
   };
 
   const handleSubmit = async (values: { email: string; password: string }) => {
+    const found = validateLogin(values);
+    setFieldErrors(found);
+    if (found.email || found.password) return;
     setError(null);
     setLoading(true);
     try {
       localStorage.removeItem('integration_gateway_entity_rid');
       sessionStorage.removeItem('integration_gateway_entity_rid');
-      await login(values.email, values.password);
+      await login(values.email.trim(), values.password);
       const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
       sessionStorage.removeItem('auth_redirect');
       navigate(redirect, { replace: true });
@@ -188,60 +204,79 @@ export const LoginRoute = () => {
             <Text className="login-description">Access your organization's integration workspace.</Text>
           </header>
 
-          {error && <Notice type="error" message={error} className="console-margin-bottom-4" />}
+          {error && <Banner status="error" title={error} />}
           {ssoErrorCode && (
-            <Notice
-              type="error"
-              message={ssoErrorMessages[ssoErrorCode] || 'Sign-in could not be completed. Please try again or contact your administrator.'}
-              className="console-margin-bottom-4"
+            <Banner
+              status="error"
+              title={ssoErrorMessages[ssoErrorCode] || 'Sign-in could not be completed. Please try again or contact your administrator.'}
             />
           )}
 
           {demoEnabled && (
             <div className="console-margin-bottom-4">
-              <Button type="primary" block loading={loading} onClick={handleDemoLogin}>Explore the demo</Button>
+              <Button label="Explore the demo" variant="primary" width="100%" isLoading={loading} onClick={handleDemoLogin} />
               <Text className="console-margin-top-2">Read-only, sample data. No sign-up.</Text>
               <div className="pl-login-divider"><span>or sign in</span></div>
             </div>
           )}
 
-          <Form className="login-form" layout="vertical" onFinish={handleSubmit} requiredMark={false}>
-            <Form.Item
+          <form
+            className="login-form"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleSubmit({ email, password });
+            }}
+          >
+            <TextInput
               label="Email"
-              name="email"
-              rules={[
-                { required: true, message: 'Enter your email address' },
-                { type: 'email', message: 'Enter a valid email address' },
-              ]}
-            >
-              <Input
-                prefix={<GatewayIcon name="MailOutlined" aria-hidden="true" />}
-                placeholder="name@company.com"
-                autoComplete="username"
-                inputMode="email"
-              />
-            </Form.Item>
-
-            <Form.Item label="Password" name="password" rules={[{ required: true, message: 'Enter your password' }]}>
-              <Input.Password
-                prefix={<GatewayIcon name="LockOutlined" aria-hidden="true" />}
-                placeholder="Password"
-                autoComplete="current-password"
-              />
-            </Form.Item>
-
-            <Button type={demoEnabled ? 'default' : 'primary'} htmlType="submit" loading={loading} block className="login-submit">
-              Sign in
-            </Button>
-          </Form>
+              placeholder="name@company.com"
+              autoComplete="username"
+              inputMode="email"
+              startIcon={<GatewayIcon name="MailOutlined" aria-hidden="true" />}
+              value={email}
+              status={fieldErrors.email ? { type: 'error', message: fieldErrors.email } : undefined}
+              onChange={(value) => {
+                setEmail(value);
+                setFieldErrors((prev) => ({ ...prev, email: undefined }));
+              }}
+            />
+            <TextInput
+              label="Password"
+              type="password"
+              placeholder="Password"
+              autoComplete="current-password"
+              startIcon={<GatewayIcon name="LockOutlined" aria-hidden="true" />}
+              value={password}
+              status={fieldErrors.password ? { type: 'error', message: fieldErrors.password } : undefined}
+              onChange={(value) => {
+                setPassword(value);
+                setFieldErrors((prev) => ({ ...prev, password: undefined }));
+              }}
+            />
+            <Button
+              label="Sign in"
+              type="submit"
+              variant={demoEnabled ? 'secondary' : 'primary'}
+              isLoading={loading}
+              width="100%"
+              className="login-submit"
+            />
+          </form>
 
           {sso.providers.length > 0 && (
             <div className="login-sso">
               <div className="login-sso-divider"><span>or</span></div>
               <div className="login-sso-buttons">
-                {sso.providers.map((provider) => <Button key={provider.id} type="default" block icon={<ProviderMark type={provider.type} />} onClick={() => startSso(provider.id)} className="login-sso-button">
-                  Continue with {provider.label.replace(/^Continue with\s+/i, '')}
-                </Button>)}
+                {sso.providers.map((provider) => <Button
+                    key={provider.id}
+                    label={`Continue with ${provider.label.replace(/^Continue with\s+/i, '')}`}
+                    variant="secondary"
+                    width="100%"
+                    icon={<ProviderMark type={provider.type} />}
+                    onClick={() => startSso(provider.id)}
+                    className="login-sso-button"
+                  />)}
               </div>
             </div>
           )}

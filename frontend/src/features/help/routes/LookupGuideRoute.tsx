@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Card, Divider, Space } from '@/components/common/LegacyAntdControls';
+import { Card } from '@astryxdesign/core/Card';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Tab, TabList } from '@astryxdesign/core';
@@ -46,7 +48,7 @@ export const LookupGuideRoute = () => {
                       Lookup tables follow a simple three-step execution process:
                     </AstryxText>
                     <div className="lookup-guide-info-panel">
-                      <Space direction="vertical" className="console-width-full" size="middle">
+                      <Stack direction="vertical" gap={3}>
                         <div className="console-flex-baseline-wrap">
                           <AstryxText type="supporting" color="secondary">
                             Step 1
@@ -74,7 +76,7 @@ export const LookupGuideRoute = () => {
                             The transformed payload with mapped codes is sent to the target endpoint
                           </AstryxText>
                         </div>
-                      </Space>
+                      </Stack>
                     </div>
                   </div>
 
@@ -85,7 +87,7 @@ export const LookupGuideRoute = () => {
                       Key Concepts
                     </Heading>
 
-                    <Space direction="vertical" size="large" className="console-width-full">
+                    <Stack direction="vertical" gap={5}>
                       <div>
                         <AstryxText weight="semibold" className="console-type-section">
                           Lookup Type
@@ -153,7 +155,7 @@ export const LookupGuideRoute = () => {
                           </li>
                         </ul>
                       </div>
-                    </Space>
+                    </Stack>
                   </div>
 
                   {/* Use Cases */}
@@ -163,8 +165,8 @@ export const LookupGuideRoute = () => {
                       Common Use Cases
                     </Heading>
 
-                    <Space direction="vertical" size="middle" className="console-width-full">
-                      <Card size="small" className="console-bg-subtle">
+                    <Stack direction="vertical" gap={3}>
+                      <Card padding={3} className="console-bg-subtle">
                         <AstryxText weight="semibold">Service Code Mapping</AstryxText>
                         <AstryxText as="p" display="block" className="console-margin-top-1">
                           Map your internal service codes to external billing codes (e.g., source system{' '}
@@ -172,7 +174,7 @@ export const LookupGuideRoute = () => {
                         </AstryxText>
                       </Card>
 
-                      <Card size="small" className="console-bg-subtle">
+                      <Card padding={3} className="console-bg-subtle">
                         <AstryxText weight="semibold">Provider ID Translation</AstryxText>
                         <AstryxText as="p" display="block" className="console-margin-top-1">
                           Translate doctor IDs between systems (e.g., source system <code>DOC_123</code> → CRM{' '}
@@ -180,20 +182,20 @@ export const LookupGuideRoute = () => {
                         </AstryxText>
                       </Card>
 
-                      <Card size="small" className="console-bg-subtle">
+                      <Card padding={3} className="console-bg-subtle">
                         <AstryxText weight="semibold">Diagnosis Code Conversion</AstryxText>
                         <AstryxText as="p" display="block" className="console-margin-top-1">
                           Convert diagnosis codes to ICD-10 or other standard formats
                         </AstryxText>
                       </Card>
 
-                      <Card size="small" className="console-bg-subtle">
+                      <Card padding={3} className="console-bg-subtle">
                         <AstryxText weight="semibold">Location/Facility Mapping</AstryxText>
                         <AstryxText as="p" display="block" className="console-margin-top-1">
                           Map clinic locations to external facility identifiers
                         </AstryxText>
                       </Card>
-                    </Space>
+                    </Stack>
                   </div>
                 </div>
               ),
@@ -221,8 +223,8 @@ export const LookupGuideRoute = () => {
                       Let's say you want to map service codes in an appointment event:
                     </AstryxText>
 
-                    <Card size="small" className="console-bg-subtle console-margin-bottom-4">
-                      <Space direction="vertical" size="small" className="console-width-full">
+                    <Card padding={3} className="console-bg-subtle console-margin-bottom-4">
+                      <Stack direction="vertical" gap={2}>
                         <div>
                           <AstryxText weight="semibold">Mapping Type:</AstryxText> <code>SERVICE_CODE</code>
                         </div>
@@ -235,7 +237,7 @@ export const LookupGuideRoute = () => {
                         <div>
                           <AstryxText weight="semibold">Unmapped Behavior:</AstryxText> <code>PASSTHROUGH</code>
                         </div>
-                      </Space>
+                      </Stack>
                     </Card>
 
                     <AstryxText weight="semibold">Before Lookup:</AstryxText>
@@ -261,8 +263,8 @@ export const LookupGuideRoute = () => {
                       Lookups support array notation using <code>[]</code> to map codes within arrays:
                     </AstryxText>
 
-                    <Card size="small" className="console-bg-subtle console-margin-bottom-4">
-                      <Space direction="vertical" size="small" className="console-width-full">
+                    <Card padding={3} className="console-bg-subtle console-margin-bottom-4">
+                      <Stack direction="vertical" gap={2}>
                         <div>
                           <AstryxText weight="semibold">Mapping Type:</AstryxText> <code>ITEM_CODE</code>
                         </div>
@@ -272,7 +274,7 @@ export const LookupGuideRoute = () => {
                         <div>
                           <AstryxText weight="semibold">Target Field:</AstryxText> <code>items[].externalCode</code>
                         </div>
-                      </Space>
+                      </Stack>
                     </Card>
 
                     <AstryxText weight="semibold">Before Lookup:</AstryxText>
@@ -395,8 +397,8 @@ return {
                       Best Practices
                     </Heading>
 
-                    <Space direction="vertical" size="middle" className="console-width-full">
-                      <Card size="small" className="lookup-guide-rule lookup-guide-rule--success">
+                    <Stack direction="vertical" gap={3}>
+                      <Card padding={3} className="lookup-guide-rule lookup-guide-rule--success">
                         <AstryxText weight="semibold" className="console-text-success">
                           DO
                         </AstryxText>
@@ -406,7 +408,7 @@ return {
                         </AstryxText>
                       </Card>
 
-                      <Card size="small" className="lookup-guide-rule lookup-guide-rule--success">
+                      <Card padding={3} className="lookup-guide-rule lookup-guide-rule--success">
                         <AstryxText weight="semibold" className="console-text-success">
                           DO
                         </AstryxText>
@@ -415,7 +417,7 @@ return {
                         </AstryxText>
                       </Card>
 
-                      <Card size="small" className="lookup-guide-rule lookup-guide-rule--success">
+                      <Card padding={3} className="lookup-guide-rule lookup-guide-rule--success">
                         <AstryxText weight="semibold" className="console-text-success">
                           DO
                         </AstryxText>
@@ -424,7 +426,7 @@ return {
                         </AstryxText>
                       </Card>
 
-                      <Card size="small" className="lookup-guide-rule lookup-guide-rule--error">
+                      <Card padding={3} className="lookup-guide-rule lookup-guide-rule--error">
                         <AstryxText weight="semibold" className="console-text-error">
                           AVOID
                         </AstryxText>
@@ -433,7 +435,7 @@ return {
                         </AstryxText>
                       </Card>
 
-                      <Card size="small" className="lookup-guide-rule lookup-guide-rule--error">
+                      <Card padding={3} className="lookup-guide-rule lookup-guide-rule--error">
                         <AstryxText weight="semibold" className="console-text-error">
                           AVOID
                         </AstryxText>
@@ -441,7 +443,7 @@ return {
                           Don't create duplicate lookup types with different names - keep naming consistent
                         </AstryxText>
                       </Card>
-                    </Space>
+                    </Stack>
                   </div>
                 </div>
               ),
@@ -461,7 +463,7 @@ return {
 
                     <AstryxText weight="semibold">Lookup Table Setup:</AstryxText>
                     <div className="console-margin-vertical-3">
-                      <Card size="small" className="console-bg-subtle">
+                      <Card padding={3} className="console-bg-subtle">
                         <AstryxText>
                           Type: <code>APPOINTMENT_TYPE</code>
                         </AstryxText>
@@ -505,7 +507,7 @@ return {
 
                     <AstryxText weight="semibold">Lookup Table Setup:</AstryxText>
                     <div className="console-margin-vertical-3">
-                      <Card size="small" className="console-bg-subtle">
+                      <Card padding={3} className="console-bg-subtle">
                         <AstryxText>
                           Type: <code>CPT_CODE</code>
                         </AstryxText>
