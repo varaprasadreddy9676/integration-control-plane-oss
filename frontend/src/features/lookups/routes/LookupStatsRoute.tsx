@@ -1,3 +1,4 @@
+import { LoadingState } from '../../../components/common/ConsoleStates';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { useState } from 'react';
@@ -109,7 +110,7 @@ export const LookupStatsRoute = () => {
                     <Text type="supporting" color="secondary">{mostUsedTypesData.length} types</Text>
                   </div>
                   {isLoading ? (
-                    <Text color="secondary">Loading…</Text>
+                    <LoadingState />
                   ) : (
                     <RowTable<{ type: string; count: number; lastUsedAt: string | null }>
                       label="Type breakdown"
@@ -133,7 +134,7 @@ export const LookupStatsRoute = () => {
                   </div>
                 </div>
                 {isLoading ? (
-                  <Text color="secondary">Loading…</Text>
+                  <LoadingState />
                 ) : (
                   <>
                     <RowTable<any>
