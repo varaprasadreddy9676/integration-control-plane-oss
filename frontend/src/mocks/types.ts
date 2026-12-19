@@ -330,6 +330,10 @@ export interface DeliveryFollowUp {
 }
 
 export interface DeliveryLog {
+  integrationRevision?: string | number | null;
+  nextRetryAt?: string | null;
+  outcomeUnknown?: { at?: string } | null;
+  redaction?: { applied?: boolean } | null;
   id: string;
   integrationConfigId?: string | null;
   integrationName?: string | null;

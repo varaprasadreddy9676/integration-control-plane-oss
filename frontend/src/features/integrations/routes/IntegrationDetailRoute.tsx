@@ -1,3 +1,4 @@
+import { sendLiveTestTo } from '../../testing/testLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useParams, useLocation } from 'react-router-dom';
@@ -188,6 +189,22 @@ export const IntegrationDetailRoute = () => {
   // Determine if this is a multi-action integration
   const hasActions = Array.isArray(formState.actions) && formState.actions.length > 0;
   const isMultiAction = multiActionMode;
+
+  // Delivery records link to a setting in the current form and the revision that ran.
+  useEffect(() => {
+    if (!existingIntegration || isCreate) return;
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (!tab || !['authentication', 'transformation', 'whatHappens'].includes(tab)) return;
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById(`integration-section-${tab}-panel`)
+        ?? document.getElementById('integration-section-whatHappens-panel');
+      if (!section) return;
+      section.tabIndex = -1;
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [existingIntegration, isCreate, location.search]);
 
 
   // Available fields for transformation (dynamic based on selected event type)
@@ -992,7 +1009,7 @@ const firstTime = addHours(now(), 1);
                     }
                   }}
                   saveText={isCreate ? 'Review & Create' : 'Save Changes'}
-                  testText="Test Integration"
+                  testText={sendLiveTestTo(existingIntegration?.name)}
                   formAlerts={
                     <FormAlerts
                       isDisabled={isActiveValue === false}
@@ -1069,10 +1086,7 @@ const firstTime = addHours(now(), 1);
               )}
             </div>
             {!isCreate && existingIntegration && (
-              <IntegrationContextRail
-                integration={existingIntegration}
-                onOpenLogs={() => navigate(`/logs?integrationId=${encodeURIComponent(existingIntegration.id)}`)}
-              />
+              <IntegrationContextRail integration={existingIntegration} />
             )}
           </div>
           </IntegrationPageHeader>

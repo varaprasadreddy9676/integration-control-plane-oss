@@ -1,27 +1,29 @@
-import { useEffect, useState } from 'react';
-import { Typography } from '@/components/common/LegacyTypography';
-import {
-  Col,
-  Collapse,
-  Divider,
-  Input,
-  InputNumber,
-  Modal,
-  Pagination,
-  Row,
-  Select,
-  Space,
-  Switch,
-  Tooltip,
-  message,
-} from '@/components/common/LegacyAntdControls';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Icon as GatewayIcon } from '../../components/common/Icon';
+import { Button } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
 import { useTenant } from '../../app/tenant-context';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { InlineHint } from '../../components/common/InlineHint';
 import { PageTemplate } from '../../components/common/PageTemplate';
+import { StatePanel } from '../../components/common/StatePanel';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { Panel } from '../../design-system/primitives';
+import { useNotify } from '../../hooks/useNotify';
 import {
   clearUIConfigOverride,
   getAdminSystemConfig,
@@ -35,74 +37,71 @@ import {
   updateCheckpoint,
   updateUIConfigOverride,
 } from '../../services/api';
-import { useDesignTokens, spacingToNumber, cssVar } from '../../design-system/utils';
-import { ModernTable } from '../../components/common/ModernTable';
 import { AlertChannelsCard } from './components/AlertChannelsCard';
-import { StatePanel } from '../../components/common/StatePanel';
-import { Button } from '../../components/common/LegacyButton';
-import { InlineHint } from '../../components/common/InlineHint';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { Panel } from '../../design-system/primitives';
 
-const { Text, Title, Paragraph } = Typography;
+const BRANCH_PAGE = 8;
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function FieldRow({ label, value, mono = false }: { label: string; value: React.ReactNode; mono?: boolean }) {
+function FieldRow({ label, value, mono = false }: { label: string; value: ReactNode; mono?: boolean }) {
   return (
-    <div className="settings-field-row">
-      <Text type="secondary" className="settings-field-label">
-        {label}
-      </Text>
-      <Text strong className={`settings-field-value${mono ? ' settings-field-value--mono' : ''}`}>
-        {value || (
-          <Text type="secondary" italic className="console-font-weight-normal">
-            Not set
-          </Text>
-        )}
-      </Text>
-    </div>
+    <Stack direction="horizontal" gap={3} justify="between" align="start">
+      <Text type="supporting" color="secondary">{label}</Text>
+      {value ? <Text weight="semibold" type={mono ? 'code' : undefined}>{value}</Text> : <Text color="secondary">Not set</Text>}
+    </Stack>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
+interface Pending {
+  title: string;
+  description: string;
+  actionLabel: string;
+  destructive?: boolean;
+  run: () => Promise<void> | void;
+}
+interface ConfigChange { key: string; before: unknown; after: unknown }
+
+export const buildConfigDiff = (before: Record<string, unknown> | undefined, after: Record<string, unknown>): ConfigChange[] => {
+  const keys = Array.from(new Set([...Object.keys(before || {}), ...Object.keys(after || {})]));
+  return keys
+    .map((key) => {
+      const prev = (before || {})[key];
+      const next = after[key];
+      return JSON.stringify(prev) === JSON.stringify(next) ? null : { key, before: prev, after: next };
+    })
+    .filter(Boolean) as ConfigChange[];
+};
 
 export const SettingsRoute = () => {
   const { tenant, orgId, setManualOrgId } = useTenant();
   const { user, impersonate } = useAuth();
-  const { spacing, token } = useDesignTokens();
-  const colors = cssVar.legacy;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const notify = useNotify();
+  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
+  const isSuper = user?.role === 'SUPER_ADMIN';
 
-  // ---- pagination ----
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(8);
+  const [branchesShown, setBranchesShown] = useState(BRANCH_PAGE);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const [diff, setDiff] = useState<{ title: string; changes: ConfigChange[]; run: () => Promise<void> } | null>(null);
+  const [diffBusy, setDiffBusy] = useState(false);
 
-  // ---- alerting ----
+  // alerting
   const [reportEnabled, setReportEnabled] = useState(false);
-  const [intervalMinutes, setIntervalMinutes] = useState(15);
-  const [lookbackMinutes, setLookbackMinutes] = useState(60);
-  const [minFailures, setMinFailures] = useState(1);
-  const [maxItems, setMaxItems] = useState(25);
+  const [intervalMinutes, setIntervalMinutes] = useState<number | null>(15);
+  const [lookbackMinutes, setLookbackMinutes] = useState<number | null>(60);
+  const [minFailures, setMinFailures] = useState<number | null>(1);
+  const [maxItems, setMaxItems] = useState<number | null>(25);
   const [overrideEmail, setOverrideEmail] = useState('');
   const [savingAlert, setSavingAlert] = useState(false);
   const [resettingAlert, setResettingAlert] = useState(false);
-
-  // ---- display preferences ----
-  const [multiActionDelayMs, setMultiActionDelayMs] = useState(0);
+  // display
+  const [multiActionDelayMs, setMultiActionDelayMs] = useState<number | null>(0);
   const [savingDelay, setSavingDelay] = useState(false);
-
-  // ---- checkpoint ----
+  // checkpoint
   const [checkpointValue, setCheckpointValue] = useState<number | null>(null);
   const [savingCheckpoint, setSavingCheckpoint] = useState(false);
-
-  // ---- admin ----
-  const [adminImpersonateOrgId, setAdminImpersonateOrgId] = useState<number | null>(null);
+  // platform admin
+  const [adminOrgId, setAdminOrgId] = useState<number | null>(null);
   const [adminUiConfigText, setAdminUiConfigText] = useState('');
   const [adminSystemConfigText, setAdminSystemConfigText] = useState('');
   const [adminSavingUiConfig, setAdminSavingUiConfig] = useState(false);
@@ -110,59 +109,21 @@ export const SettingsRoute = () => {
   const [adminUiConfigEditable, setAdminUiConfigEditable] = useState(false);
   const [adminSystemConfigEditable, setAdminSystemConfigEditable] = useState(false);
 
-  const [messageApi, contextHolder] = message.useMessage();
-  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
+  const { data: uiConfig, isLoading: uiConfigLoading, isError: uiConfigError, refetch: refetchUiConfig } = useQuery({
+    queryKey: ['uiConfig', user?.role ?? null], queryFn: getUIConfig, enabled: isAdmin, staleTime: 5 * 60 * 1000,
+  });
+  const { data: uiOverride, isLoading: uiOverrideLoading, refetch: refetchOverride } = useQuery({
+    queryKey: ['uiConfigOverride', user?.role ?? null], queryFn: getUIConfigOverride, enabled: isAdmin, staleTime: 5 * 60 * 1000,
+  });
+  const { data: checkpointData, isLoading: checkpointLoading, refetch: refetchCheckpoint } = useQuery({
+    queryKey: ['workerCheckpoint'], queryFn: getCheckpoint, staleTime: 10 * 1000,
+  });
+  const { data: adminOrgs = [] } = useQuery({ queryKey: ['adminOrgsSummary'], queryFn: listAdminOrgSummaries, enabled: isAdmin, staleTime: 30 * 1000 });
+  const { data: adminUiConfig } = useQuery({ queryKey: ['adminUiConfig'], queryFn: getAdminUiConfig, enabled: isAdmin, staleTime: 30 * 1000 });
+  const { data: adminSystemConfig } = useQuery({ queryKey: ['adminSystemConfig'], queryFn: getAdminSystemConfig, enabled: isAdmin, staleTime: 30 * 1000 });
 
-  // ---- queries ----
-  const { data: uiConfig, isLoading: uiConfigLoading } = useQuery({
-    queryKey: ['uiConfig', user?.role ?? null],
-    queryFn: getUIConfig,
-    enabled: isAdmin,
-    staleTime: 5 * 60 * 1000,
-  });
-  const {
-    data: uiOverride,
-    isLoading: uiOverrideLoading,
-    refetch: refetchOverride,
-  } = useQuery({
-    queryKey: ['uiConfigOverride', user?.role ?? null],
-    queryFn: getUIConfigOverride,
-    enabled: isAdmin,
-    staleTime: 5 * 60 * 1000,
-  });
-  const {
-    data: checkpointData,
-    isLoading: checkpointLoading,
-    refetch: refetchCheckpoint,
-  } = useQuery({
-    queryKey: ['workerCheckpoint'],
-    queryFn: getCheckpoint,
-    staleTime: 10 * 1000,
-  });
-  const { data: adminOrgs = [] } = useQuery({
-    queryKey: ['adminOrgsSummary'],
-    queryFn: listAdminOrgSummaries,
-    enabled: isAdmin,
-    staleTime: 30 * 1000,
-  });
-  const { data: adminUiConfig } = useQuery({
-    queryKey: ['adminUiConfig'],
-    queryFn: getAdminUiConfig,
-    enabled: isAdmin,
-    staleTime: 30 * 1000,
-  });
-  const { data: adminSystemConfig } = useQuery({
-    queryKey: ['adminSystemConfig'],
-    queryFn: getAdminSystemConfig,
-    enabled: isAdmin,
-    staleTime: 30 * 1000,
-  });
-
-  // ---- sync state from queries ----
   useEffect(() => {
-    const effective = uiConfig?.notifications?.failureEmailReports;
-    const override = uiOverride?.notifications?.failureEmailReports;
-    const config = override || effective;
+    const config = uiOverride?.notifications?.failureEmailReports || uiConfig?.notifications?.failureEmailReports;
     if (config) {
       setReportEnabled(config.enabled ?? false);
       setIntervalMinutes(config.intervalMinutes ?? 15);
@@ -171,536 +132,277 @@ export const SettingsRoute = () => {
       setMaxItems(config.maxItems ?? 25);
       setOverrideEmail(config.email ?? '');
     }
-    const overrideDelay = uiOverride?.worker?.multiActionDelayMs;
-    const effectiveDelay = uiConfig?.worker?.multiActionDelayMs;
-    if (overrideDelay != null || effectiveDelay != null) {
-      setMultiActionDelayMs(Number(overrideDelay ?? effectiveDelay ?? 0));
-    }
+    const delay = uiOverride?.worker?.multiActionDelayMs ?? uiConfig?.worker?.multiActionDelayMs;
+    if (delay != null) setMultiActionDelayMs(Number(delay));
   }, [uiConfig, uiOverride]);
 
   useEffect(() => {
-    if (checkpointData?.lastProcessedId !== undefined) {
-      setCheckpointValue(checkpointData.lastProcessedId);
-    } else if (checkpointData?.checkpoint?.lastProcessedId !== undefined) {
-      setCheckpointValue(checkpointData.checkpoint.lastProcessedId);
-    }
+    if (checkpointData?.lastProcessedId !== undefined) setCheckpointValue(checkpointData.lastProcessedId);
+    else if (checkpointData?.checkpoint?.lastProcessedId !== undefined) setCheckpointValue(checkpointData.checkpoint.lastProcessedId);
   }, [checkpointData]);
+  useEffect(() => { if (adminUiConfig) setAdminUiConfigText(JSON.stringify(adminUiConfig, null, 2)); }, [adminUiConfig]);
+  useEffect(() => { if (adminSystemConfig) setAdminSystemConfigText(JSON.stringify(adminSystemConfig, null, 2)); }, [adminSystemConfig]);
 
-  useEffect(() => {
-    if (adminUiConfig) setAdminUiConfigText(JSON.stringify(adminUiConfig, null, 2));
-  }, [adminUiConfig]);
-
-  useEffect(() => {
-    if (adminSystemConfig) setAdminSystemConfigText(JSON.stringify(adminSystemConfig, null, 2));
-  }, [adminSystemConfig]);
-
-  // ---- helpers ----
-  const buildConfigDiff = (before: any, after: any) => {
-    const keys = Array.from(new Set([...Object.keys(before || {}), ...Object.keys(after || {})]));
-    return keys
-      .map((key) => {
-        const prev = (before || {})[key];
-        const next = (after || {})[key];
-        return JSON.stringify(prev) === JSON.stringify(next) ? null : { key, before: prev, after: next };
-      })
-      .filter(Boolean) as Array<{ key: string; before: any; after: any }>;
-  };
-
-  // ---- derived data ----
   const childBranches = tenant?.childEntities || [];
-  const paginatedBranches = childBranches.slice((page - 1) * pageSize, page * pageSize);
   const hasOverrides = !!uiOverride && Object.keys(uiOverride).length > 0;
-
-  // Determine event source mode for checkpoint card
   const eventSourceMode: 'kafka' | 'mysql' | 'http' | 'none' = (() => {
     if (!checkpointData) return 'none';
     if (checkpointData.eventSource === 'kafka') return 'kafka';
-    if (checkpointData.lastProcessedId !== undefined || checkpointData.checkpoint?.lastProcessedId !== undefined)
-      return 'mysql';
+    if (checkpointData.lastProcessedId !== undefined || checkpointData.checkpoint?.lastProcessedId !== undefined) return 'mysql';
     return 'http';
   })();
 
-  const mt = { marginTop: spacingToNumber(spacing[4]) };
+  const confirm = (next: Pending) => setPending(next);
+  const runPending = async () => {
+    if (!pending) return;
+    setPendingBusy(true);
+    try { await pending.run(); } finally { setPendingBusy(false); setPending(null); }
+  };
+  const runDiff = async () => {
+    if (!diff) return;
+    setDiffBusy(true);
+    try { await diff.run(); } finally { setDiffBusy(false); setDiff(null); }
+  };
 
-  // ---- save helpers ----
-  const saveAlertSettings = async (
-    overrides?: Partial<{
-      enabled: boolean;
-      email: string;
-      intervalMinutes: number;
-      lookbackMinutes: number;
-      minFailures: number;
-      maxItems: number;
-    }>
-  ) => {
+  const saveAlertSettings = async (overrides?: Partial<{ enabled: boolean }>) => {
     setSavingAlert(true);
     try {
       await updateUIConfigOverride({
         notifications: {
           failureEmailReports: {
             enabled: overrides?.enabled ?? reportEnabled,
-            email: overrides?.email ?? overrideEmail,
-            intervalMinutes: overrides?.intervalMinutes ?? intervalMinutes,
-            lookbackMinutes: overrides?.lookbackMinutes ?? lookbackMinutes,
-            minFailures: overrides?.minFailures ?? minFailures,
-            maxItems: overrides?.maxItems ?? maxItems,
+            email: overrideEmail,
+            intervalMinutes: intervalMinutes ?? 15,
+            lookbackMinutes: lookbackMinutes ?? 60,
+            minFailures: minFailures ?? 1,
+            maxItems: maxItems ?? 25,
           },
         },
       });
       await refetchOverride();
-      queryClient.invalidateQueries({ queryKey: ['uiConfigOverride'] });
-      messageApi.success('Alert settings saved');
+      void queryClient.invalidateQueries({ queryKey: ['uiConfigOverride'] });
+      notify.success('Alert settings saved');
     } catch {
-      messageApi.error('Failed to save alert settings');
+      notify.error('Failed to save alert settings');
     } finally {
       setSavingAlert(false);
     }
   };
 
-  // ============================
-  // RENDER
-  // ============================
+  const loadingAlerts = uiConfigLoading || uiOverrideLoading;
+
+  const askSaveJson = (kind: 'ui' | 'system') => {
+    const text = kind === 'ui' ? adminUiConfigText : adminSystemConfigText;
+    const current = (kind === 'ui' ? adminUiConfig : adminSystemConfig) as Record<string, unknown> | undefined;
+    let parsed: Record<string, unknown>;
+    try { parsed = JSON.parse(text || '{}'); } catch { notify.error('Invalid JSON. Fix the formatting before saving.'); return; }
+    const changes = buildConfigDiff(current, parsed);
+    if (!changes.length) { notify.info('No changes to save'); return; }
+    setDiff({
+      title: kind === 'ui' ? 'Apply global UI config?' : 'Apply system config changes?',
+      changes,
+      run: async () => {
+        if (kind === 'ui') {
+          setAdminSavingUiConfig(true);
+          try { await updateAdminUiConfig(parsed); notify.success('Global UI config updated'); setAdminUiConfigEditable(false); } catch { notify.error('Could not update the global UI config'); } finally { setAdminSavingUiConfig(false); }
+        } else {
+          setAdminSavingSystemConfig(true);
+          try { const response = await updateAdminSystemConfig(parsed); notify.success(response.message); setAdminSystemConfigEditable(false); } catch { notify.error('Could not update the system config'); } finally { setAdminSavingSystemConfig(false); }
+        }
+      },
+    });
+  };
+
+  const related: Array<{ label: string; path: string; show: boolean }> = [
+    { label: 'Event source configuration', path: '/settings/event-source', show: true },
+    { label: 'Sender profiles', path: '/settings/sender-profiles', show: true },
+    { label: 'Providers', path: '/settings/providers', show: true },
+    { label: 'MySQL shared pool', path: '/settings/mysql-pool', show: isAdmin },
+    { label: 'Backups', path: '/settings/backups', show: isSuper },
+    { label: 'Updates', path: '/settings/updates', show: isSuper },
+    { label: 'Sending', path: '/settings/sending', show: isSuper },
+    { label: 'Health check', path: '/settings/health-check', show: isSuper },
+    { label: 'User management', path: '/admin/users', show: true },
+    { label: 'Audit logs', path: '/admin/audit-logs', show: isAdmin },
+  ];
+
+  const requireOrg = (then: (id: number) => void) => {
+    if (!adminOrgId) { notify.error('Select or enter an org ID'); return; }
+    then(adminOrgId);
+  };
+
   return (
     <PageTemplate
       as="main"
       className="organization-settings-workspace"
       contentClassName="organization-settings-workspace__content"
-      title="Organization Settings"
+      title="Organization settings"
       description="Configure alerts, display preferences, and view your organization details."
       summary={[tenant?.region, tenant?.timezone].filter(Boolean).join(' · ')}
     >
-      {contextHolder}
-
-      <Row gutter={spacingToNumber(spacing[5])}>
-        {/* ================================================================
-            LEFT COLUMN — configurable settings
-            ================================================================ */}
-        <Col xs={24} lg={14}>
-          {/* ---- 1. Notifications & Alerts ---- */}
+      <Grid columns={{ minWidth: 380, max: 2 }} gap={5} width="100%">
+        <Stack gap={5}>
           <Panel
-            title="Notifications & Alerts"
-            actions={
-              hasOverrides && (
-                <Tooltip title="Reset all alert settings back to platform defaults">
-                  <Button
-                    size="small"
-                    icon={<GatewayIcon name="RollbackOutlined" />}
-                    loading={resettingAlert}
-                    onClick={() => {
-                      Modal.confirm({
-                        title: 'Reset to platform defaults?',
-                        content:
-                          'This will remove your custom alert settings and restore the defaults set by your platform admin.',
-                        okText: 'Reset',
-                        cancelText: 'Cancel',
-                        onOk: async () => {
-                          setResettingAlert(true);
-                          try {
-                            await clearUIConfigOverride();
-                            await refetchOverride();
-                            messageApi.success('Settings reset to platform defaults');
-                          } catch {
-                            messageApi.error('Failed to reset settings');
-                          } finally {
-                            setResettingAlert(false);
-                          }
-                        },
-                      });
-                    }}
-                  >
-                    Reset to defaults
-                  </Button>
-                </Tooltip>
-              )
-            }
+            title="Notifications and alerts"
+            actions={hasOverrides && (
+              <Button
+                label="Reset to defaults"
+                variant="secondary"
+                size="sm"
+                isLoading={resettingAlert}
+                onClick={() => confirm({
+                  title: 'Reset to platform defaults?',
+                  description: 'This removes your custom alert settings and restores the defaults set by your platform admin.',
+                  actionLabel: 'Reset',
+                  run: async () => {
+                    setResettingAlert(true);
+                    try { await clearUIConfigOverride(); await refetchOverride(); notify.success('Settings reset to platform defaults'); } catch { notify.error('Failed to reset settings'); } finally { setResettingAlert(false); }
+                  },
+                })}
+              />
+            )}
           >
-            {uiConfigLoading || uiOverrideLoading ? (
+            {uiConfigError ? (
+              <StatePanel glyph="disrupted" tone="critical" size="compact" title="Could not load alert settings" description="Nothing was changed."
+                actions={<Button label="Try again" variant="secondary" onClick={() => void refetchUiConfig()} />} />
+            ) : loadingAlerts ? (
               <StatePanel glyph="connecting" tone="busy" title="Loading alert settings" size="compact" />
             ) : (
-              <Space direction="vertical" size={spacingToNumber(spacing[4])} className="console-width-full">
-                {/* Toggle row */}
-                <div
-                  className="settings-toggle-row"
-                >
-                  <div>
-                    <Text strong>Failure email reports</Text>
-                    <Paragraph className="console-settings-helper console-margin-top-1 console-margin-bottom-none">
-                      Automatically email a digest when integration deliveries fail
-                    </Paragraph>
-                  </div>
-                  <Switch
-                    aria-label="Enable failure email reports"
-                    checked={reportEnabled}
-                    loading={savingAlert}
-                    onChange={async (checked) => {
-                      setReportEnabled(checked);
-                      await saveAlertSettings({ enabled: checked });
-                    }}
-                  />
-                </div>
-
-                {/* Config fields — only when enabled */}
+              <Stack gap={4}>
+                <Switch
+                  label="Failure email reports"
+                  description="Email a digest when integration deliveries fail."
+                  value={reportEnabled}
+                  isLoading={savingAlert}
+                  onChange={async (checked) => { setReportEnabled(checked); await saveAlertSettings({ enabled: checked }); }}
+                />
                 {reportEnabled && (
                   <>
-                    <div>
-                      <Text type="secondary" className="console-type-caption">
-                        Report recipient email
-                      </Text>
-                      <Paragraph className="console-settings-helper console-settings-helper--tertiary console-margin-top-1 console-margin-bottom-none">
-                        Leave empty to use the org's primary email ({tenant?.tenantEmail || 'none on file'})
-                      </Paragraph>
-                      <Input
-                        placeholder={tenant?.tenantEmail || 'alerts@example.com'}
-                        value={overrideEmail}
-                        onChange={(e) => setOverrideEmail(e.target.value)}
-                        className="console-margin-top-2"
-                      />
-                    </div>
-
-                    <div className="settings-responsive-control-grid">
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Check every&nbsp;
-                          <Tooltip title="How often the system checks for new failures">
-                            <GatewayIcon name="InfoCircleOutlined" />
-                          </Tooltip>
-                        </Text>
-                        <InputNumber
-                          aria-label="Failure scan interval in minutes"
-                          min={1}
-                          max={120}
-                          value={intervalMinutes}
-                          onChange={(v) => setIntervalMinutes(Number(v || 1))}
-                          addonAfter="min"
-                          className="console-width-full-margin-top-2"
-                        />
-                      </div>
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Scan window&nbsp;
-                          <Tooltip title="How far back to look for failures each check">
-                            <GatewayIcon name="InfoCircleOutlined" />
-                          </Tooltip>
-                        </Text>
-                        <InputNumber
-                          aria-label="Failure scan window in minutes"
-                          min={15}
-                          max={720}
-                          value={lookbackMinutes}
-                          onChange={(v) => setLookbackMinutes(Number(v || 60))}
-                          addonAfter="min"
-                          className="console-width-full-margin-top-2"
-                        />
-                      </div>
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Alert threshold&nbsp;
-                          <Tooltip title="Minimum number of failures before sending a report">
-                            <GatewayIcon name="InfoCircleOutlined" />
-                          </Tooltip>
-                        </Text>
-                        <InputNumber
-                          aria-label="Failure alert threshold"
-                          min={1}
-                          max={100}
-                          value={minFailures}
-                          onChange={(v) => setMinFailures(Number(v || 1))}
-                          addonAfter="failures"
-                          className="console-width-full-margin-top-2"
-                        />
-                      </div>
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Max per report&nbsp;
-                          <Tooltip title="Maximum number of failure records included in each email">
-                            <GatewayIcon name="InfoCircleOutlined" />
-                          </Tooltip>
-                        </Text>
-                        <InputNumber
-                          min={1}
-                          max={100}
-                          value={maxItems}
-                          onChange={(v) => setMaxItems(Number(v || 25))}
-                          addonAfter="items"
-                          className="console-width-full-margin-top-2"
-                        />
-                      </div>
-                    </div>
-
-                    <Button type="primary" loading={savingAlert} onClick={() => saveAlertSettings()}>
-                      Save alert settings
-                    </Button>
+                    <TextInput
+                      label="Report recipient email"
+                      description={`Leave empty to use the organization's primary email (${tenant?.tenantEmail || 'none on file'}).`}
+                      placeholder={tenant?.tenantEmail || 'alerts@example.com'}
+                      value={overrideEmail}
+                      onChange={setOverrideEmail}
+                    />
+                    <Grid columns={{ minWidth: 200, max: 2 }} gap={4} width="100%">
+                      <NumberInput label="Check every (minutes)" description="How often the system looks for new failures." min={1} max={120} value={intervalMinutes} onChange={setIntervalMinutes} />
+                      <NumberInput label="Scan window (minutes)" description="How far back each check looks." min={15} max={720} value={lookbackMinutes} onChange={setLookbackMinutes} />
+                      <NumberInput label="Alert threshold (failures)" description="Fewest failures before a report is sent." min={1} max={100} value={minFailures} onChange={setMinFailures} />
+                      <NumberInput label="Most items per report" description="Most failure records in each email." min={1} max={100} value={maxItems} onChange={setMaxItems} />
+                    </Grid>
+                    <div><Button label="Save alert settings" variant="primary" isLoading={savingAlert} onClick={() => void saveAlertSettings()} /></div>
                   </>
                 )}
-              </Space>
+              </Stack>
             )}
           </Panel>
 
-          <AlertChannelsCard style={mt} />
+          <AlertChannelsCard />
 
-          {/* ---- 2. Display & Behavior ---- */}
-          <Panel title="Display & Behavior" style={mt}>
-            {uiConfigLoading || uiOverrideLoading ? (
+          <Panel title="Display and behavior">
+            {loadingAlerts ? (
               <StatePanel glyph="connecting" tone="busy" title="Loading display settings" size="compact" />
             ) : (
-              <Space direction="vertical" size={0} className="console-width-full">
-                {/* Multi-action delay */}
-                <div>
-                  <Text strong>Default wait between destinations</Text>
-                  <Paragraph className="console-settings-helper console-settings-helper--section">
-                    Used when an integration sends to several destinations and does not set its own wait. Set it per integration under What happens. 0 = no wait.
-                  </Paragraph>
-                  <div className="console-settings-input-actions">
-                    <InputNumber
-                      aria-label="Default wait between destinations in milliseconds"
-                      min={0}
-                      max={600000}
-                      value={multiActionDelayMs}
-                      onChange={(v) => setMultiActionDelayMs(Number(v ?? 0))}
-                      addonAfter="ms"
-                      className="console-flex-fill console-margin-top-1"
-                    />
-                    <Button aria-label="Save multi-action delay"
-                      type="primary"
-                      loading={savingDelay}
-                      onClick={async () => {
-                        setSavingDelay(true);
-                        try {
-                          await updateUIConfigOverride({ worker: { multiActionDelayMs } });
-                          await refetchOverride();
-                          messageApi.success('Action delay saved');
-                        } catch {
-                          messageApi.error('Failed to save');
-                        } finally {
-                          setSavingDelay(false);
-                        }
-                      }}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                  <Text type="secondary" className="console-type-caption">
-                    Platform default: {uiConfig?.worker?.multiActionDelayMs ?? 0} ms
-                  </Text>
-                </div>
-              </Space>
+              <Stack gap={2}>
+                <Stack direction="horizontal" gap={2} align="end">
+                  <NumberInput
+                    label="Default wait between destinations (milliseconds)"
+                    description="Used when an integration sends to several destinations and does not set its own wait. Set it per integration under What happens. 0 means no wait."
+                    min={0} max={600000} value={multiActionDelayMs} onChange={setMultiActionDelayMs}
+                  />
+                  <Button
+                    label="Save wait"
+                    variant="primary"
+                    isLoading={savingDelay}
+                    onClick={async () => {
+                      setSavingDelay(true);
+                      try { await updateUIConfigOverride({ worker: { multiActionDelayMs: multiActionDelayMs ?? 0 } }); await refetchOverride(); notify.success('Action delay saved'); } catch { notify.error('Failed to save'); } finally { setSavingDelay(false); }
+                    }}
+                  />
+                </Stack>
+                <Text type="supporting" color="secondary">Platform default: {uiConfig?.worker?.multiActionDelayMs ?? 0} ms</Text>
+              </Stack>
             )}
           </Panel>
 
-          {/* ---- 3. Event Processing (advanced, collapsed by default) ---- */}
-          <Collapse
-            style={{ ...mt, borderRadius: token.borderRadiusLG, overflow: 'hidden' }}
-            items={[
-              {
-                key: 'checkpoint',
-                label: (
-                  <div className="console-flex-center-gap-2">
-                    <GatewayIcon name="DatabaseOutlined" />
-                    <span className="console-font-weight-semibold">Event Processing</span>
-                    <Text type="secondary" className="console-type-caption">
-                      Advanced
-                    </Text>
-                  </div>
-                ),
-                children: checkpointLoading ? (
-                  <StatePanel glyph="connecting" tone="busy" title="Loading event processing" size="compact" />
-                ) : eventSourceMode === 'kafka' ? (
-                  // ---- Kafka mode ----
-                  <Space direction="vertical" size={spacingToNumber(spacing[4])} className="console-width-full">
-                    <InlineHint>
-                      Kafka manages consumer offsets. Use Kafka admin tools to reset offsets when needed.
-                    </InlineHint>
-                    <div className="console-settings-metadata-wrap">
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Consumer group
-                        </Text>
-                        <div className="console-font-mono console-margin-top-1">
-                          {checkpointData?.consumerGroup}
-                        </div>
-                      </div>
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Topic
-                        </Text>
-                        <div className="console-font-mono console-margin-top-1">
-                          {checkpointData?.topic}
-                        </div>
-                      </div>
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Total lag
-                        </Text>
-                        <div className="console-font-mono console-margin-top-1">
-                          <span className="settings-lag-value" data-level={(checkpointData?.totalLag || 0) > 100 ? 'high' : 'normal'}>
-                            {checkpointData?.totalLag || 0} messages
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    {(checkpointData?.partitions?.length ?? 0) > 0 && (
-                      <div>
-                        <Text strong className="console-type-caption">
-                          Partitions
-                        </Text>
-                        <div className="console-stack-vertical-gap-2 console-margin-top-2">
-                          {checkpointData?.partitions?.map((p: any) => (
-                            <div
-                              key={p.partition}
-                              className="settings-partition-row"
-                            >
-                              <Text strong>Partition {p.partition}</Text>
-                              <div
-                                  className="settings-partition-metrics"
-                              >
-                                <span>
-                                  <Text type="secondary">Offset: </Text>
-                                  {p.offset}
-                                </span>
-                                <span>
-                                  <Text type="secondary">High watermark: </Text>
-                                  {p.highWatermark}
-                                </span>
-                                <span>
-                                  <Text type="secondary">Lag: </Text>
-                                  <span className="settings-lag-value" data-level={p.lag > 100 ? 'high' : 'normal'}>
-                                    {p.lag}
-                                  </span>
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {checkpointData?.error && (
-                      <Banner
-                        status="warning"
-                        title="Unable to fetch Kafka consumer group details"
-                        description={checkpointData.message}
-                      />
-                    )}
-                  </Space>
-                ) : eventSourceMode === 'mysql' ? (
-                  // ---- MySQL polling mode ----
-                  <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-                    <Banner
-                      status="warning"
-                      title="Resetting this cursor may resend events"
-                      description="Setting it to 0 makes the worker reprocess all events from the beginning, which may trigger duplicate deliveries to integrations."
+          <Collapsible trigger={<Stack direction="horizontal" gap={2} align="center"><Text weight="semibold">Event processing</Text><Text type="supporting" color="secondary">Advanced</Text></Stack>}>
+            <Stack gap={4} paddingBlockStart={3}>
+              {checkpointLoading ? (
+                <StatePanel glyph="connecting" tone="busy" title="Loading event processing" size="compact" />
+              ) : eventSourceMode === 'kafka' ? (
+                <>
+                  <InlineHint>Kafka manages consumer offsets. Use Kafka admin tools to reset offsets when needed.</InlineHint>
+                  <Stack direction="horizontal" gap={5} wrap="wrap">
+                    <FieldRow label="Consumer group" value={checkpointData?.consumerGroup} mono />
+                    <FieldRow label="Topic" value={checkpointData?.topic} mono />
+                    <FieldRow label="Total lag" value={`${checkpointData?.totalLag || 0} messages`} mono />
+                  </Stack>
+                  {(checkpointData?.partitions?.length ?? 0) > 0 && (
+                    <Stack gap={2}>
+                      <Text weight="semibold">Partitions</Text>
+                      {checkpointData?.partitions?.map((p: any) => (
+                        <Stack key={p.partition} direction="horizontal" gap={4} wrap="wrap">
+                          <Text weight="semibold">Partition {p.partition}</Text>
+                          <Text color="secondary">Offset: <Text as="span">{p.offset}</Text></Text>
+                          <Text color="secondary">High watermark: <Text as="span">{p.highWatermark}</Text></Text>
+                          <Text color="secondary">Lag: <Text as="span" weight={p.lag > 100 ? 'semibold' : undefined}>{p.lag}</Text></Text>
+                        </Stack>
+                      ))}
+                    </Stack>
+                  )}
+                  {checkpointData?.error && <Banner status="warning" title="Unable to fetch Kafka consumer group details" description={checkpointData.message} />}
+                </>
+              ) : eventSourceMode === 'mysql' ? (
+                <>
+                  <Banner status="warning" title="Resetting this cursor may resend events" description="Setting it to 0 makes the worker reprocess all events from the beginning, which may trigger duplicate deliveries to integrations." />
+                  <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
+                    <NumberInput
+                      label="Processing cursor"
+                      description="The ID of the last event row processed. Set to 0 to replay all events from the start."
+                      min={0} value={checkpointValue} placeholder="0" onChange={setCheckpointValue}
                     />
-                    <div>
-                      <Text strong>Processing cursor</Text>
-                      <Paragraph className="console-settings-helper console-settings-helper--section">
-                        The ID of the last event row processed. Set to 0 to replay all events from the start.
-                      </Paragraph>
-                      <div className="console-settings-input-actions console-settings-input-actions--start">
-                        <InputNumber
-                          min={0}
-                          value={checkpointValue}
-                          onChange={(v) => setCheckpointValue(v !== null ? Number(v) : 0)}
-                          className="console-flex-fill console-font-mono"
-                          placeholder="0"
-                        />
-                        <Button
-                          type="primary"
-                          icon={<GatewayIcon name="SyncOutlined" />}
-                          loading={savingCheckpoint}
-                          onClick={async () => {
-                            if (checkpointValue === null) return;
-                            setSavingCheckpoint(true);
-                            try {
-                              await updateCheckpoint(checkpointValue);
-                              messageApi.success('Cursor updated');
-                              await refetchCheckpoint();
-                            } catch {
-                              messageApi.error('Failed to update cursor');
-                            } finally {
-                              setSavingCheckpoint(false);
-                            }
-                          }}
-                        >
-                          Update
-                        </Button>
-                        <Button
-                          danger
-                          loading={savingCheckpoint}
-                          onClick={() => {
-                            Modal.confirm({
-                              title: 'Reset cursor to 0?',
-                              content:
-                                'The worker will reprocess ALL events, which may cause duplicate deliveries to your integrations.',
-                              okText: 'Reset',
-                              okButtonProps: { danger: true },
-                              cancelText: 'Cancel',
-                              onOk: async () => {
-                                setSavingCheckpoint(true);
-                                try {
-                                  setCheckpointValue(0);
-                                  await updateCheckpoint(0);
-                                  messageApi.warning('Cursor reset to 0 — worker will reprocess all events');
-                                  await refetchCheckpoint();
-                                } catch {
-                                  messageApi.error('Failed to reset cursor');
-                                } finally {
-                                  setSavingCheckpoint(false);
-                                }
-                              },
-                            });
-                          }}
-                        >
-                          Reset to 0
-                        </Button>
-                      </div>
-                    </div>
-                    <div className="console-flex-between-center">
-                      <div>
-                        <Text type="secondary" className="console-type-caption">
-                          Current value in DB
-                        </Text>
-                        <div className="console-font-mono console-font-weight-semibold">
-                          {checkpointData?.lastProcessedId ?? '—'}
-                        </div>
-                      </div>
-                      <Button
-                        size="small"
-                        icon={<GatewayIcon name="ReloadOutlined" />}
-                        onClick={async () => {
-                          await refetchCheckpoint();
-                        }}
-                      >
-                        Refresh
-                      </Button>
-                    </div>
-                  </Space>
-                ) : (
-                  // ---- HTTP Push / no event source ----
-                  <InlineHint>
-                    No cursor management is needed. HTTP Push delivers events directly; polling cursors apply only to
-                    configured database or Kafka sources.
-                  </InlineHint>
-                ),
-              },
-            ]}
-          />
-        </Col>
+                    <Button
+                      label="Update"
+                      variant="primary"
+                      isLoading={savingCheckpoint}
+                      onClick={async () => {
+                        if (checkpointValue === null) return;
+                        setSavingCheckpoint(true);
+                        try { await updateCheckpoint(checkpointValue); notify.success('Cursor updated'); await refetchCheckpoint(); } catch { notify.error('Failed to update cursor'); } finally { setSavingCheckpoint(false); }
+                      }}
+                    />
+                    <Button
+                      label="Reset to 0"
+                      variant="destructive"
+                      isLoading={savingCheckpoint}
+                      onClick={() => confirm({
+                        title: 'Reset cursor to 0?',
+                        description: 'The worker will reprocess all events, which may cause duplicate deliveries to your integrations.',
+                        actionLabel: 'Reset',
+                        destructive: true,
+                        run: async () => {
+                          setSavingCheckpoint(true);
+                          try { setCheckpointValue(0); await updateCheckpoint(0); notify.warning('Cursor reset to 0. The worker will reprocess all events.'); await refetchCheckpoint(); } catch { notify.error('Failed to reset cursor'); } finally { setSavingCheckpoint(false); }
+                        },
+                      })}
+                    />
+                  </Stack>
+                  <Stack direction="horizontal" gap={3} justify="between" align="center">
+                    <FieldRow label="Current value in database" value={checkpointData?.lastProcessedId ?? '—'} mono />
+                    <Button label="Refresh" variant="secondary" size="sm" onClick={() => void refetchCheckpoint()} />
+                  </Stack>
+                </>
+              ) : (
+                <InlineHint>No cursor management is needed. HTTP push delivers events directly; polling cursors apply only to configured database or Kafka sources.</InlineHint>
+              )}
+            </Stack>
+          </Collapsible>
+        </Stack>
 
-        {/* ================================================================
-            RIGHT COLUMN — info panels
-            ================================================================ */}
-        <Col xs={24} lg={10}>
-          {/* ---- Organization info ---- */}
-          <Panel
-            title="Organization"
-            actions={
-              <div
-                className="settings-organization-icon"
-              >
-                <GatewayIcon size="xsm" name="KeyOutlined" className="console-text-secondary" />
-              </div>
-            }
-          >
-            <Space direction="vertical" size={0} className="console-width-full">
+        <Stack gap={5}>
+          <Panel title="Organization">
+            <Stack gap={2}>
               <FieldRow label="Name" value={tenant?.tenantName} />
               <FieldRow label="Org code" value={tenant?.tenantCode} mono />
               <FieldRow label="Org ID" value={tenant?.orgId} mono />
@@ -709,423 +411,137 @@ export const SettingsRoute = () => {
               <FieldRow label="Primary email" value={tenant?.tenantEmail} />
               <FieldRow label="Phone" value={tenant?.tenantPhone} />
               <FieldRow label="Address" value={tenant?.tenantAddress} />
-              {(tenant?.tenantTags?.length ?? 0) > 0 && (
-                <div className="settings-field-row">
-                  <Text type="secondary" className="settings-field-label">
-                    Tags
-                  </Text>
-                  <Space size={4} wrap className="ui-extracted-7fb78f0ecc">
-                    {tenant?.tenantTags?.map((t: string) => (
-                      <Text key={t} type="secondary">
-                        {t}
-                      </Text>
-                    ))}
-                  </Space>
-                </div>
-              )}
-                <div className="settings-field-row">
-                <Text type="secondary" className="console-type-caption">
-                  Branches
-                </Text>
-                <Text strong>{childBranches.length}</Text>
-              </div>
-            </Space>
+              {(tenant?.tenantTags?.length ?? 0) > 0 && <FieldRow label="Tags" value={tenant?.tenantTags?.join(', ')} />}
+              <FieldRow label="Branches" value={String(childBranches.length)} />
+            </Stack>
           </Panel>
 
-          {/* ---- Child Branches ---- */}
           {childBranches.length > 0 && (
-            <Panel
-              title={
-                <Space>
-                  <GatewayIcon name="ApartmentOutlined" />
-                  <span>Branches</span>
-                  <Text type="secondary">{childBranches.length}</Text>
-                </Space>
-              }
-              style={mt}
-            >
-              <ModernTable
-                dataSource={paginatedBranches}
-                rowKey={(row) => row.rid ?? row.code}
-                pagination={false}
-                size="small"
-                columns={[
-                  { title: 'Name', dataIndex: 'name', key: 'name' },
-                  {
-                    title: 'ID',
-                    dataIndex: 'rid',
-                    key: 'rid',
-                    width: 80,
-                    render: (rid: number) => (
-                      <Text className="console-font-mono console-type-caption">
-                        {rid ?? '—'}
-                      </Text>
-                    ),
-                  },
-                  { title: 'Code', dataIndex: 'code', key: 'code', width: 110 },
-                ]}
-              />
-              {childBranches.length > pageSize && (
-                <div className="console-margin-top-3 console-text-align-right">
-                  <Pagination
-                    size="small"
-                    current={page}
-                    pageSize={pageSize}
-                    total={childBranches.length}
-                    showSizeChanger
-                    pageSizeOptions={[5, 8, 15]}
-                    onChange={(p, ps) => {
-                      setPage(p);
-                      setPageSize(ps);
-                    }}
-                  />
-                </div>
-              )}
+            <Panel title={`Branches (${childBranches.length})`}>
+              <Stack gap={2}>
+                {childBranches.slice(0, branchesShown).map((branch: any) => (
+                  <Stack key={branch.rid ?? branch.code} direction="horizontal" gap={3} justify="between">
+                    <Text>{branch.name}</Text>
+                    <Text type="code" color="secondary">{branch.code} · {branch.rid ?? '—'}</Text>
+                  </Stack>
+                ))}
+                {childBranches.length > branchesShown && (
+                  <div><Button label={`Show more (${childBranches.length - branchesShown} left)`} variant="secondary" size="sm" onClick={() => setBranchesShown((n) => n + BRANCH_PAGE)} /></div>
+                )}
+              </Stack>
             </Panel>
           )}
 
-          {/* ---- Quick links ---- */}
-          <Panel
-            title={
-              <Space>
-                <GatewayIcon name="SettingOutlined" />
-                <span>Related Settings</span>
-              </Space>
-            }
-            style={mt}
-          >
-            <Space direction="vertical" className="console-width-full" size={spacingToNumber(spacing[2])}>
-              <Button
-                block
-                icon={<GatewayIcon name="ThunderboltOutlined" />}
-                onClick={() => navigate('/settings/event-source')}
-                className="console-text-align-left"
-              >
-                Event Source Configuration
-              </Button>
-              <Button
-                block
-                icon={<GatewayIcon name="MailOutlined" />}
-                onClick={() => navigate('/settings/sender-profiles')}
-                className="console-text-align-left"
-              >
-                Sender Profiles
-              </Button>
-              <Button
-                block
-                icon={<GatewayIcon name="AppstoreOutlined" />}
-                onClick={() => navigate('/settings/providers')}
-                className="console-text-align-left"
-              >
-                Providers
-              </Button>
-              {isAdmin && (
-                <Button
-                  block
-                  icon={<GatewayIcon name="DatabaseOutlined" />}
-                  onClick={() => navigate('/settings/mysql-pool')}
-                  className="console-text-align-left"
-                >
-                  MySQL Shared Pool
-                </Button>
-              )}
-              {user?.role === 'SUPER_ADMIN' && (
-                <Button
-                  block
-                  icon={<GatewayIcon name="DatabaseOutlined" />}
-                  onClick={() => navigate('/settings/backups')}
-                  className="console-text-align-left"
-                >
-                  Backups
-                </Button>
-              )}
-              {user?.role === 'SUPER_ADMIN' && (
-                <Button
-                  block
-                  icon={<GatewayIcon name="SyncOutlined" />}
-                  onClick={() => navigate('/settings/updates')}
-                  className="console-text-align-left"
-                >
-                  Updates
-                </Button>
-              )}
-              {user?.role === 'SUPER_ADMIN' && (
-                <Button
-                  block
-                  icon={<GatewayIcon name="SyncOutlined" />}
-                  onClick={() => navigate('/settings/sending')}
-                  className="console-text-align-left"
-                >
-                  Sending
-                </Button>
-              )}
-              {user?.role === 'SUPER_ADMIN' && (
-                <Button
-                  block
-                  icon={<GatewayIcon name="ReloadOutlined" />}
-                  onClick={() => navigate('/settings/health-check')}
-                  className="console-text-align-left"
-                >
-                  Health check
-                </Button>
-              )}
-              <Button
-                block
-                icon={<GatewayIcon name="TeamOutlined" />}
-                onClick={() => navigate('/admin/users')}
-                className="console-text-align-left"
-              >
-                User Management
-              </Button>
-              {isAdmin && (
-                <Button
-                  block
-                  icon={<GatewayIcon name="AuditOutlined" />}
-                  onClick={() => navigate('/admin/audit-logs')}
-                  className="console-text-align-left"
-                >
-                  Audit Logs
-                </Button>
-              )}
-            </Space>
+          <Panel title="Related settings">
+            <Stack gap={2}>
+              {related.filter((item) => item.show).map((item) => (
+                <Button key={item.path} label={item.label} variant="secondary" onClick={() => navigate(item.path)} />
+              ))}
+            </Stack>
           </Panel>
-        </Col>
-      </Row>
+        </Stack>
+      </Grid>
 
-      {/* ================================================================
-          ADMIN-ONLY SECTION
-          ================================================================ */}
       {isAdmin && (
-        <div className="console-margin-top-8">
-          <Divider>
-            <Space>
-              <GatewayIcon name="WarningOutlined" className="console-text-warning" />
-              <Text type="secondary">Platform Admin Settings</Text>
-            </Space>
-          </Divider>
-
-          <Row gutter={spacingToNumber(spacing[5])}>
-            <Col xs={24} lg={12}>
-              <Panel title="Organization Scope">
-                <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
-                  <Text type="secondary">
-                    Switch the data view context to any organization, or start an impersonation session as that org's
-                    admin.
-                  </Text>
-                  <div>
-                    <Text type="secondary" className="console-type-caption">
-                      Current org context
-                    </Text>
-                    <div className="console-font-mono console-font-weight-semibold console-margin-top-1">
-                      {orgId || 'None'}
-                    </div>
-                  </div>
-                  <Select
-                    aria-label="Select organization for settings"
+        <Stack gap={5} paddingBlockStart={6}>
+          <Divider label="Platform admin settings" />
+          <Grid columns={{ minWidth: 380, max: 2 }} gap={5} width="100%">
+            <Stack gap={5}>
+              <Panel title="Organization scope">
+                <Stack gap={3}>
+                  <Text color="secondary">Switch the data view to any organization, or start an impersonation session as that organization's admin.</Text>
+                  <FieldRow label="Current org context" value={orgId ? String(orgId) : 'None'} mono />
+                  <Selector
+                    label="Select organization"
                     placeholder="Select organization"
-                    value={adminImpersonateOrgId ?? undefined}
-                    onChange={(v) => setAdminImpersonateOrgId(Number(v))}
-                    options={adminOrgs.map((org) => ({
-                      label: org.name ? `${org.name} (${org.orgId})` : `Org ${org.orgId}`,
-                      value: org.orgId,
-                    }))}
-                    className="console-width-full"
-                    showSearch
-                    optionFilterProp="label"
+                    value={adminOrgId ? String(adminOrgId) : undefined}
+                    options={adminOrgs.map((org) => ({ label: org.name ? `${org.name} (${org.orgId})` : `Org ${org.orgId}`, value: String(org.orgId) }))}
+                    onChange={(value) => setAdminOrgId(Number(value))}
                   />
-                  <InputNumber
-                    placeholder="Or type an org ID"
-                    value={adminImpersonateOrgId ?? undefined}
-                    onChange={(v) => setAdminImpersonateOrgId(Number(v || 0))}
-                    className="console-width-full"
-                  />
-                  <Space wrap>
+                  <NumberInput label="Or type an org ID" value={adminOrgId} min={1} onChange={setAdminOrgId} isOptional />
+                  <Stack direction="horizontal" gap={2} wrap="wrap">
                     <Button
-                      onClick={() => {
-                        if (!adminImpersonateOrgId) {
-                          messageApi.error('Select or enter an org ID');
-                          return;
-                        }
-                        Modal.confirm({
-                          title: 'Switch organization context?',
-                          content: `Set view to org ${adminImpersonateOrgId}. Unsaved changes may be lost.`,
-                          okText: 'Switch',
-                          onOk: () => {
-                            setManualOrgId(adminImpersonateOrgId);
-                            messageApi.success(`Context set to org ${adminImpersonateOrgId}`);
-                          },
-                        });
-                      }}
-                    >
-                      Set Org Context
-                    </Button>
+                      label="Set org context"
+                      variant="secondary"
+                      onClick={() => requireOrg((id) => confirm({
+                        title: 'Switch organization context?',
+                        description: `Set the view to org ${id}. Unsaved changes may be lost.`,
+                        actionLabel: 'Switch',
+                        run: () => { setManualOrgId(id); notify.success(`Context set to org ${id}`); },
+                      }))}
+                    />
                     <Button
-                      type="primary"
-                      onClick={() => {
-                        if (!adminImpersonateOrgId) {
-                          messageApi.error('Select or enter an org ID');
-                          return;
-                        }
-                        Modal.confirm({
-                          title: 'Start impersonation session?',
-                          content: `You will act as org ${adminImpersonateOrgId} until you exit impersonation.`,
-                          okText: 'Impersonate',
-                          onOk: async () => {
-                            await impersonate(adminImpersonateOrgId, 'ORG_ADMIN');
-                            messageApi.success(`Impersonating org ${adminImpersonateOrgId}`);
-                          },
-                        });
-                      }}
-                    >
-                      Impersonate Org Admin
-                    </Button>
-                  </Space>
-                </Space>
+                      label="Impersonate org admin"
+                      variant="primary"
+                      onClick={() => requireOrg((id) => confirm({
+                        title: 'Start impersonation session?',
+                        description: `You will act as org ${id} until you exit impersonation.`,
+                        actionLabel: 'Impersonate',
+                        run: async () => { await impersonate(id, 'ORG_ADMIN'); notify.success(`Impersonating org ${id}`); },
+                      }))}
+                    />
+                  </Stack>
+                </Stack>
               </Panel>
 
-              <Panel title="Global UI Config" style={mt}>
-                <Paragraph type="secondary" className="console-margin-bottom-2">
-                  Changes apply to all organizations. Must be valid JSON.
-                </Paragraph>
-                <Input.TextArea
-                  aria-label="Global UI configuration JSON"
-                  value={adminUiConfigText}
-                  onChange={(e) => setAdminUiConfigText(e.target.value)}
-                  rows={12}
-                  className="console-font-mono"
-                  disabled={!adminUiConfigEditable}
-                />
-                <Space className="console-margin-top-3">
-                  <Button onClick={() => setAdminUiConfigEditable((v) => !v)}>
-                    {adminUiConfigEditable ? 'Lock' : 'Unlock editing'}
-                  </Button>
-                  <Button
-                    type="primary"
-                    loading={adminSavingUiConfig}
-                    disabled={!adminUiConfigEditable}
-                    onClick={async () => {
-                      try {
-                        const parsed = JSON.parse(adminUiConfigText || '{}');
-                        const changes = buildConfigDiff(adminUiConfig, parsed);
-                        if (changes.length === 0) {
-                          messageApi.info('No changes to save');
-                          return;
-                        }
-                        Modal.confirm({
-                          title: 'Apply global UI config?',
-                          content: (
-                            <div className="console-scroll-max-height-60">
-                              {changes.map((c) => (
-                                <div key={c.key} className="console-margin-bottom-3">
-                                  <Text strong>{c.key}</Text>
-                                  <pre className="console-code-caption-margin-y-1-pre-wrap">
-                                    {JSON.stringify(c.before, null, 2)}
-                                  </pre>
-                                  <pre className="console-code-caption-reset-wrap">
-                                    {JSON.stringify(c.after, null, 2)}
-                                  </pre>
-                                </div>
-                              ))}
-                            </div>
-                          ),
-                          okText: 'Apply',
-                          onOk: async () => {
-                            setAdminSavingUiConfig(true);
-                            try {
-                              await updateAdminUiConfig(parsed);
-                              messageApi.success('Global UI config updated');
-                              setAdminUiConfigEditable(false);
-                            } finally {
-                              setAdminSavingUiConfig(false);
-                            }
-                          },
-                        });
-                      } catch {
-                        messageApi.error('Invalid JSON — fix formatting before saving');
-                      }
-                    }}
-                  >
-                    Save
-                  </Button>
-                </Space>
+              <Panel title="Global UI config">
+                <Stack gap={3}>
+                  <Text color="secondary">Changes apply to all organizations. Must be valid JSON.</Text>
+                  <TextArea label="Global UI configuration JSON" value={adminUiConfigText} onChange={setAdminUiConfigText} isDisabled={!adminUiConfigEditable} />
+                  <Stack direction="horizontal" gap={2}>
+                    <Button label={adminUiConfigEditable ? 'Lock' : 'Unlock editing'} variant="secondary" onClick={() => setAdminUiConfigEditable((v) => !v)} />
+                    <Button label="Save" variant="primary" isLoading={adminSavingUiConfig} isDisabled={!adminUiConfigEditable} onClick={() => askSaveJson('ui')} />
+                  </Stack>
+                </Stack>
               </Panel>
-            </Col>
+            </Stack>
 
-            <Col xs={24} lg={12}>
-              <Panel
-                title="System Config"
-                actions={<StatusBadge label="Requires restart" variant="warning" />}
-              >
-                <Paragraph type="secondary" className="console-margin-bottom-2">
-                  Only safe fields are exposed here. Changes are written to <Text code>config.json</Text> and take
-                  effect after a backend restart.
-                </Paragraph>
-                <Input.TextArea
-                  aria-label="System configuration JSON"
-                  value={adminSystemConfigText}
-                  onChange={(e) => setAdminSystemConfigText(e.target.value)}
-                  rows={10}
-                  className="console-font-mono"
-                  disabled={!adminSystemConfigEditable}
-                />
-                <Space className="console-margin-top-3">
-                  <Button onClick={() => setAdminSystemConfigEditable((v) => !v)}>
-                    {adminSystemConfigEditable ? 'Lock' : 'Unlock editing'}
-                  </Button>
-                  <Button
-                    type="primary"
-                    loading={adminSavingSystemConfig}
-                    disabled={!adminSystemConfigEditable}
-                    onClick={async () => {
-                      try {
-                        const parsed = JSON.parse(adminSystemConfigText || '{}');
-                        const changes = buildConfigDiff(adminSystemConfig, parsed);
-                        if (changes.length === 0) {
-                          messageApi.info('No changes to save');
-                          return;
-                        }
-                        Modal.confirm({
-                          title: 'Apply system config changes?',
-                          content: (
-                            <div className="console-scroll-max-height-60">
-                              {changes.map((c) => (
-                                <div key={c.key} className="console-margin-bottom-3">
-                                  <Text strong>{c.key}</Text>
-                                  <pre className="console-code-caption-margin-y-1-pre-wrap">
-                                    {JSON.stringify(c.before, null, 2)}
-                                  </pre>
-                                  <pre className="console-code-caption-reset-wrap">
-                                    {JSON.stringify(c.after, null, 2)}
-                                  </pre>
-                                </div>
-                              ))}
-                            </div>
-                          ),
-                          okText: 'Apply',
-                          onOk: async () => {
-                            setAdminSavingSystemConfig(true);
-                            try {
-                              const response = await updateAdminSystemConfig(parsed);
-                              messageApi.success(response.message);
-                              setAdminSystemConfigEditable(false);
-                            } finally {
-                              setAdminSavingSystemConfig(false);
-                            }
-                          },
-                        });
-                      } catch {
-                        messageApi.error('Invalid JSON — fix formatting before saving');
-                      }
-                    }}
-                  >
-                    Save
-                  </Button>
-                </Space>
-              </Panel>
-            </Col>
-          </Row>
-        </div>
+            <Panel title="System config" actions={<StatusBadge label="Requires restart" variant="warning" />}>
+              <Stack gap={3}>
+                <Text color="secondary">Only safe fields are exposed here. Changes are written to <Text as="span" type="code">config.json</Text> and take effect after a backend restart.</Text>
+                <TextArea label="System configuration JSON" value={adminSystemConfigText} onChange={setAdminSystemConfigText} isDisabled={!adminSystemConfigEditable} />
+                <Stack direction="horizontal" gap={2}>
+                  <Button label={adminSystemConfigEditable ? 'Lock' : 'Unlock editing'} variant="secondary" onClick={() => setAdminSystemConfigEditable((v) => !v)} />
+                  <Button label="Save" variant="primary" isLoading={adminSavingSystemConfig} isDisabled={!adminSystemConfigEditable} onClick={() => askSaveJson('system')} />
+                </Stack>
+              </Stack>
+            </Panel>
+          </Grid>
+        </Stack>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(pending)}
+        onClose={() => setPending(null)}
+        title={pending?.title ?? ''}
+        description={pending?.description ?? ''}
+        actionLabel={pending?.actionLabel ?? 'Confirm'}
+        destructive={pending?.destructive}
+        isBusy={pendingBusy}
+        onConfirm={runPending}
+      />
+
+      <Dialog isOpen={Boolean(diff)} onOpenChange={(open) => { if (!open) setDiff(null); }} aria-label={diff?.title ?? 'Review changes'} purpose="form" width={640} padding={5}>
+        <Stack gap={4}>
+          <Heading level={2}>{diff?.title}</Heading>
+          <Text color="secondary">Review what changes before applying.</Text>
+          <Stack gap={3}>
+            {diff?.changes.map((change) => (
+              <Stack key={change.key} gap={1}>
+                <Text weight="semibold">{change.key}</Text>
+                <Text type="supporting" color="secondary">Before</Text>
+                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Text type="code" as="span">{JSON.stringify(change.before, null, 2) ?? 'not set'}</Text></pre>
+                <Text type="supporting" color="secondary">After</Text>
+                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Text type="code" as="span">{JSON.stringify(change.after, null, 2) ?? 'removed'}</Text></pre>
+              </Stack>
+            ))}
+          </Stack>
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" onClick={() => setDiff(null)} />
+            <Button label="Apply" variant="primary" isLoading={diffBusy} onClick={() => void runDiff()} />
+          </Stack>
+        </Stack>
+      </Dialog>
     </PageTemplate>
   );
 };

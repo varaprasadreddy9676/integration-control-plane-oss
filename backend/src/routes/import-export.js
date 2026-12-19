@@ -27,6 +27,14 @@ require('./route-authorization').authorizeRouter(router, {
   GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
 });
 
+// Imports are background operations with a record of how they ended (issue #39). Validation is not a write.
+const { trackOperation } = require('../middleware/track-operation');
+router.use(trackOperation({
+  kind: 'import',
+  label: (req) => (req.path.includes('from-templates') ? 'Import integrations from templates' : 'Import integrations'),
+  applies: (req) => req.method === 'POST' && !req.path.endsWith('/validate'),
+}));
+
 // Export outbound integrations to JSON format
 router.get(
   '/outbound-integrations.json',

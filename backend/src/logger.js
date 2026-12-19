@@ -123,10 +123,12 @@ function safeRequestUrl(req) {
     const url = new URL(raw, 'http://localhost');
     for (const key of [...url.searchParams.keys()]) {
       if (/^(ticket|token|access_token|refresh_token|api_key|apikey)$/i.test(key)) url.searchParams.set(key, '[redacted]');
+      // A search term can be anything a person types, including an address or a number.
+      if (key === 'q' && /\/search\/?$/.test(url.pathname)) url.searchParams.set(key, '[redacted]');
     }
     return `${url.pathname}${url.search}`;
   } catch (_error) {
-    return raw.replace(/([?&](?:ticket|token|access_token|refresh_token|api_key|apikey)=)[^&]*/gi, '$1[redacted]');
+    return raw.replace(/([?&](?:ticket|token|access_token|refresh_token|api_key|apikey)=)[^&]*/gi, '$1[redacted]').replace(/(\/search\?(?:[^#]*&)?q=)[^&]*/i, '$1[redacted]');
   }
 }
 

@@ -31,7 +31,7 @@ function Row({ label, fields }: { label: string; fields: Record<string, ReactNod
       }}
     >
       {Object.entries(fields).map(([name, value]) => (
-        <div key={name}>
+        <div key={name} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)' }}>
           <Text as="div" type="supporting" color="secondary">
             {name}
           </Text>
@@ -49,19 +49,24 @@ function RowState({ state, tone = 'neutral' }: State) {
 type ConfigurationProps = State & {
   name: string;
   description: string;
-  volume: { count: number; unit: string; window: string };
+  nameContent?: ReactNode;
   lastChange: string;
-};
+} & (
+  | { volume: { count: number; unit: string; window: string }; evidence?: never }
+  | { evidence: ReactNode; volume?: never }
+);
 
-export function ConfigurationRow({ name, description, volume, lastChange, state, tone }: ConfigurationProps) {
+export function ConfigurationRow({ name, nameContent, description, volume, evidence, lastChange, state, tone }: ConfigurationProps) {
   return (
     <Row
       label={name}
       fields={{
-        Name: name,
+        Name: nameContent ?? name,
         Purpose: description,
         State: <RowState state={state} tone={tone} />,
-        Volume: `${volume.count} ${volume.unit} · ${volume.window}`,
+        ...(volume
+          ? { Volume: `${volume.count} ${volume.unit} · ${volume.window}` }
+          : { Evidence: evidence }),
         'Last change': lastChange,
       }}
     />
@@ -71,15 +76,21 @@ export function ConfigurationRow({ name, description, volume, lastChange, state,
 type MonitoringProps = State & {
   time: string;
   subject: string;
+  subjectContent?: ReactNode;
+  attemptsContent?: ReactNode;
+  actions?: ReactNode;
   destination: string;
   layer: 'Gateway' | 'Partner' | 'Recipient';
   attempts: number;
-  elapsedMs: number;
+  elapsedMs: number | null;
 };
 
 export function MonitoringRow({
   time,
   subject,
+  subjectContent,
+  attemptsContent,
+  actions,
   destination,
   layer,
   attempts,
@@ -92,11 +103,12 @@ export function MonitoringRow({
       label={subject}
       fields={{
         Time: time,
-        Subject: subject,
+        Subject: subjectContent ?? subject,
         Destination: destination,
         [layer]: <RowState state={state} tone={tone} />,
-        Attempts: `${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}`,
-        Elapsed: `${elapsedMs} ms`,
+        Attempts: attemptsContent ?? `${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}`,
+        Elapsed: elapsedMs == null ? 'Not recorded' : `${elapsedMs} ms`,
+        ...(actions ? { Actions: actions } : {}),
       }}
     />
   );

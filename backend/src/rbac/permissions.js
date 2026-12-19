@@ -51,6 +51,7 @@ const PERMISSIONS = {
   'ops:read': 'Use read-only operational diagnosis tools',
   'ops:test': 'Run operational integration tests',
   'ops:replay': 'Replay delivery logs through operational tools',
+  'operations:view_all': "See everyone's background activity in the organization",
   'ops:circuit_reset': 'Reset integration circuit breakers',
   'credentials:view': 'View credential placeholder status',
   'credentials:manage': 'Create and update credential placeholders',
@@ -184,6 +185,7 @@ const ROLES = {
       // MCP / Operational Tools
       'ops:read',
       'ops:test',
+      'operations:view_all',
       'ops:replay',
       'ops:circuit_reset',
       'credentials:view',

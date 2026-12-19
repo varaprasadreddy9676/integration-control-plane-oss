@@ -10,6 +10,14 @@ require('./route-authorization').authorizeRouter(router, {
   GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:activate', DELETE: 'integration:delete',
 });
 
+// Every bulk write is a background operation with a record of how it ended (issue #39).
+const { trackOperation } = require('../middleware/track-operation');
+const bulkLabel = (req) => {
+  const what = req.path.includes('from-templates') ? 'Create integrations from templates' : req.method === 'PUT' ? 'Update integrations' : req.method === 'DELETE' ? 'Delete integrations' : req.method === 'PATCH' ? 'Change integrations' : 'Create integrations';
+  return `Bulk: ${what}`;
+};
+router.use(trackOperation({ kind: 'bulk', label: bulkLabel, applies: (req) => req.method !== 'GET' }));
+
 // Bulk create outbound integrations
 router.post(
   '/outbound-integrations',

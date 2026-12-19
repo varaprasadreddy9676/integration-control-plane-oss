@@ -306,6 +306,7 @@ async function ensureIndexes() {
     // Replay idempotency keys (data/replay-operations): records expire after 24 hours.
     await safeCreateIndexes(db.collection('replay_operations'), [
       { key: { expireAt: 1 }, expireAfterSeconds: 0, name: 'expire_at_ttl' },
+      { key: { orgId: 1, logId: 1, operationId: 1 }, name: 'org_log_operation_idx' },
     ]);
 
     // Duplicate protection for sends (data/delivery-keys): records expire after 30 days.
@@ -531,6 +532,9 @@ async function ensureIndexes() {
       { key: { integrationId: 1, revision: -1 }, name: 'integration_revision_unique', unique: true },
       { key: { orgId: 1, createdAt: -1 }, name: 'org_created_idx' },
     ]);
+
+    // Background operations: the activity centre (issue #39)
+    await require('./data/operations').ensureIndexes(db, safeCreateIndexes);
 
     // Scheduled job logs indexes - for execution history and monitoring
     await safeCreateIndexes(db.collection('scheduled_job_logs'), [

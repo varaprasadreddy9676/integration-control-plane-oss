@@ -49,4 +49,10 @@ async function abandonReplay(orgId, logId, key) {
   await col.deleteOne({ _id: idFor(orgId, logId, key) });
 }
 
-module.exports = { COLLECTION, RETENTION_MS, beginReplay, completeReplay, abandonReplay };
+/** Read a scoped operation receipt without exposing internal command fields. */
+async function getReplayReceipt(orgId, logId, operationId) {
+  const col = (await mongodb.getDbSafe()).collection(COLLECTION);
+  return col.findOne({ orgId, logId: String(logId), operationId: String(operationId) });
+}
+
+module.exports = { COLLECTION, RETENTION_MS, beginReplay, completeReplay, abandonReplay, getReplayReceipt };

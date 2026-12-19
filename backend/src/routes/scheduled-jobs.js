@@ -26,6 +26,7 @@ const {
 const { requirePermission, requireSuperAdmin } = require('../middleware/permission');
 const { applyCursorHint } = require('../utils/index-hints');
 const config = require('../config');
+const { declare, revisionOf } = require('../utils/test-declaration');
 
 function buildOrgScopeQuery(orgId) {
   return { orgId };
@@ -659,6 +660,17 @@ router.post('/:id/execute', requirePermission('scheduled:execute'), async (req, 
       return res.status(404).json({ error: 'Scheduled job not found' });
     }
 
+    // One manual run at a time: a second click is refused with the run that is already going (issue #39).
+    const operations = require('../data/operations');
+    const running = await operations.activeFor({ orgId, kind: 'job_run', key: 'jobId', value: id });
+    if (running) {
+      return res.status(409).json({
+        error: 'This job is already running. Wait for it to finish, or open it in background activity.',
+        code: 'JOB_RUN_IN_PROGRESS',
+        operationId: running._id,
+      });
+    }
+
     // Execute job immediately
     const worker = getScheduledJobWorker();
     const executionOptions = {
@@ -667,7 +679,20 @@ router.post('/:id/execute', requirePermission('scheduled:execute'), async (req, 
       triggeredBy: req.user?.id || req.user?.email || null,
       trigger: 'MANUAL',
     };
-    worker.executeJob(job, executionOptions); // Fire and forget
+    const operation = await operations.start({
+      orgId, kind: 'job_run', requestedBy: req.user?.id, state: 'running',
+      scope: { label: `${executionOptions.dryRun ? 'Dry run' : 'Run'}: ${job.name || 'scheduled job'}`, jobId: String(id), dryRun: executionOptions.dryRun },
+      resultLink: `/scheduled-jobs/${encodeURIComponent(id)}`,
+    });
+    // Runs in the background; the record says how it ended. A run that never reports back becomes "outcome unknown".
+    Promise.resolve(worker.executeJob(job, executionOptions))
+      .then((result) => {
+        const status = String(result?.status || '').toUpperCase();
+        const state = status === 'SUCCESS' || status === 'DRY_RUN' ? 'completed' : status === 'SKIPPED_LOCKED' || status === 'SKIPPED' ? 'not_started' : 'failed';
+        const message = state === 'completed' ? null : status === 'SKIPPED_LOCKED' ? 'Another run holds this job, so it did not start.' : String(result?.error || 'The run did not succeed').slice(0, 200);
+        return operations.finish(operation.id, orgId, state, { message });
+      })
+      .catch((error) => operations.finish(operation.id, orgId, 'failed', { message: String(error.message || 'The run failed').slice(0, 200) }));
 
     log('info', 'Scheduled job manually triggered', {
       jobId: id,
@@ -676,9 +701,22 @@ router.post('/:id/execute', requirePermission('scheduled:execute'), async (req, 
 
     await auditScheduledJob.executed(req, id);
 
+    const isScript = job.direction === 'SCRIPT_JOB';
     res.json({
       message: executionOptions.dryRun ? 'Dry-run job execution triggered' : 'Job execution triggered',
+      operationId: operation.id,
       dryRun: executionOptions.dryRun,
+      declaration: executionOptions.dryRun
+        ? declare({
+            kind: 'simulation',
+            target: revisionOf(job),
+            // A dry run of a data job queries and transforms, then stops before dispatch. A script job
+            // is not run at all.
+            stepsRun: isScript ? [] : ['query', 'transform'],
+            omitted: isScript ? ['script'] : ['dispatch'],
+            networkEffects: 'none',
+          })
+        : declare({ kind: 'live', target: revisionOf(job), stepsRun: isScript ? ['script'] : ['query', 'transform', 'dispatch'], networkEffects: 'live_partner' }),
     });
   } catch (error) {
     logError(error, { scope: 'POST /scheduled-jobs/:id/execute' });

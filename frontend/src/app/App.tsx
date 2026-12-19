@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Space,
-  Badge,
   Grid,
   Select,
   Modal,
@@ -29,7 +28,7 @@ import { TenantErrorState } from '../components/common/TenantErrorState';
 import { ToastHost } from '../components/common/ToastHost';
 import { OrgContextGuard } from '../components/OrgContextGuard';
 import { cssVar, useDesignTokens, spacingToNumber } from '../design-system/utils';
-import { listAdminOrgSummaries, getLogStatsSummary } from '../services/api';
+import { listAdminOrgSummaries } from '../services/api';
 import { isFeatureEnabled } from '../utils/featureFlags';
 const CommandPalette = lazy(() =>
   import('../components/layout/CommandPalette').then((m) => ({ default: m.CommandPalette }))
@@ -44,7 +43,10 @@ import '../design-system/theme/responsive-dashboard.css';
 import { Button } from '../components/common/LegacyButton';
 import { Typography } from '../components/common/LegacyTypography';
 import { LANDING_PUBLIC_MODE } from '../features/landing/landing-config';
-import { HeaderSystemStatus } from '../features/system-status/ServiceStatusStrip';
+import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { ActivityCentre, useActivity } from '../features/activity/ActivityCentre';
+import { useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
+import { shellNavigation } from './shell-navigation';
 import { DemoViewerBanner } from '../components/common/DemoViewerBanner';
 import { useGatewayHealth } from '../features/system-status/useGatewayHealth';
 import { SendingPausedBanner } from './SendingPausedBanner';
@@ -180,10 +182,9 @@ export const App = () => {
   const { isAuthenticated, user, exitImpersonation, logout } = useAuth();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const isAdmin = user?.role === 'ADMIN';
-  const isOrgAdmin = user?.role === 'ORG_ADMIN';
   const isImpersonating = user?.impersonated;
   const isPortalSession = !!(user as any)?.isPortalSession;
-  const portalAllowedViews: string[] = (() => {
+  const portalAllowedViews: string[] = useMemo(() => {
     if (!isPortalSession) return [];
     try {
       const stored = localStorage.getItem('integration_gateway_user');
@@ -191,10 +192,13 @@ export const App = () => {
     } catch {
       return [];
     }
-  })();
+  }, [isPortalSession, user]);
   const { mode, setMode, toggleMode, pack, setPack } = useThemeMode();
   const { branding } = useBranding();
   const queryClient = useQueryClient();
+  const [activityOpen, setActivityOpen] = useState(false);
+  const activity = useActivity(isAuthenticated && !isPortalSession);
+  const runningActivity = activity.data?.running.length ?? 0;
 
   // -------- PORTAL EMBED LOGIC --------
   const searchParams = new URLSearchParams(location.search);
@@ -281,16 +285,18 @@ export const App = () => {
   // Automatic page view and navigation tracking
   usePageViewTracking();
 
-  // Initialize collapsed state from localStorage
-  const [collapsed, setCollapsed] = useState(() => {
+  const { preferences, updateFilters } = useWorkspacePreferences('shell');
+  const [localCollapsed, setCollapsed] = useState(() => {
     const saved = localStorage.getItem('sidebar-collapsed');
     return saved ? JSON.parse(saved) : false;
   });
 
-  // Persist collapsed state to localStorage
+  const collapsed = typeof preferences.filters.compactRail === 'boolean'
+    ? preferences.filters.compactRail : localCollapsed;
+
   useEffect(() => {
-    localStorage.setItem('sidebar-collapsed', JSON.stringify(collapsed));
-  }, [collapsed]);
+    localStorage.setItem('sidebar-collapsed', JSON.stringify(localCollapsed));
+  }, [localCollapsed]);
 
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
 
@@ -327,139 +333,14 @@ export const App = () => {
     navigate('/login');
   };
 
-  const navGroups = useMemo(() => {
-    const groups = [];
-
-    // Only show org-specific menus if user has an orgId selected
-    // OR if user is not a super admin (regular users always have orgId)
-    const showOrgMenus = orgId > 0 || !isSuperAdmin;
-
-    if (showOrgMenus) {
-      // For portal sessions, only show groups/items corresponding to allowedViews
-      const portalCanView = (view: string) =>
-        !isPortalSession || portalAllowedViews.length === 0 || portalAllowedViews.includes(view);
-
-      if (portalCanView('dashboard')) {
-        groups.push({
-          label: 'Overview',
-          items: [{ key: '/dashboard', icon: <GatewayIcon name="RadarChartOutlined" />, label: 'Dashboard' }],
-        });
-      }
-
-      // Integrations — portal VIEWER sessions can browse (read-only in backend)
-      // Full editors (non-portal) see all tools
-      if (!isPortalSession) {
-        groups.push(
-          // ── What you build ────────────────────────────────────────────────
-          {
-            label: 'Integrations',
-            items: [
-              { key: '/integrations', icon: <GatewayIcon name="ApiOutlined" />, label: 'All Integrations' },
-              ...(isFeatureEnabled('integrationFlowBuilderEnabled')
-                ? [{ key: '/flow-builder', icon: <GatewayIcon name="BlockOutlined" />, label: 'Flow Builder' }]
-                : []),
-              { key: '/scheduled', icon: <GatewayIcon name="CalendarOutlined" />, label: 'Delayed Deliveries' },
-              { key: '/scheduled-jobs', icon: <GatewayIcon name="ClockCircleOutlined" />, label: 'Scheduled Jobs' },
-            ],
-          },
-
-          // ── Reference data ────────────────────────────────────────────────
-          {
-            label: 'Resources',
-            items: [
-              { key: '/events/catalog', icon: <GatewayIcon name="DeploymentUnitOutlined" />, label: 'Event Catalog' },
-              { key: '/templates', icon: <GatewayIcon name="AppstoreOutlined" />, label: 'Templates' },
-              { key: '/examples', icon: <GatewayIcon name="ExperimentOutlined" />, label: 'Examples' },
-              { key: '/lookups', icon: <GatewayIcon name="DatabaseOutlined" />, label: 'Lookup Tables' },
-            ],
-          }
-        );
-      } else {
-        // Portal session — show integrations list only (read-only scope enforced by backend)
-        groups.push({
-          label: 'Integrations',
-          items: [{ key: '/integrations', icon: <GatewayIcon name="ApiOutlined" />, label: 'All Integrations' }],
-        });
-      }
-
-      const monitorItems = [
-        ...(portalCanView('logs')
-          ? [{ key: '/logs', icon: <GatewayIcon name="HistoryOutlined" />, label: 'Delivery Logs' }]
-          : []),
-        ...(!isPortalSession
-          ? [
-              { key: '/events', icon: <GatewayIcon name="FileTextOutlined" />, label: 'Event Audit' },
-              { key: '/alert-center', icon: <GatewayIcon name="BellOutlined" />, label: 'Alert Center' },
-              { key: '/dlq', icon: <GatewayIcon name="WarningOutlined" />, label: 'Dead Letter Queue' },
-              { key: '/bulk', icon: <GatewayIcon name="ThunderboltOutlined" />, label: 'Bulk Operations' },
-              { key: '/system-logs', icon: <GatewayIcon name="CodeOutlined" />, label: 'System Logs' },
-            ]
-          : []),
-      ];
-
-      if (monitorItems.length > 0) {
-        groups.push({ label: 'Monitor', items: monitorItems });
-      }
-
-      // Settings — not shown in portal sessions
-      if (!isPortalSession) {
-        groups.push({
-          label: 'Settings',
-          items: [
-            { key: '/settings', icon: <GatewayIcon name="SettingOutlined" />, label: 'Organization' },
-            { key: '/settings/event-source', icon: <GatewayIcon name="CloudServerOutlined" />, label: 'Event Source' },
-            { key: '/settings/providers', icon: <GatewayIcon name="AppstoreOutlined" />, label: 'Providers' },
-            { key: '/settings/appearance', icon: <GatewayIcon name="BgColorsOutlined" />, label: 'Appearance' },
-            { key: '/help', icon: <GatewayIcon name="BookOutlined" />, label: 'Documentation' },
-          ],
-        });
-      }
-    }
-
-    // ── Platform admin ──────────────────────────────────────────────────────
-    if (isSuperAdmin || isAdmin) {
-      groups.push({
-        label: 'Administration',
-        items: [
-          { key: '/admin/orgs', icon: <GatewayIcon name="ApartmentOutlined" />, label: 'Org Directory' },
-          { key: '/admin/users', icon: <GatewayIcon name="TeamOutlined" />, label: 'User Management' },
-          { key: '/admin/roles', icon: <GatewayIcon name="SafetyOutlined" />, label: 'Role Management' },
-          { key: '/admin/api-keys', icon: <GatewayIcon name="KeyOutlined" />, label: 'API Keys' },
-          { key: '/admin/rate-limits', icon: <GatewayIcon name="LineChartOutlined" />, label: 'Rate Limits' },
-          { key: '/admin/audit-logs', icon: <GatewayIcon name="AuditOutlined" />, label: 'Audit Logs' },
-          { key: '/admin/user-activity', icon: <GatewayIcon name="BarChartOutlined" />, label: 'User Activity' },
-          { key: '/admin/storage', icon: <GatewayIcon name="PieChartOutlined" />, label: 'Storage & Usage' },
-          { key: '/admin/system-status', icon: <GatewayIcon name="CloudServerOutlined" />, label: 'System Status' },
-          { key: '/admin/permissions', icon: <GatewayIcon name="IdcardOutlined" />, label: 'My Permissions' },
-        ],
-      });
-    } else if (isOrgAdmin) {
-      // ORG_ADMIN: can see their team's activity, storage stats, own permissions,
-      // and manage their own API keys (api_keys:* is granted within their org)
-      groups.push({
-        label: 'Team',
-        items: [
-          { key: '/admin/api-keys', icon: <GatewayIcon name="KeyOutlined" />, label: 'API Keys' },
-          { key: '/admin/user-activity', icon: <GatewayIcon name="BarChartOutlined" />, label: 'User Activity' },
-          { key: '/admin/storage', icon: <GatewayIcon name="PieChartOutlined" />, label: 'Storage & Usage' },
-          { key: '/admin/system-status', icon: <GatewayIcon name="CloudServerOutlined" />, label: 'System Status' },
-          { key: '/admin/permissions', icon: <GatewayIcon name="IdcardOutlined" />, label: 'My Permissions' },
-        ],
-      });
-    }
-    if (isSuperAdmin) {
-      groups.push({ label: 'Instance', items: [
-        { key: '/admin/components', icon: <GatewayIcon name="CloudServerOutlined" />, label: 'Components' },
-        { key: '/admin/instance', icon: <GatewayIcon name="SettingOutlined" />, label: 'Instance settings' },
-      ] });
-    }
-
-    return groups;
-  }, [isSuperAdmin, isAdmin, isOrgAdmin, orgId, isPortalSession, portalAllowedViews]);
-
-  const activeKey = useMemo(() => {
-    return getActiveNavigationKey(location.pathname, navGroups) ?? '';
-  }, [location.pathname, navGroups]);
+  const navGroups = useMemo(() => shellNavigation({
+    role: user?.role,
+    hasOrg: orgId > 0,
+    portal: isPortalSession,
+    views: portalAllowedViews,
+    flows: isFeatureEnabled('integrationFlowBuilderEnabled'),
+  }), [user?.role, orgId, isPortalSession, portalAllowedViews]);
+  const activeKey = getActiveNavigationKey(location.pathname, navGroups, location.search) ?? '';
 
   const isLoginRoute = location.pathname.startsWith('/login');
   const isSetupRoute = location.pathname === '/setup';
@@ -499,15 +380,8 @@ export const App = () => {
     staleTime: 30 * 1000,
   });
 
-  // Poll failed delivery count for the header badge — refreshes every 60s
-  const { data: failedStats } = useQuery({
-    queryKey: ['headerFailedStats', orgId],
-    queryFn: () => getLogStatsSummary(),
-    enabled: !!orgId && orgId > 0,
-    staleTime: 60_000,
-  });
-  const failedCount = failedStats?.failed ?? 0;
-  const failedDeliveryLabel = `${failedCount.toLocaleString()} ${failedCount === 1 ? 'failed delivery' : 'failed deliveries'}`;
+  const environment = import.meta.env.VITE_ENVIRONMENT?.trim() || (import.meta.env.DEV ? 'Development' : 'Environment unknown');
+  const canCreate = !isPortalSession && user?.role !== 'VIEWER' && orgId > 0;
 
   const handleOrgChange = (value?: number) => {
     if (!value) {
@@ -584,18 +458,9 @@ export const App = () => {
   ];
   const mobileMoreMenuItems = [
     { key: 'user', label: user?.email ?? 'Account', disabled: true },
-    ...(!isPortalSession && user?.role !== 'VIEWER' ? [{ type: 'group' as const, label: 'Create', children: createMenuItems }] : []),
+    ...(canCreate ? [{ type: 'group' as const, label: 'Create', children: createMenuItems }] : []),
     { type: 'divider' as const },
-    ...(failedCount > 0
-      ? [
-          {
-            key: 'failed',
-            icon: <GatewayIcon name="WarningOutlined" />,
-            label: `${failedCount} failed deliveries`,
-            onClick: () => navigate('/logs?status=FAILED&dateRange=all', { state: { applyFilters: Date.now() } }),
-          },
-        ]
-      : []),
+    ...(!isPortalSession ? [{ key: 'activity', label: 'Background activity', onClick: () => setActivityOpen(true) }] : []),
     ...(!isPortalSession
       ? [
           {
@@ -688,13 +553,13 @@ export const App = () => {
           {
             key: 'settings',
             icon: <GatewayIcon name="SettingOutlined" />,
-            label: 'Organization Settings',
+            label: 'Organization settings',
             onClick: () => navigate('/settings'),
           },
           {
             key: 'permissions',
             icon: <GatewayIcon name="IdcardOutlined" />,
-            label: 'My Permissions',
+            label: 'My permissions',
             onClick: () => navigate('/admin/permissions'),
           },
           { type: 'divider' as const },
@@ -711,6 +576,7 @@ export const App = () => {
   // Toggle sidebar (for hamburger button)
   const toggleSidebar = () => {
     setCollapsed(!collapsed);
+    updateFilters({ compactRail: !collapsed });
   };
 
   const sidebarProps = {
@@ -719,16 +585,16 @@ export const App = () => {
     navGroups,
     activeKey,
     onNavigate: (path: string) => {
-      navigate(path);
+      navigate(path, path.split('?')[0] === '/logs' ? { state: { applyFilters: Date.now() } } : undefined);
     },
     onToggle: toggleSidebar,
-    failedCount,
   };
 
   const hasAppNavigation = !isEmbedded && !isSystemStatusStandaloneRoute;
   const renderShell = () => (
     <div className="app-shell">
       <ToastHost />
+      {hasAppNavigation && !realtimeConnected && <div role="status" className="shell-connection">Reconnecting…</div>}
       <SendingPausedBanner paused={gatewayHealth?.sending?.paused === true} />
       {cmdPaletteOpen && (
         <Suspense fallback={null}>
@@ -736,7 +602,7 @@ export const App = () => {
             open={cmdPaletteOpen}
             onClose={() => setCmdPaletteOpen(false)}
             navGroups={navGroups}
-            failedCount={failedCount}
+            onNavigate={sidebarProps.onNavigate}
           />
         </Suspense>
       )}
@@ -748,9 +614,9 @@ export const App = () => {
         contentPadding={0}
         mobileNav={{
           content: (
-            <MobileNav className="product-mobile-nav" header="Integration Gateway" label="Integration Gateway navigation">
+            <MobileNav className="product-mobile-nav" header={branding.productName} label="Workspace navigation">
               <SideNavRenderContext value="drawer-content">
-                <AppSidebar {...sidebarProps} />
+                <AppSidebar {...sidebarProps} isMobile />
               </SideNavRenderContext>
             </MobileNav>
           ),
@@ -762,59 +628,16 @@ export const App = () => {
               className="product-top-nav"
               startContent={
                 <div className="product-top-nav-content">
-                  {/* Left: Hamburger + Tenant Info */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: spacing[3],
-                      flex: isMobile ? '1 1 100%' : '0 1 18rem',
-                      minWidth: 0,
-                    }}
-                  >
-                    {/* Tenant Info — redundant with the org switcher below on mobile for admins, so it's
-                    hidden there to leave room; non-admin mobile users have no switcher, so it stays
-                    as their only org context. */}
+                  <div className="shell-organization">
                     {!((isSuperAdmin || isAdmin) && !isImpersonating) && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: spacing[2], minWidth: 0 }}>
-                        <Badge status={tenant ? 'success' : 'default'} className="ui-extracted-a9640d5e74" />
-                        <div className="console-min-width-0">
-                          <Typography.Text
-                            strong
-                            style={{
-                              fontSize: 'var(--console-type-control)',
-                              color: token.colorText,
-                              display: 'block',
-                              lineHeight: 1.4,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                            ellipsis
-                          >
-                            {shortTenantName(tenant?.tenantName) ??
-                              (isSuperAdmin || isAdmin ? 'Global Admin View' : 'Tenant')}
-                          </Typography.Text>
-                          <div className="console-flex-center-gap-2">
-                            <Typography.Text type="secondary" className="ui-extracted-f83ef7a23d">
-                              {tenant?.tenantCode ?? (isSuperAdmin || isAdmin ? 'Select org from dropdown' : '')}
-                            </Typography.Text>
-                            {tenant && (
-                              <Typography.Text type="secondary" className="ui-extracted-f83ef7a23d">
-                                • {tenant.region ?? 'Global'}
-                              </Typography.Text>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                      <strong className="shell-organization-name">{shortTenantName(tenant?.tenantName) ?? 'Organization'}</strong>
                     )}
-
                     {isPortalSession && <PortalScopeBadge />}
 
                     {(isSuperAdmin || isAdmin) && !isImpersonating && (
                       <Select
                         size="small"
-                        placeholder="Switch org"
+                        placeholder="Select organization"
                         value={orgId && orgId > 0 ? orgId : undefined}
                         className="global-org-switcher"
                         aria-label="Organization context"
@@ -827,6 +650,7 @@ export const App = () => {
                         onChange={handleOrgChange}
                       />
                     )}
+                    <span className="shell-environment">{environment}</span>
                   </div>
 
                   {/* Right: Actions */}
@@ -844,12 +668,7 @@ export const App = () => {
                       </Button>
                     </Tooltip>
 
-                    <HeaderSystemStatus />
-                    <span role="status" aria-live="polite" className="realtime-status">
-                      {realtimeConnected ? 'Live' : 'Reconnecting…'}
-                    </span>
-
-                    {!isPortalSession && user?.role !== 'VIEWER' && (
+                    {canCreate && (
                       <Dropdown trigger={['click']} menu={{ items: createMenuItems }}>
                         <Button
                           className="global-create-trigger"
@@ -862,24 +681,17 @@ export const App = () => {
                       </Dropdown>
                     )}
 
-                    {/* Failed deliveries badge — only when there are failures */}
-                    {failedCount > 0 && (
-                      <Tooltip title={`${failedDeliveryLabel} — click to view`}>
-                        <Button
-                          type="text"
-                          icon={<GatewayIcon name="WarningOutlined" />}
-                          onClick={() =>
-                            navigate('/logs?status=FAILED&dateRange=all', {
-                              state: { applyFilters: Date.now() },
-                            })
-                          }
-                          aria-label={failedDeliveryLabel}
-                          className="global-failure-counter"
-                        >
-                          <span>{failedDeliveryLabel}</span>
-                        </Button>
-                      </Tooltip>
+                    {!isPortalSession && (
+                      <AstryxButton
+                        label={runningActivity ? `Background activity, ${runningActivity} running` : 'Background activity'}
+                        tooltip={runningActivity ? `${runningActivity} running` : 'Background activity'}
+                        icon={<GatewayIcon name="HistoryOutlined" />}
+                        variant="ghost"
+                        isIconOnly
+                        onClick={() => setActivityOpen(true)}
+                      />
                     )}
+                    {!isPortalSession && <ActivityCentre open={activityOpen} onOpenChange={setActivityOpen} />}
 
                     {/* Appearance: packs and mode */}
                     <Dropdown
@@ -898,7 +710,7 @@ export const App = () => {
 
                     {/* User profile dropdown */}
                     <Dropdown menu={{ items: userMenuItems }} placement="bottomRight" trigger={['click']}>
-                      <Button type="text" className="global-user-menu-trigger" aria-label="User menu">
+                      <Button type="text" className="global-user-menu-trigger" aria-label="Account">
                         <Avatar
                           size={28}
                           style={{
@@ -944,26 +756,29 @@ export const App = () => {
               }
               endContent={
                 isMobile ? (
-                  <Space className="mobile-top-actions" size={4}>
-                    {(isSuperAdmin || isAdmin) && !isImpersonating ? (
-                      <Select
-                        className="mobile-org-switcher"
-                        size="small"
-                        aria-label="Switch organization"
-                        placeholder="Select org"
-                        value={orgId > 0 ? orgId : undefined}
-                        allowClear
-                        options={adminOrgs.map((org) => ({
-                          label: org.name ? `${org.name} (Org ${org.orgId})` : `Org ${org.orgId}`,
-                          value: org.orgId,
-                        }))}
-                        onChange={handleOrgChange}
-                      />
-                    ) : tenant?.tenantName ? (
-                      <Typography.Text className="mobile-tenant-name" ellipsis>
-                        {shortTenantName(tenant.tenantName)}
-                      </Typography.Text>
-                    ) : null}
+                  <Space className="mobile-top-actions" size={spacingToNumber(spacing[1])}>
+                    <div className="shell-mobile-context">
+                      {(isSuperAdmin || isAdmin) && !isImpersonating ? (
+                        <Select
+                          className="mobile-org-switcher"
+                          size="small"
+                          aria-label="Switch organization"
+                          placeholder="Select org"
+                          value={orgId > 0 ? orgId : undefined}
+                          allowClear
+                          options={adminOrgs.map((org) => ({
+                            label: org.name ? `${org.name} (Org ${org.orgId})` : `Org ${org.orgId}`,
+                            value: org.orgId,
+                          }))}
+                          onChange={handleOrgChange}
+                        />
+                      ) : tenant?.tenantName ? (
+                        <Typography.Text className="mobile-tenant-name" ellipsis>
+                          {shortTenantName(tenant.tenantName)}
+                        </Typography.Text>
+                      ) : null}
+                      <span className="shell-environment">{environment}</span>
+                    </div>
                     <Tooltip title="Search pages">
                       <Button
                         type="text"
@@ -973,27 +788,18 @@ export const App = () => {
                       />
                     </Tooltip>
                     <Dropdown menu={{ items: mobileMoreMenuItems }} trigger={['click']} placement="bottomRight">
-                      <Button type="text" icon={<GatewayIcon name="EllipsisOutlined" />} aria-label="More actions" />
+                      <Button type="text" icon={<GatewayIcon name="EllipsisOutlined" />} aria-label="Account and more actions" />
                     </Dropdown>
-                    <div className="mobile-account-actions" aria-label={`Signed in as ${user?.email ?? 'user'}`}>
-                      <Avatar size={24} className="mobile-account-avatar">
-                        {(user?.email?.[0] ?? 'U').toUpperCase()}
-                      </Avatar>
-                      <Typography.Text className="mobile-account-name" ellipsis>
-                        {user?.email?.split('@')[0]}
-                      </Typography.Text>
-                      <Tooltip title="Log out">
-                        <Button
-                          type="default"
-                          icon={<GatewayIcon name="LogoutOutlined" />}
-                          className="global-logout-trigger global-logout-trigger--mobile"
-                          aria-label="Log out"
-                          onClick={handleLogout}
-                        >
-                          <span className="global-logout-label">Log out</span>
-                        </Button>
-                      </Tooltip>
-                    </div>
+                    <Tooltip title="Log out">
+                      <Button
+                        type="default"
+                        className="global-logout-trigger global-logout-trigger--mobile"
+                        aria-label="Log out"
+                        onClick={handleLogout}
+                      >
+                        <span className="global-logout-label">Log out</span>
+                      </Button>
+                    </Tooltip>
                   </Space>
                 ) : undefined
               }

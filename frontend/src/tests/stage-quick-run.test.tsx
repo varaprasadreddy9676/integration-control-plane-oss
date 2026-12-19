@@ -74,7 +74,7 @@ describe('StageQuickRun', () => {
     });
 
     renderRun();
-    fireEvent.click(screen.getByRole('button', { name: /Run/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Simulate saved steps/i }));
 
     await waitFor(() => expect(testDelivery).toHaveBeenCalled());
     expect(vi.mocked(testDelivery).mock.calls[0][0]).toEqual({
@@ -93,7 +93,7 @@ describe('StageQuickRun', () => {
     vi.mocked(testDelivery).mockRejectedValue(new Error('The step is not valid'));
 
     renderRun();
-    fireEvent.click(screen.getByRole('button', { name: /Run/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Simulate saved steps/i }));
 
     expect(await screen.findByText(/The step is not valid/)).toBeInTheDocument();
   });
@@ -102,7 +102,7 @@ describe('StageQuickRun', () => {
     vi.mocked(testDelivery).mockResolvedValue({ dryRun: true, records: [], outcome: 'ok', status: null, durationMs: 1 });
 
     renderRun({ sample: { patientId: 'P-1' } });
-    fireEvent.click(screen.getByRole('button', { name: /Run/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Simulate saved steps/i }));
 
     await waitFor(() => expect(testDelivery).toHaveBeenCalled());
     expect(vi.mocked(testDelivery).mock.calls[0][0]).toEqual(
@@ -112,6 +112,37 @@ describe('StageQuickRun', () => {
 
   it('renders nothing for an unsaved integration', () => {
     renderRun({ integrationId: undefined });
-    expect(screen.queryByRole('button', { name: /Run/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Simulate saved steps/i })).not.toBeInTheDocument();
+  });
+
+  it('is named for what it does: a simulation of the saved steps, with no live request', () => {
+    renderRun();
+    expect(screen.getByRole('button', { name: 'Simulate saved steps (no live request)' })).toBeInTheDocument();
+  });
+
+  it('shows what the server says the test was: a simulation of the saved version, 1 of 2 destinations', async () => {
+    vi.mocked(testDelivery).mockResolvedValue({
+      dryRun: true, records: [record], outcome: 'ok', status: 'ACCEPTED', durationMs: 12,
+      declaration: {
+        kind: 'simulation', target: '2026-12-01T10:00:00.000Z', stepsRun: ['build'], stubbed: ['http requests'], omitted: ['sending the delivery'],
+        networkEffects: 'none', destinations: { tested: 1, total: 2 },
+      },
+    });
+    renderRun();
+    fireEvent.click(screen.getByRole('button', { name: /Simulate saved steps/i }));
+    expect(await screen.findByText('Simulation: no live request was sent')).toBeInTheDocument();
+    expect(screen.getByText('Tested 1 of 2 destinations')).toBeInTheDocument();
+    expect(screen.getByText('Ran the saved version.')).toBeInTheDocument();
+    expect(screen.getByText('Not run: sending the delivery')).toBeInTheDocument();
+  });
+
+  it('with unsaved edits, says they were not tested', async () => {
+    vi.mocked(testDelivery).mockResolvedValue({
+      dryRun: true, records: [record], outcome: 'ok', status: 'ACCEPTED', durationMs: 12,
+      declaration: { kind: 'simulation', target: '2026-12-01T10:00:00.000Z', stepsRun: ['build'], stubbed: [], omitted: [], networkEffects: 'none' },
+    });
+    renderRun({ hasUnsavedEdits: true });
+    fireEvent.click(screen.getByRole('button', { name: /Simulate saved steps/i }));
+    expect(await screen.findByText(/unsaved changes. This ran the saved step, so they were not tested/)).toBeInTheDocument();
   });
 });

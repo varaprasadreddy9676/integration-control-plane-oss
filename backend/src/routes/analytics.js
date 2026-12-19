@@ -2,11 +2,14 @@
 
 const express = require('express');
 const { unitCountStages, unitCountsFromRow } = require('../utils/log-filter-contract');
+const { previousWindow, assessPrevious, buildComparison } = require('../utils/period-comparison');
 const { log } = require('../logger');
 const mongodb = require('../mongodb');
 const asyncHandler = require('../utils/async-handler');
 const dashboardRollups = require('../services/dashboard-analytics-rollups');
 
+const { userHasPermission } = require('../rbac/permissions');
+const { messageOverview } = require('../services/message-overview');
 const router = express.Router();
 require('./route-authorization').authorizeRouter(router, {
   GET: 'analytics:view', POST: 'analytics:export', PUT: 'analytics:export', PATCH: 'analytics:export', DELETE: 'analytics:export',
@@ -838,10 +841,77 @@ async function aggregateWithHourlyRollup({ db, req, start, end, rawLoader, rollu
 
 // ── Routes ─────────────────────────────────────────────────────────────────────
 
+/** Totals of a status aggregation, as the overview counts them. */
+function summariseStatuses(execution) {
+  const counts = {};
+  for (const item of execution.statusAgg || []) addCount(counts, normalizeStatus(item._id), item.count);
+  return {
+    total: execution.total || 0,
+    successful: counts.SUCCESS || 0,
+    failed: (counts.FAILED || 0) + (counts.ABANDONED || 0),
+    skipped: counts.SKIPPED || 0,
+  };
+}
+
+/**
+ * The previous window's totals and how this window changed from it. Any failure to read it means
+ * "no comparison", never a made-up one.
+ */
+async function compareWithPreviousWindow({ db, req, start, end, current }) {
+  const window = previousWindow(start, end);
+  try {
+    const execution = await aggregateWithHourlyRollup({
+      db,
+      req,
+      start: window.start,
+      end: window.end,
+      rawLoader: async (segmentStart, segmentEnd) => {
+        const match = await buildExecutionMatchStage(db, req, { start: segmentStart, end: segmentEnd });
+        return aggregateOverviewCollection(db, 'execution_logs', match, executionFields);
+      },
+      rollupLoader: (segmentStart, segmentEnd) => dashboardRollups.getOverviewFromRollups(db, req.orgId, segmentStart, segmentEnd),
+      merge: mergeOverviewAggregates,
+    });
+    const previous = summariseStatuses(execution);
+    // Where the organisation's history begins (not filtered): a previous window that starts before it is only partly covered.
+    const first = await db.collection('execution_logs').findOne({ orgId: req.orgId }, { sort: { startedAt: 1 }, projection: { startedAt: 1 } });
+    const assessment = assessPrevious({ previousTotal: previous.total, earliestAt: first && first.startedAt, previousStart: window.start });
+    return buildComparison({ current, previous, window, assessment });
+  } catch (error) {
+    log('warn', 'Previous-window comparison failed', { error: error.message });
+    return buildComparison({ current, previous: null, window, assessment: { available: false, reason: 'no_data' } });
+  }
+}
+
+router.post('/overview/acknowledge', asyncHandler(async (req, res) => {
+  const version = req.body?.version;
+  if (!req.user?.id) return res.sendStatus(403);
+  if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) return res.sendStatus(400);
+  const db = await mongodb.getDbSafe();
+  const receipt = { actor: String(req.user.id), at: new Date() };
+  await db.collection('overview_acknowledgements').updateOne(
+    { _id: req.orgId + ':' + version, orgId: req.orgId },
+    { $set: receipt }, { upsert: true }
+  );
+  res.json(receipt);
+}));
+
 router.get(
   '/overview',
   asyncHandler(async (req, res) => {
     try {
+      let messages;
+      if (req.query.includeMessages === 'true') {
+        const { startDate, endDate, direction, triggerType, integrationId, provider, timezone = 'UTC' } = req.query;
+        const duration = Date.parse(endDate) - Date.parse(startDate);
+        if (![startDate, endDate, direction, triggerType, integrationId, provider, timezone].every(
+          value => value === undefined || typeof value === 'string'
+        ) || !Number.isFinite(duration) || duration < 0 || duration > 91 * 86400000) return res.sendStatus(400);
+        messages = await messageOverview(await mongodb.getDbSafe(), req.orgId, {
+          startDate, endDate, direction, triggerType, integrationConfigId: integrationId, provider,
+        }, timezone, req.query.days === '1');
+        messages.canAcknowledge = Boolean(req.user?.id && userHasPermission(req.user, 'analytics:export'));
+      }
       const cacheKey = _analyticsKey(req.orgId, 'overview', req.query);
       const result = await _withAnalyticsCache(cacheKey, async () => {
         const { days = 30 } = req.query;
@@ -964,7 +1034,17 @@ router.get(
         const pending = (statusCounts.PENDING || 0) + (statusCounts.QUEUED || 0);
         const successRate = total > 0 ? Math.round((successful / total) * 10000) / 100 : 0;
 
+        // The window of equal length just before this one, with the same filters (issue #21).
+        const comparison = await compareWithPreviousWindow({
+          db,
+          req,
+          start,
+          end,
+          current: { total, successful, failed, skipped },
+        });
+
         return {
+          comparison,
           period: {
             start: start?.toISOString?.() || null,
             end: end?.toISOString?.() || null,
@@ -994,7 +1074,8 @@ router.get(
           integrationPerformance,
         };
       }, { shouldCache: (value) => value.summary.total > 0 });
-      res.json(result);
+      // Keep the existing detail tabs and cached response independent of live acknowledgements.
+      res.json(messages ? { ...result, messages } : result);
     } catch (error) {
       log('error', 'Analytics overview failed', {
         error: error.message,

@@ -1,3 +1,4 @@
+import { AUDIT_TRAIL_WARNING, TEST_LABELS } from '../../testing/testLabels';
 import { useEffect, useMemo, useState } from 'react';
 import {
   App,
@@ -267,7 +268,7 @@ export const EventAuditRoute = () => {
             }}
             size="small"
           >
-            Add Test Events
+            {TEST_LABELS.insertLiveTestEvents}
           </Button>
           <Dropdown menu={exportMenu} trigger={['click']}>
             <Button icon={<GatewayIcon name="DownloadOutlined" />} disabled={exportLoading} size="small">
@@ -423,17 +424,17 @@ export const EventAuditRoute = () => {
       </Card>
 
       <Modal
-        title="Insert Test Events"
+        title="Insert live test events"
         open={testModalOpen}
         onCancel={() => setTestModalOpen(false)}
-        okText="Insert Events"
+        okText={TEST_LABELS.insertLiveTestEvents}
         onOk={() => testForm.submit()}
         confirmLoading={testLoading}
         destroyOnClose
       >
         <Banner
           status="warning"
-          title="This writes real, synthetic events into the live audit trail for the org below — not a preview or sandbox."
+          title={`${AUDIT_TRAIL_WARNING} This is not a preview or sandbox.`}
           className="console-margin-bottom-4"
         />
         <Form form={testForm} layout="vertical" onFinish={handleTestSubmit} requiredMark="optional">

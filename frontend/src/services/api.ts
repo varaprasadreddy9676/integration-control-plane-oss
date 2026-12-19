@@ -965,6 +965,7 @@ export interface IntegrationRevisionSummary {
   changedBy: { id: string | null; email: string | null } | null;
   changedFields: string[];
   createdAt: string;
+  configUpdatedAt?: string;
 }
 
 export interface IntegrationRevisionChange {
@@ -1498,11 +1499,25 @@ export const retryLog = async (
 };
 
 /** May this delivery be sent again? Read only: sends nothing, writes nothing. */
+/** A verdict always carries its lists, so screens never crash on a partial answer. An answer without a verdict is treated as blocked. */
+const completeEligibility = (raw: Partial<ReplayEligibility> | null | undefined): ReplayEligibility =>
+  ({
+    ...(raw ?? {}),
+    eligible: Boolean(raw?.eligible),
+    verdict: raw?.verdict ?? 'blocked',
+    reasons: Array.isArray(raw?.reasons) ? raw.reasons : [],
+    requires: Array.isArray(raw?.requires) ? raw.requires : [],
+  }) as ReplayEligibility;
+
 export const getReplayEligibility = async (logId: string): Promise<ReplayEligibility> =>
-  request(`/logs/${logId}/replay-eligibility`);
+  completeEligibility(await request(`/logs/${logId}/replay-eligibility`));
+
+/** Read the current state of an operation receipt by operationId. Read only: never triggers a send. */
+export const getOperationReceipt = async (logId: string, operationId: string): Promise<ReplayResponse> =>
+  request(`/logs/${encodeURIComponent(logId)}/receipts/${encodeURIComponent(operationId)}`);
 
 export const getDlqReplayEligibility = async (dlqId: string): Promise<ReplayEligibility> =>
-  request(`/dlq/${dlqId}/replay-eligibility`);
+  completeEligibility(await request(`/dlq/${dlqId}/replay-eligibility`));
 
 // Bulk operations for logs
 export interface SkippedRetry {
@@ -1816,12 +1831,17 @@ export const getIntegrationCompatibilityMatrix = async (integrationName: string)
   request(`/versions/integration/${integrationName}/compatibility`);
 
 // Analytics endpoints
+export const acknowledgeOverviewIncident = (version: string) =>
+  request<{ actor: string; at: string }>('/analytics/overview/acknowledge', {
+    method: 'POST', body: JSON.stringify({ version }),
+  });
+
 export const getAnalyticsOverview = async (
   days?: number,
   direction?: string,
   triggerType?: string,
   integrationId?: string,
-  options?: { startDate?: string; endDate?: string },
+  options?: { startDate?: string; endDate?: string; messages?: boolean },
   provider?: string
 ): Promise<any> => {
   const params = new URLSearchParams();
@@ -1832,6 +1852,15 @@ export const getAnalyticsOverview = async (
   if (triggerType) params.set('triggerType', triggerType);
   if (integrationId) params.set('integrationId', integrationId);
   if (provider) params.set('provider', provider);
+  if (options?.messages) {
+    params.set('includeMessages', 'true');
+    // The Deliveries hour filter uses the browser's current offset. Calendar
+    // days use the zone so a daylight-saving change keeps local midnight.
+    const minutes = -new Date().getTimezoneOffset();
+    const offset = (minutes < 0 ? '-' : '+') + String(Math.floor(Math.abs(minutes) / 60)).padStart(2, '0')
+      + ':' + String(Math.abs(minutes) % 60).padStart(2, '0');
+    params.set('timezone', days === 1 ? offset : Intl.DateTimeFormat().resolvedOptions().timeZone);
+  }
   const query = params.toString();
   return request(`/analytics/overview${query ? `?${query}` : ''}`);
 };
@@ -5305,3 +5334,12 @@ export const getHealthCheckRuns = async (): Promise<{ running: boolean; runs: He
 
 export const runHealthCheck = async (): Promise<{ run?: HealthCheckRun; running?: boolean; id?: string }> =>
   request('/admin/health-check/run', { method: 'POST', body: JSON.stringify({}) });
+
+// ---- Background activity (issue #39) ----
+import type { OperationRecord } from '../features/activity/activityState';
+
+export const listOperations = async (): Promise<{ running: OperationRecord[]; recent: OperationRecord[]; asOf?: string }> =>
+  request('/operations');
+
+export const cancelOperation = async (id: string): Promise<{ cancelled: boolean; done: number | null; total: number | null }> =>
+  request(`/operations/${encodeURIComponent(id)}/cancel`, { method: 'POST' });

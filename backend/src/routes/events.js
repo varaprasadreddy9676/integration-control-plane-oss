@@ -603,6 +603,8 @@ router.post(
       inserted,
       eventTypes: selectedEventTypes,
       entityContactDetailsUpdated,
+      // These are real rows in the notification queue: they enter the live audit trail (issue #22).
+      declaration: declare({ kind: 'live', target: null, stepsRun: ['insert events'], omitted: [], networkEffects: 'audit_trail' }),
     });
   })
 );
@@ -654,6 +656,7 @@ const multer = require('multer');
 const { parseImportFile, generateImportTemplate } = require('../services/event-import');
 const { validateEvent, validateEventCount } = require('../services/event-validator');
 const { redactBase64 } = require('../utils/payload-sanitizer');
+const { declare } = require('../utils/test-declaration');
 
 // Configure multer for file uploads
 const upload = multer({

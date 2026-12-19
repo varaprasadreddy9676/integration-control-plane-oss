@@ -1085,11 +1085,64 @@ router.get(
   })
 );
 
+/** Shape a read-only operation receipt without exposing stored command or destination details. */
+function formatReplayReceipt(receipt) {
+  if (receipt.state !== 'done' || !receipt.response || !receipt.response.body) {
+    return { operationId: receipt.operationId, state: receipt.state || 'running' };
+  }
+  const body = receipt.response.body;
+  const rawResult = body.result && typeof body.result === 'object' ? body.result : null;
+  const result = rawResult
+    ? {
+        ...(rawResult.partner !== undefined ? { partner: rawResult.partner } : {}),
+        ...(rawResult.httpStatus !== undefined ? { httpStatus: rawResult.httpStatus } : {}),
+        ...(rawResult.logId !== undefined ? { logId: rawResult.logId } : {}),
+      }
+    : undefined;
+  return {
+    operationId: body.operationId || receipt.operationId,
+    state: body.state || receipt.state,
+    ...(result && Object.keys(result).length > 0 ? { result } : {}),
+    ...(body.reason ? { reason: body.reason } : {}),
+    ...(Array.isArray(body.reasons) ? { reasons: body.reasons } : {}),
+    ...(body.code ? { code: body.code } : {}),
+  };
+}
+
+router.get(
+  '/:id/receipts/:operationId',
+  assertViewAllowed('logs'),
+  asyncHandler(async (req, res) => {
+    const logEntry = await data.getLogById(req.orgId, req.params.id);
+    if (!logEntry) {
+      return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
+    }
+
+    if (logEntry.integrationConfigId && isPortalScopedSession(req)) {
+      let integration = null;
+      try {
+        integration = await data.getIntegrationById(logEntry.integrationConfigId);
+      } catch (_err) {
+        integration = null;
+      }
+      assertLogInScope(req, logEntry.integrationConfigId, integration);
+    }
+
+    const receipt = await replays.getReplayReceipt(req.orgId, req.params.id, req.params.operationId);
+    if (!receipt) {
+      return res.status(404).json({ error: 'Receipt not found', code: 'NOT_FOUND' });
+    }
+
+    res.set('Cache-Control', 'no-store');
+    return res.json(formatReplayReceipt(receipt));
+  })
+);
+
 router.get(
   '/:id',
   assertViewAllowed('logs'),
   asyncHandler(async (req, res) => {
-    const logEntry = await data.getLogById(req.orgId, req.params.id);
+    const logEntry = await data.getLogById(req.orgId, req.params.id, { includeSchedule: true });
     if (!logEntry) {
       return res.status(404).json({ error: 'Log not found', code: 'NOT_FOUND' });
     }

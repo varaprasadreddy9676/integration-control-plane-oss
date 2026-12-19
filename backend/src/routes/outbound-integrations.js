@@ -174,6 +174,12 @@ router.post('/:id/resume', assertPortalNotReadOnly, asyncHandler(async (req, res
     throw error;
   }
   if (!result.locked) return res.status(409).json({ error: 'Another backend is already resuming this integration', code: 'RESUME_IN_PROGRESS' });
+  // Show the release in the activity centre, under the release job's own id (issue #39).
+  require('../data/operations').start({
+    id: result.job._id, orgId: req.orgId, kind: 'held_release', requestedBy: req.user?.id, total: result.job.total,
+    scope: { label: `Release held events: ${integration.name || 'integration'}`, integrationId: String(req.params.id) },
+    resultLink: `/integrations/${encodeURIComponent(req.params.id)}`,
+  }).catch(() => {});
   await auditIntegration.updated(req, req.params.id, { resumeJob: { before: null, after: result.job._id } }, { operation: 'resume-job-created', ratePerSecond, total: result.job.total });
   return res.status(202).json({ integrationId: req.params.id, held: true, ...result.job });
 }));
@@ -210,6 +216,7 @@ function replayIdempotentCreate(res, existing, fingerprint) {
 }
 const { integrationHealth } = require('../data/integration-health');
 const { executeDeps } = require('../stages/executor');
+const { declare, revisionOf, destinationCount } = require('../utils/test-declaration');
 
 router.get(
   '/',
@@ -1200,6 +1207,19 @@ async function runIntegrationTest(req, res, integration, recordLog) {
   const start = Date.now();
   const isMultiAction = integration.actions && Array.isArray(integration.actions) && integration.actions.length > 0;
 
+  // Every answer from this test, success or failure, says what the test was: a live send to the
+  // partner, of the saved revision or of the unsaved settings, to this many of the destinations (issue #22).
+  const declaration = declare({
+    kind: 'live',
+    target: integration.id ? revisionOf(integration) : 'unsaved',
+    stepsRun: ['transformation', 'send'],
+    omitted: ['stages'],
+    networkEffects: 'live_partner',
+    destinations: { tested: destinationCount(integration), total: destinationCount(integration) },
+  });
+  const sendJson = res.json.bind(res);
+  res.json = (body) => sendJson(body && typeof body === 'object' && !Array.isArray(body) ? { ...body, declaration } : body);
+
   // Handle multi-action integrations
   if (isMultiAction) {
     const actionResults = [];
@@ -1630,6 +1650,18 @@ router.post(
         return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
       }
     }
+
+    // What this test is: the scheduling script only, run on a sample, nothing sent or scheduled (issue #22).
+    // A script in the request is what is on screen, saved or not; otherwise it is the saved revision.
+    const declaration = declare({
+      kind: 'simulation',
+      target: requestScript || !integration ? 'unsaved' : revisionOf(integration),
+      stepsRun: ['scheduling script'],
+      omitted: ['sending the delivery', 'creating a schedule'],
+      networkEffects: 'none',
+    });
+    const sendJson = res.json.bind(res);
+    res.json = (body) => sendJson(body && typeof body === 'object' && !Array.isArray(body) ? { ...body, declaration } : body);
 
     // Use request body values if provided, otherwise fall back to saved integration config
     const deliveryMode = normalizeDeliveryMode(requestDeliveryMode || integration?.deliveryMode);

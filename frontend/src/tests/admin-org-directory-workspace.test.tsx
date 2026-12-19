@@ -29,6 +29,11 @@ async function renderRoute() {
 
 describe('Admin organization directory workspace', () => {
   beforeEach(() => {
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
+  });
+
+  beforeEach(() => {
     vi.clearAllMocks();
     api.listAdminOrgSummaries.mockResolvedValue([
       {
@@ -57,10 +62,33 @@ describe('Admin organization directory workspace', () => {
     expect(await screen.findByText('Integration Gateway Prime')).toBeInTheDocument();
     expect(screen.getByText('North Clinic')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations' }), { target: { value: 'ap-north' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Search organizations/ }), { target: { value: 'ap-north' } });
 
     expect(screen.queryByText('Integration Gateway Prime')).not.toBeInTheDocument();
     expect(screen.getByText('North Clinic')).toBeInTheDocument();
     expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument();
+  });
+
+  it('asks for a name and code before creating an organization', async () => {
+    await renderRoute();
+    await screen.findByText('North Clinic');
+    fireEvent.click(screen.getByRole('button', { name: 'Create organization' }));
+    const buttons = await screen.findAllByRole('button', { name: 'Create organization', hidden: true });
+    fireEvent.click(buttons.at(-1)!);
+    expect(await screen.findByText('Name is required')).toBeInTheDocument();
+    expect(screen.getByText('Code is required')).toBeInTheDocument();
+  });
+
+  it('shows a retryable error when the directory cannot be loaded', async () => {
+    api.listAdminOrgSummaries.mockRejectedValue(new Error('Directory offline'));
+    await renderRoute();
+    expect(await screen.findByText('Could not load organizations')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('explains an empty directory', async () => {
+    api.listAdminOrgSummaries.mockResolvedValue([]);
+    await renderRoute();
+    expect(await screen.findByText('No organizations yet')).toBeInTheDocument();
   });
 });

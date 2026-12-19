@@ -11,6 +11,7 @@ vi.mock('../app/tenant-context', () => ({
 }));
 
 const mockApi = {
+  acknowledgeOverviewIncident: vi.fn(),
   getAnalyticsOverview: vi.fn(),
   getAnalyticsTimeseries: vi.fn(),
   getAnalyticsErrors: vi.fn(),
@@ -184,6 +185,25 @@ describe('DashboardRoute query gating', () => {
     });
   });
 
+  it('uses the message population instead of destination totals and hides host-like names', async () => {
+    mockApi.getAllIntegrations.mockResolvedValue([{ id: 'letters', name: 'example.invalid', direction: 'OUTBOUND' }]);
+    mockApi.getAnalyticsOverview.mockResolvedValue({
+      summary: { total: 3, successful: 2, failed: 1 },
+      messages: {
+        summary: { total: 1, successful: 1, failed: 1, skipped: 0 },
+        contributors: [{ id: 'letters', total: 1, failed: 1, version: 'first', lastFailure: '2026-01-01' }],
+        timeline: [],
+        asOf: '2026-01-01',
+        canAcknowledge: false,
+      },
+    });
+    await renderRoute();
+    expect(await screen.findByText('1 integration needs attention')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Messages 1' })).toBeVisible();
+    expect(screen.queryByText(/example[.]invalid|KPI|Overview Tab|Acknowledge/)).toBeNull();
+    expect(mockApi.getAnalyticsOverview.mock.calls[0][4]).toMatchObject({ messages: true });
+  });
+
   it('loads only overview data on first render', async () => {
     await renderRoute();
 
@@ -306,7 +326,7 @@ describe('DashboardRoute query gating', () => {
         'Today starts at midnight. The last 24 hours had 15 deliveries; widen the range to see them.'
       )
     ).toBeInTheDocument();
-    expect(screen.getByText('Delivery health · last 24 hours')).toBeInTheDocument();
+    expect(screen.getByText('Live delivery health · last 24 hours')).toBeInTheDocument();
   });
 
   it('scopes dashboard analytics to the active tab when integrations exist', async () => {

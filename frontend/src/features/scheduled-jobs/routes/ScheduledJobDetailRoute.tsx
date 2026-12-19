@@ -47,6 +47,7 @@ import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge, type StatusBadgeVariant } from '../../../components/common/StatusBadge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { ScheduledGuidedCreateRoute } from './ScheduledGuidedCreateRoute';
+import { TEST_LABELS } from '../../testing/testLabels';
 
 const { TextArea } = Input;
 const { Text } = Typography;
@@ -366,7 +367,11 @@ const ScheduledJobFullForm = () => {
   const executeMutation = useMutation({
     mutationFn: (options?: { dryRun?: boolean; reason?: string }) => executeScheduledJob(id!, orgId!, options),
     onSuccess: (result) => {
-      message.success(result.dryRun ? 'Dry-run execution triggered' : 'Job execution triggered');
+      message.success(
+        result.dryRun
+          ? 'Preview started: it queries and transforms, and does not dispatch or run the script'
+          : 'Job execution triggered'
+      );
       queryClient.invalidateQueries({ queryKey: ['scheduled-job', id] });
     },
     onError: () => {
@@ -2253,8 +2258,13 @@ const ScheduledJobFullForm = () => {
                     loading={executeMutation.isPending}
                     disabled={!job?.isActive}
                   >
-                    Dry Run
+                    {jobMode === 'SCRIPT_JOB' ? 'Preview run' : TEST_LABELS.previewQueryAndTransform}
                   </Button>
+                  {jobMode === 'SCRIPT_JOB' && (
+                    <Text type="secondary" className="console-type-caption">
+                      {TEST_LABELS.scriptNotExecuted}
+                    </Text>
+                  )}
                 </Space>
               </>
             )}

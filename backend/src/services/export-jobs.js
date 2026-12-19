@@ -24,6 +24,8 @@ const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const { uuidv4 } = require('../utils/runtime');
+const operations = require('../data/operations');
+const { currentActor } = require('../utils/request-actor');
 const mongodb = require('../mongodb');
 const { log } = require('../logger');
 
@@ -208,6 +210,15 @@ function createExportJobStore({ collection, idPrefix, basePath, tmpDirName, ttlM
       expiresAt: new Date(now.getTime() + ttlMs),
     };
     await jobs.insertOne(doc);
+    // Show it in the activity centre (issue #39). The export's own record stays the source of truth.
+    const actor = currentActor();
+    if (doc.orgId && actor) {
+      operations.start({
+        id: jobId, orgId: doc.orgId, kind: 'export', requestedBy: actor.userId, total: doc.totalRecords || null,
+        scope: { label: `Export ${label} (${format.toUpperCase()})`, collection, fileName: doc.fileName },
+        resultLink: `${basePath}/export/jobs/${encodeURIComponent(jobId)}/download`,
+      }).catch(() => {});
+    }
     return doc;
   };
 

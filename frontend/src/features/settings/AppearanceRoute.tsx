@@ -5,7 +5,8 @@ import { resolveThemeTokens } from '@astryxdesign/core/theme/tokens';
 import { Theme as AstryxTheme } from '@astryxdesign/core/theme';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { Panel } from '../../design-system/primitives';
-import { App, Input } from '@/components/common/LegacyAntdControls';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useNotify } from '../../hooks/useNotify';
 import { useThemeMode } from '../../app/theme-provider';
 import { useBranding } from '../../app/branding-provider';
 import { DEFAULT_BRANDING } from '../../app/branding';
@@ -59,7 +60,7 @@ const colorsFor = (packId: ThemePackId, mode: Mode) => {
 export const AppearanceRoute = () => {
   const { pack, setPack, mode, setMode } = useThemeMode();
   const { branding, updateBranding, isSaving } = useBranding();
-  const { message } = App.useApp();
+  const message = useNotify();
   const [draft, setDraft] = useState({
     productName: branding.productName,
     workspaceName: branding.workspaceName ?? '',
@@ -88,12 +89,12 @@ export const AppearanceRoute = () => {
   return (
     <PageTemplate
       title="Appearance"
-      description="Choose a theme and mode for this browser."
+      description="Your theme and mode apply to you in this browser only. Organization branding is set further down."
       breadcrumb={[{ label: 'Settings' }, { label: 'Appearance' }]}
       contentClassName="appearance-page"
     >
       <Panel
-        title="Theme"
+        title="Your theme"
         description="Each preview is rendered from the theme's own tokens, in the mode you are using."
       >
 
@@ -165,34 +166,17 @@ export const AppearanceRoute = () => {
       </Panel>
 
       <Panel
-        title="Branding"
-        description="The wordmark in the rail, the login screen and the browser title. Organisation-wide; administrators only."
+        title="Organization branding"
+        description="The wordmark in the navigation, the login screen and the browser title. This applies to everyone in the organization and only administrators can change it."
       >
         <div className="appearance-field">
-          <label htmlFor="brand-product">Product name</label>
-          <Input
-            id="brand-product"
-            value={draft.productName}
-            onChange={(event) => setDraft((current) => ({ ...current, productName: event.target.value }))}
-          />
+          <TextInput label="Product name" value={draft.productName} onChange={(value) => setDraft((current) => ({ ...current, productName: value }))} />
         </div>
         <div className="appearance-field">
-          <label htmlFor="brand-workspace">Workspace wordmark (optional)</label>
-          <Input
-            id="brand-workspace"
-            placeholder="Shown above the product name"
-            value={draft.workspaceName}
-            onChange={(event) => setDraft((current) => ({ ...current, workspaceName: event.target.value }))}
-          />
+          <TextInput label="Workspace wordmark" isOptional placeholder="Shown above the product name" value={draft.workspaceName} onChange={(value) => setDraft((current) => ({ ...current, workspaceName: value }))} />
         </div>
         <div className="appearance-field">
-          <label htmlFor="brand-logo">Logo URL (optional)</label>
-          <Input
-            id="brand-logo"
-            placeholder="https://…"
-            value={draft.logoUrl}
-            onChange={(event) => setDraft((current) => ({ ...current, logoUrl: event.target.value }))}
-          />
+          <TextInput label="Logo URL" isOptional placeholder="https://…" value={draft.logoUrl} onChange={(value) => setDraft((current) => ({ ...current, logoUrl: value }))} />
         </div>
         <div className="appearance-actions">
           <Button

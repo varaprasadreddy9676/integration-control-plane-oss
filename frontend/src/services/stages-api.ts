@@ -298,6 +298,8 @@ export interface StageDryRunRequest {
 
 export interface StageDryRunResult {
   dryRun: true;
+  /** What the server says this test did (issue #22). */
+  declaration?: import('../features/testing/testLabels').TestDeclaration;
   records: StageRun[];
   outcome: string;
   status: string | null;

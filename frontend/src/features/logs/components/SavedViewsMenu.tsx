@@ -1,7 +1,12 @@
-import { useState } from 'react';
-import { Button } from '../../../components/common/LegacyButton';
+import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Checkbox, Dropdown, Input, Modal } from '@/components/common/LegacyAntdControls';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useState } from 'react';
 import type { SavedView } from '../../../services/saved-views';
 import { rangeSummary } from '../utils/savedViews';
 
@@ -13,58 +18,67 @@ interface SavedViewsMenuProps {
   onDelete: (view: SavedView) => Promise<void> | void;
 }
 
+const sharedNote = (view: SavedView) => (view.shared ? (view.mine ? ' · shared by you' : ' · shared') : '');
+
 /** Open, save and delete saved views for the logs list. Private by default; sharing is explicit. */
 export const SavedViewsMenu = ({ views, canShare, onApply, onSave, onDelete }: SavedViewsMenuProps) => {
   const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [shared, setShared] = useState(false);
 
-  const close = () => { setSaving(false); setName(''); setShared(false); };
+  const close = () => {
+    setSaving(false);
+    setName('');
+    setShared(false);
+  };
   const submit = async () => {
     if (!name.trim()) return;
-    await onSave(name.trim(), shared);
-    close();
+    setBusy(true);
+    try {
+      await onSave(name.trim(), shared);
+      close();
+    } finally {
+      setBusy(false);
+    }
   };
-
-  const items = [
-    ...views.map((view) => ({
-      key: view.id,
-      label: (
-        <span>
-          {view.name}
-          {view.shared ? (view.mine ? ' · shared by you' : ' · shared') : ''}
-          <br />
-          <Text type="supporting" color="secondary">{rangeSummary(view.dateRange)}</Text>
-        </span>
-      ),
-      onClick: () => onApply(view),
-    })),
-    ...(views.length > 0 ? [{ type: 'divider' as const }] : []),
-    { key: 'save', label: 'Save current filters as a view', onClick: () => setSaving(true) },
-    ...views.filter((view) => view.mine).map((view) => ({
-      key: `delete-${view.id}`,
-      label: `Delete "${view.name}"`,
-      danger: true,
-      onClick: () => onDelete(view),
-    })),
-  ];
+  const mine = views.filter((view) => view.mine);
 
   return (
     <>
-      <Dropdown trigger={['click']} menu={{ items }}>
-        <Button size="small" aria-label="Saved views">Saved views{views.length ? ` (${views.length})` : ''}</Button>
-      </Dropdown>
-      <Modal title="Save view" open={saving} onCancel={close} onOk={submit} okText="Save view" okButtonProps={{ disabled: !name.trim() }}>
-        <Input aria-label="View name" placeholder="View name" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-        <p>Saves the filters and date range on screen. Search text is not saved. Relative ranges such as "Last 7 days" stay relative.</p>
-        {canShare ? (
-          <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)}>
-            Share with everyone in this organization
-          </Checkbox>
-        ) : (
-          <Text type="supporting" color="secondary">Only you can see this view.</Text>
-        )}
-      </Modal>
+      <DropdownMenu button={{ label: `Saved views${views.length ? ` (${views.length})` : ''}`, 'aria-label': 'Saved views', size: 'sm', variant: 'secondary' }}>
+        {views.map((view) => (
+          <DropdownMenuItem
+            key={view.id}
+            label={`${view.name}${sharedNote(view)}`}
+            description={rangeSummary(view.dateRange)}
+            onClick={() => onApply(view)}
+          />
+        ))}
+        {views.length > 0 && <DropdownMenuDivider />}
+        <DropdownMenuItem label="Save current filters as a view" onClick={() => setSaving(true)} />
+        {mine.map((view) => (
+          <DropdownMenuItem key={`delete-${view.id}`} label={`Delete "${view.name}"`} variant="destructive" onClick={() => void onDelete(view)} />
+        ))}
+      </DropdownMenu>
+      <Dialog isOpen={saving} onOpenChange={(open) => (open ? setSaving(true) : close())} aria-label="Save view" purpose="form" width={480} padding={5}>
+        <Stack gap={4}>
+          <Heading level={2}>Save view</Heading>
+          <TextInput label="View name" placeholder="View name" value={name} onChange={(value) => setName(value.slice(0, 80))} />
+          <Text type="supporting" color="secondary">
+            Saves the filters and date range on screen. Search text is not saved. Relative ranges such as "Last 7 days" stay relative.
+          </Text>
+          {canShare ? (
+            <CheckboxInput label="Share with everyone in this organization" value={shared} onChange={(checked) => setShared(checked)} />
+          ) : (
+            <Text type="supporting" color="secondary">Only you can see this view.</Text>
+          )}
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" onClick={close} />
+            <Button label="Save view" variant="primary" isDisabled={!name.trim()} isLoading={busy} onClick={() => void submit()} />
+          </Stack>
+        </Stack>
+      </Dialog>
     </>
   );
 };

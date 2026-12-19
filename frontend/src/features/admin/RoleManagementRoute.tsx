@@ -1,36 +1,27 @@
-import { useState, useMemo } from 'react';
-import {
-  Card,
-  Modal,
-  Form,
-  Input,
-  Select,
-  Checkbox,
-  Space,
-  Tooltip,
-  Popconfirm,
-  message,
-  Row,
-  Col,
-  Divider,
-} from '@/components/common/LegacyAntdControls';
+import { Button } from '@astryxdesign/core/Button';
+import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from '../../components/common/Icon';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PageTemplate } from '../../components/common/PageTemplate';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { LoadingState } from '../../components/common/ConsoleStates';
 import { FilterBar } from '../../components/common/FilterBar';
-import { MetaTag } from '../../components/common/MetaTag';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { useDesignTokens, spacingToNumber } from '../../design-system/utils';
-import { Panel, Row as ListRow, RowList } from '../../design-system/primitives';
-import { FEATURES, OPERATIONS } from '../../utils/permissions';
-import { getRoles, createRole, updateRole, deleteRole, type RoleConfig } from '../../services/api';
-import { ModernTable } from '../../components/common/ModernTable';
-import { Button } from '../../components/common/LegacyButton';
 import { InlineHint } from '../../components/common/InlineHint';
+import { MetaTag } from '../../components/common/MetaTag';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { RowTable, type RowTableColumn } from '../../components/common/RowTable';
 import { StatePanel } from '../../components/common/StatePanel';
-
-const { TextArea } = Input;
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { Panel, Row as ListRow, RowList } from '../../design-system/primitives';
+import { useNotify } from '../../hooks/useNotify';
+import { createRole, deleteRole, getRoles, type RoleConfig, updateRole } from '../../services/api';
+import { FEATURES, OPERATIONS } from '../../utils/permissions';
 
 interface PermissionMatrixRow {
   feature: string;
@@ -38,205 +29,140 @@ interface PermissionMatrixRow {
   [roleKey: string]: any;
 }
 
-export const RoleManagementRoute = () => {
-  const { spacing, token } = useDesignTokens();
-  const queryClient = useQueryClient();
-  const [editingRole, setEditingRole] = useState<RoleConfig | null>(null);
-  const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
-  const [isEditModalVisible, setIsEditModalVisible] = useState(false);
-  const [searchText, setSearchText] = useState('');
-  const [scopeFilter, setScopeFilter] = useState<string>('all');
-  const [form] = Form.useForm();
-  const [editForm] = Form.useForm();
+const SCOPE_FILTERS = [
+  { value: 'all', label: 'All scopes' },
+  { value: 'global', label: 'Global' },
+  { value: 'organization', label: 'Organization' },
+  { value: 'api', label: 'API' },
+];
+const SCOPES = [
+  { value: 'global', label: 'Global - Access all organizations' },
+  { value: 'organization', label: "Organization - Scoped to user's org" },
+  { value: 'api', label: 'API - Service account access' },
+];
 
-  const { data: roles = [], isLoading } = useQuery({
-    queryKey: ['roles'],
-    queryFn: getRoles,
-  });
+/** What a new role needs before it can be created. */
+export function validateRole(form: { name: string; description: string; scope: string }) {
+  const errors: { name?: string; description?: string; scope?: string } = {};
+  if (!form.name.trim()) errors.name = 'Please enter a role name';
+  if (!form.description.trim()) errors.description = 'Please enter a description';
+  if (!form.scope) errors.scope = 'Please select a scope';
+  return errors;
+}
+
+export const RoleManagementRoute = () => {
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const [editingRole, setEditingRole] = useState<RoleConfig | null>(null);
+  const [permissions, setPermissions] = useState<Record<string, string[]>>({});
+  const [createOpen, setCreateOpen] = useState(false);
+  const [draft, setDraft] = useState({ name: '', description: '', scope: 'organization' });
+  const [draftErrors, setDraftErrors] = useState<ReturnType<typeof validateRole>>({});
+  const [deleting, setDeleting] = useState<RoleConfig | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [scopeFilter, setScopeFilter] = useState('all');
+
+  const { data: roles = [], isLoading, isError, refetch } = useQuery({ queryKey: ['roles'], queryFn: getRoles });
 
   const updateMutation = useMutation({
-    mutationFn: ({
-      role,
-      payload,
-    }: {
-      role: string;
-      payload: { name?: string; description?: string; features?: Record<string, string[]> };
-    }) => updateRole(role, payload),
+    mutationFn: ({ role, payload }: { role: string; payload: { name?: string; description?: string; features?: Record<string, string[]> } }) => updateRole(role, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] });
-      setIsEditModalVisible(false);
+      void queryClient.invalidateQueries({ queryKey: ['roles'] });
       setEditingRole(null);
-      message.success('Role permissions updated successfully');
+      notify.success('Role permissions updated successfully');
     },
-    onError: (error: any) => {
-      message.error(error.message || 'Failed to update role');
-    },
+    onError: (error: any) => notify.error(error.message || 'Failed to update role'),
   });
 
   const createMutation = useMutation({
     mutationFn: createRole,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] });
-      setIsCreateModalVisible(false);
-      form.resetFields();
-      message.success('Role created successfully');
+      void queryClient.invalidateQueries({ queryKey: ['roles'] });
+      setCreateOpen(false);
+      notify.success('Role created successfully');
     },
-    onError: (error: any) => {
-      message.error(error.message || 'Failed to create role');
-    },
+    onError: (error: any) => notify.error(error.message || 'Failed to create role'),
   });
 
   const deleteMutation = useMutation({
     mutationFn: deleteRole,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] });
-      message.success('Role deleted successfully');
+      void queryClient.invalidateQueries({ queryKey: ['roles'] });
+      notify.success('Role deleted successfully');
     },
-    onError: (error: any) => {
-      message.error(error.message || 'Failed to delete role');
-    },
+    onError: (error: any) => notify.error(error.message || 'Failed to delete role'),
+    onSettled: () => setDeleting(null),
   });
 
-  const handleCreate = () => {
-    form.resetFields();
-    form.setFieldsValue({
-      scope: 'organization',
-    });
-    setIsCreateModalVisible(true);
+  const openCreate = () => {
+    setDraft({ name: '', description: '', scope: 'organization' });
+    setDraftErrors({});
+    setCreateOpen(true);
   };
 
-  const handleCreateSave = async () => {
-    const values = await form.validateFields();
-    createMutation.mutate({
-      name: values.name,
-      description: values.description,
-      scope: values.scope,
-      features: {},
-    });
+  const saveCreate = () => {
+    const found = validateRole(draft);
+    setDraftErrors(found);
+    if (Object.keys(found).length) return;
+    createMutation.mutate({ name: draft.name.trim(), description: draft.description.trim(), scope: draft.scope as any, features: {} });
   };
 
-  const handleEditRole = (role: RoleConfig) => {
+  const openEdit = (role: RoleConfig) => {
+    const next: Record<string, string[]> = {};
+    for (const value of Object.values(FEATURES)) next[value] = role.features[value] || [];
+    setPermissions(next);
     setEditingRole(role);
-
-    const permissions: Record<string, string[]> = {};
-    Object.entries(FEATURES).forEach(([_, featureValue]) => {
-      permissions[featureValue] = role.features[featureValue] || [];
-    });
-
-    editForm.setFieldsValue(permissions);
-    setIsEditModalVisible(true);
   };
 
-  const handleEditSave = async () => {
+  const saveEdit = () => {
     if (!editingRole) return;
-
-    const values = await editForm.validateFields();
-
     const features: Record<string, string[]> = {};
-    Object.entries(values).forEach(([feature, operations]) => {
-      if (Array.isArray(operations) && operations.length > 0) {
-        features[feature] = operations;
-      }
-    });
-
-    updateMutation.mutate({
-      role: editingRole.role,
-      payload: { features },
-    });
+    for (const [feature, operations] of Object.entries(permissions)) {
+      if (operations.length > 0) features[feature] = operations;
+    }
+    updateMutation.mutate({ role: editingRole.role, payload: { features } });
   };
 
-  // Filter roles
-  const filteredRoles = useMemo(() => {
-    return roles.filter((role) => {
-      const matchesSearch =
-        !searchText ||
-        role.name.toLowerCase().includes(searchText.toLowerCase()) ||
-        role.role.toLowerCase().includes(searchText.toLowerCase()) ||
-        role.description.toLowerCase().includes(searchText.toLowerCase());
+  const filteredRoles = useMemo(
+    () =>
+      roles.filter((role) => {
+        const q = searchText.toLowerCase();
+        const matchesSearch = !q || role.name.toLowerCase().includes(q) || role.role.toLowerCase().includes(q) || role.description.toLowerCase().includes(q);
+        return matchesSearch && (scopeFilter === 'all' || role.scope === scopeFilter);
+      }),
+    [roles, searchText, scopeFilter]
+  );
 
-      const matchesScope = scopeFilter === 'all' || role.scope === scopeFilter;
+  const matrixData: PermissionMatrixRow[] = useMemo(
+    () =>
+      Object.entries(FEATURES).map(([key, value]) => {
+        const row: PermissionMatrixRow = { feature: value, featureName: key.replace(/_/g, ' ') };
+        for (const role of filteredRoles) row[role.role] = role.features[value] || [];
+        return row;
+      }),
+    [filteredRoles]
+  );
 
-      return matchesSearch && matchesScope;
-    });
-  }, [roles, searchText, scopeFilter]);
-
-  // Build permission matrix data
-  const matrixData: PermissionMatrixRow[] = useMemo(() => {
-    return Object.entries(FEATURES).map(([key, value]) => {
-      const row: PermissionMatrixRow = {
-        feature: value,
-        featureName: key.replace(/_/g, ' '),
-      };
-
-      filteredRoles.forEach((role) => {
-        row[role.role] = role.features[value] || [];
-      });
-
-      return row;
-    });
-  }, [filteredRoles]);
-
-  // Build table columns
-  const columns = useMemo(
+  const matrixColumns: RowTableColumn<PermissionMatrixRow>[] = useMemo(
     () => [
-      {
-        title: 'Feature',
-        dataIndex: 'featureName',
-        key: 'feature',
-        fixed: 'left' as const,
-        width: 200,
-        render: (text: string) => (
-          <Text as="span" weight="semibold" className="ui-extracted-058475f4e6">
-            {text}
-          </Text>
-        ),
-      },
+      { key: 'feature', header: 'Feature', width: '12rem', render: (row) => <Text weight="semibold">{row.featureName}</Text> },
       ...filteredRoles.map((role) => ({
-        title: (
-          <Space direction="vertical" size={0} align="center" className="console-width-full">
-            <Space size={4}>
-              <Text as="span" weight="semibold">
-                {role.name}
-              </Text>
-              {role.isCustom && (
-                <MetaTag variant="category" size="small">
-                  CUSTOM
-                </MetaTag>
-              )}
-            </Space>
-            <MetaTag size="small">{role.scope}</MetaTag>
-          </Space>
-        ),
-        dataIndex: role.role,
         key: role.role,
-        width: 150,
-        align: 'center' as const,
-        render: (operations: string[] = []) => {
+        header: `${role.name}${role.isCustom ? ' (custom)' : ''} · ${role.scope}`,
+        width: '9rem',
+        render: (row: PermissionMatrixRow) => {
+          const operations: string[] = row[role.role] || [];
           const allOps = Object.values(OPERATIONS);
-          const hasAll = allOps.length > 0 && allOps.every((op) => operations.includes(op));
-
-          if (hasAll) {
-            return (
-              <Tooltip title="Has all operations">
-                <StatusBadge label="Full access" variant="success" size="small" />
-              </Tooltip>
-            );
-          }
-
-          if (operations.length === 0) {
-            return <StatusBadge label="No access" variant="neutral" showIcon={false} size="small" />;
-          }
-
+          if (allOps.length > 0 && allOps.every((op) => operations.includes(op))) return <StatusBadge label="Full access" variant="success" size="small" />;
+          if (operations.length === 0) return <StatusBadge label="No access" variant="neutral" showIcon={false} size="small" />;
           return (
-            <Tooltip title={operations.map((op) => op.toUpperCase()).join(', ')}>
-              <Space wrap size={2}>
-                {operations.map((op) => (
-                  <MetaTag key={op} variant="method" size="small">
-                    {op.charAt(0).toUpperCase()}
-                  </MetaTag>
-                ))}
-              </Space>
-            </Tooltip>
+            <Stack direction="horizontal" gap={1} wrap="wrap" aria-label={operations.map((op) => op.toUpperCase()).join(', ')}>
+              {operations.map((op) => (
+                <MetaTag key={op} variant="method" size="small">
+                  {op.charAt(0).toUpperCase()}
+                </MetaTag>
+              ))}
+            </Stack>
           );
         },
       })),
@@ -244,82 +170,38 @@ export const RoleManagementRoute = () => {
     [filteredRoles]
   );
 
+  const filtered = Boolean(searchText || scopeFilter !== 'all');
+
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Administration' }]}
       title="Role & Permission Management"
       description="Define roles and assign feature permissions"
-      actions={
-        <Button type="primary" icon={<GatewayIcon name="PlusOutlined" />} onClick={handleCreate}>
-          Create Role
-        </Button>
-      }
+      actions={<Button label="Create Role" variant="primary" onClick={openCreate} />}
     >
-      <div className="role-workspace">
-        <FilterBar
-          rightSlot={
-            searchText || scopeFilter !== 'all' ? (
-              <Button
-                size="small"
-                onClick={() => {
-                  setSearchText('');
-                  setScopeFilter('all');
-                }}
-              >
-                Clear filters
-              </Button>
-            ) : null
-          }
-        >
-          <div className="role-filter-grid">
-            <label className="role-filter-field">
-              <span>Search roles</span>
-              <Input
-                aria-label="Search roles"
-                placeholder="Name, description, or role key"
-                prefix={<GatewayIcon name="SearchOutlined" />}
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                allowClear
-              />
-            </label>
-            <label className="role-filter-field">
-              <span>Scope</span>
-              <Select aria-label="Filter roles by scope" value={scopeFilter} onChange={setScopeFilter}>
-                <Select.Option value="all">All scopes</Select.Option>
-                <Select.Option value="global">Global</Select.Option>
-                <Select.Option value="organization">Organization</Select.Option>
-                <Select.Option value="api">API</Select.Option>
-              </Select>
-            </label>
-          </div>
+      <Stack gap={4}>
+        <FilterBar rightSlot={filtered ? <Button label="Clear filters" variant="ghost" size="sm" onClick={() => { setSearchText(''); setScopeFilter('all'); }} /> : null}>
+          <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
+            <TextInput label="Search roles" placeholder="Name, description, or role key" value={searchText} onChange={setSearchText} />
+            <Selector label="Scope" value={scopeFilter} options={SCOPE_FILTERS} onChange={setScopeFilter} />
+          </Grid>
         </FilterBar>
 
-        <section className="role-section" aria-label="Roles">
-          <div className="role-section-heading">
-            <Text as="span" weight="semibold">
-              Roles
-            </Text>
-            <Text as="span" color="secondary">
-              Showing {filteredRoles.length} of {roles.length}
-            </Text>
-          </div>
-          {filteredRoles.length === 0 ? (
+        <section aria-label="Roles">
+          <Stack direction="horizontal" justify="between" align="center" wrap="wrap">
+            <Text weight="semibold">Roles</Text>
+            <Text color="secondary">Showing {filteredRoles.length} of {roles.length}</Text>
+          </Stack>
+          {isLoading ? (
+            <LoadingState />
+          ) : isError ? (
+            <StatePanel glyph="disrupted" tone="critical" size="compact" title="Could not load roles" description="Nothing was changed." actions={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />} />
+          ) : filteredRoles.length === 0 ? (
             <StatePanel
               title="No roles found"
-              description={
-                searchText || scopeFilter !== 'all'
-                  ? 'Try adjusting your filters'
-                  : 'No roles available. Create a new role to get started.'
-              }
+              description={filtered ? 'Try adjusting your filters' : 'No roles available. Create a new role to get started.'}
               size="compact"
-              actions={
-                !searchText && scopeFilter === 'all' ? (
-                  <Button type="primary" onClick={handleCreate}>
-                    Create Role
-                  </Button>
-                ) : undefined
-              }
+              actions={!filtered ? <Button label="Create Role" variant="primary" onClick={openCreate} /> : undefined}
             />
           ) : (
             <Panel>
@@ -329,61 +211,22 @@ export const RoleManagementRoute = () => {
                     key={role.role}
                     title={
                       <>
-                        <Text as="span" weight="semibold">
-                          {role.name}
-                        </Text>
-                        {role.isCustom && (
-                          <MetaTag variant="category" size="small">
-                            Custom
-                          </MetaTag>
-                        )}
-                        <StatusBadge
-                          label={role.scope.toUpperCase()}
-                          variant={role.scope === 'global' ? 'info' : 'neutral'}
-                          size="small"
-                          showIcon={false}
-                        />
+                        <Text as="span" weight="semibold">{role.name}</Text>
+                        {role.isCustom && <MetaTag variant="category" size="small">Custom</MetaTag>}
+                        <StatusBadge label={role.scope.toUpperCase()} variant={role.scope === 'global' ? 'info' : 'neutral'} size="small" showIcon={false} />
                       </>
                     }
                     actions={
-                      <Space wrap>
-                        <Button
-                          type="primary"
-                          size="small"
-                          onClick={() => handleEditRole(role)}
-                          disabled={role.role === 'SUPER_ADMIN'}
-                        >
-                          Edit Permissions
-                        </Button>
-                        {role.isCustom && (
-                          <Popconfirm
-                            title="Delete Role"
-                            description={`Delete "${role.name}"? This cannot be undone.`}
-                            onConfirm={() => deleteMutation.mutate(role.role)}
-                            okText="Delete"
-                            cancelText="Cancel"
-                            okButtonProps={{ danger: true }}
-                          >
-                            <Button
-                              danger
-                              size="small"
-                              icon={<GatewayIcon name="DeleteOutlined" />}
-                              loading={deleteMutation.isPending}
-                            >
-                              Delete
-                            </Button>
-                          </Popconfirm>
-                        )}
-                      </Space>
+                      <Stack direction="horizontal" gap={2} wrap="wrap">
+                        <Button label="Edit permissions" variant="primary" size="sm" aria-label={`Edit permissions for ${role.name}`} isDisabled={role.role === 'SUPER_ADMIN'} onClick={() => openEdit(role)} />
+                        {role.isCustom && <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${role.name}`} onClick={() => setDeleting(role)} />}
+                      </Stack>
                     }
                   >
-                    <Space direction="vertical" size={2}>
+                    <Stack gap={1}>
                       <Text color="secondary">{role.description}</Text>
-                      <Text as="span" color="secondary">
-                        <GatewayIcon name="InfoCircleOutlined" /> {Object.keys(role.features).length} features
-                        configured
-                      </Text>
-                    </Space>
+                      <Text color="secondary">{Object.keys(role.features).length} features configured</Text>
+                    </Stack>
                   </ListRow>
                 ))}
               </RowList>
@@ -391,142 +234,65 @@ export const RoleManagementRoute = () => {
           )}
         </section>
 
-        {/* Permission Matrix */}
         {filteredRoles.length > 0 && (
-          <Panel
-            title={
-              <Space>
-                <span>Permission Matrix</span>
-                <Tooltip title="Each cell shows which operations a role has for that feature. First letter of each operation is shown.">
-                  <GatewayIcon name="InfoCircleOutlined" className="console-text-secondary" />
-                </Tooltip>
-              </Space>
-            }
-            className="console-card-radius"
-          >
-            <ModernTable
-              columns={columns}
-              dataSource={matrixData}
-              rowKey="feature"
-              loading={isLoading}
-              pagination={false}
-              scroll={{ x: 'max-content' }}
-              size="small"
-              bordered
-            />
+          <Panel title="Permission matrix">
+            <Text type="supporting" color="secondary">Each cell shows which operations a role has for that feature. The first letter of each operation is shown.</Text>
+            <RowTable<PermissionMatrixRow> label="Permission matrix" rows={matrixData} rowKey={(row) => row.feature} columns={matrixColumns} />
           </Panel>
         )}
-      </div>
+      </Stack>
 
-      {/* Create Role Modal */}
-      <Modal
-        title="Create New Role"
-        open={isCreateModalVisible}
-        onCancel={() => setIsCreateModalVisible(false)}
-        onOk={handleCreateSave}
-        confirmLoading={createMutation.isPending}
-      >
-        <Form form={form} layout="vertical">
-          <Form.Item name="name" label="Role Name" rules={[{ required: true, message: 'Please enter a role name' }]}>
-            <Input placeholder="e.g., Content Editor" />
-          </Form.Item>
-
-          <Form.Item
-            name="description"
-            label="Description"
-            rules={[{ required: true, message: 'Please enter a description' }]}
-          >
-            <TextArea rows={2} placeholder="Describe what this role can do" />
-          </Form.Item>
-
-          <Form.Item name="scope" label="Scope" rules={[{ required: true, message: 'Please select a scope' }]}>
-            <Select>
-              <Select.Option value="global">Global - Access all organizations</Select.Option>
-              <Select.Option value="organization">Organization - Scoped to user's org</Select.Option>
-              <Select.Option value="api">API - Service account access</Select.Option>
-            </Select>
-          </Form.Item>
-
+      <Dialog isOpen={createOpen} onOpenChange={setCreateOpen} aria-label="Create new role" purpose="form" width={480}>
+        <Stack gap={3} padding={4}>
+          <Text type="large">Create new role</Text>
+          <TextInput label="Role name" isRequired placeholder="e.g., Content Editor" value={draft.name} status={draftErrors.name ? { type: 'error', message: draftErrors.name } : undefined} onChange={(value) => { setDraft({ ...draft, name: value }); setDraftErrors({}); }} />
+          <TextArea label="Description" isRequired placeholder="Describe what this role can do" value={draft.description} status={draftErrors.description ? { type: 'error', message: draftErrors.description } : undefined} onChange={(value) => { setDraft({ ...draft, description: value }); setDraftErrors({}); }} />
+          <Selector label="Scope" value={draft.scope} options={SCOPES} status={draftErrors.scope ? { type: 'error', message: draftErrors.scope } : undefined} onChange={(value) => setDraft({ ...draft, scope: value })} />
           <InlineHint>Permissions can be assigned after creating the role.</InlineHint>
-        </Form>
-      </Modal>
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" onClick={() => setCreateOpen(false)} />
+            <Button label="Create" variant="primary" isLoading={createMutation.isPending} onClick={saveCreate} />
+          </Stack>
+        </Stack>
+      </Dialog>
 
-      {/* Edit Permissions Modal */}
-      <Modal
-        title={
-          <Space>
-            <span>Edit Permissions: {editingRole?.name}</span>
-            {editingRole?.isCustom && (
-              <MetaTag variant="category" size="small">
-                Custom
-              </MetaTag>
-            )}
-          </Space>
-        }
-        open={isEditModalVisible}
-        onCancel={() => {
-          setIsEditModalVisible(false);
-          setEditingRole(null);
-        }}
-        onOk={handleEditSave}
-        confirmLoading={updateMutation.isPending}
-        width={800}
-      >
-        <div className="role-edit-summary" style={{ marginBottom: spacing[3] }}>
-          <Space split={<Divider type="vertical" />}>
-            <Text as="span" color="secondary">
-              Role:{' '}
-              <Text as="span" weight="semibold">
-                {editingRole?.role}
-              </Text>
-            </Text>
-            <Text as="span" color="secondary">
-              Scope:{' '}
-              <Text as="span" weight="semibold">
-                {editingRole?.scope?.toUpperCase()}
-              </Text>
-            </Text>
-          </Space>
+      <Dialog isOpen={Boolean(editingRole)} onOpenChange={(open) => { if (!open) setEditingRole(null); }} aria-label="Edit permissions" purpose="form" width={800}>
+        <Stack gap={3} padding={4}>
+          <Stack direction="horizontal" gap={2} align="center">
+            <Text type="large">{`Edit permissions: ${editingRole?.name ?? ''}`}</Text>
+            {editingRole?.isCustom && <MetaTag variant="category" size="small">Custom</MetaTag>}
+          </Stack>
+          <Stack direction="horizontal" gap={4} wrap="wrap">
+            <Text color="secondary">Role: <Text as="span" weight="semibold">{editingRole?.role}</Text></Text>
+            <Text color="secondary">Scope: <Text as="span" weight="semibold">{editingRole?.scope?.toUpperCase()}</Text></Text>
+          </Stack>
           {editingRole?.description && <Text color="secondary">{editingRole.description}</Text>}
-        </div>
+          <Stack gap={3}>
+            {Object.entries(FEATURES).map(([key, value]) => (
+              <CheckboxList key={value} label={key.replace(/_/g, ' ')} value={permissions[value] ?? []} onChange={(next) => setPermissions((prev) => ({ ...prev, [value]: next }))}>
+                {Object.entries(OPERATIONS).map(([opKey, opValue]) => (
+                  <CheckboxListItem key={opValue} value={opValue} label={opKey.replace(/_/g, ' ')} />
+                ))}
+              </CheckboxList>
+            ))}
+          </Stack>
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" onClick={() => setEditingRole(null)} />
+            <Button label="Save" variant="primary" isLoading={updateMutation.isPending} onClick={saveEdit} />
+          </Stack>
+        </Stack>
+      </Dialog>
 
-        <Form form={editForm} layout="vertical">
-          <div className="ui-extracted-c2c34aac68">
-            <Space direction="vertical" size={spacingToNumber(spacing[2])} className="console-width-full">
-              {Object.entries(FEATURES).map(([key, value]) => (
-                <Card
-                  key={value}
-                  size="small"
-                  style={{
-                    borderRadius: token.borderRadius,
-                    backgroundColor: token.colorBgContainer,
-                  }}
-                >
-                  <Form.Item
-                    name={value}
-                    label={
-                      <Text as="span" weight="semibold" className="ui-extracted-058475f4e6">
-                        {key.replace(/_/g, ' ')}
-                      </Text>
-                    }
-                    className="console-margin-bottom-none"
-                  >
-                    <Checkbox.Group className="console-width-full">
-                      <Row gutter={[8, 8]}>
-                        {Object.entries(OPERATIONS).map(([opKey, opValue]) => (
-                          <Col span={8} key={opValue}>
-                            <Checkbox value={opValue}>{opKey.replace(/_/g, ' ')}</Checkbox>
-                          </Col>
-                        ))}
-                      </Row>
-                    </Checkbox.Group>
-                  </Form.Item>
-                </Card>
-              ))}
-            </Space>
-          </div>
-        </Form>
-      </Modal>
+      <ConfirmDialog
+        isOpen={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        title="Delete role"
+        description={`Delete "${deleting?.name ?? ''}"? This cannot be undone.`}
+        actionLabel="Delete"
+        destructive
+        isBusy={deleteMutation.isPending}
+        onConfirm={() => { if (deleting) deleteMutation.mutate(deleting.role); }}
+      />
     </PageTemplate>
   );
 };

@@ -46,6 +46,41 @@ describe('grouped delivery list carries the follow-up outcome', () => {
     expect(page.data[0].followUp).toEqual(followUp);
   });
 
+  it('keeps the latest destination and outcome layers together on a message row', async () => {
+    const fields = { actionName: 'Dispatch', gatewayOutcome: 'sent', partnerOutcome: 'rejected',
+      partnerEvidence: { kind: 'http', httpStatus: 503 }, recipientOutcome: 'unavailable' };
+    mockCollection.aggregate.mockReturnValue({
+      toArray: async () => [{ data: [{ _id: 'order', ...fields }], totalCount: [{ total: 1 }] }],
+    });
+    const page = await getLogsPageGroupedByMessage(1, {});
+    const group = mockCollection.aggregate.mock.calls[0][0].find(stage => stage.$group).$group;
+    for (const key of Object.keys(fields)) expect(group[key]).toEqual({ $first: '$' + key });
+    expect(page.data[0]).toMatchObject(fields);
+  });
+
+  it('reads only the pending retry for this delivery and organization', async () => {
+    const { getLogById } = require('../../src/data/logs');
+    const nextRetryAt = new Date('2026-01-02T10:00:00Z');
+    mockCollection.findOne = jest.fn().mockResolvedValueOnce({ integrationRevision: 7 }).mockResolvedValueOnce({ nextRetryAt });
+    mockCollection.find = () => ({ sort: () => ({ toArray: async () => [] }) });
+    const log = await getLogById(1, 'order', { includeSchedule: true });
+    expect(mockCollection.findOne).toHaveBeenCalledWith(
+      { orgId: 1, executionLogId: 'order', status: 'pending', nextRetryAt: { $ne: null } },
+      expect.objectContaining({ projection: { nextRetryAt: 1 } })
+    );
+    expect(log).toMatchObject({ integrationRevision: 7, nextRetryAt });
+  });
+
+  it('shows when an automatic retry becomes due without inventing a scheduled send', async () => {
+    const { getLogById } = require('../../src/data/logs');
+    mockCollection.findOne = jest.fn().mockResolvedValueOnce({
+      status: 'RETRYING', shouldRetry: true, attemptCount: 2, lastAttemptAt: new Date('2026-01-02T10:00:00Z'),
+    }).mockResolvedValue(null);
+    mockCollection.find = () => ({ sort: () => ({ toArray: async () => [] }) });
+    const log = await getLogById(1, 'order', { includeSchedule: true });
+    expect(log.nextRetryAt).toEqual(new Date('2026-01-02T10:00:20Z'));
+  });
+
   it('is null for a delivery that is not followed up', async () => {
     mockCollection.aggregate.mockReturnValue({
       toArray: async () => [{ data: [{ _id: 'm2', docId: 'log2', status: 'SUCCESS', totalAttempts: 1 }], totalCount: [{ total: 1 }] }],

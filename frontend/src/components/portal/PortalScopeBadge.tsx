@@ -1,4 +1,4 @@
-import { Tooltip } from "@/components/common/LegacyAntdControls";
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Icon as GatewayIcon } from '../common/Icon';
 import { useAuth } from '../../app/auth-context';
 import { StatusBadge } from '../common/StatusBadge';
@@ -55,7 +55,7 @@ export const PortalScopeBadge = () => {
     : `Portal session — all org integrations visible · ${tooltipParts[tooltipParts.length - 1] || ''}`;
 
   return (
-    <Tooltip title={tooltipContent} placement="bottomLeft">
+    <Tooltip content={tooltipContent} placement="below" alignment="start">
       <span role="status" aria-label={isScoped ? `Portal scoped to ${tooltipParts.join(' and ')}` : 'Portal session'}>
         <StatusBadge
           label={

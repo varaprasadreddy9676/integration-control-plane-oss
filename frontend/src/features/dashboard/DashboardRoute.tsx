@@ -8,6 +8,7 @@ import { Icon as GatewayIcon } from "../../components/common/Icon";
 import { useQuery } from '@tanstack/react-query';
 import {
   getAnalyticsOverview,
+  acknowledgeOverviewIncident,
   getAnalyticsTimeseries,
   getAnalyticsErrors,
   getAnalyticsPerformance,
@@ -29,6 +30,7 @@ import { getAuthUser } from '../../utils/auth-storage';
 import { canReadUiConfig } from '../../utils/permissions';
 import { useDashboardExport } from './hooks/useDashboardExport';
 import { aggregateDailyDeliveryTrend } from './chart-data';
+import { changeFor, comparisonLabel, comparisonNote, formatChange, type PeriodComparison } from './trend';
 import { StatePanel } from '../../components/common/StatePanel';
 import {
   DashboardDetailsTabs,
@@ -45,6 +47,7 @@ import {
   DashboardInboundTab,
   DashboardScheduledTab,
 } from './components';
+import { MessageOverview } from './MessageOverview';
 import { FirstRunChecklist } from './components/FirstRunChecklist';
 import { Button } from '../../components/common/LegacyButton';
 import { ServiceStatusStrip } from '../system-status/ServiceStatusStrip';
@@ -60,6 +63,7 @@ type DashboardDetailsTab =
 
 const EMPTY_ANALYTICS_OVERVIEW = {
   summary: { total: 0, successful: 0, failed: 0, skipped: 0, retrying: 0, successRate: 0 },
+  comparison: undefined as PeriodComparison | undefined,
   performance: { avgResponseTime: 0, p95ResponseTime: 0, totalRequests: 0 },
   eventTypes: {},
   integrationPerformance: [],
@@ -358,6 +362,7 @@ export const DashboardRoute = () => {
   const {
     data: analytics,
     isLoading: analyticsLoading,
+    isError: analyticsError,
     dataUpdatedAt: analyticsUpdatedAt,
     refetch: refetchAnalytics,
   } = useQuery({
@@ -373,7 +378,8 @@ export const DashboardRoute = () => {
       analyticsDateRange.endDate,
     ],
     queryFn: () =>
-      getAnalyticsOverview(days, analyticsDirection, analyticsTriggerType, integrationId, analyticsDateRange, providerFilter),
+      getAnalyticsOverview(days, analyticsDirection, analyticsTriggerType, integrationId,
+        { ...analyticsDateRange, messages: true }, providerFilter),
     enabled: hasConfiguredEntitiesInScope,
     staleTime: dashboardQueryStaleTime,
   });
@@ -665,45 +671,13 @@ export const DashboardRoute = () => {
     };
   }, [errorAnalyticsData]);
 
-  // Calculate trends from timeseries data
-  const trends = useMemo(() => {
-    const series = timeseriesDailyData?.data || [];
-    if (series.length < 2) return null;
-
-    // Split data into two halves for comparison
-    const midpoint = Math.floor(series.length / 2);
-    const firstHalf = series.slice(0, midpoint);
-    const secondHalf = series.slice(midpoint);
-
-    const calcAvg = (data: any[], field: string) => {
-      const sum = data.reduce((acc, point) => acc + (point[field] || 0), 0);
-      return data.length > 0 ? sum / data.length : 0;
-    };
-
-    const firstTotal = calcAvg(firstHalf, 'total');
-    const secondTotal = calcAvg(secondHalf, 'total');
-    const firstSuccessful = calcAvg(firstHalf, 'successful');
-    const secondSuccessful = calcAvg(secondHalf, 'successful');
-    const firstFailed = calcAvg(firstHalf, 'failed');
-    const secondFailed = calcAvg(secondHalf, 'failed');
-    const firstSkipped = calcAvg(firstHalf, 'skipped');
-    const secondSkipped = calcAvg(secondHalf, 'skipped');
-    const firstSuccessRate = firstTotal > 0 ? (firstSuccessful / firstTotal) * 100 : 0;
-    const secondSuccessRate = secondTotal > 0 ? (secondSuccessful / secondTotal) * 100 : 0;
-
-    const calcChange = (prev: number, current: number) => {
-      if (prev === 0 && current === 0) return 0;
-      if (prev === 0) return 100;
-      return ((current - prev) / prev) * 100;
-    };
-
-    return {
-      totalChange: calcChange(firstTotal, secondTotal),
-      successRateChange: secondSuccessRate - firstSuccessRate, // Absolute change for percentage
-      failedChange: calcChange(firstFailed, secondFailed),
-      skippedChange: calcChange(firstSkipped, secondSkipped),
-    };
-  }, [timeseriesDailyData]);
+  // The server compares this window with the equal window before it (issue #21). Without a real
+  // previous window there is no trend at all, never one made from halves of the current series.
+  const comparison = (analyticsData as { comparison?: PeriodComparison }).comparison;
+  const trendFor = (key: keyof PeriodComparison['changes']) => {
+    const change = changeFor(comparison, key);
+    return change ? { trend: change.value as number, trendText: formatChange(change), trendKind: change.kind } : {};
+  };
 
   const metrics = [
     {
@@ -724,10 +698,7 @@ export const DashboardRoute = () => {
         : noDataHint,
       icon: <GatewayIcon name="ThunderboltOutlined" />,
       tone: themeColors.text.primary,
-      trend: trends?.totalChange,
-      trendLabel: trends
-        ? `${trends.totalChange > 0 ? '+' : ''}${trends.totalChange.toFixed(1)}% vs previous period`
-        : undefined,
+      ...trendFor('total'),
       onClick: () => {
         const params = new URLSearchParams({ days: days.toString() });
         appendDashboardFilterParams(params);
@@ -742,10 +713,7 @@ export const DashboardRoute = () => {
         : noDataHint,
       icon: <GatewayIcon name="CheckCircleOutlined" />,
       tone: themeColors.text.primary,
-      trend: trends?.successRateChange,
-      trendLabel: trends
-        ? `${trends.successRateChange > 0 ? '+' : ''}${trends.successRateChange.toFixed(1)}% vs previous period`
-        : undefined,
+      ...trendFor('successRate'),
       onClick: () => {
         const params = new URLSearchParams({ status: 'SUCCESS', days: days.toString() });
         appendDashboardFilterParams(params);
@@ -758,10 +726,7 @@ export const DashboardRoute = () => {
       delta: hasSummaryData ? 'Condition-based or policy-based skips' : noDataHint,
       icon: <GatewayIcon name="MinusCircleOutlined" />,
       tone: themeColors.text.primary,
-      trend: trends?.skippedChange,
-      trendLabel: trends
-        ? `${trends.skippedChange > 0 ? '+' : ''}${trends.skippedChange.toFixed(1)}% vs previous period`
-        : undefined,
+      ...trendFor('skipped'),
       onClick: () => {
         const params = new URLSearchParams({ status: 'SKIPPED', days: days.toString() });
         appendDashboardFilterParams(params);
@@ -774,8 +739,6 @@ export const DashboardRoute = () => {
       delta: hasSummaryData ? `P95: ${analyticsData?.performance?.p95ResponseTime || 0} ms` : noDataHint,
       icon: <GatewayIcon name="FieldTimeOutlined" />,
       tone: themeColors.text.primary,
-      trend: undefined, // We'll calculate this later if needed
-      trendLabel: undefined,
       onClick: () => setDetailsTab('latency'),
     },
     {
@@ -791,10 +754,7 @@ export const DashboardRoute = () => {
       // Drives the tile's red treatment. A Failed card with zero failures stays
       // neutral, so red keeps meaning something.
       critical: Boolean(hasSummaryData && analyticsData.summary.failed > 0),
-      trend: trends?.failedChange,
-      trendLabel: trends
-        ? `${trends.failedChange > 0 ? '+' : ''}${trends.failedChange.toFixed(1)}% vs previous period`
-        : undefined,
+      ...trendFor('failed'),
       onClick: () => {
         const params = new URLSearchParams({ status: 'FAILED', days: days.toString() });
         appendDashboardFilterParams(params);
@@ -1107,12 +1067,16 @@ export const DashboardRoute = () => {
     return undefined;
   };
 
+  const messageData = detailsTab === 'overview' ? analyticsData.messages : null;
+  const legacySummary = detailsTab !== 'overview' || (!messageData && !analyticsLoadingState && !analyticsError);
+  const overviewFilters = new URLSearchParams(analyticsDateRange);
+  appendDashboardFilterParams(overviewFilters);
   const dashboardHeader = {
-    title: 'Dashboard',
-    subtitle: 'Deliveries and service health for this organization.',
+    title: 'Overview',
+    subtitle: '',
     manageLabel: scopeMeta.manageLabel,
     onManage: () => navigate(scopeMeta.managePath),
-    onViewLogs: () => navigateWithFilters('/logs'),
+    onViewLogs: () => navigateWithFilters('/logs?' + overviewFilters),
     exportMenuItems,
     isExporting,
   };
@@ -1151,7 +1115,7 @@ export const DashboardRoute = () => {
   return (
     <div className="dashboard-shell" data-dashboard-container>
       <DashboardHeader {...dashboardHeader} onRefresh={handleManualRefresh} refreshing={refreshing}>
-        <ServiceStatusStrip role={getAuthUser()?.role} />
+        {legacySummary && <ServiceStatusStrip role={getAuthUser()?.role} />}
         <FirstRunChecklist />
         <DashboardToolbar
           days={days}
@@ -1164,15 +1128,15 @@ export const DashboardRoute = () => {
           integrationId={integrationId}
           setIntegrationId={setIntegrationId}
           integrationOptions={filteredIntegrationOptions}
-          statusText={statusText}
+          statusText={legacySummary ? statusText : ''}
         />
 
-      {deliveryHealth && (
+      {legacySummary && deliveryHealth && (
         <Card padding={3} variant="muted">
           <Stack as="section" direction="horizontal" wrap="wrap" gap={3} hAlign="between" aria-label="Organization delivery health">
             <Stack gap={0.5}>
-              <Text as="p" type="label" weight="semibold">Delivery health · last 24 hours</Text>
-              <Text as="p" type="supporting">All integrations in this organization; the filters below do not change it.</Text>
+              <Text as="p" type="label" weight="semibold">Live delivery health · last 24 hours</Text>
+              <Text as="p" type="supporting">Whole organization, always the last 24 hours. The range and filters below do not change it.</Text>
             </Stack>
             <Stack direction="horizontal" wrap="wrap" gap={3}>
               <Text as="p" type="label">
@@ -1185,7 +1149,7 @@ export const DashboardRoute = () => {
         </Card>
       )}
 
-      {showEmptyRangeNotice && (
+      {!messageData && !analyticsError && showEmptyRangeNotice && (
         <div className="dashboard-empty-range-notice">
           <div className="dashboard-empty-range-notice__body">
             <Text as="p" display="block" weight="semibold">
@@ -1209,12 +1173,20 @@ export const DashboardRoute = () => {
         </div>
       )}
 
-      <DashboardKpiSection metrics={overviewMetrics} loading={analyticsLoadingState} rangePhrase={rangePhrase} />
+      {analyticsError && <div role="alert">Could not update the overview. Use refresh to try again.</div>}
+      {legacySummary && !analyticsError && <DashboardKpiSection
+        metrics={overviewMetrics}
+        loading={analyticsLoadingState}
+        rangePhrase={rangePhrase}
+        comparisonLabel={comparisonLabel(comparison)}
+        comparisonNote={hasSummaryData ? comparisonNote(comparison) : ''}
+      />}
 
       <DashboardDetailsTabs
         activeKey={detailsTab}
         onChange={(key) => setDetailsTab(key as typeof detailsTab)}
         items={detailsTabs}
+        hideLegend={!legacySummary}
         hiddenLegends={hiddenLegends}
         onLegendClick={handleLegendClick}
       />
@@ -1225,7 +1197,26 @@ export const DashboardRoute = () => {
         aria-labelledby={`dashboard-tab-${detailsTab}`}
         tabIndex={0}
       >
-      {detailsTab === 'overview' && (
+      {messageData && <MessageOverview
+        key={orgId + ':' + overviewFilters.toString()}
+        data={{
+          ...messageData,
+          contributors: messageData.contributors.map((row: { id: string; scheduled: boolean }) => ({
+            ...row,
+            name: integrationNameMap.get(row.id),
+            scheduled: row.scheduled || integrationDirectionMap.get(row.id) === 'SCHEDULED',
+          })),
+        }}
+        filters={Object.fromEntries(overviewFilters)}
+        navigate={navigateWithFilters}
+        acknowledge={async (version) => {
+          const receipt = await acknowledgeOverviewIncident(version);
+          void refetchAnalytics();
+          return receipt;
+        }}
+      />}
+      {detailsTab === 'overview' && analyticsLoadingState && <Text type="supporting">Loading messages…</Text>}
+      {detailsTab === 'overview' && legacySummary && !analyticsError && (
         <DashboardOverviewTab
           days={days}
           deliveryTrendData={deliveryTrendData}

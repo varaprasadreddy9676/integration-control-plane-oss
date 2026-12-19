@@ -50,7 +50,7 @@ describe('Admin storage workspace', () => {
     expect(screen.getByTestId('page-template')).toBeInTheDocument();
     expect(await screen.findByText('Total storage')).toBeInTheDocument();
     expect(screen.getByText('Documents stored')).toBeInTheDocument();
-    expect(screen.getByText('Index size')).toBeInTheDocument();
+    expect(screen.getAllByText('Index size').length).toBeGreaterThan(0);
     expect(screen.getByText('Compression ratio')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
     expect(screen.getByText('Collections')).toBeInTheDocument();

@@ -694,6 +694,22 @@ describe('Scheduled Jobs Routes', () => {
       const res = await request(app).post(`/api/v1/scheduled-jobs/${VALID_JOB_ID}/execute`);
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('message', 'Job execution triggered');
+      // A real run says so (issue #22).
+      expect(res.body.declaration).toMatchObject({ kind: 'live', networkEffects: 'live_partner', stepsRun: ['query', 'transform', 'dispatch'] });
+    });
+
+    it('a dry run declares itself a simulation: it queries and transforms, and omits dispatch', async () => {
+      const res = await request(app).post(`/api/v1/scheduled-jobs/${VALID_JOB_ID}/execute`).send({ dryRun: true });
+      expect(res.body.declaration).toMatchObject({
+        kind: 'simulation', stepsRun: ['query', 'transform'], omitted: ['dispatch'], networkEffects: 'none', stubbed: [],
+      });
+      expect(res.body.declaration.target).toEqual(expect.any(String));
+    });
+
+    it('a dry run of a script job runs nothing: the script is omitted', async () => {
+      mockDb.collection('integration_configs').findOne.mockResolvedValueOnce({ ...mockJobDoc, direction: 'SCRIPT_JOB' });
+      const res = await request(app).post(`/api/v1/scheduled-jobs/${VALID_JOB_ID}/execute`).send({ dryRun: true });
+      expect(res.body.declaration).toMatchObject({ kind: 'simulation', stepsRun: [], omitted: ['script'], networkEffects: 'none' });
     });
 
     it('passes dryRun and reason options to manual execution', async () => {
