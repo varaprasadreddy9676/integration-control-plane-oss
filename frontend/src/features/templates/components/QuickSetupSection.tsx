@@ -1,16 +1,13 @@
 import { useState } from 'react';
-import {
-  App,
-  AutoComplete,
-  Card,
-  Form,
-  Input,
-  Modal,
-  Result,
-  Space,
-  Switch,
-} from '@/components/common/LegacyAntdControls';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
@@ -27,10 +24,9 @@ import {
 import { cssVar } from '../../../design-system/utils';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { useTenant } from '../../../app/tenant-context';
-import { Button } from '../../../components/common/LegacyButton';
+import { useNotify } from '../../../hooks/useNotify';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { copyTextToClipboard } from '../../../utils/clipboard';
-import { InlineNotice as Notice } from '../../../components/common';
 
 const CATEGORY_ICON: Record<string, React.ReactNode> = {
   Messaging: <GatewayIcon name="MessageOutlined" aria-hidden />,
@@ -48,47 +44,66 @@ interface Created {
   endpointUrl?: string;
 }
 
-const InputField = ({ input, eventTypes }: { input: TemplateCatalogInput; eventTypes: string[] }) => {
-  const rules = [
-    { required: input.required, message: `${input.label} is required` },
-    ...(input.pattern ? [{ pattern: new RegExp(input.pattern), message: input.patternMessage || 'Not valid' }] : []),
-  ];
-  const control =
-    input.type === 'eventType' ? (
-      <AutoComplete
-        options={eventTypes.map((value) => ({ value }))}
-        filterOption={(text, option) =>
-          String(option?.value || '')
-            .toLowerCase()
-            .includes(text.toLowerCase())
-        }
-        placeholder="Pick or type an event, e.g. ORDER_PLACED"
-      />
-    ) : input.type === 'secret' ? (
-      <Input.Password placeholder={input.placeholder} autoComplete="off" />
-    ) : (
-      <Input placeholder={input.placeholder} autoComplete="off" />
-    );
-  return (
-    <Form.Item
-      name={input.key}
+/** What is wrong with each filled-in input, by key. Empty when the form can be sent. */
+export function validateQuickSetup(inputs: TemplateCatalogInput[], values: Record<string, string>): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const input of inputs) {
+    const value = (values[input.key] ?? '').trim();
+    if (!value) {
+      if (input.required) errors[input.key] = `${input.label} is required`;
+    } else if (input.pattern && !new RegExp(input.pattern).test(value)) {
+      errors[input.key] = input.patternMessage || 'Not valid';
+    }
+  }
+  return errors;
+}
+
+const InputField = ({
+  input,
+  value,
+  error,
+  eventTypes,
+  onChange,
+}: {
+  input: TemplateCatalogInput;
+  value: string;
+  error?: string;
+  eventTypes: string[];
+  onChange: (value: string) => void;
+}) => (
+  <Stack gap={2}>
+    <TextInput
       label={input.label}
-      extra={input.help}
-      rules={rules}
-      validateTrigger="onBlur"
-      initialValue={input.default}
-    >
-      {control}
-    </Form.Item>
-  );
-};
+      type={input.type === 'secret' ? 'password' : 'text'}
+      isRequired={input.required}
+      isOptional={!input.required}
+      autoComplete="off"
+      description={input.help}
+      placeholder={input.type === 'eventType' ? 'Pick or type an event, e.g. ORDER_PLACED' : input.placeholder}
+      value={value}
+      status={error ? { type: 'error', message: error } : undefined}
+      onChange={onChange}
+    />
+    {input.type === 'eventType' && eventTypes.length > 0 && (
+      <Selector
+        label="Known events"
+        placeholder="Pick an event"
+        hasClear
+        value={eventTypes.includes(value) ? value : null}
+        options={eventTypes.map((type) => ({ label: type, value: type }))}
+        onChange={(picked) => { if (picked) onChange(picked); }}
+      />
+    )}
+  </Stack>
+);
 
 /** One-step setups for common services, shown at the top of the Templates page. */
 export const QuickSetupSection = () => {
-  const { message } = App.useApp();
+  const notify = useNotify();
   const navigate = useNavigateWithParams();
   const { orgId } = useTenant();
-  const [form] = Form.useForm();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [active, setActive] = useState<TemplateCatalogEntry | null>(null);
   const [activate, setActivate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -102,7 +117,8 @@ export const QuickSetupSection = () => {
   });
 
   const open = (template: TemplateCatalogEntry) => {
-    form.resetFields();
+    setValues(Object.fromEntries(template.inputs.map((input) => [input.key, input.default ?? ''])));
+    setErrors({});
     setActivate(false);
     setCreated(null);
     setActive(template);
@@ -114,18 +130,15 @@ export const QuickSetupSection = () => {
   const copyEndpointUrl = async () => {
     if (!created?.endpointUrl) return;
     const copied = await copyTextToClipboard(created.endpointUrl);
-    if (copied) message.success('Endpoint URL copied');
-    else message.error('Could not copy endpoint URL');
+    if (copied) notify.success('Endpoint URL copied');
+    else notify.error('Could not copy endpoint URL');
   };
 
   const submit = async () => {
     if (!active) return;
-    let values: Record<string, string>;
-    try {
-      values = await form.validateFields();
-    } catch {
-      return; // the form already shows what to fix next to each field
-    }
+    const found = validateQuickSetup(active.inputs, values);
+    setErrors(found);
+    if (Object.keys(found).length) return; // each field shows what to fix
     setSubmitting(true);
     try {
       const built = await buildFromTemplateCatalog(active.id, values, activate);
@@ -142,7 +155,7 @@ export const QuickSetupSection = () => {
         setCreated({ template: active, path: `/integrations/${result.id}` });
       }
     } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Could not create the integration');
+      notify.error(error instanceof Error ? error.message : 'Could not create the integration');
     } finally {
       setSubmitting(false);
     }
@@ -162,8 +175,8 @@ export const QuickSetupSection = () => {
         className="ui-extracted-2d8d511c2c"
       >
         {(catalogQuery.data || []).map((template) => (
-          <Card key={template.id} size="small" className="quick-setup-card" style={{ borderColor: cssVar.border.default }}>
-            <Space align="start" size={12} className="console-width-full quick-setup-card__row">
+          <Card key={template.id} padding={3} className="quick-setup-card" style={{ borderColor: cssVar.border.default }}>
+            <Stack direction="horizontal" align="start" gap={3} className="quick-setup-card__row">
               <span style={{ fontSize: 'var(--console-type-title)', color: cssVar.accent.text }}>
                 {CATEGORY_ICON[template.category] || <GatewayIcon name="ApiOutlined" aria-hidden />}
               </span>
@@ -179,7 +192,7 @@ export const QuickSetupSection = () => {
                 >
                   {template.description}
                 </Text>
-                <Space size={6} wrap className="quick-setup-card__actions">
+                <Stack direction="horizontal" gap={1} wrap="wrap" align="center" className="quick-setup-card__actions">
                   <StatusBadge
                     label={template.direction === 'INBOUND' ? 'Inbound' : 'Outbound'}
                     variant="info"
@@ -187,101 +200,72 @@ export const QuickSetupSection = () => {
                   />
                   {/* The page's primary action is Create Template in the header;
                       a starting point offers a quiet way in. */}
-                  <Button
-                    size="small"
-                    onClick={() => open(template)}
-                    aria-label={`Set up ${serviceName(template)}`}
-                  >
-                    Set up
-                  </Button>
-                </Space>
+                  <Button label="Set up" variant="secondary" size="sm" onClick={() => open(template)} aria-label={`Set up ${serviceName(template)}`} />
+                </Stack>
               </div>
-            </Space>
+            </Stack>
           </Card>
         ))}
       </div>
 
-      <Modal
-        open={Boolean(active)}
-        title={active?.name}
-        onCancel={close}
-        destroyOnHidden
-        footer={
-          created
-            ? [
-                <Button key="close" onClick={close}>
-                  Done
-                </Button>,
-                <Button key="open" type="primary" onClick={() => navigate(created.path)}>
-                  Open integration
-                </Button>,
-              ]
-            : [
-                <Button key="cancel" onClick={close}>
-                  Cancel
-                </Button>,
-                <Button key="create" type="primary" loading={submitting} onClick={submit}>
-                  Create integration
-                </Button>,
-              ]
-        }
-      >
-        {active && !created && (
-          <Form form={form} layout="vertical" requiredMark="optional">
-            <Text as="p" display="block" type="supporting" color="secondary">
-              {active.description}
-              {active.docsUrl && (
-                <>
-                  {' '}
-                  <a href={active.docsUrl} target="_blank" rel="noreferrer">
-                    {serviceName(active)} docs
-                  </a>
-                </>
-              )}
-            </Text>
-            {active.inputs.map((input) => (
-              <InputField key={input.key} input={input} eventTypes={eventTypesQuery.data || []} />
-            ))}
-            <Space>
-              <Switch checked={activate} onChange={setActivate} aria-label="Activate immediately" />
-              <Text>Activate immediately</Text>
-            </Space>
-            <Text as="p" display="block" type="supporting" size="sm" color="secondary" className="console-margin-top-1">
-              Leave it off to review and test first; it is created as a draft.
-            </Text>
-          </Form>
-        )}
-        {created && (
-          <Result
-            status="success"
-            title={`${serviceName(created.template)} integration created`}
-            subTitle={activate ? 'It is active.' : 'It is a draft: open it to test, then switch it on.'}
-            extra={
-              created.endpointUrl && (
-                <Notice
-                  type="info"
-                  className="ui-extracted-10c394e423"
-                  message={`Give this URL to ${serviceName(created.template)}`}
-                  description={
-                    <Space align="start" className="console-width-full-between">
-                      <Text type="code" wordBreak="break-word" className="ui-extracted-17e73af734">
-                        {created.endpointUrl}
-                      </Text>
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<GatewayIcon name="CopyOutlined" />}
-                        aria-label="Copy endpoint URL"
-                        onClick={() => void copyEndpointUrl()}
-                      />
-                    </Space>
-                  }
+      <Dialog isOpen={Boolean(active)} onOpenChange={(next) => { if (!next) close(); }} aria-label={active?.name ?? 'Set up'} purpose="form" width={560}>
+        {active && (
+          <Stack gap={3} padding={4}>
+            <Text type="large">{active.name}</Text>
+            {!created ? (
+              <>
+                <Text as="p" display="block" type="supporting" color="secondary">
+                  {active.description}
+                  {active.docsUrl && (
+                    <>
+                      {' '}
+                      <a href={active.docsUrl} target="_blank" rel="noreferrer">{serviceName(active)} docs</a>
+                    </>
+                  )}
+                </Text>
+                {active.inputs.map((input) => (
+                  <InputField
+                    key={input.key}
+                    input={input}
+                    value={values[input.key] ?? ''}
+                    error={errors[input.key]}
+                    eventTypes={eventTypesQuery.data || []}
+                    onChange={(value) => {
+                      setValues((prev) => ({ ...prev, [input.key]: value }));
+                      setErrors((prev) => ({ ...prev, [input.key]: '' }));
+                    }}
+                  />
+                ))}
+                <Switch label="Activate immediately" description="Leave it off to review and test first; it is created as a draft." value={activate} onChange={setActivate} />
+                <Stack direction="horizontal" gap={2} justify="end">
+                  <Button label="Cancel" variant="secondary" onClick={close} />
+                  <Button label="Create integration" variant="primary" isLoading={submitting} onClick={() => void submit()} />
+                </Stack>
+              </>
+            ) : (
+              <>
+                <Banner
+                  status="success"
+                  title={`${serviceName(created.template)} integration created`}
+                  description={activate ? 'It is active.' : 'It is a draft: open it to test, then switch it on.'}
                 />
-              )
-            }
-          />
+                {created.endpointUrl && (
+                  <Banner
+                    status="info"
+                    title={`Give this URL to ${serviceName(created.template)}`}
+                    description={<Text type="code" wordBreak="break-word">{created.endpointUrl}</Text>}
+                    endContent={<Button label="Copy" variant="secondary" size="sm" aria-label="Copy endpoint URL" onClick={() => void copyEndpointUrl()} />}
+                  />
+                )}
+                <Stack direction="horizontal" gap={2} justify="end">
+                  <Button label="Done" variant="secondary" onClick={close} />
+                  <Button label="Open integration" variant="primary" onClick={() => navigate(created.path)} />
+                </Stack>
+              </>
+            )}
+          </Stack>
         )}
-      </Modal>
+      </Dialog>
     </section>
   );
 };

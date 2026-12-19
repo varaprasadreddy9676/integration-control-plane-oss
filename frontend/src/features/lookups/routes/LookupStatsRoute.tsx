@@ -1,19 +1,20 @@
-import { Grid } from "@/components/common/LegacyAntdControls";
+import { LoadingState } from '../../../components/common/ConsoleStates';
+import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { getLookupStats } from '../../../services/api';
 import { formatDateTime } from '../../../utils/format';
 import { useTenant } from '../../../app/tenant-context';
 import { BarChart } from '../../../components/charts/BarChart';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { RowTable } from '../../../components/common/RowTable';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { MetaTag } from '../../../components/common/MetaTag';
 import { StatePanel } from '../../../components/common/StatePanel';
-import { Button } from '../../../components/common/LegacyButton';
 
 export const LookupStatsRoute = () => {
-  const screens = Grid.useBreakpoint();
+  const [recentLimit, setRecentLimit] = useState(10);
   const { orgId } = useTenant();
   const navigate = useNavigateWithParams();
   const {
@@ -52,7 +53,7 @@ export const LookupStatsRoute = () => {
           tone="critical"
           title="Lookup statistics could not be loaded"
           description={error instanceof Error ? error.message : 'The request failed. Try again.'}
-          actions={<Button onClick={() => refetch()}>Retry</Button>}
+          actions={<Button label="Retry" variant="secondary" onClick={() => refetch()} />}
         />
       ) : (
         <>
@@ -75,7 +76,7 @@ export const LookupStatsRoute = () => {
               glyph="searching"
               title="No lookup activity yet"
               description="Statistics will appear after mappings are created and used."
-              actions={<Button onClick={() => navigate('/lookups')}>View lookup tables</Button>}
+              actions={<Button label="View lookup tables" variant="secondary" onClick={() => navigate('/lookups')} />}
             />
           ) : (
             <>
@@ -92,7 +93,7 @@ export const LookupStatsRoute = () => {
                       data={mostUsedTypesData}
                       xAxisKey="name"
                       bars={[{ dataKey: 'value', name: 'Mappings', color: 'var(--color-sidebar-accent)' }]}
-                      height={screens.md ? 260 : 220}
+                      height={240}
                       showLegend={false}
                     />
                   ) : (
@@ -108,39 +109,20 @@ export const LookupStatsRoute = () => {
                     </div>
                     <Text type="supporting" color="secondary">{mostUsedTypesData.length} types</Text>
                   </div>
-                  <ModernTable
-                    dataSource={stats?.mostUsedTypes || []}
-                    loading={isLoading}
-                    pagination={false}
-                    size="small"
-                    rowKey="type"
-                    columns={[
-                      {
-                        title: 'Type',
-                        dataIndex: 'type',
-                        key: 'type',
-                        render: (type: string) => (
-                          <MetaTag variant="event" size="small">
-                            {type}
-                          </MetaTag>
-                        ),
-                      },
-                      {
-                        title: 'Mappings',
-                        dataIndex: 'count',
-                        key: 'count',
-                        align: 'right' as const,
-                        render: (count: number) => count.toLocaleString(),
-                      },
-                      {
-                        title: 'Last used',
-                        dataIndex: 'lastUsedAt',
-                        key: 'lastUsedAt',
-                        render: (date: string | null) => (date ? formatDateTime(date) : 'Never'),
-                      },
-                    ]}
-                    scroll={{ x: 500, y: 260 }}
-                  />
+                  {isLoading ? (
+                    <LoadingState />
+                  ) : (
+                    <RowTable<{ type: string; count: number; lastUsedAt: string | null }>
+                      label="Type breakdown"
+                      rows={stats?.mostUsedTypes || []}
+                      rowKey={(row) => row.type}
+                      columns={[
+                        { key: 'type', header: 'Type', render: (row) => <MetaTag variant="event" size="small">{row.type}</MetaTag> },
+                        { key: 'count', header: 'Mappings', render: (row) => <Text>{row.count.toLocaleString()}</Text> },
+                        { key: 'last', header: 'Last used', render: (row) => <Text>{row.lastUsedAt ? formatDateTime(row.lastUsedAt) : 'Never'}</Text> },
+                      ]}
+                    />
+                  )}
                 </section>
               </div>
 
@@ -151,58 +133,28 @@ export const LookupStatsRoute = () => {
                     <Text type="supporting" color="secondary">Most recent lookup activity</Text>
                   </div>
                 </div>
-                <ModernTable
-                  dataSource={stats?.recentlyUsed || []}
-                  loading={isLoading}
-                  rowKey={(record: any) => `${record.type}:${record.sourceId}:${record.targetId}`}
-                  pagination={{ pageSize: 10, showTotal: (total) => `${total} mappings` }}
-                  size="small"
-                  columns={[
-                    {
-                      title: 'Type',
-                      dataIndex: 'type',
-                      key: 'type',
-                      width: 180,
-                      render: (type: string) => (
-                        <MetaTag variant="event" size="small">
-                          {type}
-                        </MetaTag>
-                      ),
-                    },
-                    {
-                      title: 'Source code',
-                      dataIndex: 'sourceId',
-                      key: 'sourceId',
-                      width: 220,
-                      render: (id: string) => <Text type="code">{id}</Text>,
-                    },
-                    {
-                      title: 'Target code',
-                      dataIndex: 'targetId',
-                      key: 'targetId',
-                      width: 220,
-                      render: (id: string) => <Text type="code">{id}</Text>,
-                    },
-                    {
-                      title: 'Usage count',
-                      dataIndex: 'usageCount',
-                      key: 'usageCount',
-                      width: 130,
-                      align: 'right' as const,
-                      render: (count: number) => count.toLocaleString(),
-                      sorter: (a: any, b: any) => a.usageCount - b.usageCount,
-                    },
-                    {
-                      title: 'Last used',
-                      dataIndex: 'lastUsedAt',
-                      key: 'lastUsedAt',
-                      width: 180,
-                      render: (date: string) => formatDateTime(date),
-                      sorter: (a: any, b: any) => new Date(b.lastUsedAt).getTime() - new Date(a.lastUsedAt).getTime(),
-                    },
-                  ]}
-                  scroll={{ x: 900 }}
-                />
+                {isLoading ? (
+                  <LoadingState />
+                ) : (
+                  <>
+                    <RowTable<any>
+                      label="Recently used mappings"
+                      rows={(stats?.recentlyUsed || []).slice(0, recentLimit)}
+                      rowKey={(row) => `${row.type}:${row.sourceId}:${row.targetId}`}
+                      columns={[
+                        { key: 'type', header: 'Type', render: (row) => <MetaTag variant="event" size="small">{row.type}</MetaTag> },
+                        { key: 'source', header: 'Source code', render: (row) => <Text type="code">{row.sourceId}</Text> },
+                        { key: 'target', header: 'Target code', render: (row) => <Text type="code">{row.targetId}</Text> },
+                        { key: 'usage', header: 'Usage count', render: (row) => <Text>{row.usageCount.toLocaleString()}</Text> },
+                        { key: 'last', header: 'Last used', render: (row) => <Text>{formatDateTime(row.lastUsedAt)}</Text> },
+                      ]}
+                    />
+                    <Text type="supporting" color="secondary">{(stats?.recentlyUsed || []).length} mappings</Text>
+                    {(stats?.recentlyUsed || []).length > recentLimit && (
+                      <Button label="Show more" variant="ghost" size="sm" onClick={() => setRecentLimit(recentLimit + 10)} />
+                    )}
+                  </>
+                )}
               </section>
             </>
           )}

@@ -19,3 +19,12 @@ describe('event type editor', () => {
     for (const name of ['', '.hidden', 'has space', 'a/b']) expect(EVENT_TYPE_ID_PATTERN.test(name)).toBe(false);
   });
 });
+
+describe('validateEventTypeForm', () => {
+  it('requires an event type ID in a safe format and a label', async () => {
+    const { validateEventTypeForm } = await import('../features/events/routes/EventTypeEditorModal');
+    expect(validateEventTypeForm({ eventType: '', label: '' })).toEqual({ eventType: 'Event type ID is required', label: 'Label is required' });
+    expect(validateEventTypeForm({ eventType: 'bad id!', label: 'x' }).eventType).toMatch(/^Use letters/);
+    expect(validateEventTypeForm({ eventType: 'order.created', label: 'Order placed' })).toEqual({});
+  });
+});

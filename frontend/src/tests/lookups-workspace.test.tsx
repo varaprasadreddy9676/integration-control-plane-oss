@@ -54,6 +54,8 @@ async function renderRoute() {
 
 describe('Lookup tables workspace', () => {
   beforeEach(() => {
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
     vi.clearAllMocks();
     api.getLookups.mockResolvedValue({ lookups: rows, total: rows.length });
     api.getLookupTypes.mockResolvedValue({ types: ['VISIT_TYPE', 'PAYMENT_MODE'] });
@@ -95,5 +97,35 @@ describe('Lookup tables workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(api.getLookups).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('Outpatient')).toBeInTheDocument();
+  });
+
+  it('asks before deleting a mapping and deletes it on confirm', async () => {
+    api.deleteLookup.mockResolvedValue(undefined);
+    await renderRoute();
+    await screen.findByText('Outpatient');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete mapping OP' }));
+    expect(await screen.findByText('Delete this mapping?')).toBeInTheDocument();
+    expect(api.deleteLookup).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.deleteLookup).toHaveBeenCalledWith('mapping-1'));
+  });
+
+  it('selects rows and deletes them together after a confirm', async () => {
+    api.bulkDeleteLookups.mockResolvedValue({ deletedCount: 2 });
+    await renderRoute();
+    await screen.findByText('Outpatient');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Select all 2 shown/ }));
+    expect(await screen.findByText('2 mappings selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    expect(await screen.findByText('Delete 2 mapping(s)?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.bulkDeleteLookups).toHaveBeenCalledWith(['mapping-1', 'mapping-2']));
+  });
+
+  it('explains an empty table and offers a first mapping', async () => {
+    api.getLookups.mockResolvedValue({ lookups: [], total: 0 });
+    await renderRoute();
+    expect(await screen.findByText('No lookup mappings yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New mapping' }).length).toBeGreaterThan(0);
   });
 });

@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Dropdown, Modal, Select, Space, Grid, Switch, Upload } from '@/components/common/LegacyAntdControls';
+import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { FileInput } from '@astryxdesign/core/FileInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
@@ -11,7 +17,10 @@ import { PageTemplate } from '../../../components/common/PageTemplate';
 import { FilterBar } from '../../../components/common/FilterBar';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { StatePanel } from '../../../components/common/StatePanel';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
+import { LoadingState } from '../../../components/common/ConsoleStates';
+import { RowTable } from '../../../components/common/RowTable';
+import { useNotify } from '../../../hooks/useNotify';
 import {
   getLookups,
   deleteLookup,
@@ -24,12 +33,19 @@ import {
 } from '../../../services/api';
 import type { Lookup } from '../../../mocks/types';
 import { formatDateTime } from '../../../utils/format';
-import { cssVar } from '../../../design-system/utils';
 import { createExportProgress } from '../../../utils/export-progress';
 import { celebrateActivation } from '../../../design-system/delight';
-import { Button } from '../../../components/common/LegacyButton';
 import { useAuth } from '../../../app/auth-context';
 import { exportDoneMessage } from '../../logs/utils/countUnits';
+
+interface ImportResult {
+  imported: number;
+  updated: number;
+  skipped: number;
+  errors: { row: number; error: string }[];
+}
+
+const PAGE_SIZE = 50;
 
 export const LookupsRoute = () => {
   const navigate = useNavigateWithParams();
@@ -61,14 +77,22 @@ export const LookupsRoute = () => {
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>();
   const [hierarchyFilter, setHierarchyFilter] = useState<'parent' | 'entity' | undefined>();
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  const [pending, setPending] = useState<
+    | { kind: 'delete'; record: Lookup }
+    | { kind: 'toggle'; record: Lookup; checked: boolean; origin?: Element }
+    | { kind: 'bulk' }
+    | null
+  >(null);
+  const [busy, setBusy] = useState(false);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importType, setImportType] = useState('');
   const [importFile, setImportFile] = useState<File | null>(null);
   const [isImporting, setIsImporting] = useState(false);
-  const { message: msgApi, modal } = App.useApp();
-  const screens = Grid.useBreakpoint();
-  const isNarrow = !screens.md;
+  const notify = useNotify();
+  const isNarrow = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches === true;
 
   // Refetch on navigate (sidebar click)
   useEffect(() => {
@@ -77,6 +101,7 @@ export const LookupsRoute = () => {
 
   useEffect(() => {
     setSelectedRowKeys([]);
+    setPage(1);
   }, [typeFilter, statusFilter, hierarchyFilter, searchQuery]);
 
   const lookups = lookupsData?.lookups || [];
@@ -112,76 +137,37 @@ export const LookupsRoute = () => {
     });
   }, [lookups, typeFilter, statusFilter, hierarchyFilter, searchQuery]);
 
-  const onDelete = async (record: Lookup) => {
-    modal.confirm({
-      title: `Delete this mapping?`,
-      content: `This will remove the mapping from ${record.source.id} to ${record.target.id}. This action cannot be undone.`,
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          await deleteLookup(record.id);
-          msgApi.success('Mapping deleted');
-          refetch();
-          queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
-        } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to delete mapping';
-          msgApi.error(errorMessage);
-        }
-      },
-    });
-  };
-
-  // Quick toggle active/inactive
-  const onQuickToggle = (record: Lookup, checked: boolean, origin?: Element) => {
-    modal.confirm({
-      title: checked ? 'Activate this mapping?' : 'Deactivate this mapping?',
-      content: checked
-        ? 'This will make the mapping available for lookups.'
-        : 'This will make the mapping unavailable for lookups.',
-      okButtonProps: checked ? {} : { danger: true },
-      onOk: async () => {
-        try {
-          await updateLookup(record.id, { ...record, isActive: checked });
-          if (checked) celebrateActivation(origin);
-          msgApi.success(checked ? 'Mapping activated' : 'Mapping deactivated');
-          refetch();
-        } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to update mapping';
-          msgApi.error(errorMessage);
-        }
-      },
-    });
-  };
-
-  // Bulk delete
-  const handleBulkDelete = async () => {
-    if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select at least one mapping');
-      return;
+  const runPending = async () => {
+    if (!pending) return;
+    setBusy(true);
+    try {
+      if (pending.kind === 'delete') {
+        await deleteLookup(pending.record.id);
+        notify.success('Mapping deleted');
+        queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
+      } else if (pending.kind === 'toggle') {
+        await updateLookup(pending.record.id, { ...pending.record, isActive: pending.checked });
+        if (pending.checked) celebrateActivation(pending.origin);
+        notify.success(pending.checked ? 'Mapping activated' : 'Mapping deactivated');
+      } else {
+        const result = await bulkDeleteLookups(selectedRowKeys);
+        notify.success(`Deleted ${result.deletedCount} mapping(s)`);
+        setSelectedRowKeys([]);
+        queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
+      }
+      refetch();
+    } catch (err) {
+      const fallback = pending.kind === 'toggle' ? 'Failed to update mapping' : pending.kind === 'delete' ? 'Failed to delete mapping' : 'Bulk delete failed';
+      notify.error(err instanceof Error ? err.message : fallback);
+    } finally {
+      setBusy(false);
+      setPending(null);
     }
-
-    modal.confirm({
-      title: `Delete ${selectedRowKeys.length} mapping(s)?`,
-      content: 'This action cannot be undone.',
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          const result = await bulkDeleteLookups(selectedRowKeys as string[]);
-          msgApi.success(`Deleted ${result.deletedCount} mapping(s)`);
-          setSelectedRowKeys([]);
-          refetch();
-          queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
-        } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Bulk delete failed';
-          msgApi.error(errorMessage);
-        }
-      },
-    });
   };
 
   // Export
   const handleExport = async () => {
-    const { onProgress, finish } = createExportProgress(msgApi, 'Export XLSX');
+    const { onProgress, finish } = createExportProgress(notify.progress, 'Export XLSX');
     try {
       // The same filters the table above is using, so the file has the rows on the screen.
       const result = await exportLookups(
@@ -207,42 +193,11 @@ export const LookupsRoute = () => {
       const result = await importLookups(file, { type });
       setImportOpen(false);
       setImportFile(null);
-
-      modal.success({
-        title: 'Import Complete',
-        content: (
-          <div>
-            <p>Imported: {result.imported}</p>
-            {result.updated > 0 && <p>Updated: {result.updated}</p>}
-            {result.skipped > 0 && <p>Skipped: {result.skipped}</p>}
-            {result.errors.length > 0 && (
-              <div>
-                <p style={{ color: cssVar.error.text, marginTop: 'var(--spacing-2)' }}>
-                  Errors: {result.errors.length}
-                </p>
-                <div className="console-code-scroll-margin-top-2">
-                  {result.errors.slice(0, 10).map((err, idx) => (
-                    <div key={idx} className="console-type-caption">
-                      Row {err.row}: {err.error}
-                    </div>
-                  ))}
-                  {result.errors.length > 10 && (
-                    <div className="ui-extracted-2bb6c88a1d">
-                      ...and {result.errors.length - 10} more
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        ),
-      });
-
+      setImportResult(result);
       refetch();
       queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Import failed';
-      msgApi.error(errorMessage);
+      notify.error(error instanceof Error ? error.message : 'Import failed');
     } finally {
       setIsImporting(false);
     }
@@ -264,149 +219,78 @@ export const LookupsRoute = () => {
   const hasFilters = typeFilter || statusFilter || hierarchyFilter || searchQuery;
   const activeCount = lookups.filter((item) => item.isActive).length;
 
+  const lastPage = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, lastPage);
+  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const allShownSelected = pageRows.length > 0 && pageRows.every((row) => selectedRowKeys.includes(row.id));
+  const toggleRow = (id: string, checked: boolean) =>
+    setSelectedRowKeys((prev) => (checked ? [...prev, id] : prev.filter((key) => key !== id)));
+
+  const codeCell = (code: string | undefined, label: string | undefined) => (
+    <div>
+      <Text weight="semibold" maxLines={1} hasTruncateTooltip="above">{code || '—'}</Text>
+      {label && <Text type="supporting" color="secondary" display="block" maxLines={1} hasTruncateTooltip="above">{label}</Text>}
+    </div>
+  );
+
   const columns = [
     {
-      title: 'Type',
-      dataIndex: 'type',
-      key: 'type',
-      width: 120,
-      render: (type: string) => <MetaTag>{type}</MetaTag>,
-      sorter: (a: Lookup, b: Lookup) => a.type.localeCompare(b.type),
-    },
-    {
-      title: 'Source Code',
-      dataIndex: ['source', 'id'],
-      key: 'sourceId',
-      width: 150,
-      render: (id: string | undefined, record: Lookup) => (
-        <div>
-          <Text weight="semibold" maxLines={1} hasTruncateTooltip="above">
-            {id || '—'}
-          </Text>
-          {record.source.label && (
-            <Text type="supporting" color="secondary" size="sm" display="block" maxLines={1} hasTruncateTooltip="above">
-              {record.source.label}
-            </Text>
-          )}
-        </div>
+      key: 'select',
+      header: 'Select',
+      width: '4.5rem',
+      render: (row: Lookup) => (
+        <CheckboxInput label={`Select mapping ${row.source.id}`} isLabelHidden value={selectedRowKeys.includes(row.id)} isDisabled={readOnly} onChange={(checked) => toggleRow(row.id, checked)} />
       ),
     },
+    { key: 'type', header: 'Type', render: (row: Lookup) => <MetaTag>{row.type}</MetaTag> },
+    { key: 'source', header: 'Source code', render: (row: Lookup) => codeCell(row.source.id, row.source.label) },
+    { key: 'target', header: 'Target code', render: (row: Lookup) => codeCell(row.target.id, row.target.label) },
+    { key: 'level', header: 'Level', width: '5.5rem', render: (row: Lookup) => <MetaTag>{row.orgUnitRid === null ? 'Parent' : 'Entity'}</MetaTag> },
     {
-      title: 'Target Code',
-      dataIndex: ['target', 'id'],
-      key: 'targetId',
-      width: 150,
-      render: (id: string | undefined, record: Lookup) => (
-        <div>
-          <Text weight="semibold" maxLines={1} hasTruncateTooltip="above">
-            {id || '—'}
-          </Text>
-          {record.target.label && (
-            <Text type="supporting" color="secondary" size="sm" display="block" maxLines={1} hasTruncateTooltip="above">
-              {record.target.label}
-            </Text>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Level',
-      dataIndex: 'orgUnitRid',
-      key: 'level',
-      width: 90,
-      render: (orgUnitRid: number | null) => <MetaTag>{orgUnitRid === null ? 'Parent' : 'Entity'}</MetaTag>,
-      sorter: (a: Lookup, b: Lookup) => {
-        if (a.orgUnitRid === null && b.orgUnitRid !== null) return -1;
-        if (a.orgUnitRid !== null && b.orgUnitRid === null) return 1;
-        return 0;
-      },
-    },
-    {
-      title: 'Status',
-      dataIndex: 'isActive',
-      key: 'isActive',
-      width: 110,
-      render: (isActive: boolean, record: Lookup) => (
-        <Space size={6}>
-          <StatusBadge
-            status={isActive ? 'SUCCESS' : 'SKIPPED'}
-            label={isActive ? 'Active' : 'Inactive'}
-            showIcon={false}
-            size="small"
-          />
+      key: 'status',
+      header: 'Status',
+      render: (row: Lookup) => (
+        <Stack direction="horizontal" gap={2} align="center">
+          <StatusBadge status={row.isActive ? 'SUCCESS' : 'SKIPPED'} label={row.isActive ? 'Active' : 'Inactive'} showIcon={false} size="small" />
           <Switch
-            aria-label={`${isActive ? 'Deactivate' : 'Activate'} mapping ${record.source.id}`}
-            checked={isActive}
-            size="small"
-            onChange={(checked, event) => onQuickToggle(record, checked, event.currentTarget)}
+            label={`${row.isActive ? 'Deactivate' : 'Activate'} mapping ${row.source.id}`}
+            isLabelHidden
+            value={row.isActive}
+            isDisabled={readOnly}
+            onChange={(checked) => setPending({ kind: 'toggle', record: row, checked, origin: document.activeElement ?? undefined })}
           />
-        </Space>
+        </Stack>
       ),
-      sorter: (a: Lookup, b: Lookup) => Number(b.isActive) - Number(a.isActive),
     },
+    { key: 'usage', header: 'Usage', width: '5rem', render: (row: Lookup) => <Text>{row.usageCount.toLocaleString()}</Text> },
     {
-      title: 'Usage',
-      dataIndex: 'usageCount',
-      key: 'usageCount',
-      width: 75,
-      render: (count: number) => <Text>{count.toLocaleString()}</Text>,
-      sorter: (a: Lookup, b: Lookup) => a.usageCount - b.usageCount,
+      key: 'lastUsed',
+      header: 'Last used',
+      render: (row: Lookup) => (row.lastUsedAt ? <Text>{formatDateTime(row.lastUsedAt)}</Text> : <Text type="supporting" color="secondary">Never</Text>),
     },
+    { key: 'created', header: 'Created', render: (row: Lookup) => <Text>{formatDateTime(row.createdAt)}</Text> },
     {
-      title: 'Last Used',
-      dataIndex: 'lastUsedAt',
-      key: 'lastUsedAt',
-      width: 140,
-      render: (date: string | null) =>
-        date ? (
-          formatDateTime(date)
-        ) : (
-          <Text type="supporting" color="secondary">
-            Never
-          </Text>
-        ),
-      sorter: (a: Lookup, b: Lookup) => {
-        if (!a.lastUsedAt) return 1;
-        if (!b.lastUsedAt) return -1;
-        return new Date(b.lastUsedAt).getTime() - new Date(a.lastUsedAt).getTime();
-      },
-    },
-    {
-      title: 'Created',
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      width: 140,
-      render: (date: string) => formatDateTime(date),
-      sorter: (a: Lookup, b: Lookup) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    },
-    {
-      title: 'Actions',
       key: 'actions',
-      width: 64,
-      render: (_: any, record: Lookup) => readOnly ? null : (
-        <Dropdown
-          menu={{
-            items: [
-              {
-                key: 'edit',
-                label: 'Edit',
-                onClick: () => navigate(`/lookups/${record.id}`),
-              },
-              {
-                key: 'delete',
-                label: 'Delete',
-                danger: true,
-                onClick: () => onDelete(record),
-              },
-            ],
-          }}
-          trigger={['click']}
-        >
-          <Button type="text" size="small" icon={<GatewayIcon name="MoreOutlined" />} />
-        </Dropdown>
-      ),
+      header: 'Actions',
+      width: '10rem',
+      render: (row: Lookup) =>
+        readOnly ? null : (
+          <Stack direction="horizontal" gap={1}>
+            <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit mapping ${row.source.id}`} onClick={() => navigate(`/lookups/${row.id}`)} />
+            <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete mapping ${row.source.id}`} onClick={() => setPending({ kind: 'delete', record: row })} />
+          </Stack>
+        ),
     },
   ];
+
+  const confirm =
+    pending?.kind === 'delete'
+      ? { title: 'Delete this mapping?', description: `This will remove the mapping from ${pending.record.source.id} to ${pending.record.target.id}. This action cannot be undone.`, actionLabel: 'Delete', destructive: true }
+      : pending?.kind === 'toggle'
+        ? { title: pending.checked ? 'Activate this mapping?' : 'Deactivate this mapping?', description: pending.checked ? 'This will make the mapping available for lookups.' : 'This will make the mapping unavailable for lookups.', actionLabel: pending.checked ? 'Activate' : 'Deactivate', destructive: !pending.checked }
+        : pending?.kind === 'bulk'
+          ? { title: `Delete ${selectedRowKeys.length} mapping(s)?`, description: 'This action cannot be undone.', actionLabel: 'Delete', destructive: true }
+          : null;
 
   return (
     <PageTemplate
@@ -420,23 +304,11 @@ export const LookupsRoute = () => {
         </>
       }
       actions={
-        <Space wrap size={8}>
-          {!readOnly && <Button
-            icon={<GatewayIcon name="DownloadOutlined" />}
-            onClick={handleExport}
-            disabled={lookups.length === 0}
-          >
-            Export
-          </Button>}
-          {!readOnly && <Button icon={<GatewayIcon name="UploadOutlined" />} onClick={handleImportClick}>Import</Button>}
-          {!readOnly && <Button
-            type="primary"
-            icon={<GatewayIcon name="PlusOutlined" />}
-            onClick={() => navigate('/lookups/new')}
-          >
-            New mapping
-          </Button>}
-        </Space>
+        <Stack direction="horizontal" gap={2} wrap="wrap">
+          {!readOnly && <Button label="Export" variant="secondary" onClick={handleExport} isDisabled={lookups.length === 0} />}
+          {!readOnly && <Button label="Import" variant="secondary" onClick={handleImportClick} />}
+          {!readOnly && <Button label="New mapping" variant="primary" onClick={() => navigate('/lookups/new')} />}
+        </Stack>
       }
     >
       <section className="lookup-summary" aria-label="Lookup table summary">
@@ -458,52 +330,11 @@ export const LookupsRoute = () => {
         </div>
       </section>
 
-      <FilterBar
-        rightSlot={
-          <ListActions onReset={clearFilters} onRefresh={() => refetch()} refreshLabel="Refresh lookup tables" />
-        }
-      >
-        <SearchInput
-          value={searchQuery}
-          onChange={setSearchQuery}
-          isNarrow={isNarrow}
-          label="Search lookup mappings"
-          placeholder="Search mappings"
-          width={280}
-        />
-        <Select
-          aria-label="Filter by mapping type"
-          placeholder="All types"
-          style={{ width: isNarrow ? '100%' : 170 }}
-          value={typeFilter}
-          onChange={setTypeFilter}
-          allowClear
-          options={types.map((type) => ({ label: type, value: type }))}
-        />
-        <Select
-          aria-label="Filter by status"
-          placeholder="Any status"
-          style={{ width: isNarrow ? '100%' : 140 }}
-          value={statusFilter}
-          onChange={setStatusFilter}
-          allowClear
-          options={[
-            { label: 'Active', value: 'active' },
-            { label: 'Inactive', value: 'inactive' },
-          ]}
-        />
-        <Select
-          aria-label="Filter by mapping level"
-          placeholder="Any level"
-          style={{ width: isNarrow ? '100%' : 140 }}
-          value={hierarchyFilter}
-          onChange={setHierarchyFilter}
-          allowClear
-          options={[
-            { label: 'Parent level', value: 'parent' },
-            { label: 'Entity level', value: 'entity' },
-          ]}
-        />
+      <FilterBar rightSlot={<ListActions onReset={clearFilters} onRefresh={() => refetch()} refreshLabel="Refresh lookup tables" />}>
+        <SearchInput value={searchQuery} onChange={setSearchQuery} isNarrow={isNarrow} label="Search lookup mappings" placeholder="Search mappings" width={280} />
+        <Selector label="Filter by mapping type" isLabelHidden placeholder="All types" hasClear value={typeFilter ?? null} options={types.map((type) => ({ label: type, value: type }))} onChange={(value) => setTypeFilter(value ?? undefined)} />
+        <Selector label="Filter by status" isLabelHidden placeholder="Any status" hasClear value={statusFilter ?? null} options={[{ label: 'Active', value: 'active' }, { label: 'Inactive', value: 'inactive' }]} onChange={(value) => setStatusFilter((value as 'active' | 'inactive' | null) ?? undefined)} />
+        <Selector label="Filter by mapping level" isLabelHidden placeholder="Any level" hasClear value={hierarchyFilter ?? null} options={[{ label: 'Parent level', value: 'parent' }, { label: 'Entity level', value: 'entity' }]} onChange={(value) => setHierarchyFilter((value as 'parent' | 'entity' | null) ?? undefined)} />
       </FilterBar>
 
       {hasFilters && (
@@ -515,137 +346,125 @@ export const LookupsRoute = () => {
       {selectedRowKeys.length > 0 && (
         <div className="lookup-selection-bar">
           <Text weight="semibold">{selectedRowKeys.length} mappings selected</Text>
-          <Space size={8}>
-            <Button danger icon={<GatewayIcon name="DeleteOutlined" />} onClick={handleBulkDelete}>
-              Delete selected
-            </Button>
-            <Button type="text" onClick={() => setSelectedRowKeys([])}>
-              Clear selection
-            </Button>
-          </Space>
+          <Stack direction="horizontal" gap={2}>
+            <Button label="Delete selected" variant="destructive" onClick={() => setPending({ kind: 'bulk' })} />
+            <Button label="Clear selection" variant="ghost" onClick={() => setSelectedRowKeys([])} />
+          </Stack>
         </div>
       )}
 
-      {isError ? (
-        <div className="lookup-table-surface">
+      <div className="lookup-table-surface">
+        {isError ? (
           <StatePanel
             glyph="disrupted"
             tone="critical"
             title="Lookup tables could not be loaded"
             description={error instanceof Error ? error.message : 'The service returned an unexpected error.'}
-            actions={<Button onClick={() => refetch()}>Try again</Button>}
+            actions={<Button label="Try again" variant="secondary" onClick={() => refetch()} />}
           />
-        </div>
-      ) : (
-        <div className="lookup-table-surface">
-          <ModernTable<Lookup>
-            dataSource={filtered}
-            columns={columns}
-            rowKey="id"
-            loading={isLoading}
-            rowSelection={{
-              selectedRowKeys,
-              onChange: setSelectedRowKeys,
-            }}
-            pagination={{
-              pageSize: 50,
-              showSizeChanger: true,
-              showTotal: (total, range) => `${range[0]}-${range[1]} of ${total} mappings`,
-            }}
-            emptyState={
-              lookups.length === 0
-                ? {
-                    title: 'No lookup mappings yet',
-                    description: 'Create a mapping or import a spreadsheet to get started.',
-                    action: (
-                      <Button
-                        type="primary"
-                        icon={<GatewayIcon name="PlusOutlined" />}
-                        onClick={() => navigate('/lookups/new')}
-                      >
-                        New mapping
-                      </Button>
-                    ),
-                  }
-                : {
-                    title: 'No mappings match these filters',
-                    description: 'Try a different search or clear the active filters.',
-                    action: hasFilters ? <Button onClick={clearFilters}>Clear filters</Button> : undefined,
-                  }
-            }
-          />
-        </div>
-      )}
+        ) : isLoading ? (
+          <LoadingState />
+        ) : filtered.length === 0 ? (
+          lookups.length === 0 ? (
+            <StatePanel
+              glyph="searching"
+              title="No lookup mappings yet"
+              description="Create a mapping or import a spreadsheet to get started."
+              actions={!readOnly ? <Button label="New mapping" variant="primary" onClick={() => navigate('/lookups/new')} /> : undefined}
+            />
+          ) : (
+            <StatePanel
+              glyph="searching"
+              title="No mappings match these filters"
+              description="Try a different search or clear the active filters."
+              actions={hasFilters ? <Button label="Clear filters" variant="secondary" onClick={clearFilters} /> : undefined}
+            />
+          )
+        ) : (
+          <Stack gap={2}>
+            {!readOnly && (
+              <CheckboxInput
+                label={`Select all ${pageRows.length} shown`}
+                value={allShownSelected}
+                onChange={(checked) => setSelectedRowKeys(checked ? Array.from(new Set([...selectedRowKeys, ...pageRows.map((row) => row.id)])) : selectedRowKeys.filter((key) => !pageRows.some((row) => row.id === key)))}
+              />
+            )}
+            <RowTable<Lookup> label="Lookup mappings" columns={columns} rows={pageRows} rowKey={(row) => row.id} />
+            <Stack direction="horizontal" justify="between" align="center" wrap="wrap" gap={2}>
+              <Text type="supporting" color="secondary">
+                {(currentPage - 1) * PAGE_SIZE + 1}-{(currentPage - 1) * PAGE_SIZE + pageRows.length} of {filtered.length} mappings
+              </Text>
+              {lastPage > 1 && (
+                <Stack direction="horizontal" gap={2}>
+                  <Button label="Previous" variant="secondary" size="sm" isDisabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} />
+                  <Button label="Next" variant="secondary" size="sm" isDisabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)} />
+                </Stack>
+              )}
+            </Stack>
+          </Stack>
+        )}
+      </div>
 
-      <Modal
-        title="Import lookup mappings"
-        open={importOpen}
-        onCancel={() => {
-          if (!isImporting) {
+      <ConfirmDialog
+        isOpen={Boolean(pending)}
+        onClose={() => setPending(null)}
+        title={confirm?.title ?? ''}
+        description={confirm?.description ?? ''}
+        actionLabel={confirm?.actionLabel ?? 'Confirm'}
+        destructive={confirm?.destructive}
+        isBusy={busy}
+        onConfirm={runPending}
+      />
+
+      <Dialog
+        isOpen={importOpen}
+        onOpenChange={(open) => {
+          if (!open && !isImporting) {
             setImportOpen(false);
             setImportFile(null);
           }
         }}
-        footer={[
-          <Button key="template" disabled={!importType} onClick={() => downloadLookupTemplate(importType)}>
-            Download template
-          </Button>,
-          <Button key="cancel" disabled={isImporting} onClick={() => setImportOpen(false)}>
-            Cancel
-          </Button>,
-          <Button
-            key="import"
-            type="primary"
-            loading={isImporting}
-            disabled={!importType.trim() || !importFile}
-            onClick={() => importFile && handleImport(importFile, importType.trim())}
-          >
-            Import file
-          </Button>,
-        ]}
-        destroyOnHidden
+        aria-label="Import lookup mappings"
+        width={560}
       >
-        <div className="lookup-import-form">
+        <Stack gap={3} padding={4}>
+          <Text type="large">Import lookup mappings</Text>
           <Text type="supporting" color="secondary">
             Choose a mapping type and a CSV or Excel file. Existing entries may be updated by the import.
           </Text>
-          <label className="lookup-import-label" htmlFor="lookup-import-type">
-            Mapping type
-          </label>
-          <Select
-            id="lookup-import-type"
-            aria-label="Mapping type"
-            mode="tags"
-            maxCount={1}
-            tokenSeparators={[',']}
-            value={importType ? [importType] : []}
-            onChange={(values) => setImportType(values[0] || '')}
-            options={types.map((type) => ({ label: type, value: type }))}
-            placeholder="Select an existing type or enter a new one"
-            className="console-width-full"
-          />
-          <Upload
-            accept=".xlsx,.xls,.csv"
-            maxCount={1}
-            beforeUpload={(file) => {
-              setImportFile(file);
-              return false;
-            }}
-            onRemove={() => {
-              setImportFile(null);
-              return true;
-            }}
-            disabled={isImporting}
-          >
-            <Button icon={<GatewayIcon name="UploadOutlined" />} disabled={isImporting}>
-              Choose file
-            </Button>
-          </Upload>
-          <Text type="supporting" color="secondary" className="lookup-import-file-hint">
-            {importFile ? importFile.name : 'Accepted formats: .csv, .xls, .xlsx'}
-          </Text>
-        </div>
-      </Modal>
+          <TextInput label="Mapping type" isRequired placeholder="Select an existing type or enter a new one" isDisabled={isImporting} value={importType} onChange={setImportType} />
+          {types.length > 0 && (
+            <Selector label="Existing types" placeholder="Pick an existing type" hasClear isDisabled={isImporting} value={types.includes(importType) ? importType : null} options={types.map((type) => ({ label: type, value: type }))} onChange={(value) => { if (value) setImportType(value); }} />
+          )}
+          <FileInput label="Mapping file" accept=".xlsx,.xls,.csv" isDisabled={isImporting} value={importFile} onChange={(files) => setImportFile(Array.isArray(files) ? (files[0] ?? null) : files)} description="Accepted formats: .csv, .xls, .xlsx" />
+          <Stack direction="horizontal" gap={2} justify="end" wrap="wrap">
+            <Button label="Download template" variant="secondary" isDisabled={!importType} onClick={() => downloadLookupTemplate(importType)} />
+            <Button label="Cancel" variant="secondary" isDisabled={isImporting} onClick={() => setImportOpen(false)} />
+            <Button label="Import file" variant="primary" isLoading={isImporting} isDisabled={!importType.trim() || !importFile} onClick={() => importFile && handleImport(importFile, importType.trim())} />
+          </Stack>
+        </Stack>
+      </Dialog>
+
+      <Dialog isOpen={Boolean(importResult)} onOpenChange={(open) => { if (!open) setImportResult(null); }} aria-label="Import complete" width={520}>
+        <Stack gap={2} padding={4}>
+          <Text type="large">Import complete</Text>
+          <Text>Imported: {importResult?.imported}</Text>
+          {(importResult?.updated ?? 0) > 0 && <Text>Updated: {importResult?.updated}</Text>}
+          {(importResult?.skipped ?? 0) > 0 && <Text>Skipped: {importResult?.skipped}</Text>}
+          {(importResult?.errors.length ?? 0) > 0 && (
+            <Stack gap={1}>
+              <Text weight="semibold">Errors: {importResult?.errors.length}</Text>
+              {importResult?.errors.slice(0, 10).map((err, idx) => (
+                <Text key={idx} type="supporting">Row {err.row}: {err.error}</Text>
+              ))}
+              {(importResult?.errors.length ?? 0) > 10 && <Text type="supporting" color="secondary">...and {(importResult?.errors.length ?? 0) - 10} more</Text>}
+            </Stack>
+          )}
+          <Stack direction="horizontal" justify="end">
+            <Button label="Close" variant="primary" onClick={() => setImportResult(null)} />
+          </Stack>
+        </Stack>
+      </Dialog>
     </PageTemplate>
   );
 };
