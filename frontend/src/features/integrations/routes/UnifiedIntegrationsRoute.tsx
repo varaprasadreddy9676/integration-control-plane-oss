@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Grid } from "@/components/common/LegacyAntdControls";
+import { useIsMobile } from '../../../hooks/use-mobile';
 import { Button } from '@astryxdesign/core/Button';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
@@ -38,8 +38,7 @@ export const UnifiedIntegrationsRoute = () => {
   const navigate = useNavigateWithParams();
   const location = useLocation();
   const { spacing } = useDesignTokens();
-  const screens = Grid.useBreakpoint();
-  const isNarrow = !screens.md;
+  const isNarrow = useIsMobile();
   const [activeTab, setActiveTab] = useState<IntegrationTab>('event-rules');
 
   useEffect(() => {
