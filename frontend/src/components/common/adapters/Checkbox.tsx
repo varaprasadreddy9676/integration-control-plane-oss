@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Checkbox as AntdCheckbox, Form } from 'antd';
+import { Checkbox as AntdCheckbox } from 'antd';
+import { useFormItemStatus } from '../form';
 import type { CheckboxProps as AntdCheckboxProps } from 'antd';
 import { CheckboxInput as AstryxCheckboxInput } from '@astryxdesign/core/CheckboxInput';
 
@@ -22,7 +23,7 @@ const LegacyCheckboxBase = ({
   'aria-label': ariaLabel,
   ...props
 }: LegacyCheckboxProps) => {
-  const { status } = Form.Item.useStatus();
+  const { status } = useFormItemStatus();
   const plainLabel = getPlainLabel(children);
   const label = ariaLabel || (id ? '' : plainLabel);
   const needsAntd =

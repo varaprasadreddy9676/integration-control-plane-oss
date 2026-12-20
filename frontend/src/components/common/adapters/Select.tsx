@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Form, Select as AntdSelect } from 'antd';
+import { Select as AntdSelect } from 'antd';
+import { useFormItemStatus } from '../form';
 import type { SelectProps as AntdSelectProps } from 'antd';
 import { Selector as AstryxSelector } from '@astryxdesign/core/Selector';
 import type { SelectorOptionData, SelectorOptionType } from '@astryxdesign/core/Selector';
@@ -83,7 +84,7 @@ const LegacySelectBase = ({
   'aria-label': ariaLabel,
   ...props
 }: LegacySelectProps) => {
-  const form = Form.Item.useStatus();
+  const form = useFormItemStatus();
   const normalized = normalizeOptions(options);
   const unsupported =
     !normalized ||

@@ -15,7 +15,6 @@ export {
   Drawer,
   Dropdown,
   Flex,
-  Form,
   Grid,
   List,
   message,
@@ -39,6 +38,8 @@ export {
   theme,
 } from 'antd';
 
+export { Form } from './form';
+export type { FormInstance } from './form';
 export { LegacyDivider as Divider } from './adapters/Divider';
 export { LegacyTooltip as Tooltip } from './adapters/Tooltip';
 export { LegacySwitch as Switch } from './adapters/Switch';
@@ -52,7 +53,6 @@ export { LegacySpace as Space } from './LegacySpace';
 export type {
   Breakpoint,
   CollapseProps,
-  FormInstance,
   MenuProps,
   RadioChangeEvent,
   TableColumnsType,

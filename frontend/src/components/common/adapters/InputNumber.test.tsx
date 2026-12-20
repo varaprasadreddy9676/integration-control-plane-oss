@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Form } from 'antd';
+import { Form } from '../form';
 import { LegacyInputNumber } from './InputNumber';
 
 describe('LegacyInputNumber', () => {
@@ -33,7 +33,7 @@ describe('LegacyInputNumber', () => {
     render(<Form><Form.Item name="retries" rules={[{ required: true, message: 'Required' }]}><LegacyInputNumber /></Form.Item><button type="submit">Save</button></Form>);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Required')).toBeInTheDocument();
-    expect(document.querySelector('.ant-form-item-has-error .ant-input-number')).toBeInTheDocument();
+    expect(document.querySelector('.icp-form-item--error .ant-input-number')).toBeInTheDocument();
   });
 
   it('maps disabled state', () => {

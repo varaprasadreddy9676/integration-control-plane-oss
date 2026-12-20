@@ -1,5 +1,6 @@
 import type { SwitchProps as AntdSwitchProps } from 'antd';
-import { Form, Switch as AntdSwitch } from 'antd';
+import { Switch as AntdSwitch } from 'antd';
+import { useFormItemStatus } from '../form';
 import { Switch as AstryxSwitch } from '@astryxdesign/core/Switch';
 
 export type LegacySwitchProps = AntdSwitchProps & { 'aria-label'?: string };
@@ -21,7 +22,7 @@ export const LegacySwitch = ({
   onClick,
   ...props
 }: LegacySwitchProps) => {
-  const { status } = Form.Item.useStatus();
+  const { status } = useFormItemStatus();
   const needsAntd =
     defaultChecked !== undefined ||
     checkedChildren !== undefined ||

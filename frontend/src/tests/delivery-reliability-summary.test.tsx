@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Form } from 'antd';
+import { Form } from '../components/common/form';
 import { ThemeProvider } from '../app/theme-provider';
 import { DeliveryReliabilitySummary } from '../features/integrations/routes/integrationDetail/components/DeliveryReliabilitySummary';
 
