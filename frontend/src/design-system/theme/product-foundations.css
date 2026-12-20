@@ -1238,15 +1238,6 @@ html[data-theme="dark"] body {
   text-align: center;
 }
 
-.command-palette-modal .ant-modal-content {
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-background-popover);
-  box-shadow: var(--shadow-md);
-}
-
 .command-palette-search-row {
   display: flex;
   align-items: center;
@@ -1261,6 +1252,10 @@ html[data-theme="dark"] body {
 .command-palette-item-group,
 .command-palette-shortcut-label {
   color: var(--color-text-secondary);
+}
+
+.command-palette-search-row:focus-within {
+  box-shadow: inset 0 -2px var(--color-accent);
 }
 
 .command-palette-search-input {
@@ -1353,6 +1348,7 @@ html[data-theme="dark"] body {
 }
 
 .command-palette-item-group {
+  overflow-wrap: anywhere;
   display: block;
   margin-top: var(--spacing-1);
   font-size: var(--console-type-caption);
