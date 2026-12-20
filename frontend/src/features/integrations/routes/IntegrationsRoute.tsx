@@ -124,7 +124,6 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   };
 
   // Back to the first page whenever a filter changes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the filters are the trigger
   useEffect(() => {
     setPage(1);
   }, [eventFilter, statusFilter, scopeFilter, providerFilter, searchQuery, pageSize]);
