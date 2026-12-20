@@ -9,13 +9,9 @@ import { ThemeProvider } from '../app/theme-provider';
 
 const useBreakpointMock = vi.fn();
 
-vi.mock('antd', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('antd')>();
-  return {
-    ...actual,
-    Grid: { ...actual.Grid, useBreakpoint: () => useBreakpointMock() },
-  };
-});
+vi.mock('../hooks/use-mobile', () => ({
+  useIsMobile: () => useBreakpointMock(),
+}));
 
 vi.mock('../utils/navigation', () => ({
   useNavigateWithParams: () => vi.fn(),
@@ -59,7 +55,7 @@ describe('UnifiedIntegrationsRoute — New Integration button at narrow widths',
   };
 
   it('keeps the primary action in the header and full width on narrow screens', async () => {
-    useBreakpointMock.mockReturnValue({ xs: true, sm: true, md: false, lg: false, xl: false, xxl: false });
+    useBreakpointMock.mockReturnValue(true);
 
     await renderRoute();
 
@@ -70,7 +66,7 @@ describe('UnifiedIntegrationsRoute — New Integration button at narrow widths',
   });
 
   it('keeps all integration types visible and selectable on narrow screens', async () => {
-    useBreakpointMock.mockReturnValue({ xs: true, sm: true, md: false, lg: false, xl: false, xxl: false });
+    useBreakpointMock.mockReturnValue(true);
 
     await renderRoute();
 
@@ -83,7 +79,7 @@ describe('UnifiedIntegrationsRoute — New Integration button at narrow widths',
   });
 
   it('keeps the labelled primary action in the header at desktop widths', async () => {
-    useBreakpointMock.mockReturnValue({ xs: true, sm: true, md: true, lg: true, xl: true, xxl: false });
+    useBreakpointMock.mockReturnValue(false);
 
     await renderRoute();
 

@@ -1,25 +1,22 @@
 import { ACTION_LABELS, DISABLE_WARNING, cancelPreviewLine, capWarning, holdingLabel, keepsLine } from '../utils/holdStatus';
-import { useMemo, useState } from 'react';
-import {
-  App,
-  Dropdown,
-  Modal,
-  Select,
-  Space,
-  Grid,
-  Divider,
-  Tooltip,
-} from '@/components/common/LegacyAntdControls';
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { useAuth } from '../../../app/auth-context';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetaTag } from '../../../components/common/MetaTag';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { RowTable } from '../../../components/common/RowTable';
 import { StatePanel } from '../../../components/common/StatePanel';
+import { useNotify } from '../../../hooks/useNotify';
 import {
   getIntegrationHealth,
   getIntegrations,
@@ -40,9 +37,6 @@ import {
 import { createExportProgress } from '../../../utils/export-progress';
 import { celebrateActivation } from '../../../design-system/delight';
 import type { IntegrationConfig } from '../../../mocks/types';
-import { useDesignTokens, withAlpha, cssVar } from '../../../design-system/utils';
-import { usePaginatedTable } from '../../../hooks/usePaginatedTable';
-import { Button } from '../../../components/common/LegacyButton';
 import { IntegrationHealthRow, rowHealth } from './IntegrationHealthRow';
 
 interface IntegrationsRouteProps {
@@ -50,13 +44,36 @@ interface IntegrationsRouteProps {
   isActive?: boolean;
 }
 
+const PAGE_SIZES = ['10', '20', '50', '100'];
+
+/** True below 768px. Guarded so it also works where matchMedia is missing. */
+function useIsNarrow() {
+  const query = '(max-width: 767px)';
+  const [narrow, setNarrow] = useState(() => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false));
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const list = window.matchMedia(query);
+    const update = () => setNarrow(list.matches);
+    update();
+    list.addEventListener?.('change', update);
+    return () => list.removeEventListener?.('change', update);
+  }, []);
+  return narrow;
+}
+
+interface PendingConfirm {
+  title: string;
+  description: string;
+  actionLabel: string;
+  destructive?: boolean;
+  run: () => Promise<void>;
+}
+
 export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: IntegrationsRouteProps = {}) => {
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
-  const { spacing, token } = useDesignTokens();
   const { user } = useAuth();
   const isPortalSession = !!(user as any)?.isPortalSession || user?.role === 'VIEWER';
-  const colors = cssVar.legacy;
   const {
     data = [],
     refetch,
@@ -73,17 +90,14 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   const [scopeFilter, setScopeFilter] = useState<string | undefined>();
   const [providerFilter, setProviderFilter] = useState<string | undefined>();
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [exportLoading, setExportLoading] = useState(false);
-  const { message: msgApi, modal } = App.useApp();
-  const screens = Grid.useBreakpoint();
-  const isNarrow = !screens.md;
-
-  // Pagination with auto-reset on filter changes
-  const { getPaginationConfig } = usePaginatedTable({
-    defaultPageSize: 20,
-    resetDeps: [eventFilter, statusFilter, scopeFilter, providerFilter, searchQuery],
-  });
+  const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const notify = useNotify();
+  const isNarrow = useIsNarrow();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   // Real-time, event-triggered deliveries only. Scheduled/Script Jobs are cron-driven
   // batch work with their own dedicated "Scheduled Jobs" tab on this page — showing them
@@ -108,6 +122,11 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     setProviderFilter(undefined);
     setSearchQuery('');
   };
+
+  // Back to the first page whenever a filter changes.
+  useEffect(() => {
+    setPage(1);
+  }, [eventFilter, statusFilter, scopeFilter, providerFilter, searchQuery, pageSize]);
 
   // Watchfulness: integrations that are failing, silent or refused by the
   // partner. A count in the header, with the reasons behind it.
@@ -159,56 +178,68 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     });
   }, [ordered, eventFilter, statusFilter, scopeFilter, providerFilter, searchQuery]);
 
+  const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageRows = useMemo(() => filtered.slice((Math.min(page, lastPage) - 1) * pageSize, Math.min(page, lastPage) * pageSize), [filtered, page, pageSize, lastPage]);
+  const selectablePageRows = pageRows.filter((row) => !row.isInherited);
+  const allShownSelected = selectablePageRows.length > 0 && selectablePageRows.every((row) => selectedRowKeys.includes(row.id));
+
   const keepOrder = () => {
     if (!positions && ordered.length) setPositions(new Map(ordered.map((row, index) => [row.id, index])));
   };
 
-  const onDelete = async (record: IntegrationConfig) => {
-    Modal.confirm({
+  const runConfirmed = async () => {
+    if (!confirm) return;
+    setConfirmBusy(true);
+    try {
+      await confirm.run();
+    } finally {
+      setConfirmBusy(false);
+      setConfirm(null);
+    }
+  };
+
+  const onDelete = (record: IntegrationConfig) => {
+    setConfirm({
       title: `Delete ${record.name}?`,
-      content: 'This cannot be undone. Downstream systems will stop receiving this event.',
-      okButtonProps: { danger: true },
-      onOk: async () => {
+      description: 'This cannot be undone. Downstream systems will stop receiving this event.',
+      actionLabel: 'Delete',
+      destructive: true,
+      run: async () => {
         try {
           await deleteIntegration(record.id);
-          msgApi.success('Integration deleted');
+          notify.success('Integration deleted');
           refetch();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to delete integration';
-          msgApi.error(errorMessage);
+          notify.error(error instanceof Error ? error.message : 'Failed to delete integration');
         }
       },
     });
   };
 
   const onTest = async (id: string) => {
-    const hide = msgApi.loading('Sending test event...', 0);
+    notify.info('Sending test event...');
     try {
       await testIntegration(id);
-      hide();
-      msgApi.success('Test event queued');
+      notify.success('Test event queued');
     } catch (error) {
-      hide();
-      const errorMessage = error instanceof Error ? error.message : 'Failed to send test event';
-      msgApi.error(errorMessage);
+      notify.error(error instanceof Error ? error.message : 'Failed to send test event');
     }
   };
 
   const setIntegrationActive = async (record: IntegrationConfig, checked: boolean) => {
     if (!checked) {
-      modal.confirm({
+      setConfirm({
         title: `Disable "${record.name}"?`,
-        content: `Stops this integration now. ${DISABLE_WARNING}`,
-        okText: 'Disable and drop new events',
-        okButtonProps: { danger: true },
-        onOk: async () => {
+        description: `Stops this integration now. ${DISABLE_WARNING}`,
+        actionLabel: 'Disable and drop new events',
+        destructive: true,
+        run: async () => {
           try {
             await disableIntegration(record.id, record.updatedAt);
-            msgApi.success('Integration disabled');
+            notify.success('Integration disabled');
             refetch();
           } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Failed to update integration';
-            msgApi.error(errorMessage);
+            notify.error(error instanceof Error ? error.message : 'Failed to update integration');
           }
         },
       });
@@ -218,21 +249,19 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     try {
       await enableIntegration(record.id, record.updatedAt);
       celebrateActivation();
-      msgApi.success('Integration enabled');
+      notify.success('Integration enabled');
       refetch();
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to update integration';
-      msgApi.error(errorMessage);
+      notify.error(error instanceof Error ? error.message : 'Failed to update integration');
     }
   };
 
-  const failure = (error: unknown, fallback: string) =>
-    msgApi.error(error instanceof Error ? error.message : fallback);
+  const failure = (error: unknown, fallback: string) => notify.error(error instanceof Error ? error.message : fallback);
 
   const onHold = async (record: IntegrationConfig) => {
     try {
       const result = await holdIntegration(record.id, record.updatedAt);
-      msgApi.success(`${holdingLabel(result.waiting)}. New events are stored, not sent.`);
+      notify.success(`${holdingLabel(result.waiting)}. New events are stored, not sent.`);
       refetch();
     } catch (error) {
       failure(error, 'Could not hold new sends');
@@ -243,14 +272,14 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   const onSendHeld = async (record: IntegrationConfig) => {
     try {
       const preview = await getHeldPreview(record.id);
-      modal.confirm({
+      setConfirm({
         title: `Send held events for "${record.name}"?`,
-        content: `${preview.waiting} held ${preview.waiting === 1 ? 'event' : 'events'} will be sent in the background at 5 a second, oldest first. Then the integration goes back to sending new events normally.`,
-        okText: ACTION_LABELS.sendHeld,
-        onOk: async () => {
+        description: `${preview.waiting} held ${preview.waiting === 1 ? 'event' : 'events'} will be sent in the background at 5 a second, oldest first. Then the integration goes back to sending new events normally.`,
+        actionLabel: ACTION_LABELS.sendHeld,
+        run: async () => {
           try {
             await sendHeldNow(record.id, record.updatedAt);
-            msgApi.success('Sending held events in the background');
+            notify.success('Sending held events in the background');
             refetch();
           } catch (error) {
             failure(error, 'Could not start sending held events');
@@ -266,21 +295,15 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   const onCancelHeld = async (record: IntegrationConfig) => {
     try {
       const preview = await getHeldPreview(record.id);
-      modal.confirm({
+      setConfirm({
         title: `Cancel held events for "${record.name}"?`,
-        content: (
-          <>
-            <p>{cancelPreviewLine(preview)}</p>
-            <p>{keepsLine(preview)}</p>
-            {capWarning(preview) && <p>{capWarning(preview)}</p>}
-          </>
-        ),
-        okText: `Discard ${preview.waiting} held`,
-        okButtonProps: { danger: true },
-        onOk: async () => {
+        description: [cancelPreviewLine(preview), keepsLine(preview), capWarning(preview)].filter(Boolean).join(' '),
+        actionLabel: `Discard ${preview.waiting} held`,
+        destructive: true,
+        run: async () => {
           try {
             const result = await cancelHeld(record.id, preview.waiting);
-            msgApi.success(`Discarded ${result.cancelled} held events`);
+            notify.success(`Discarded ${result.cancelled} held events`);
             refetch();
           } catch (error) {
             failure(error, 'Could not cancel the held events');
@@ -300,109 +323,106 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       const proceedWithDuplicate = async () => {
         try {
           const newIntegration = await duplicateIntegration(record.id);
-          msgApi.success('Integration duplicated successfully');
+          notify.success('Integration duplicated successfully');
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
           navigate(`/integrations/${newIntegration.id}`);
         } catch (error) {
-          msgApi.error('Failed to duplicate integration');
+          notify.error('Failed to duplicate integration');
           console.error('Duplicate error:', error);
         }
       };
 
       if (sameEventTypeIntegrations.length > 0) {
-        modal.confirm({
+        setConfirm({
           title: 'An integration already uses this event type. Duplicate it anyway?',
-          content: `You already have ${sameEventTypeIntegrations.length} integration(s) configured for "${record.eventType}". Are you sure you want to create another one for the same event type?`,
-          okText: 'Yes, Duplicate',
-          onOk: proceedWithDuplicate,
+          description: `You already have ${sameEventTypeIntegrations.length} integration(s) configured for "${record.eventType}". Are you sure you want to create another one for the same event type?`,
+          actionLabel: 'Yes, Duplicate',
+          run: proceedWithDuplicate,
         });
       } else {
         await proceedWithDuplicate();
       }
     } catch (error) {
-      msgApi.error('An error occurred while duplicating');
+      notify.error('An error occurred while duplicating');
       console.error('Duplicate check error:', error);
     }
   };
 
   const handleBulkEnable = async () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select integrations to enable');
+      notify.warning('Please select integrations to enable');
       return;
     }
 
     try {
-      const result = await bulkEnableIntegrations(selectedRowKeys as string[]);
+      const result = await bulkEnableIntegrations(selectedRowKeys);
       if (result.updatedCount > 0) celebrateActivation();
-      msgApi.success(result.message || `Enabled ${result.updatedCount} integration(s)`);
+      notify.success(result.message || `Enabled ${result.updatedCount} integration(s)`);
 
       if (result.failedIds && result.failedIds.length > 0) {
-        msgApi.warning(`Failed to enable ${result.failedIds.length} integration(s)`);
+        notify.warning(`Failed to enable ${result.failedIds.length} integration(s)`);
       }
 
       setSelectedRowKeys([]);
       refetch();
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to enable integrations';
-      msgApi.error(errorMessage);
+      notify.error(error instanceof Error ? error.message : 'Failed to enable integrations');
     }
   };
 
-  const handleBulkDisable = async () => {
+  const handleBulkDisable = () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select integrations to disable');
+      notify.warning('Please select integrations to disable');
       return;
     }
 
-    modal.confirm({
+    setConfirm({
       title: `Disable ${selectedRowKeys.length} integration(s)?`,
-      content: 'Selected integrations will stop processing events immediately. This may affect production systems.',
-      okText: 'Yes, Disable All',
-      okButtonProps: { danger: true },
-      onOk: async () => {
+      description: 'Selected integrations will stop processing events immediately. This may affect production systems.',
+      actionLabel: 'Yes, Disable All',
+      destructive: true,
+      run: async () => {
         try {
-          const result = await bulkDisableIntegrations(selectedRowKeys as string[]);
-          msgApi.success(result.message || `Disabled ${result.updatedCount} integration(s)`);
+          const result = await bulkDisableIntegrations(selectedRowKeys);
+          notify.success(result.message || `Disabled ${result.updatedCount} integration(s)`);
 
           if (result.failedIds && result.failedIds.length > 0) {
-            msgApi.warning(`Failed to disable ${result.failedIds.length} integration(s)`);
+            notify.warning(`Failed to disable ${result.failedIds.length} integration(s)`);
           }
 
           setSelectedRowKeys([]);
           refetch();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to disable integrations';
-          msgApi.error(errorMessage);
+          notify.error(error instanceof Error ? error.message : 'Failed to disable integrations');
         }
       },
     });
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select integrations to delete');
+      notify.warning('Please select integrations to delete');
       return;
     }
 
-    modal.confirm({
+    setConfirm({
       title: `Delete ${selectedRowKeys.length} integration(s)?`,
-      content: 'This action cannot be undone. Downstream systems will stop receiving these events.',
-      okText: 'Delete',
-      okButtonProps: { danger: true },
-      onOk: async () => {
+      description: 'This action cannot be undone. Downstream systems will stop receiving these events.',
+      actionLabel: 'Delete',
+      destructive: true,
+      run: async () => {
         try {
-          const result = await bulkDeleteIntegrations(selectedRowKeys as string[]);
-          msgApi.success(result.message || `Deleted ${result.deletedCount} integration(s)`);
+          const result = await bulkDeleteIntegrations(selectedRowKeys);
+          notify.success(result.message || `Deleted ${result.deletedCount} integration(s)`);
 
           if (result.failedIds && result.failedIds.length > 0) {
-            msgApi.warning(`Failed to delete ${result.failedIds.length} integration(s)`);
+            notify.warning(`Failed to delete ${result.failedIds.length} integration(s)`);
           }
 
           setSelectedRowKeys([]);
           refetch();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to delete integrations';
-          msgApi.error(errorMessage);
+          notify.error(error instanceof Error ? error.message : 'Failed to delete integrations');
         }
       },
     });
@@ -420,7 +440,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           break;
         case 'selected':
           if (selectedRowKeys.length === 0) {
-            msgApi.warning('Please select integrations to export');
+            notify.warning('Please select integrations to export');
             return;
           }
           integrationIds = selectedRowKeys.map(String);
@@ -433,216 +453,181 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       }
 
       if (exportCount === 0) {
-        msgApi.warning('No integrations to export');
+        notify.warning('No integrations to export');
         return;
       }
 
       setExportLoading(true);
-      const { onProgress, finish } = createExportProgress(msgApi, 'Export JSON');
+      const { onProgress, finish } = createExportProgress(notify.progress, 'Export JSON');
       await downloadIntegrationExport({ format: 'json', includeInactive: true, integrationIds }, { onProgress });
       finish(`Exported ${exportCount} integration(s)`);
     } catch (error) {
-      msgApi.error(error instanceof Error ? error.message : 'Failed to export integrations');
+      notify.error(error instanceof Error ? error.message : 'Failed to export integrations');
     } finally {
       setExportLoading(false);
     }
   };
 
-  const rowSelection = {
-    selectedRowKeys,
-    onChange: (newSelectedRowKeys: React.Key[]) => {
-      setSelectedRowKeys(newSelectedRowKeys);
-    },
-    getCheckboxProps: (record: IntegrationConfig) => ({
-      disabled: record.isInherited,
-      name: record.name,
-    }),
-  };
+  const toggleRow = (id: string, checked: boolean) =>
+    setSelectedRowKeys((current) => (checked ? [...new Set([...current, id])] : current.filter((key) => key !== id)));
+  const toggleShown = (checked: boolean) =>
+    setSelectedRowKeys((current) => {
+      const shown = selectablePageRows.map((row) => row.id);
+      return checked ? [...new Set([...current, ...shown])] : current.filter((key) => !shown.includes(key));
+    });
+
+  const rowActions = (record: IntegrationConfig) => (
+    <DropdownMenu button={{ label: 'Actions', 'aria-label': `Open actions for ${record.name}`, size: 'sm', variant: 'ghost' }}>
+      {!isPortalSession && <DropdownMenuItem label="Edit" onClick={() => navigate(`/integrations/${record.id}`)} />}
+      {!isPortalSession && (
+        <DropdownMenuItem
+          label={record.isActive ? 'Disable integration' : 'Enable integration'}
+          isDisabled={record.isInherited}
+          onClick={() => void setIntegrationActive(record, !record.isActive)}
+        />
+      )}
+      {!isPortalSession && <DropdownMenuItem label="Duplicate" isDisabled={record.isInherited} onClick={() => void onDuplicate(record)} />}
+      {!isPortalSession && !record.isInherited &&
+        (record.holdPaused ? (
+          <DropdownMenuItem label={ACTION_LABELS.sendHeld} onClick={() => void onSendHeld(record)} />
+        ) : (
+          <DropdownMenuItem label={ACTION_LABELS.hold} onClick={() => void onHold(record)} />
+        ))}
+      {!isPortalSession && !record.isInherited && record.holdPaused && (
+        <DropdownMenuItem label={ACTION_LABELS.cancelHeld} variant="destructive" onClick={() => void onCancelHeld(record)} />
+      )}
+      <DropdownMenuItem label="Send test event" isDisabled={!record.isActive} onClick={() => void onTest(record.id)} />
+      {!isPortalSession && <DropdownMenuDivider />}
+      {!isPortalSession && <DropdownMenuItem label="Delete" variant="destructive" isDisabled={record.isInherited} onClick={() => onDelete(record)} />}
+    </DropdownMenu>
+  );
+
+  const filterWidth = isNarrow ? '100%' : undefined;
 
   return (
     <div>
       {/* Bulk Action Bar */}
       {selectedRowKeys.length > 0 && (
-        <div
-          style={{
-            borderBottom: `1px solid ${colors.primary[300]}`,
-            background: withAlpha(colors.primary[50], 0.6),
-            padding: `${spacing[2]} ${spacing[3]}`,
-            marginBottom: spacing[2],
-          }}
-        >
-          <div className="console-flex-between-center">
-            <Space size="small">
-              <Text color="accent" weight="semibold">
-                {selectedRowKeys.length} selected
-              </Text>
-            </Space>
-            <Space size="small">
-              {!isPortalSession && (
-                <Button size="small" icon={<GatewayIcon name="CheckOutlined" />} onClick={handleBulkEnable}>
-                  Enable
-                </Button>
-              )}
-              {!isPortalSession && (
-                <Button size="small" icon={<GatewayIcon name="StopOutlined" />} onClick={handleBulkDisable}>
-                  Disable
-                </Button>
-              )}
-              <Dropdown
-                trigger={['click']}
-                menu={{
-                  items: [
-                    {
-                      key: 'selected',
-                      label: 'Export selected',
-                      icon: <GatewayIcon name="DownloadOutlined" />,
-                      onClick: () => handleExport('selected'),
-                    },
-                    {
-                      key: 'filtered',
-                      label: 'Export filtered results',
-                      icon: <GatewayIcon name="DownloadOutlined" />,
-                      onClick: () => handleExport('filtered'),
-                    },
-                    {
-                      key: 'all',
-                      label: 'Export all',
-                      icon: <GatewayIcon name="DownloadOutlined" />,
-                      onClick: () => handleExport('all'),
-                    },
-                  ],
-                }}
-              >
-                <Button size="small" icon={<GatewayIcon name="DownloadOutlined" />} loading={exportLoading}>
-                  Export
-                </Button>
-              </Dropdown>
-              {!isPortalSession && (
-                <Button size="small" danger icon={<GatewayIcon name="DeleteOutlined" />} onClick={handleBulkDelete}>
-                  Delete
-                </Button>
-              )}
-            </Space>
-          </div>
+        <div style={{ borderBottom: 'var(--border-subtle)', padding: 'var(--spacing-2) var(--spacing-3)', marginBottom: 'var(--spacing-2)' }}>
+          <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap">
+            <Text color="accent" weight="semibold">
+              {selectedRowKeys.length} selected
+            </Text>
+            <Stack direction="horizontal" gap={2} wrap="wrap">
+              {!isPortalSession && <Button label="Enable" size="sm" variant="secondary" onClick={() => void handleBulkEnable()} />}
+              {!isPortalSession && <Button label="Disable" size="sm" variant="secondary" onClick={handleBulkDisable} />}
+              <DropdownMenu button={{ label: exportLoading ? 'Exporting…' : 'Export', 'aria-label': 'Export', size: 'sm', variant: 'secondary' }}>
+                <DropdownMenuItem label="Export selected" onClick={() => void handleExport('selected')} />
+                <DropdownMenuItem label="Export filtered results" onClick={() => void handleExport('filtered')} />
+                <DropdownMenuItem label="Export all" onClick={() => void handleExport('all')} />
+              </DropdownMenu>
+              {!isPortalSession && <Button label="Delete" size="sm" variant="destructive" onClick={handleBulkDelete} />}
+            </Stack>
+          </Stack>
         </div>
       )}
 
       {/* Toolbar */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: spacing[2],
-          padding: `${spacing[2]} ${spacing[3]}`,
-          borderBottom: `1px solid ${token.colorBorder}`,
-          background: cssVar.bg.surface,
-          alignItems: 'center',
-          marginBottom: spacing[2],
-        }}
-      >
-        {/* Count Tags */}
-        <Space size="small">
-          <MetaTag variant="neutral" size="small">
-            {`${outboundData.length} total`}
-          </MetaTag>
-          <Tooltip title="Rules inherited from a parent org unit, rather than created directly here">
-            <MetaTag variant="method" size="small">
-              {outboundData.filter((w: any) => w.isInherited).length} inherited
+      <div style={{ padding: 'var(--spacing-2) var(--spacing-3)', borderBottom: 'var(--border-subtle)', marginBottom: 'var(--spacing-2)' }}>
+        <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
+          {/* Count Tags */}
+          <Stack direction="horizontal" gap={2} align="center">
+            <MetaTag variant="neutral" size="small">
+              {`${outboundData.length} total`}
             </MetaTag>
-          </Tooltip>
-          {needsAttention.length > 0 && (
-            <Tooltip
-              title={needsAttention
-                .slice(0, 4)
-                .map((row) => `${row.name}: ${healthById.get(row.id)?.reason || healthById.get(row.id)?.status}`)
-                .join(' · ')}
-            >
-              <StatusBadge
-                label={`${needsAttention.length} need attention`}
-                variant="warning"
-                size="small"
-                showIcon={false}
-              />
+            <Tooltip content="Rules inherited from a parent org unit, rather than created directly here">
+              <span>
+                <MetaTag variant="method" size="small">
+                  {outboundData.filter((w: any) => w.isInherited).length} inherited
+                </MetaTag>
+              </span>
             </Tooltip>
-          )}
-        </Space>
+            {needsAttention.length > 0 && (
+              <Tooltip
+                content={needsAttention
+                  .slice(0, 4)
+                  .map((row) => `${row.name}: ${healthById.get(row.id)?.reason || healthById.get(row.id)?.status}`)
+                  .join(' · ')}
+              >
+                <span>
+                  <StatusBadge label={`${needsAttention.length} need attention`} variant="warning" size="small" showIcon={false} />
+                </span>
+              </Tooltip>
+            )}
+          </Stack>
 
-        <Divider type="vertical" className="console-divider-6-reset" />
+          <SearchInput value={searchQuery} onChange={setSearchQuery} isNarrow={isNarrow} label="Search outbound integrations" />
 
-        <SearchInput
-          value={searchQuery}
-          onChange={setSearchQuery}
-          isNarrow={isNarrow}
-          label="Search outbound integrations"
-        />
+          {/* Filters */}
+          <div style={{ width: filterWidth, minWidth: 140 }}>
+            <Selector
+              label="Filter by event"
+              isLabelHidden
+              placeholder="Event"
+              hasClear
+              value={eventFilter ?? null}
+              onChange={(value) => setEventFilter(value ?? undefined)}
+              options={eventOptions.map((event) => ({ value: event, label: event }))}
+            />
+          </div>
+          <div style={{ width: filterWidth, minWidth: 120 }}>
+            <Selector
+              label="Filter by status"
+              isLabelHidden
+              placeholder="Status"
+              hasClear
+              value={statusFilter ?? null}
+              onChange={(value) => setStatusFilter((value ?? undefined) as 'active' | 'inactive' | undefined)}
+              options={[
+                { value: 'active', label: 'Active' },
+                { value: 'inactive', label: 'Inactive' },
+              ]}
+            />
+          </div>
+          <div style={{ width: filterWidth, minWidth: 140 }}>
+            <Selector
+              label="Filter by scope"
+              isLabelHidden
+              placeholder="Scope"
+              hasClear
+              value={scopeFilter ?? null}
+              onChange={(value) => setScopeFilter(value ?? undefined)}
+              options={[
+                { value: 'ENTITY_ONLY', label: 'This organization' },
+                { value: 'INCLUDE_CHILDREN', label: 'This organization and its branches' },
+              ]}
+            />
+          </div>
+          <div style={{ width: filterWidth, minWidth: 140 }}>
+            <Selector
+              label="Filter by provider"
+              isLabelHidden
+              placeholder="Provider"
+              hasClear
+              value={providerFilter ?? null}
+              onChange={(value) => setProviderFilter(value ?? undefined)}
+              options={providerOptions.map((p) => ({ value: p, label: p }))}
+            />
+          </div>
 
-        {/* Filters */}
-        <Select
-          placeholder="Event"
-          aria-label="Filter by event"
-          allowClear
-          style={{ width: isNarrow ? '100%' : 140 }}
-          size="small"
-          value={eventFilter}
-          onChange={(value) => setEventFilter(value)}
-          options={eventOptions.map((event) => ({ value: event, label: event }))}
-        />
-        <Select
-          placeholder="Status"
-          aria-label="Filter by status"
-          allowClear
-          style={{ width: isNarrow ? '100%' : 110 }}
-          size="small"
-          value={statusFilter}
-          onChange={(value) => setStatusFilter(value as 'active' | 'inactive' | undefined)}
-          options={[
-            { value: 'active', label: 'Active' },
-            { value: 'inactive', label: 'Inactive' },
-          ]}
-        />
-        <Select
-          placeholder="Scope"
-          aria-label="Filter by scope"
-          allowClear
-          style={{ width: isNarrow ? '100%' : 140 }}
-          size="small"
-          value={scopeFilter}
-          onChange={(value) => setScopeFilter(value)}
-          options={[
-            { value: 'ENTITY_ONLY', label: 'This organization' },
-            { value: 'INCLUDE_CHILDREN', label: 'This organization and its branches' },
-          ]}
-        />
-        <Select
-          placeholder="Provider"
-          aria-label="Filter by provider"
-          allowClear
-          style={{ width: isNarrow ? '100%' : 150 }}
-          size="small"
-          value={providerFilter}
-          onChange={(value) => setProviderFilter(value)}
-          options={providerOptions.map((p) => ({ value: p, label: p }))}
-        />
-
-        <Text type="supporting" color="secondary">Problems first, then by name</Text>
-        <ListActions
-          onReset={resetFilters}
-          onRefresh={() => {
-            setPositions(undefined);
-            refetch();
-            healthQuery.refetch();
-          }}
-          refreshLabel="Refresh outbound integrations"
-        >
-          <Button icon={<GatewayIcon name="AppstoreOutlined" />} size="small" onClick={() => navigate('/templates')}>
-            Templates
-          </Button>
-        </ListActions>
+          <Text type="supporting" color="secondary">Problems first, then by name</Text>
+          <ListActions
+            onReset={resetFilters}
+            onRefresh={() => {
+              setPositions(undefined);
+              refetch();
+              healthQuery.refetch();
+            }}
+            refreshLabel="Refresh outbound integrations"
+          >
+            <Button label="Templates" size="sm" variant="secondary" onClick={() => navigate('/templates')} />
+          </ListActions>
+        </Stack>
       </div>
 
       {/* Error state */}
       {error && !isLoading && (
-        <div style={{ padding: `${spacing[8]} ${spacing[4]}` }}>
+        <div style={{ padding: 'var(--spacing-8) var(--spacing-4)' }}>
           <StatePanel
             glyph="disrupted"
             tone="critical"
@@ -650,12 +635,15 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             title="Failed to load integrations"
             description="Check your connection and try again."
             footnote={error instanceof Error ? error.message : 'An unexpected error occurred.'}
-            actions={
-              <Button size="small" icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => refetch()}>
-                Retry
-              </Button>
-            }
+            actions={<Button label="Retry" size="sm" variant="secondary" onClick={() => refetch()} />}
           />
+        </div>
+      )}
+
+      {/* Loading */}
+      {isLoading && (
+        <div role="status" style={{ padding: 'var(--spacing-4)' }}>
+          <Text color="secondary">Loading integrations…</Text>
         </div>
       )}
 
@@ -668,21 +656,11 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           description="Create an integration or start from a template."
           actions={
             !isPortalSession ? (
-              <Space>
-                <Button
-                  type="primary"
-                  icon={<GatewayIcon name="PlusOutlined" />}
-                  onClick={() => navigate('/integrations/new')}
-                >
-                  Create Integration
-                </Button>
-                <Button icon={<GatewayIcon name="AppstoreOutlined" />} onClick={() => navigate('/templates')}>
-                  Browse Templates
-                </Button>
-                <Button icon={<GatewayIcon name="ExperimentOutlined" />} onClick={() => navigate('/examples')}>
-                  Start from an Example
-                </Button>
-              </Space>
+              <Stack direction="horizontal" gap={2} wrap="wrap">
+                <Button label="Create Integration" variant="primary" onClick={() => navigate('/integrations/new')} />
+                <Button label="Browse Templates" variant="secondary" onClick={() => navigate('/templates')} />
+                <Button label="Start from an Example" variant="secondary" onClick={() => navigate('/examples')} />
+              </Stack>
             ) : undefined
           }
         />
@@ -694,139 +672,82 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
           glyph="searching"
           title="No matching integrations"
           description="Clear filters to see all rules."
-          actions={
-            <Button
-              icon={<GatewayIcon name="FilterOutlined" />}
-              onClick={() => {
-                setEventFilter(undefined);
-                setStatusFilter(undefined);
-                setScopeFilter(undefined);
-                setProviderFilter(undefined);
-                setSearchQuery('');
-              }}
-            >
-              Clear all filters
-            </Button>
-          }
+          actions={<Button label="Clear all filters" variant="secondary" onClick={resetFilters} />}
         />
       )}
 
-      {/* Table */}
-      {(isLoading || filtered.length > 0) && (
-        <div
-          onPointerEnter={keepOrder}
-          onPointerDownCapture={keepOrder}
-          onFocusCapture={keepOrder}
-          style={{ background: cssVar.bg.surface }}
-        >
-          <ModernTable<IntegrationConfig>
-            loading={isLoading}
-            dataSource={filtered}
-            scroll={{ x: '100%' }}
-            tableLayout="fixed"
-            rowKey="id"
-            size="middle"
-            enableResize={false}
-            stickyHeader={true}
-            rowSelection={rowSelection}
-            pagination={{
-              ...getPaginationConfig(filtered.length),
-              showTotal: (total) => `${total} ${total === 1 ? 'integration' : 'integrations'}`,
-            }}
-            columns={[
-              {
-                title: 'Integration',
-                key: 'integration',
-                render: (_, record) => (
-                  <IntegrationHealthRow
-                    record={record}
-                    health={healthById.get(record.id)}
-                    available={healthQuery.isSuccess}
-                    asOf={healthQuery.dataUpdatedAt}
-                  />
-                ),
-              },
-              {
-                title: '',
-                key: 'actions',
-                width: 48,
-                align: 'center',
-                render: (_: unknown, record) => (
-                  <Dropdown
-                    trigger={['click']}
-                    menu={{
-                      items: [
-                        ...(!isPortalSession
-                          ? [
-                              {
-                                key: 'edit',
-                                label: 'Edit',
-                                icon: <GatewayIcon name="EditOutlined" />,
-                                onClick: () => navigate(`/integrations/${record.id}`),
-                              },
-                              {
-                                key: 'activation',
-                                label: record.isActive ? 'Disable integration' : 'Enable integration',
-                                onClick: () => setIntegrationActive(record, !record.isActive),
-                                disabled: record.isInherited,
-                              },
-                              {
-                                key: 'duplicate',
-                                label: 'Duplicate',
-                                icon: <GatewayIcon name="CopyOutlined" />,
-                                onClick: () => onDuplicate(record),
-                                disabled: record.isInherited,
-                              },
-                            ]
-                          : []),
-                        ...(!isPortalSession && !record.isInherited
-                          ? [
-                              record.holdPaused
-                                ? { key: 'send-held', label: ACTION_LABELS.sendHeld, icon: <GatewayIcon name="PlayCircleOutlined" />, onClick: () => onSendHeld(record) }
-                                : { key: 'hold', label: ACTION_LABELS.hold, icon: <GatewayIcon name="PauseCircleOutlined" />, onClick: () => onHold(record) },
-                              ...(record.holdPaused
-                                ? [{ key: 'cancel-held', label: ACTION_LABELS.cancelHeld, danger: true, icon: <GatewayIcon name="CloseCircleOutlined" />, onClick: () => onCancelHeld(record) }]
-                                : []),
-                            ]
-                          : []),
-                        {
-                          key: 'test',
-                          label: 'Send test event',
-                          icon: <GatewayIcon name="ThunderboltOutlined" />,
-                          onClick: () => onTest(record.id),
-                          disabled: !record.isActive,
-                        },
-                        ...(!isPortalSession
-                          ? [
-                              {
-                                type: 'divider' as const,
-                              },
-                              {
-                                key: 'delete',
-                                label: 'Delete',
-                                danger: true,
-                                icon: <GatewayIcon name="DeleteOutlined" />,
-                                onClick: () => onDelete(record),
-                                disabled: record.isInherited,
-                              },
-                            ]
-                          : []),
-                      ],
-                    }}
-                  >
-                    <Button
-                      type="text"
-                      size="small"
-                      aria-label={`Open actions for ${record.name}`}
-                      icon={<GatewayIcon name="MoreOutlined" />}
+      {/* List */}
+      {!isLoading && filtered.length > 0 && (
+        <div onPointerEnter={keepOrder} onPointerDownCapture={keepOrder} onFocusCapture={keepOrder}>
+          <Stack gap={2}>
+            {selectablePageRows.length > 0 && (
+              <div style={{ paddingInline: 'var(--spacing-3)' }}>
+                <CheckboxInput label="Select all shown" value={allShownSelected} onChange={toggleShown} />
+              </div>
+            )}
+            <RowTable<IntegrationConfig>
+              label="Integrations"
+              rows={pageRows}
+              rowKey={(record) => record.id}
+              columns={[
+                {
+                  key: 'select',
+                  header: '',
+                  width: '2.5rem',
+                  render: (record) => (
+                    <CheckboxInput
+                      label={`Select ${record.name}`}
+                      isLabelHidden
+                      isDisabled={record.isInherited}
+                      value={selectedRowKeys.includes(record.id)}
+                      onChange={(checked) => toggleRow(record.id, checked)}
                     />
-                  </Dropdown>
-                ),
-              },
-            ]}
-          />
+                  ),
+                },
+                {
+                  key: 'integration',
+                  header: 'Integration',
+                  width: 'minmax(0, 1fr)',
+                  render: (record) => (
+                    <IntegrationHealthRow
+                      record={record}
+                      health={healthById.get(record.id)}
+                      available={healthQuery.isSuccess}
+                      asOf={healthQuery.dataUpdatedAt}
+                    />
+                  ),
+                },
+                { key: 'actions', header: '', width: '6.5rem', render: rowActions },
+              ]}
+            />
+            <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
+              <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${filtered.length} ${filtered.length === 1 ? 'integration' : 'integrations'}`}</Text>
+              <Stack direction="horizontal" gap={2} align="end">
+                <Selector
+                  label="Rows per page"
+                  value={String(pageSize)}
+                  hasClear={false}
+                  options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))}
+                  onChange={(value) => setPageSize(Number(value ?? 20))}
+                />
+                <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
+                <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
+              </Stack>
+            </Stack>
+          </Stack>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={!!confirm}
+        onClose={() => setConfirm(null)}
+        title={confirm?.title ?? ''}
+        description={confirm?.description ?? ''}
+        actionLabel={confirm?.actionLabel ?? 'Confirm'}
+        destructive={confirm?.destructive}
+        isBusy={confirmBusy}
+        onConfirm={runConfirmed}
+      />
     </div>
   );
 };

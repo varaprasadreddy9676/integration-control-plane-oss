@@ -1,4 +1,5 @@
-import { Space, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { cssVar } from '../../../design-system/utils';
@@ -50,11 +51,11 @@ export const SectionHeader = ({
   };
 
   return (
-    <Space align="center" size="middle">
+    <Stack direction="horizontal" align="center" gap={3}>
       {getStatusIcon()}
 
       <div>
-        <Space align="center" size="small">
+        <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
           <Text weight="semibold" size="lg">
             {title}
           </Text>
@@ -78,11 +79,13 @@ export const SectionHeader = ({
           )}
 
           {helpText && (
-            <Tooltip title={helpText} placement="right">
-              <GatewayIcon size="xsm" name="InfoCircleOutlined" className="console-text-info console-cursor-help" />
+            <Tooltip content={helpText}>
+              <span tabIndex={0} role="img" aria-label={helpText} className="console-cursor-help">
+                <GatewayIcon size="xsm" name="InfoCircleOutlined" className="console-text-info" />
+              </span>
             </Tooltip>
           )}
-        </Space>
+        </Stack>
 
         {subtitle && (
           <Text
@@ -96,6 +99,6 @@ export const SectionHeader = ({
           </Text>
         )}
       </div>
-    </Space>
+    </Stack>
   );
 };

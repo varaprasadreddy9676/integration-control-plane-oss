@@ -29,12 +29,6 @@ vi.mock('../components/common/PageHeader', () => ({
   PageHeader: ({ title }: { title: string }) => <div>{title}</div>,
 }));
 
-vi.mock('../components/common/ModernTable', async () => {
-  const antd = await import('antd');
-  return {
-    ModernTable: (props: any) => <antd.Table {...props} pagination={false} />,
-  };
-});
 
 const mockApi = {
   getIntegrations: vi.fn(),
@@ -199,8 +193,10 @@ describe('Outbound Integrations tab — categorization', () => {
     expect(screen.getByText(/Partner returned 401/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review authentication' })).toHaveAttribute('href', '/integrations/frost');
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Atlas' }));
-    expect(await screen.findByText('Disable integration')).toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Open actions for Atlas' });
+    fireEvent.click(trigger);
+    const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '') as HTMLElement;
+    expect(await within(menu).findByRole('menuitem', { name: 'Disable integration' })).toBeInTheDocument();
   });
 
   it('does not crash when searching while an outbound record has no eventType', async () => {

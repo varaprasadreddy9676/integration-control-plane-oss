@@ -1,4 +1,4 @@
-import { Space } from "@/components/common/LegacyAntdControls";
+import { Stack } from '@astryxdesign/core/Stack';
 import { Banner } from '@astryxdesign/core/Banner';
 import type { CSSProperties } from 'react';
 import { InlineHint } from '../../../../components/common/InlineHint';
@@ -80,13 +80,11 @@ export const FormAlerts = ({
   validationErrors = [],
   requiresEventType,
   eventTypeHelpText = 'Choose an event type above to configure transformations.',
-  spacing = { 4: '16px' },
   style,
   onDismissDisabled,
   onDismissValidation,
 }: FormAlertsProps) => {
   const alerts = [];
-  const spacingValue = typeof spacing === 'object' && spacing[4] ? spacing[4] : spacing || '16px';
 
   // Circuit breaker / disabled status banner
   if (isDisabled) {
@@ -135,15 +133,10 @@ export const FormAlerts = ({
   }
 
   return (
-    <Space
-      direction="vertical"
-      size={spacingValue}
-      style={{
-        width: '100%',
-        ...style,
-      }}
-    >
-      {alerts}
-    </Space>
+    <div style={{ width: '100%', ...style }}>
+      <Stack direction="vertical" gap={4}>
+        {alerts}
+      </Stack>
+    </div>
   );
 };

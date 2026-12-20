@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Modal } from '@/components/common/LegacyAntdControls';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Dialog } from '@astryxdesign/core/Dialog';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -36,21 +36,14 @@ export function ActionsToStepsPreview({ integrationId, enabled, isReadOnly = fal
       {enabled && !isReadOnly && (
         <Button label="Opt out · use legacy actions" variant="ghost" isLoading={optInMutation.isPending} onClick={() => optInMutation.mutate(false)} />
       )}
-      <Modal
-        title="Convert to steps · preview"
-        open={open}
-        onCancel={() => setOpen(false)}
-        footer={[
-          <Button key="close" label="Close preview" variant="secondary" onClick={() => setOpen(false)} />,
-          !isReadOnly && <Button
-            key="opt-in"
-            label={enabled ? 'Opt out · use legacy actions' : 'Opt in to steps'}
-            variant={enabled ? 'secondary' : 'primary'}
-            isLoading={optInMutation.isPending}
-            onClick={() => optInMutation.mutate(!enabled)}
-          />,
-        ]}
+      <Dialog
+        isOpen={open}
+        onOpenChange={setOpen}
+        aria-label="Convert to steps · preview"
+        width={640}
       >
+        <Stack gap={3} padding={4}>
+        <Text type="large">Convert to steps · preview</Text>
         {preview && (
           <Stack as="section" gap={2}>
             <Text as="p" type="supporting">Opt-in is per integration; integrations keep the current engine by default. Dry run only. This preview changes no integration settings. The opt-in switch is saved only when you choose a button below.</Text>
@@ -61,7 +54,19 @@ export function ActionsToStepsPreview({ integrationId, enabled, isReadOnly = fal
           </Stack>
         )}
         {previewMutation.isError && <Text as="p" color="secondary">Could not load the conversion preview. Retry after the integration finishes loading.</Text>}
-      </Modal>
+        <Stack direction="horizontal" gap={2} justify="end">
+          <Button label="Close preview" variant="secondary" onClick={() => setOpen(false)} />
+          {!isReadOnly && (
+            <Button
+              label={enabled ? 'Opt out · use legacy actions' : 'Opt in to steps'}
+              variant={enabled ? 'secondary' : 'primary'}
+              isLoading={optInMutation.isPending}
+              onClick={() => optInMutation.mutate(!enabled)}
+            />
+          )}
+        </Stack>
+        </Stack>
+      </Dialog>
     </Stack>
   );
 }

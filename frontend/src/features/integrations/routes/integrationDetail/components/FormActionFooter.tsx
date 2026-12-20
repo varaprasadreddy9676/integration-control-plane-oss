@@ -1,8 +1,9 @@
-import { Space, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Button } from '@astryxdesign/core/Button';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { FormActions } from '../../../components/common';
 import { spacingToNumber, cssVar } from '../../../../../design-system/utils';
-import { Button } from '../../../../../components/common/LegacyButton';
 import { useIsMobile } from '../../../../../hooks/use-mobile';
 
 interface FormActionFooterProps {
@@ -65,7 +66,7 @@ export const FormActionFooter = ({
         boxShadow: 'none',
       }}
     >
-      <Space size={spacingToNumber(spacing[2])} wrap>
+      <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
         <FormActions
           mode={isCreate ? 'create' : 'edit'}
           isSaving={isSaving}
@@ -85,23 +86,23 @@ export const FormActionFooter = ({
         />
         {showActivate && onActivate && (
           <Tooltip
-            title={
+            content={
               canSave ? 'Save and activate this integration immediately' : 'Complete required fields before activating'
             }
           >
-            <Button
-              type="primary"
-              icon={<GatewayIcon name="ThunderboltOutlined" />}
-              onClick={onActivate}
-              loading={isSaving}
-              disabled={isSaving || !canSave}
-              size="middle"
-            >
-              {isCreate ? 'Create & Activate' : 'Activate'}
-            </Button>
+            <span>
+              <Button
+                label={isCreate ? 'Create & Activate' : 'Activate'}
+                variant="primary"
+                icon={<GatewayIcon name="ThunderboltOutlined" aria-hidden="true" />}
+                onClick={onActivate}
+                isLoading={isSaving}
+                isDisabled={isSaving || !canSave}
+              />
+            </span>
           </Tooltip>
         )}
-      </Space>
+      </Stack>
     </div>
   );
 };

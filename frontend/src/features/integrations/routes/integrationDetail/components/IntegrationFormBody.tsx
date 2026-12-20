@@ -1,7 +1,6 @@
-import { Space } from '@/components/common/LegacyAntdControls';
+import { Stack } from '@astryxdesign/core/Stack';
 import type { ReactNode } from 'react';
 import type { IntegrationSectionItem } from './IntegrationSections';
-import { spacingToNumber } from '../../../../../design-system/utils';
 import { FormActionFooter } from './FormActionFooter';
 import { IntegrationSections } from './IntegrationSections';
 import { RuleStatusBar } from './RuleStatusBar';
@@ -74,7 +73,7 @@ export const IntegrationFormBody = ({
   const shouldShowActivate = !isCreate && !isActiveValue;
 
   return (
-    <Space direction="vertical" size={spacingToNumber(spacing[3])} className="console-width-full">
+    <Stack direction="vertical" gap={3} width="100%">
       {formAlerts}
 
       {/* Status Bar - Sticky status indicator only (no action buttons) */}
@@ -109,6 +108,6 @@ export const IntegrationFormBody = ({
         onActivate={shouldShowActivate ? onActivate : undefined}
         showActivate={shouldShowActivate}
       />
-    </Space>
+    </Stack>
   );
 };

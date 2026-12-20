@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Typography } from '@/components/common/LegacyTypography';
-import { Space, Tooltip, Progress } from '@/components/common/LegacyAntdControls';
+import { Button } from '@astryxdesign/core/Button';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text as AstryxText } from '@astryxdesign/core/Text';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { cssVar, useDesignTokens, withAlpha } from '../../../../../design-system/utils';
-import { Button } from '../../../../../components/common/LegacyButton';
 import { StatusBadge } from '../../../../../components/common/StatusBadge';
-
-const { Text } = Typography;
 
 interface RuleStatusBarProps {
   isCreate: boolean;
@@ -111,18 +111,15 @@ export const RuleStatusBar = ({
         className="ui-extracted-ec156c7494"
       >
         {/* Left: Status and validation indicators */}
-        <Space size="large">
+        <Stack direction="horizontal" align="center" gap={4} wrap="wrap">
           {/* Status Tag */}
-          <Space size="small">
-            <StatusBadge
-              label={isCreate ? 'Draft' : isActive ? 'Active' : 'Paused'}
-              variant={isCreate ? 'neutral' : isActive ? 'success' : 'warning'}
-            />
-          </Space>
+          <StatusBadge
+            label={isCreate ? 'Draft' : isActive ? 'Active' : 'Paused'}
+            variant={isCreate ? 'neutral' : isActive ? 'success' : 'warning'}
+          />
 
           {/* Validation Status */}
-          <Space size="small">
-            <div
+          <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -136,27 +133,24 @@ export const RuleStatusBar = ({
               <span style={{ color: statusDisplay.color, fontSize: 'var(--console-type-control)' }}>
                 {statusDisplay.icon}
               </span>
-              <Text style={{ fontSize: 'var(--console-type-body)', fontWeight: 500, color: statusDisplay.color }}>
+              <span style={{ fontSize: 'var(--console-type-body)', fontWeight: 500, color: statusDisplay.color }}>
                 {statusDisplay.text}
-              </Text>
+              </span>
             </div>
-          </Space>
 
           {/* Progress Bar (only show when in progress) */}
           {!isValid && missingRequiredCount > 0 && (
-            <Tooltip title={`${completionPercentage}% complete`}>
+            <Tooltip content={`${completionPercentage}% complete`}>
               <div className="console-width-compact-control">
-                <Progress
-                  percent={completionPercentage}
-                  size="small"
-                  showInfo={false}
-                  strokeColor={colors.primary[500]}
-                  trailColor={cssVar.border.default}
+                <ProgressBar
+                  label="Required fields completed"
+                  isLabelHidden
+                  value={completionPercentage}
                 />
               </div>
             </Tooltip>
           )}
-        </Space>
+        </Stack>
 
         <span />
       </div>
@@ -174,24 +168,17 @@ export const RuleStatusBar = ({
           }}
         >
           <div className="console-flex-between-center">
-            <Text style={{ fontSize: 'var(--console-type-caption)', color: colors.error[700] }}>
-              <strong>Validation errors:</strong>
-            </Text>
+            <AstryxText weight="semibold" style={{ fontSize: 'var(--console-type-caption)', color: colors.error[700] }}>
+              Validation errors:
+            </AstryxText>
             {validationErrors.length > 3 && (
               <Button
-                type="text"
-                size="small"
-                icon={showAllErrors ? <GatewayIcon name="UpOutlined" /> : <GatewayIcon name="DownOutlined" />}
+                variant="ghost"
+                size="sm"
+                label={showAllErrors ? 'Show less' : `+${validationErrors.length - 3} more`}
+                icon={showAllErrors ? <GatewayIcon name="UpOutlined" aria-hidden="true" /> : <GatewayIcon name="DownOutlined" aria-hidden="true" />}
                 onClick={() => setShowAllErrors(!showAllErrors)}
-                style={{
-                  fontSize: 'var(--console-type-caption)',
-                  color: colors.error[500],
-                  height: 'auto',
-                  padding: '0 var(--spacing-1)',
-                }}
-              >
-                {showAllErrors ? 'Show less' : `+${validationErrors.length - 3} more`}
-              </Button>
+              />
             )}
           </div>
           <ul style={{ margin: `${spacing[1]} 0 0`, paddingLeft: spacing[4], fontSize: 'var(--console-type-caption)' }}>

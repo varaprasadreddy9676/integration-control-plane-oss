@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
-import { Space } from '@/components/common/LegacyAntdControls';
+import { Stack } from '@astryxdesign/core/Stack';
 import { Panel } from '../../../../../design-system/primitives';
-import { spacingToNumber } from '../../../../../design-system/utils';
 
 interface SectionCardProps {
   title: string;
@@ -20,16 +19,15 @@ export const SectionCard = ({
   icon,
   children,
   headerExtras,
-  spacing,
   muted,
 }: SectionCardProps) => {
   return (
     <Panel
       title={
-        <Space align="start" size={spacingToNumber(spacing['2.5'])}>
+        <Stack direction="horizontal" align="start" gap={2}>
           {icon && <span className="console-text-accent">{icon}</span>}
           <span className="console-type-section console-font-weight-semibold console-text-primary">{title}</span>
-        </Space>
+        </Stack>
       }
       description={description && <span className="console-type-body console-text-secondary">{description}</span>}
       actions={headerExtras}

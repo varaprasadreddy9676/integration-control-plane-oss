@@ -1,4 +1,4 @@
-import { Tooltip } from "@/components/common/LegacyAntdControls";
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { StatusBadge } from '../../../../../components/common/StatusBadge';
 
 interface SecureBadgeProps {
@@ -16,7 +16,7 @@ export const SecureBadge = ({ type = 'secure', tooltip }: SecureBadgeProps) => {
       : 'This sensitive value is encrypted and stored securely');
 
   return (
-    <Tooltip title={description} placement="right">
+    <Tooltip content={description}>
       <span className="console-margin-left-2">
         <StatusBadge label={text} variant={type === 'masked' ? 'neutral' : 'success'} showIcon={false} />
       </span>
