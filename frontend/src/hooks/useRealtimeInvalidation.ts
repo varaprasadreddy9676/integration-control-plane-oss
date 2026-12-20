@@ -38,7 +38,7 @@ const QUERY_KEYS_BY_VIEW: Record<string, string[][]> = {
   dashboard: [['analytics-overview'], ['analytics-timeseries'], ['analytics-errors'], ['analytics-performance'], ['event-audit-stats'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs'], ['dashboard-recent-logs'], ['dashboard-integrations'], ['dashboard-delivery-health']],
   logs: [['logs'], ['log'], ['logs-stats-summary'], ['logs-follow-up-stats'], ['headerFailedStats'], ['delivery-stages'], ['delivery-trace'], ['execution-log-timeline'], ['bulk-recovery-job']],
   'scheduled-jobs': [['scheduled-job'], ['scheduled-jobs'], ['scheduled-job-logs'], ['scheduled-integrations'], ['scheduled-integrations-stats'], ['dashboard-scheduled-jobs'], ['dashboard-scheduled-job-logs']],
-  integrations: [['integrations'], ['integration'], ['integration-health'], ['integration-history'], ['integration-history-diff'], ['integration-compatibility'], ['integration-versions'], ['integration-stage-sample'], ['flowbuilder-integration'], ['follow-up-preset'], ['inbound-integrations'], ['inbound-integration'], ['inbound-integrations-for-alerts'], ['eventSourceConfig'], ['eventSourceColumns'], ['outboundEventTypes'], ['eventSourceConfigs'], ['integration-context-runs'], ['providers']],
+  integrations: [['integrations'], ['integration'], ['integration-draft'], ['integration-draft-review'], ['integration-health'], ['integration-history'], ['integration-history-diff'], ['integration-compatibility'], ['integration-versions'], ['integration-stage-sample'], ['flowbuilder-integration'], ['follow-up-preset'], ['inbound-integrations'], ['inbound-integration'], ['inbound-integrations-for-alerts'], ['eventSourceConfig'], ['eventSourceColumns'], ['outboundEventTypes'], ['eventSourceConfigs'], ['integration-context-runs'], ['providers']],
   'event-catalog': [['eventTypeCatalog'], ['eventTypes'], ['event-types'], ['eventType'], ['eventSourceConfig'], ['easy-create-recent-events'], ['receivedSample']],
   lookups: [['lookups'], ['lookup'], ['lookup-types'], ['lookup-stats']],
   templates: [['templates'], ['template'], ['template-catalog'], ['galleryExamples']],
@@ -68,7 +68,7 @@ function mapCollections(collections: string[], view: string) {
 mapCollections(['execution_logs', 'pending_events', 'pending_deliveries', 'delivery_follow_ups'], 'logs');
 mapCollections(['execution_logs', 'pending_events', 'pending_deliveries', 'delivery_follow_ups'], 'dashboard');
 mapCollections(['scheduled_jobs', 'stage_jobs', 'scheduled_integrations', 'scheduled_job_logs'], 'scheduled-jobs');
-mapCollections(['integration_configs', 'event_source_configs', 'inbound_integrations', 'integration_revisions'], 'integrations');
+mapCollections(['integration_configs', 'event_source_configs', 'inbound_integrations', 'integration_revisions', 'integration_drafts'], 'integrations');
 mapCollections(['event_types'], 'event-catalog');
 mapCollections(['lookups', 'lookup_types'], 'lookups');
 mapCollections(['integration_templates'], 'templates');

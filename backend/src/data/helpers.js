@@ -148,6 +148,7 @@ function mapIntegrationFromMongo(doc) {
     galleryExampleConfig: doc.galleryExampleConfig || null,
     versionMode: ['pinned', 'latest'].includes(doc.versionMode) ? doc.versionMode : null,
     holdPaused: doc.holdPaused === true,
+    liveRevision: doc.liveRevision ?? null,
     // Legacy documents can contain malformed timestamps. A bad historical
     // value must not make a list or export request fail for every record.
     createdAt: toValidIsoDate(doc.createdAt),

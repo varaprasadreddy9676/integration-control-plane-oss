@@ -1027,9 +1027,228 @@ export const compareIntegrationRevision = async (
 
 export const restoreIntegrationRevision = async (
   integrationId: string,
-  revision: number
+  revision: number,
+  options?: { expectedRevision?: number; expectedUpdatedAt?: string }
 ): Promise<{ restoredFrom: number; revision: number | null }> =>
-  request(`/integration-history/${encodeURIComponent(integrationId)}/revisions/${revision}/restore`, { method: 'POST' });
+  request(`/integration-history/${encodeURIComponent(integrationId)}/revisions/${revision}/restore`, {
+    method: 'POST',
+    ...(options ? { body: JSON.stringify(options) } : {}),
+  });
+
+export interface IntegrationRestoreReview {
+  integrationId: string;
+  revision: number;
+  liveRevision: number;
+  liveUpdatedAt?: string | null;
+  changes: IntegrationRevisionChange[];
+  affectedDestinations: Array<{ id: string | null; name: string; targetUrl?: string | null }>;
+  destinationChanges: Array<{ id: string | null; name: string; kind: string; changedFields?: string[] }>;
+  warnings: string[];
+  hasActiveDraft: boolean;
+}
+
+export const getIntegrationRestoreReview = async (
+  integrationId: string,
+  revision: number
+): Promise<IntegrationRestoreReview> =>
+  request(`/integration-history/${encodeURIComponent(integrationId)}/revisions/${revision}/restore-review`);
+
+// ─── Server-owned integration drafts (issue #32) ─────────────────────────────
+
+export interface IntegrationDraftCheck {
+  kind: 'simulation' | 'live';
+  status: 'passed' | 'failed';
+  fingerprint: string;
+  checkedAt: string;
+  checkedBy?: { id: string | null; email: string | null } | null;
+  summary: string;
+  errors: Array<{ path: string; message: string; code?: string }>;
+}
+
+export interface IntegrationDraft {
+  id: string;
+  integrationId: string;
+  baseRevision: number;
+  baseUpdatedAt: string | null;
+  staleBase: boolean;
+  version: number;
+  author: { id: string | null; email: string | null } | null;
+  lastSavedBy: { id: string | null; email: string | null } | null;
+  lastSavedAt: string | null;
+  patch: Record<string, unknown>;
+  clearedPaths: string[];
+  clearedSecrets: string[];
+  replacedSecrets: string[];
+  changedFields: string[];
+  changeKind: 'none' | 'label_only' | 'behaviour';
+  requiresSimulation: boolean;
+  fingerprint: string | null;
+  checkStatus: 'passed' | 'failed' | 'stale' | 'untested' | 'not_required';
+  lastCheck: IntegrationDraftCheck | null;
+}
+
+export interface IntegrationDraftState {
+  integrationId: string;
+  liveRevision: number;
+  liveUpdatedAt: string | null;
+  draft: IntegrationDraft | null;
+}
+
+export interface IntegrationDraftThreeWayField {
+  path: string;
+  base: unknown;
+  live: unknown;
+  draft: unknown;
+  conflict: boolean;
+  secret?: boolean;
+}
+
+export interface IntegrationDraftPublishConflict {
+  conflict: true;
+  code: 'PUBLISH_CONFLICT' | 'DRAFT_CONFLICT' | 'BASE_REVISION_CHANGED';
+  error: string;
+  baseRevision?: number;
+  liveRevision?: number;
+  liveUpdatedAt?: string | null;
+  currentDraft?: IntegrationDraft | null;
+  threeWay?: {
+    baseRevision: number;
+    liveRevision: number;
+    hasConflicts: boolean;
+    fields: IntegrationDraftThreeWayField[];
+  };
+}
+
+export interface IntegrationDraftReview {
+  integrationId: string;
+  liveRevision: number;
+  liveUpdatedAt: string | null;
+  draft: IntegrationDraft | null;
+  changedFields: string[];
+  changes: IntegrationRevisionChange[];
+  changeKind: 'none' | 'label_only' | 'behaviour';
+  requiresSimulation: boolean;
+  affectedDestinations: Array<{ id: string | null; name: string; targetUrl?: string | null }>;
+  destinationChanges: Array<{ id: string | null; name: string; kind: string; reordered?: boolean; changedFields?: string[] }>;
+  pendingWork: {
+    stageJobs: {
+      stages: Array<{ stageId: string; name: string; change: string; keepOldVersion: number; paused: number; resumed: number; cancelled: number }>;
+      totals: { keepOldVersion: number; paused: number; resumed: number; cancelled: number };
+    };
+    queuedDeliveries: number;
+    note: string;
+  };
+  permissions: { ok: boolean; missing: string[] };
+  validation: { valid: boolean; errors: Array<{ path: string; message: string; code?: string }> };
+  checks: {
+    status: IntegrationDraft['checkStatus'];
+    fingerprint: string | null;
+    requiresSimulation: boolean;
+    lastCheck: IntegrationDraftCheck | null;
+  };
+  conflict: {
+    staleBase: boolean;
+    baseRevision: number;
+    liveRevision: number;
+    threeWay: { hasConflicts: boolean; fields: IntegrationDraftThreeWayField[] };
+  } | null;
+  canPublish: boolean;
+  blockingReasons: string[];
+}
+
+export interface IntegrationDraftSimulateResponse {
+  passed: boolean;
+  status: 'passed' | 'failed';
+  fingerprint: string;
+  check: IntegrationDraftCheck;
+  declaration: {
+    kind: 'simulation' | 'live';
+    target: string | null;
+    stepsRun: string[];
+    stubbed: string[];
+    omitted: string[];
+    networkEffects: 'none' | 'live_partner' | 'audit_trail';
+    destinations?: { tested: number; total: number };
+  };
+  validation?: { valid: boolean; errors: Array<{ path: string; message: string }> };
+  shadowComparison?: ShadowCompare | null;
+}
+
+export const getIntegrationDraft = async (integrationId: string): Promise<IntegrationDraftState> =>
+  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft`);
+
+export const saveIntegrationDraft = async (
+  integrationId: string,
+  payload: {
+    changes: Record<string, unknown>;
+    clearedSecrets?: string[];
+    clearedPaths?: string[];
+    revertedSecrets?: string[];
+    keepReplacedSecrets?: string[];
+    replacePatch?: boolean;
+    expectedDraftVersion?: number;
+    expectedBaseRevision?: number;
+    expectedBaseUpdatedAt?: string | null;
+  }
+): Promise<{ conflict: false; draft: IntegrationDraft } | IntegrationDraftPublishConflict> => {
+  try {
+    return await request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    if (err instanceof APIError && err.statusCode === 409 && err.details) {
+      return err.details as IntegrationDraftPublishConflict;
+    }
+    throw err;
+  }
+};
+
+export const discardIntegrationDraft = async (
+  integrationId: string,
+  expectedDraftVersion?: number
+): Promise<{ discarded: boolean }> => {
+  const qs = expectedDraftVersion !== undefined ? `?expectedDraftVersion=${expectedDraftVersion}` : '';
+  return request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft${qs}`, { method: 'DELETE' });
+};
+
+export const simulateIntegrationDraft = async (
+  integrationId: string,
+  sample?: Record<string, unknown>
+): Promise<IntegrationDraftSimulateResponse> =>
+  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/simulate`, {
+    method: 'POST',
+    body: JSON.stringify({ sample: sample || {} }),
+  });
+
+export const getIntegrationDraftReview = async (integrationId: string): Promise<IntegrationDraftReview> =>
+  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/review`);
+
+export const publishIntegrationDraft = async (
+  integrationId: string,
+  payload: { expectedRevision?: number; expectedUpdatedAt?: string | null; expectedDraftVersion?: number }
+): Promise<{ conflict: false; published: true; revision: number; integration: any } | IntegrationDraftPublishConflict> => {
+  try {
+    return await request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/publish`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    if (err instanceof APIError && err.statusCode === 409 && err.details) {
+      return err.details as IntegrationDraftPublishConflict;
+    }
+    throw err;
+  }
+};
+
+export const rebaseIntegrationDraft = async (
+  integrationId: string,
+  expectedDraftVersion?: number
+): Promise<{ conflict: false; droppedSensitivePaths: string[]; draft: IntegrationDraft } | IntegrationDraftPublishConflict> =>
+  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/rebase`, {
+    method: 'POST',
+    body: JSON.stringify({ expectedDraftVersion }),
+  });
 
 /** Super admin only; the server audits every call. Returns unmasked credentials. */
 export const getInboundIntegrationCredentials = async (id: string): Promise<any> =>

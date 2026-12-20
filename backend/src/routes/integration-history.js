@@ -146,6 +146,57 @@ function applyRestoreSideEffects(before, after) {
   }
 }
 
+router.get('/:integrationId/revisions/:revision/restore-review', async (req, res) => {
+  try {
+    const integration = await loadIntegration(req, res);
+    if (!integration) return;
+    if (!userHasPermission(req.user, editPermissionFor(integration.direction))) {
+      return res.status(403).json({ error: 'You do not have permission to change this integration' });
+    }
+    const revision = parseRevision(req.params.revision);
+    const found = revision && (await history.getRevision(req.orgId, integration._id, revision));
+    if (!found) return res.status(404).json({ error: 'Revision not found' });
+
+    const diff = await history.diffRevision(req.orgId, integration._id, revision, 'current');
+    const drafts = require('../data/integration-drafts');
+    const candidate = { ...integration, ...found.snapshot, _id: integration._id, orgId: integration.orgId };
+    const { affectedDestinations, destinationChanges } = drafts.describeDestinationChanges(integration, candidate);
+    const activeDraft = await drafts.getDraft(req.orgId, integration._id).catch(() => null);
+    const db = await mongodb.getDbSafe();
+    const latest = history.latestRevision ? await history.latestRevision(db, integration._id).catch(() => null) : null;
+    const liveRevision = latest ? latest.revision : integration.liveRevision || 1;
+
+    const warnings = ['Delivered or in-flight events cannot be recalled.'];
+    if (SCHEDULED_DIRECTIONS.has(integration.direction) || ['DELAYED', 'RECURRING'].includes(integration.deliveryMode)) {
+      warnings.push('Restoring may reschedule upcoming jobs.');
+    }
+    const depsChanged =
+      JSON.stringify(integration.dependencies || null) !== JSON.stringify(found.snapshot?.dependencies || null) ||
+      integration.script !== found.snapshot?.script;
+    if (integration.direction === 'SCRIPT_JOB' && depsChanged) {
+      warnings.push('Restoring may reinstall job dependencies.');
+    }
+    if (activeDraft) {
+      warnings.push(`An unpublished draft based on v${activeDraft.baseRevision} exists and will become out of date.`);
+    }
+
+    res.json({
+      integrationId: String(integration._id),
+      revision,
+      liveRevision,
+      liveUpdatedAt: integration.updatedAt ? new Date(integration.updatedAt).toISOString() : null,
+      changes: diff?.changes || [],
+      affectedDestinations,
+      destinationChanges,
+      warnings,
+      hasActiveDraft: Boolean(activeDraft),
+    });
+  } catch (error) {
+    logError(error, { scope: 'GET /integration-history/:id/revisions/:revision/restore-review' });
+    res.status(500).json({ error: 'Failed to prepare restore review' });
+  }
+});
+
 router.post('/:integrationId/revisions/:revision/restore', async (req, res) => {
   try {
     const integration = await loadIntegration(req, res);
@@ -154,8 +205,24 @@ router.post('/:integrationId/revisions/:revision/restore', async (req, res) => {
       return res.status(403).json({ error: 'You do not have permission to change this integration' });
     }
     const revision = parseRevision(req.params.revision);
-    const result = revision && (await history.restoreRevision(req.orgId, integration._id, revision));
+    const { expectedUpdatedAt, expectedRevision } = req.body || {};
+    const casOpts =
+      expectedUpdatedAt !== undefined || expectedRevision !== undefined
+        ? { expectedUpdatedAt, expectedRevision }
+        : undefined;
+    const result =
+      revision &&
+      (casOpts
+        ? await history.restoreRevision(req.orgId, integration._id, revision, casOpts)
+        : await history.restoreRevision(req.orgId, integration._id, revision));
     if (!result) return res.status(404).json({ error: 'Revision not found' });
+    if (result.conflict) {
+      return res.status(409).json({
+        error: 'This integration changed since you loaded it. Reload and review before restoring.',
+        code: 'STALE_VERSION',
+        liveRevision: result.liveRevision || null,
+      });
+    }
 
     applyRestoreSideEffects(result.before, result.after);
 

@@ -535,6 +535,11 @@ async function ensureIndexes() {
 
     // Background operations: the activity centre (issue #39)
     await require('./data/operations').ensureIndexes(db, safeCreateIndexes);
+    // Integration drafts: one server-owned draft per integration
+    await safeCreateIndexes(db.collection('integration_drafts'), [
+      { key: { integrationId: 1 }, name: 'integration_draft_unique', unique: true },
+      { key: { orgId: 1, lastSavedAt: -1 }, name: 'org_last_saved_idx' },
+    ]);
 
     // Scheduled job logs indexes - for execution history and monitoring
     await safeCreateIndexes(db.collection('scheduled_job_logs'), [

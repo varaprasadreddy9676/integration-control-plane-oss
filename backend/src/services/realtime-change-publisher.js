@@ -24,7 +24,7 @@ const WATCHED_COLLECTIONS = new Set([
   'integration_templates', 'event_types', 'users', 'roles', 'api_keys',
   'organizations', 'audit_logs', 'admin_audit', 'user_activities', 'ui_config',
   'instance_settings', 'instance_settings_history', 'event_audit',
-  'scheduled_job_logs', 'error_logs', 'integration_revisions', 'org_units',
+  'scheduled_job_logs', 'error_logs', 'integration_revisions', 'integration_drafts', 'org_units',
   'dashboard_analytics_rollups', 'dashboard_analytics_rollup_meta',
   'delivery_failure_health', 'dlq_backlog_health', 'sender_profiles', 'lookup_types',
   'operations', 'integration_hold_release_jobs', 'log_export_jobs', 'event_audit_export_jobs', 'alert_center_export_jobs',
@@ -52,7 +52,7 @@ function viewForCollection(name) {
   if (['ui_config', 'instance_settings', 'instance_settings_history'].includes(name)) return 'settings';
   if (name === 'sender_profiles') return 'settings';
   if (['error_logs'].includes(name)) return 'system-logs';
-  if (['integration_configs', 'event_source_configs', 'inbound_integrations', 'integration_revisions'].includes(name)) return 'integrations';
+  if (['integration_configs', 'event_source_configs', 'inbound_integrations', 'integration_revisions', 'integration_drafts'].includes(name)) return 'integrations';
   if (['dashboard_analytics_rollups', 'dashboard_analytics_rollup_meta'].includes(name)) return 'dashboard';
   return 'all';
 }

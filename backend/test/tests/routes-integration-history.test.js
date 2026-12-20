@@ -22,6 +22,7 @@ const mockHistory = {
   getRevision: jest.fn(),
   diffRevision: jest.fn(),
   restoreRevision: jest.fn(),
+  latestRevision: jest.fn(),
 };
 jest.mock('../../src/data/integration-revisions', () => mockHistory);
 jest.mock('../../src/logger', () => ({ log: jest.fn(), logError: jest.fn() }));
@@ -123,5 +124,55 @@ describe('integration history routes', () => {
   it('rejects a revision that is not a positive whole number', async () => {
     const res = await request(app(editor)).get(`${base}/revisions/abc/diff`);
     expect(res.status).toBe(400);
+  });
+
+  it('returns restore review details with delivery, job reschedule and dependency notices', async () => {
+    const updatedAt = new Date('2026-12-01T10:00:00.000Z');
+    mockStored = {
+      ...mockStored,
+      direction: 'SCRIPT_JOB',
+      dependencies: [{ name: 'lodash', version: '4.17.21' }],
+      script: 'return 1;',
+      updatedAt,
+    };
+    mockHistory.getRevision.mockResolvedValue({
+      revision: 1,
+      snapshot: {
+        name: 'Orders',
+        dependencies: [{ name: 'lodash', version: '4.17.20' }],
+        script: 'return 0;',
+      },
+    });
+    mockHistory.diffRevision.mockResolvedValue({
+      changes: [{ path: 'dependencies', kind: 'changed', before: [], after: [] }],
+    });
+    mockHistory.latestRevision.mockResolvedValue({ revision: 3 });
+
+    const res = await request(app({ id: 'admin', role: 'ORG_ADMIN' })).get(`${base}/revisions/1/restore-review`);
+    expect(res.status).toBe(200);
+    expect(res.body.revision).toBe(1);
+    expect(res.body.liveRevision).toBe(3);
+    expect(res.body.liveUpdatedAt).toBe(updatedAt.toISOString());
+    expect(res.body.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/cannot be recalled/i),
+        expect.stringMatching(/reschedule upcoming jobs/i),
+        expect.stringMatching(/reinstall job dependencies/i),
+      ])
+    );
+  });
+
+  it('returns 409 when restore runs against a stale version', async () => {
+    mockHistory.restoreRevision.mockResolvedValue({ conflict: true, liveRevision: 5 });
+    const res = await request(app(editor))
+      .post(`${base}/revisions/1/restore`)
+      .send({ expectedRevision: 4, expectedUpdatedAt: '2026-12-01T09:00:00.000Z' });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('STALE_VERSION');
+    expect(res.body.liveRevision).toBe(5);
+    expect(mockHistory.restoreRevision).toHaveBeenCalledWith(mockStored.orgId, mockStored._id, 1, {
+      expectedRevision: 4,
+      expectedUpdatedAt: '2026-12-01T09:00:00.000Z',
+    });
   });
 });

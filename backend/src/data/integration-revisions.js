@@ -42,6 +42,7 @@ const NON_CONFIG_FIELDS = new Set([
   'depsValidation',
   'holdPaused',
   'holdRelease',
+  'liveRevision',
 ]);
 // Cached OAuth tokens stored inside the auth config by the token cache.
 const TOKEN_CACHE_FIELDS = ['_cachedToken', '_tokenExpiresAt', '_tokenRefreshToken'];
@@ -68,6 +69,41 @@ async function latestRevision(db, integrationId) {
     .limit(1)
     .toArray();
   return latest || null;
+}
+
+/**
+ * Ensure the integration has at least one revision in history (baseline v1) so
+ * drafts and compares always have a concrete base revision number.
+ */
+async function ensureBaselineRevision(orgId, integrationId) {
+  const db = await mongodb.getDbSafe();
+  const id = mongodb.toObjectId(integrationId);
+  const existing = await latestRevision(db, id);
+  if (existing) return existing;
+  const current = await db.collection('integration_configs').findOne({ _id: id, orgId });
+  if (!current) return null;
+  const baseline = await insertNext(db, id, (base) =>
+    base
+      ? null
+      : {
+          integrationId: id,
+          orgId: current.orgId,
+          direction: current.direction,
+          name: current.name,
+          revision: 1,
+          source: 'BASELINE',
+          restoredFrom: null,
+          changedBy: null,
+          changedFields: [],
+          configUpdatedAt: current.updatedAt || current.createdAt || null,
+          snapshot: toSnapshot(current),
+          createdAt: current.updatedAt || current.createdAt || new Date(),
+        }
+  );
+  if (baseline && !current.liveRevision) {
+    await db.collection('integration_configs').updateOne({ _id: id }, { $set: { liveRevision: baseline.revision } });
+  }
+  return baseline;
 }
 
 /** Insert the next revision, retrying if a concurrent save took the number. */
@@ -137,6 +173,9 @@ async function recordRevision({ integrationId, source, restoredFrom = null, prev
 
   if (saved && saved.revision > maxRevisions) {
     await db.collection(COLLECTION).deleteMany({ integrationId: id, revision: { $lte: saved.revision - maxRevisions } });
+  }
+  if (saved) {
+    await db.collection('integration_configs').updateOne({ _id: id }, { $set: { liveRevision: saved.revision } });
   }
   return saved;
 }
@@ -208,10 +247,23 @@ async function diffRevision(orgId, integrationId, revision, against = 'current')
  * state stay as they are. Returns { before, after, revision } or null if either
  * the integration or the revision does not exist in this organization.
  */
-async function restoreRevision(orgId, integrationId, revision) {
+async function restoreRevision(orgId, integrationId, revision, { expectedUpdatedAt, expectedRevision } = {}) {
   const target = await getRevision(orgId, integrationId, revision);
   const before = await currentConfig(orgId, integrationId);
   if (!target || !before) return null;
+
+  const db = await mongodb.getDbSafe();
+  const latest = await latestRevision(db, before._id);
+  const liveRev = latest ? latest.revision : before.liveRevision || 1;
+  if (expectedRevision !== undefined && expectedRevision !== null && Number(expectedRevision) !== liveRev) {
+    return { conflict: true, current: before, liveRevision: liveRev };
+  }
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null) {
+    const currentIso = before.updatedAt ? new Date(before.updatedAt).toISOString() : null;
+    if (!currentIso || new Date(expectedUpdatedAt).toISOString() !== currentIso) {
+      return { conflict: true, current: before, liveRevision: liveRev };
+    }
+  }
 
   const $set = { updatedAt: new Date() };
   const $unset = {};
@@ -222,11 +274,36 @@ async function restoreRevision(orgId, integrationId, revision) {
     if (!NOT_RESTORED.has(key) && !(key in target.snapshot)) $unset[key] = '';
   }
 
-  const db = await mongodb.getDbSafe();
+  const selector = { _id: before._id, orgId };
+  if (
+    (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null) ||
+    (expectedRevision !== undefined && expectedRevision !== null)
+  ) {
+    if (before.updatedAt) {
+      selector.updatedAt = before.updatedAt;
+    }
+  }
   const update = Object.keys($unset).length ? { $set, $unset } : { $set };
-  await db.collection('integration_configs').updateOne({ _id: before._id, orgId }, update);
+  const writeResult = await db.collection('integration_configs').updateOne(selector, update);
+  if (writeResult.matchedCount === 0) {
+    const fresh = await currentConfig(orgId, integrationId);
+    const freshLatest = await latestRevision(db, before._id);
+    return { conflict: true, current: fresh, liveRevision: freshLatest ? freshLatest.revision : liveRev };
+  }
 
-  const saved = await recordRevision({ integrationId, source: 'RESTORED', restoredFrom: Number(revision), previous: before });
+  let saved;
+  try {
+    saved = await recordRevision({ integrationId, source: 'RESTORED', restoredFrom: Number(revision), previous: before });
+  } catch (revErr) {
+    // Roll back so a failed restore leaves the previous live revision untouched.
+    await db
+      .collection('integration_configs')
+      .replaceOne({ _id: before._id }, before)
+      .catch((rollbackErr) => {
+        logError(rollbackErr, { scope: 'restoreRevision.rollback', integrationId: String(before._id) });
+      });
+    throw revErr;
+  }
   const after = await currentConfig(orgId, integrationId);
   // Restored stages: cancel, pause or resume their scheduled work to match.
   await require('../stages/integration-config').applyStageLifecycle({ orgId, integrationId, before, after });
@@ -236,6 +313,8 @@ async function restoreRevision(orgId, integrationId, revision) {
 module.exports = {
   recordRevision,
   captureRevision,
+  latestRevision,
+  ensureBaselineRevision,
   listRevisions,
   getRevision,
   diffRevision,
