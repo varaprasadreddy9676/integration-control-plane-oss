@@ -90,3 +90,22 @@
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
   align-items: start;
 }
+
+/* Form beside live generated sentence: single column on narrow screens, two columns on desktop. */
+.easy-create__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (min-width: 60rem) {
+  .easy-create__layout {
+    grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+  }
+
+  .easy-create__summary {
+    position: sticky;
+    top: var(--space-4);
+  }
+}

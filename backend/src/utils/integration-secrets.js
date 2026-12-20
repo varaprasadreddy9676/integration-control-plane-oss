@@ -270,6 +270,7 @@ function maskLogSecrets(value, parentKey = '') {
 
 module.exports = {
   SECRET_MASK,
+  splitUrlSecrets,
   maskUrlSecrets,
   maskLogSecrets,
   maskIntegrationSecrets,

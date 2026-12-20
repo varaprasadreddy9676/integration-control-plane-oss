@@ -5,7 +5,6 @@ import { Card } from '@astryxdesign/core/Card';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
-import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -40,6 +39,7 @@ const serviceName = (template: TemplateCatalogEntry) => template.name.split(':')
 interface Created {
   template: TemplateCatalogEntry;
   path: string;
+  firstRunPath: string;
   /** For inbound setups: the URL the external service must call. */
   endpointUrl?: string;
 }
@@ -105,7 +105,6 @@ export const QuickSetupSection = () => {
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [active, setActive] = useState<TemplateCatalogEntry | null>(null);
-  const [activate, setActivate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
 
@@ -119,7 +118,6 @@ export const QuickSetupSection = () => {
   const open = (template: TemplateCatalogEntry) => {
     setValues(Object.fromEntries(template.inputs.map((input) => [input.key, input.default ?? ''])));
     setErrors({});
-    setActivate(false);
     setCreated(null);
     setActive(template);
   };
@@ -141,18 +139,23 @@ export const QuickSetupSection = () => {
     if (Object.keys(found).length) return; // each field shows what to fix
     setSubmitting(true);
     try {
-      const built = await buildFromTemplateCatalog(active.id, values, activate);
+      const built = await buildFromTemplateCatalog(active.id, values, false);
       if (built.direction === 'INBOUND') {
         const result = await createInboundIntegration(built.payload);
         const id = result?.id ?? result?.data?.id;
         setCreated({
           template: active,
           path: `/inbound-integrations/${id}`,
+          firstRunPath: `/logs?integrationId=${encodeURIComponent(String(id))}`,
           endpointUrl: `${getApiBaseUrl()}/public/integrations/${built.payload.type}?orgId=${orgId}`,
         });
       } else {
         const result = await createIntegration(built.payload);
-        setCreated({ template: active, path: `/integrations/${result.id}` });
+        setCreated({
+          template: active,
+          path: `/integrations/${result.id}`,
+          firstRunPath: `/logs?integrationId=${encodeURIComponent(String(result.id))}`,
+        });
       }
     } catch (error) {
       notify.error(error instanceof Error ? error.message : 'Could not create the integration');
@@ -236,18 +239,22 @@ export const QuickSetupSection = () => {
                     }}
                   />
                 ))}
-                <Switch label="Activate immediately" description="Leave it off to review and test first; it is created as a draft." value={activate} onChange={setActivate} />
+                <Banner
+                  status="info"
+                  title="Created inactive by default"
+                  description="Open the integration after setup to simulate saved steps, then activate it explicitly once checks pass."
+                />
                 <Stack direction="horizontal" gap={2} justify="end">
                   <Button label="Cancel" variant="secondary" onClick={close} />
-                  <Button label="Create integration" variant="primary" isLoading={submitting} onClick={() => void submit()} />
+                  <Button label="Create inactive" variant="primary" isLoading={submitting} onClick={() => void submit()} />
                 </Stack>
               </>
             ) : (
               <>
                 <Banner
                   status="success"
-                  title={`${serviceName(created.template)} integration created`}
-                  description={activate ? 'It is active.' : 'It is a draft: open it to test, then switch it on.'}
+                  title={`${serviceName(created.template)} integration created inactive`}
+                  description="Open it to simulate saved steps and activate it explicitly when ready."
                 />
                 {created.endpointUrl && (
                   <Banner
@@ -259,6 +266,7 @@ export const QuickSetupSection = () => {
                 )}
                 <Stack direction="horizontal" gap={2} justify="end">
                   <Button label="Done" variant="secondary" onClick={close} />
+                  <Button label="View first matching run" variant="secondary" onClick={() => navigate(created.firstRunPath)} />
                   <Button label="Open integration" variant="primary" onClick={() => navigate(created.path)} />
                 </Stack>
               </>

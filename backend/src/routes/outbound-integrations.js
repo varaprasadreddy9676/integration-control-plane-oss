@@ -21,6 +21,7 @@ const { executeSchedulingScript, validateRecurringConfig } = require('../service
 const { generateMaskedCurlCommand } = require('../utils/curl-generator');
 const { auditIntegration } = require('../middleware/audit');
 const { maskIntegrationSecrets, restoreMaskedSecrets, containsSecretMask } = require('../utils/integration-secrets');
+const { stripForDuplicate } = require('../utils/strip-for-duplicate');
 const { requireSuperAdmin } = require('../middleware/permission');
 const {
   filterIntegrationScope,
@@ -575,16 +576,12 @@ router.post(
     }
     assertIntegrationInScope(req, integration);
 
-    // Create duplicate data - remove fields that should be auto-generated
-    const { id, entityName, createdAt, updatedAt, ...duplicateData } = integration;
-
-    // Append " (Copy)" to the name
+    // Never copy secrets, recipients, activation state, or old destination ids.
+    const duplicateData = stripForDuplicate(integration);
     duplicateData.name = `${integration.name} (Copy)`;
+    duplicateData.isActive = false;
 
-    // Set as active by default
-    duplicateData.isActive = true;
-
-    // Create the new integration
+    // Create the new integration (assigns fresh permanent destination ids and signing secret).
     const newIntegration = await data.addIntegration(req.orgId, duplicateData);
     log('info', 'Integration duplicated', {
       originalId: req.params.id,
