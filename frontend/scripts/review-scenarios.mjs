@@ -291,6 +291,58 @@ function count(rows) {
   return out;
 }
 
+function reviewBucket(params) {
+  // The one-day view sends a fixed offset, which older Node versions do not
+  // support as an Intl time zone. Longer windows send a calendar zone.
+  const timezone = params.get('timezone') || 'UTC';
+  if (params.get('days') === '1') {
+    const offset = /^([+-])(\d{2}):(\d{2})$/.exec(timezone);
+    const minutes = offset ? (offset[1] === '-' ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3])) : 0;
+    return (at) => new Date(Date.parse(at) + minutes * 60000).toISOString().slice(11, 13);
+  }
+  try {
+    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short' });
+    return (at) => date.format(new Date(at));
+  } catch {
+    return (at) => at.slice(0, 10);
+  }
+}
+
+// Each fixture log represents one message, including logs with multiple attempts.
+export function reviewMessages(rows, params, now) {
+  const bucketKey = reviewBucket(params);
+  const contributors = new Map();
+  const timeline = new Map();
+  for (const row of rows) {
+    const id = row.integrationConfigId;
+    const key = bucketKey(row.createdAt);
+    const bucket = timeline.get(key) ?? { key, total: 0, failed: 0 };
+    const item = contributors.get(id) ?? {
+      id, name: row.integrationName, scheduled: ['SCHEDULE', 'SCHEDULED'].includes(row.triggerType),
+      total: 0, failed: 0, version: `review-${id}`,
+    };
+    bucket.total++;
+    item.total++;
+    if (row.status === 'FAILED' || row.status === 'ABANDONED') {
+      bucket.failed++;
+      item.failed++;
+      if (!item.lastFailure || row.createdAt > item.lastFailure) item.lastFailure = row.createdAt;
+    }
+    contributors.set(id, item);
+    timeline.set(key, bucket);
+  }
+  const { total, successful, failed, skipped } = count(rows);
+  return {
+    summaryUnit: 'messages',
+    summary: { total, successful, failed, skipped },
+    contributors: [...contributors.values()],
+    timeline: [...timeline.values()].sort((a, b) => a.key.localeCompare(b.key)),
+    comparison: { available: false, reason: 'no_data', changes: {} },
+    asOf: new Date(now).toISOString(),
+    canAcknowledge: false,
+  };
+}
+
 function healthFor(integ, rows24h) {
   const failed = rows24h.filter((r) => r.status === 'FAILED').length;
   let status = 'GREEN';
@@ -403,7 +455,11 @@ export function respondScenario(scenario, pathname, params) {
   }
   const log = pathname.match(/^\/logs\/([^/]+)$/);
   if (log && log[1] !== 'stats') return scenario.deliveries.find((r) => r.id === log[1]);
-  if (pathname === '/analytics/overview') return scenario.analyticsOverview;
+  if (pathname === '/analytics/overview') {
+    if (params.get('includeMessages') !== 'true') return scenario.analyticsOverview;
+    const rows = scenario.deliveries.filter((row) => Date.parse(row.createdAt) >= scenario.now - DAY);
+    return { ...scenario.analyticsOverview, messages: reviewMessages(rows, params, scenario.now) };
+  }
   if (pathname === '/analytics/timeseries') return scenario.timeseries;
   if (pathname === '/scheduled-jobs') return scenario.jobs;
   const j = pathname.match(/^\/scheduled-jobs\/([^/]+)$/);

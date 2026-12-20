@@ -171,6 +171,11 @@ const RouteFallback = () => (
   </div>
 );
 
+export function ShellEnvironment() {
+  const environment = import.meta.env.VITE_ENVIRONMENT?.trim();
+  return environment ? <span className="shell-environment">{environment}</span> : null;
+}
+
 export const App = () => {
   useRealtimeInvalidation();
   const { token, spacing, zIndex: zIndexTokens } = useDesignTokens();
@@ -380,7 +385,6 @@ export const App = () => {
     staleTime: 30 * 1000,
   });
 
-  const environment = import.meta.env.VITE_ENVIRONMENT?.trim() || (import.meta.env.DEV ? 'Development' : 'Environment unknown');
   const canCreate = !isPortalSession && user?.role !== 'VIEWER' && orgId > 0;
 
   const handleOrgChange = (value?: number) => {
@@ -650,7 +654,7 @@ export const App = () => {
                         onChange={handleOrgChange}
                       />
                     )}
-                    <span className="shell-environment">{environment}</span>
+                    <ShellEnvironment />
                   </div>
 
                   {/* Right: Actions */}
@@ -777,7 +781,7 @@ export const App = () => {
                           {shortTenantName(tenant.tenantName)}
                         </Typography.Text>
                       ) : null}
-                      <span className="shell-environment">{environment}</span>
+                      <ShellEnvironment />
                     </div>
                     <Tooltip title="Search pages">
                       <Button

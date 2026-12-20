@@ -1,3 +1,4 @@
+import { needsDeliveryAttention } from '../../utils/deliveryHealth';
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -79,7 +80,7 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
   const ranked = data.contributors
     .map((row) => ({ ...row, name: safeLabel(row.name, row.scheduled ? 'Scheduled job' : 'Integration') }))
     .sort((a, b) => b.total - a.total);
-  const incidents = ranked.filter((row) => row.failed > 0).sort((a, b) => b.failed - a.failed);
+  const incidents = ranked.filter((row) => needsDeliveryAttention(row.failed)).sort((a, b) => b.failed - a.failed);
   const jobs = incidents.filter((row) => row.scheduled).length;
   const integrations = incidents.length - jobs;
   const subjects = [integrations && plural(integrations, 'integration'), jobs && plural(jobs, 'job')]

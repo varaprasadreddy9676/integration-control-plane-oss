@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../app/App';
+import { App, ShellEnvironment } from '../app/App';
 import { AuthProvider } from '../app/auth-context';
 import { BrandingProvider } from '../app/branding-provider';
 import { TenantProvider } from '../app/tenant-context';
@@ -45,6 +45,7 @@ const renderRoute = (initialEntry: string, needsSetup: boolean) => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('root router render', () => {
@@ -57,4 +58,15 @@ describe('root router render', () => {
     renderRoute('/setup', true);
     expect(await screen.findByText('Create your administrator account')).toBeInTheDocument();
   });
+});
+
+it('omits the environment label on an unlabelled build', () => {
+  vi.stubEnv('VITE_ENVIRONMENT', undefined);
+  expect(render(<ShellEnvironment />).container).toBeEmptyDOMElement();
+});
+
+it('shows the configured demo label', () => {
+  vi.stubEnv('VITE_ENVIRONMENT', ' Demo ');
+  render(<ShellEnvironment />);
+  expect(screen.getByText('Demo')).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import React from 'react';
+import { MessageOverview } from '../features/dashboard/MessageOverview';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -105,7 +106,7 @@ describe('Outbound Integrations tab — categorization', () => {
     updatedAt: new Date().toISOString(),
   }));
   const health = [
-    { integrationId: 'atlas', status: 'ok', attempts24h: 96, failures24h: 2 },
+    { integrationId: 'atlas', status: 'ok', attempts24h: 96, failures24h: 0 },
     { integrationId: 'birch', status: 'failing', attempts24h: 4, failures24h: 4 },
     { integrationId: 'clover', status: 'silent', silenceHours: 52, attempts24h: 0, failures24h: 0 },
     { integrationId: 'elm', status: 'failing', attempts24h: 5, failures24h: 3 },
@@ -155,9 +156,41 @@ describe('Outbound Integrations tab — categorization', () => {
     expect(order()).toEqual(expected);
   });
 
+  it('flags the same below-threshold failures on Overview and the integrations list', async () => {
+    const [record] = records;
+    const contributor = { id: record.id, name: record.name, scheduled: false, total: 19, failed: 3, version: 'v1' };
+    mockApi.getIntegrations.mockResolvedValue([record]);
+    mockApi.getIntegrationHealth.mockResolvedValue([
+      { integrationId: record.id, status: 'ok', attempts24h: contributor.total, failures24h: contributor.failed },
+    ]);
+    await renderRoute();
+    render(
+      <ThemeProvider>
+        <MessageOverview
+          data={{
+            contributors: [contributor],
+            summary: { total: 19, failed: 3, successful: 16, skipped: 0 },
+            timeline: [],
+            comparison: { available: false, reason: 'no_data', changes: {} },
+            asOf: record.updatedAt,
+          }}
+          filters={{}}
+          navigate={vi.fn()}
+          acknowledge={vi.fn()}
+        />
+      </ThemeProvider>
+    );
+    expect(screen.getByText('1 integration needs attention')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Atlas 3 failed messages' })).toBeVisible();
+    const row = within(await screen.findByRole('article', { name: record.name }));
+    await row.findByText('19 attempts in 24 h');
+    expect(row.getByText('Working · 3 failed').closest('.status-badge')).toHaveClass('status-badge--tone-warning');
+    expect(row.queryByText('Working')).toBeNull();
+  });
+
   it('shows the purpose and scoped evidence and puts disable in the actions menu', async () => {
     mockApi.getIntegrations.mockResolvedValue(records);
-    mockApi.getIntegrationHealth.mockResolvedValue(health);
+    mockApi.getIntegrationHealth.mockResolvedValue([{ ...health[0], failures24h: 2 }, ...health.slice(1)]);
     await renderRoute();
     const row = within(await screen.findByRole('article', { name: 'Atlas' }));
     expect(row.getByText('When a visit closes, send to CRM.')).toBeInTheDocument();
