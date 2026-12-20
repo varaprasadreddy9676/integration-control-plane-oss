@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from '@/components/common/LegacyAntdControls';
 import { ThemeProvider } from '../app/theme-provider';
 import { CredentialCheckButton } from '../features/integrations/routes/integrationDetail/components/CredentialCheckButton';
 import { probeIntegrationCredential } from '../services/api';
@@ -16,9 +15,7 @@ const renderButton = (id = 'int-1') => {
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <App>
-          <CredentialCheckButton integrationId={id} />
-        </App>
+        <CredentialCheckButton integrationId={id} />
       </ThemeProvider>
     </QueryClientProvider>
   );

@@ -1,10 +1,9 @@
-import { Badge, Space, Tooltip } from "@/components/common/LegacyAntdControls";
-import { Typography } from '@/components/common/LegacyTypography';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import type { ReactNode } from 'react';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { spacingToNumber, withAlpha, cssVar } from '../../../../../design-system/utils';
-
-const { Text } = Typography;
 
 export interface SectionCompletionStatus {
   isComplete: boolean;
@@ -74,33 +73,36 @@ export const EnhancedSectionHeader = ({
       className="ui-extracted-83bc32acad"
     >
       {/* Left: Icon, Title, Description */}
-      <Space size={spacingToNumber(spacing[2])} align="start">
+      <Stack direction="horizontal" gap={2} align="start">
         <div className="ui-extracted-be5bfff7e4">{icon}</div>
         <div className="console-flex-fill">
-          <Space size={spacingToNumber(spacing[2])}>
-            <Text strong className="console-type-section">
+          <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
+            <Text weight="semibold" className="console-type-section">
               {title}
             </Text>
             {badge && (
-              <Text type="secondary" className="console-type-caption">
+              <Text color="secondary" className="console-type-caption">
                 {badge.text || badge.count}
               </Text>
             )}
-          </Space>
+          </Stack>
           {description && (
             <div style={{ marginTop: spacingToNumber(spacing[1]) }}>
-              <Text type="secondary" className="console-caption-secondary">
+              <Text color="secondary" className="console-caption-secondary">
                 {description}
               </Text>
             </div>
           )}
         </div>
-      </Space>
+      </Stack>
 
       {/* Right: Status Indicator */}
       {statusIndicator && (
-        <Tooltip title={statusIndicator.tooltip} placement="left">
+        <Tooltip content={statusIndicator.tooltip}>
           <div
+            role="img"
+            aria-label={statusIndicator.tooltip}
+            tabIndex={0}
             style={{
               fontSize: 'var(--console-type-section)',
               color: statusIndicator.color,

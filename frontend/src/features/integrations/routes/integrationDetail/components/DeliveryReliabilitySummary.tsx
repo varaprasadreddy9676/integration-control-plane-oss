@@ -1,11 +1,9 @@
-import { Space } from "@/components/common/LegacyAntdControls";
-import { Typography } from '@/components/common/LegacyTypography';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
 import { ConfigSection } from '../../../../../components/common/ConfigSection';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import type { DeliveryPanelProps } from './DeliveryPanel.types';
 import { StatusBadge } from '../../../../../components/common/StatusBadge';
-
-const { Text } = Typography;
 
 /**
  * Read-only view of Retries/Timeout and Rate Limiting settings — shown
@@ -30,28 +28,28 @@ export const DeliveryReliabilitySummary = ({
   const windowSeconds = form?.getFieldValue(['rateLimits', 'windowSeconds']);
 
   return (
-    <Space direction="vertical" size={16} className="console-width-full">
+    <Stack direction="vertical" gap={4} width="100%">
       <ConfigSection icon={<GatewayIcon name="ClockCircleOutlined" />} title="Retries and timeout">
-        <Space direction="vertical" size="small" className="console-width-full">
+        <Stack direction="vertical" gap={2} width="100%">
           <div className="console-flex-gap-2">
-            <Text type="secondary" className="console-label-min-width">
+            <Text color="secondary" className="console-label-min-width">
               Request Timeout:
             </Text>
-            <Text strong>{timeoutMs} ms</Text>
+            <Text weight="semibold">{timeoutMs} ms</Text>
           </div>
           <div className="console-flex-gap-2">
-            <Text type="secondary" className="console-label-min-width">
+            <Text color="secondary" className="console-label-min-width">
               Retry Attempts:
             </Text>
-            <Text strong>{retryCount}</Text>
+            <Text weight="semibold">{retryCount}</Text>
           </div>
-        </Space>
+        </Stack>
       </ConfigSection>
 
       <ConfigSection icon={<GatewayIcon name="ThunderboltOutlined" />} title="Rate limiting">
-        <Space direction="vertical" size="small" className="console-width-full">
+        <Stack direction="vertical" gap={2} width="100%">
           <div className="console-flex-gap-2">
-            <Text type="secondary" className="console-label-min-width">
+            <Text color="secondary" className="console-label-min-width">
               Status:
             </Text>
             <StatusBadge
@@ -62,21 +60,21 @@ export const DeliveryReliabilitySummary = ({
           {rateLimitEnabled && (
             <>
               <div className="console-flex-gap-2">
-                <Text type="secondary" className="console-label-min-width">
+                <Text color="secondary" className="console-label-min-width">
                   Max Requests:
                 </Text>
-                <Text strong>{maxRequests || 100}</Text>
+                <Text weight="semibold">{maxRequests || 100}</Text>
               </div>
               <div className="console-flex-gap-2">
-                <Text type="secondary" className="console-label-min-width">
+                <Text color="secondary" className="console-label-min-width">
                   Window (seconds):
                 </Text>
-                <Text strong>{windowSeconds || 60}</Text>
+                <Text weight="semibold">{windowSeconds || 60}</Text>
               </div>
             </>
           )}
-        </Space>
+        </Stack>
       </ConfigSection>
-    </Space>
+    </Stack>
   );
 };

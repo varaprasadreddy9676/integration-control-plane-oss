@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { App, Popover } from '@/components/common/LegacyAntdControls';
-import { Button } from '../../../../../components/common/LegacyButton';
+import { Button } from '@astryxdesign/core/Button';
+import { Popover } from '@astryxdesign/core/Popover';
+import { useNotify } from '../../../../../hooks/useNotify';
 import { StatusBadge } from '../../../../../components/common/StatusBadge';
 import { StatePanel } from '../../../../../components/common/StatePanel';
 import { probeIntegrationCredential } from '../../../../../services/api';
@@ -33,7 +34,7 @@ const LABEL: Record<CredentialProbe['outcome'], string> = {
  */
 export const CredentialCheckButton = ({ integrationId }: { integrationId?: string }) => {
   const [open, setOpen] = useState(false);
-  const { message } = App.useApp();
+  const notify = useNotify();
   const probe = useMutation({ mutationFn: () => probeIntegrationCredential(String(integrationId)) });
 
   if (!integrationId) return null;
@@ -66,16 +67,15 @@ export const CredentialCheckButton = ({ integrationId }: { integrationId?: strin
               <div className="cck-caption">The probe</div>
               <pre className="cck-code">{curl}</pre>
               <Button
-                size="small"
-                type="text"
+                size="sm"
+                variant="ghost"
+                label="Copy cURL"
                 onClick={async () => {
                   const copied = await copyTextToClipboard(curl);
-                  if (copied) message.success('cURL copied');
-                  else message.error('Could not copy');
+                  if (copied) notify.success('cURL copied');
+                  else notify.error('Could not copy');
                 }}
-              >
-                Copy cURL
-              </Button>
+              />
             </div>
           )}
         </>
@@ -84,10 +84,15 @@ export const CredentialCheckButton = ({ integrationId }: { integrationId?: strin
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen} trigger="click" content={content} placement="bottomRight" title="Credential check">
-      <Button type="text" onClick={start} loading={probe.isPending}>
-        Check credential
-      </Button>
+    <Popover
+      isOpen={open}
+      onOpenChange={setOpen}
+      label="Credential check"
+      placement="below"
+      alignment="end"
+      content={open ? content : null}
+    >
+      <Button variant="ghost" label="Check credential" onClick={start} isLoading={probe.isPending} />
     </Popover>
   );
 };
