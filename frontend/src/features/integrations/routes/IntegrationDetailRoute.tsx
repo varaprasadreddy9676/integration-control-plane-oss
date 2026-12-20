@@ -6,6 +6,7 @@ import { useNavigateWithParams } from '../../../utils/navigation';
 import { App, Form, Space, Collapse } from '@/components/common/LegacyAntdControls';
 import { InlineNotice as Notice } from '../../../components/common';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import {
   createIntegration,
@@ -1117,6 +1118,37 @@ const firstTime = addHours(now(), 1);
           >
           <div className="integration-detail-layout">
             <div className="integration-detail-main">
+              {!isCreate && existingIntegration && !isDetailLoading && createParams.get('created') === '1' && (
+                <div style={{ marginBottom: 'var(--space-3)' }}>
+                  <Banner
+                    status="success"
+                    title={
+                      createParams.get('duplicated') === '1'
+                        ? 'Duplicated as inactive'
+                        : createParams.get('activated') === '1'
+                          ? 'Integration is active'
+                          : 'Integration created as inactive'
+                    }
+                    description={
+                      createParams.get('duplicated') === '1'
+                        ? 'Secrets, recipients, and active status were not copied, and fresh destination IDs were assigned.'
+                        : createParams.get('activated') === '1'
+                          ? 'Watching for matching events.'
+                          : 'Simulate saved steps to verify before activating.'
+                    }
+                    endContent={
+                      id ? (
+                        <AstryxButton
+                          size="sm"
+                          variant="secondary"
+                          label="View first matching run"
+                          onClick={() => navigate(`/logs?integrationId=${encodeURIComponent(String(id))}`)}
+                        />
+                      ) : undefined
+                    }
+                  />
+                </div>
+              )}
               {!isCreate && existingIntegration && !isDetailLoading && (
                 <IntegrationDraftBanner
                   liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? 1}

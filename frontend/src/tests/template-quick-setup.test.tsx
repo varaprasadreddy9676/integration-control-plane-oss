@@ -94,7 +94,7 @@ describe('QuickSetupSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Set up Slack/ }));
     fireEvent.change(await screen.findByLabelText(/^Event/), { target: { value: 'ORDER_PLACED' } });
     fireEvent.change(screen.getByLabelText(/^Slack webhook URL/), { target: { value: 'https://example.com/x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create integration' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create inactive' }));
     expect(
       await screen.findByText('Slack webhook URLs start with https://hooks.slack.com/services/')
     ).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('QuickSetupSection', () => {
     fireEvent.change(screen.getByLabelText(/^Slack webhook URL/), {
       target: { value: 'https://hooks.slack.com/services/T/B/X' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create integration' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create inactive' }));
 
     await waitFor(() =>
       expect(mockApi.buildFromTemplateCatalog).toHaveBeenCalledWith(
@@ -128,7 +128,7 @@ describe('QuickSetupSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Set up Stripe/ }));
     fireEvent.change(await screen.findByLabelText(/^Stripe signing secret/), { target: { value: 'whsec_abc' } });
     fireEvent.change(screen.getByLabelText(/^Forward events to/), { target: { value: 'https://api.example.com/hook' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create integration' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create inactive' }));
 
     const endpoint = 'https://gateway.example.com/api/v1/public/integrations/stripe-events?orgId=7';
     expect(await screen.findByText(endpoint)).toBeInTheDocument();
