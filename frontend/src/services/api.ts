@@ -5562,3 +5562,22 @@ export const listOperations = async (): Promise<{ running: OperationRecord[]; re
 
 export const cancelOperation = async (id: string): Promise<{ cancelled: boolean; done: number | null; total: number | null }> =>
   request(`/operations/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+
+export interface RecordSearchResult {
+  kind: 'integration' | 'job' | 'delivery' | 'event';
+  id: string;
+  title: string;
+  subtitle: string;
+  link: string;
+}
+
+export interface RecordSearchResponse {
+  results: RecordSearchResult[];
+  searched: string[];
+  limited: boolean;
+  restricted?: { reason: string; message: string };
+}
+
+/** Searches records the signed-in person may view. The term goes in the request body, never in the URL. */
+export const searchRecords = async (term: string): Promise<RecordSearchResponse> =>
+  request<RecordSearchResponse>('/search', { method: 'POST', body: JSON.stringify({ q: term }) });
