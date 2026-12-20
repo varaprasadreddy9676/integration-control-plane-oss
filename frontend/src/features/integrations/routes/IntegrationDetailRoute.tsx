@@ -40,6 +40,9 @@ import { IntegrationPageHeader } from './integrationDetail/components/Integratio
 import { IntegrationDraftBanner } from './integrationDetail/components/IntegrationDraftBanner';
 import { PublishReviewDrawer } from './integrationDetail/components/PublishReviewDrawer';
 import { SecretDraftActions } from './integrationDetail/components/SecretDraftActions';
+import { EditorStepList } from '../../editors/EditorStepList';
+import { buildOutboundSteps } from '../../editors/editorModels';
+import { detectUnconvertibleFields } from '../../flowBuilder/state/roundTripGuard';
 import { applyServerDraftToIntegration, extractDraftChanges } from './integrationDetail/utils/draftDelta';
 import { CredentialCheckButton } from './integrationDetail/components/CredentialCheckButton';
 import { PageTemplate } from '../../../components/common/PageTemplate';
@@ -1150,18 +1153,61 @@ const firstTime = addHours(now(), 1);
                 </div>
               )}
               {!isCreate && existingIntegration && !isDetailLoading && (
-                <IntegrationDraftBanner
-                  liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? 1}
-                  draft={draftState?.draft ?? null}
-                  isEditMode={isEditMode}
-                  isReadOnly={isPortalSession}
-                  isSimulating={simulateDraftMutation.isPending}
-                  isDiscarding={discardDraftMutation.isPending}
-                  onSimulate={handleSimulateDraft}
-                  onReviewPublish={handleOpenPublishReview}
-                  onDiscard={handleDiscardDraft}
-                  onContinueEdit={handleEnterEditMode}
-                />
+                <>
+                  <IntegrationDraftBanner
+                    liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? 1}
+                    draft={draftState?.draft ?? null}
+                    isEditMode={isEditMode}
+                    isReadOnly={isPortalSession}
+                    isSimulating={simulateDraftMutation.isPending}
+                    isDiscarding={discardDraftMutation.isPending}
+                    onSimulate={handleSimulateDraft}
+                    onReviewPublish={handleOpenPublishReview}
+                    onDiscard={handleDiscardDraft}
+                    onContinueEdit={handleEnterEditMode}
+                  />
+                  {(() => {
+                    const flowIssues = detectUnconvertibleFields(effectiveIntegration as Record<string, any>);
+                    const outboundSteps = buildOutboundSteps(effectiveIntegration as Record<string, any>, {
+                      resultSource: draftState?.draft?.lastCheck ? 'simulation' : 'none',
+                    });
+                    return (
+                      <>
+                        <EditorStepList
+                          ariaLabel="Outbound integration steps"
+                          steps={outboundSteps}
+                          onStepAction={(stepId) => {
+                            const panelMap: Record<string, string> = {
+                              'event-scope': 'configuration',
+                              'conditions-lookups': 'configuration',
+                              shape: 'transformation',
+                              'destination-auth': 'authentication',
+                              send: 'whatHappens',
+                              'after-sending': 'whatHappens',
+                            };
+                            const panel = panelMap[stepId] || 'configuration';
+                            setActivePanels((prev) => (prev.includes(panel) ? prev : [...prev, panel]));
+                            setIsEditMode(true);
+                          }}
+                        />
+                        <div style={{ marginBottom: 'var(--spacing-3)', display: 'flex', justifyContent: 'flex-end' }}>
+                          <AstryxButton
+                            size="sm"
+                            variant="ghost"
+                            label={flowIssues.length > 0 ? 'Flow builder (blocked)' : 'Open in flow builder'}
+                            onClick={() => {
+                              if (flowIssues.length > 0) {
+                                messageApi.info(flowIssues[0].reason);
+                                return;
+                              }
+                              navigate(`/flow-builder/${encodeURIComponent(String(id))}?mode=OUTBOUND_EVENT`);
+                            }}
+                          />
+                        </div>
+                      </>
+                    );
+                  })()}
+                </>
               )}
               {isDetailLoading ? (
                 <StatePanel glyph="connecting" tone="busy" title="Loading configuration" size="regular" />

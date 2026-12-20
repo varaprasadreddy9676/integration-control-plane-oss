@@ -72,6 +72,13 @@ const mockApi = {
   getUIConfig: vi.fn(),
   testInboundRuntime: vi.fn(),
   listSenderProfiles: vi.fn(),
+  getIntegrationDraft: vi.fn(),
+  saveIntegrationDraft: vi.fn(),
+  discardIntegrationDraft: vi.fn(),
+  simulateIntegrationDraft: vi.fn(),
+  getIntegrationDraftReview: vi.fn(),
+  publishIntegrationDraft: vi.fn(),
+  rebaseIntegrationDraft: vi.fn(),
 };
 
 vi.mock('../services/api', () => mockApi);
@@ -82,6 +89,8 @@ describe('Inbound Integration Rate Limits Form', () => {
     mockApi.getUIConfig.mockResolvedValue({});
     mockApi.updateInboundIntegration.mockResolvedValue({ success: true });
     mockApi.listSenderProfiles.mockResolvedValue([]);
+    mockApi.getIntegrationDraft.mockResolvedValue({ integrationId: '507f1f77bcf86cd799439011', liveRevision: 1, liveUpdatedAt: null, draft: null });
+    mockApi.saveIntegrationDraft.mockResolvedValue({ conflict: false, draft: { id: 'd1', version: 1, baseRevision: 1, staleBase: false, patch: {}, clearedPaths: [], clearedSecrets: [], replacedSecrets: [], changedFields: [], changeKind: 'none', requiresSimulation: false, checkStatus: 'not_required', lastCheck: null } });
   });
 
   it('persists and round-trips rateLimits from edit form to update payload', async () => {
@@ -139,11 +148,17 @@ describe('Inbound Integration Rate Limits Form', () => {
     fireEvent.click(screen.getByText('Save Changes'));
 
     await waitFor(() => {
-      expect(mockApi.updateInboundIntegration).toHaveBeenCalledTimes(1);
+      expect(mockApi.saveIntegrationDraft).toHaveBeenCalledTimes(1);
     });
+    expect(mockApi.updateInboundIntegration).not.toHaveBeenCalled();
 
-    const updatePayload = mockApi.updateInboundIntegration.mock.calls[0][1];
-    expect(updatePayload.rateLimits).toEqual({
+    const { applyServerDraftToIntegration } = await import(
+      '../features/integrations/routes/integrationDetail/utils/draftDelta'
+    );
+    const savedChanges = mockApi.saveIntegrationDraft.mock.calls[0][1].changes;
+    const baseRecord = await mockApi.getInboundIntegration.mock.results[0].value;
+    const merged = applyServerDraftToIntegration(baseRecord, { patch: savedChanges }) as any;
+    expect(merged.rateLimits).toEqual({
       enabled: true,
       maxRequests: 77,
       windowSeconds: 90,

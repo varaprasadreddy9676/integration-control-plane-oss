@@ -30,15 +30,24 @@ import { validateFlow } from '../state/validateFlow';
 import { flowToPayload, generatePayloadPreview } from '../state/flowToPayload';
 import { payloadToFlow } from '../state/payloadToFlow';
 import { useIntegrationConfig } from '../../../hooks/useIntegrationConfig';
+import { Banner } from '@astryxdesign/core/Banner';
 import {
   createInboundIntegration,
-  updateInboundIntegration,
   testInboundIntegration,
   createOutboundIntegrationRaw,
-  updateOutboundIntegrationRaw,
   testIntegration,
   testOutboundSchedule,
+  type DraftResourceKind,
+  type IntegrationDraftReview,
 } from '../../../services/api';
+import { useIntegrationDraft } from '../../integrations/routes/integrationDetail/hooks/useIntegrationDraft';
+import { IntegrationDraftBanner } from '../../integrations/routes/integrationDetail/components/IntegrationDraftBanner';
+import { PublishReviewDrawer } from '../../integrations/routes/integrationDetail/components/PublishReviewDrawer';
+import {
+  detectUnconvertibleFields,
+  detectUnconvertibleFlowNodes,
+  mergeFlowIntoBasePayload,
+} from '../state/roundTripGuard';
 import { useTenant } from '../../../app/tenant-context';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { PageTemplate } from '../../../components/common/PageTemplate';
@@ -84,6 +93,38 @@ export const FlowBuilderRoute: React.FC = () => {
 
   // Load existing integration if editing
   const { data: existingIntegration, isLoading } = useIntegrationConfig(integrationId, mode);
+  const draftKind: DraftResourceKind = mode === 'INBOUND' ? 'inbound' : 'outbound';
+  const {
+    draftState,
+    publishConflict,
+    setPublishConflict,
+    saveDraftMutation,
+    simulateDraftMutation,
+    publishDraftMutation,
+    rebaseDraftMutation,
+    discardDraftMutation,
+    fetchReview,
+  } = useIntegrationDraft({
+    integrationId,
+    isCreate: !integrationId,
+    kind: draftKind,
+    messageApi: message,
+  });
+
+  const [reviewOpen, setReviewOpen] = React.useState(false);
+  const [reviewData, setReviewData] = React.useState<IntegrationDraftReview | null>(null);
+  const [reviewLoading, setReviewLoading] = React.useState(false);
+  const [reviewError, setReviewError] = React.useState(false);
+
+  const payloadConversionIssues = React.useMemo(
+    () => (existingIntegration ? detectUnconvertibleFields(existingIntegration as Record<string, any>) : []),
+    [existingIntegration]
+  );
+  const nodeConversionIssues = React.useMemo(
+    () => detectUnconvertibleFlowNodes(flowState),
+    [flowState]
+  );
+  const conversionBlocked = payloadConversionIssues.length > 0 || nodeConversionIssues.length > 0;
 
   React.useEffect(() => {
     if (existingIntegration && !isLoading) {
@@ -280,8 +321,12 @@ export const FlowBuilderRoute: React.FC = () => {
     message.success('Node duplicated');
   };
 
-  // Handle save
+  // Handle save (existing integrations save to a draft; only Publish updates live)
   const handleSave = async () => {
+    if (conversionBlocked) {
+      message.error('This integration cannot round-trip cleanly with the flow builder. Edit it in the step list instead.');
+      return;
+    }
     if (!validation.isValid) {
       message.error('Please fix validation errors before saving');
       return;
@@ -290,37 +335,112 @@ export const FlowBuilderRoute: React.FC = () => {
     setIsSaving(true);
 
     try {
-      const payload = flowToPayload(flowState, orgId);
+      const rawPayload = flowToPayload(flowState, orgId);
+      const payload = mergeFlowIntoBasePayload(existingIntegration as Record<string, any> | undefined, rawPayload);
+
+      if (integrationId) {
+        const res = await saveDraftMutation.mutateAsync({
+          changes: payload as unknown as Record<string, unknown>,
+          expectedDraftVersion: draftState?.draft?.version,
+          expectedBaseRevision: draftState?.liveRevision,
+        });
+        if (!res.conflict) {
+          setFlowState((prev) => ({ ...prev, isDirty: false }));
+          message.success('Saved to draft. Live integration was not changed.');
+        }
+        return;
+      }
 
       if (flowState.mode === 'INBOUND') {
-        if (integrationId) {
-          await updateInboundIntegration(integrationId, payload);
-        } else {
-          const created = await createInboundIntegration(payload as any);
-          const newId = created?.id || created?._id;
-          if (newId) {
-            navigate(`/flow-builder/${newId}?mode=${mode}&orgId=${orgId}`);
-          }
+        const created = await createInboundIntegration(payload as any);
+        const newId = created?.id || created?._id;
+        if (newId) {
+          navigate(`/flow-builder/${newId}?mode=${mode}&orgId=${orgId}`);
         }
       } else {
-        if (integrationId) {
-          await updateOutboundIntegrationRaw(integrationId, payload);
-        } else {
-          const created = await createOutboundIntegrationRaw(payload);
-          const newId = created?.id || created?._id;
-          if (newId) {
-            navigate(`/flow-builder/${newId}?mode=${mode}&orgId=${orgId}`);
-          }
+        const created = await createOutboundIntegrationRaw(payload);
+        const newId = created?.id || created?._id;
+        if (newId) {
+          navigate(`/flow-builder/${newId}?mode=${mode}&orgId=${orgId}`);
         }
       }
 
       setFlowState((prev) => ({ ...prev, isDirty: false }));
-      message.success('Integration saved successfully');
+      message.success('Integration created');
     } catch (error) {
       console.error('Failed to save integration:', error);
-      message.error('Failed to save integration');
+      message.error('Failed to save draft');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleOpenReview = async () => {
+    if (!integrationId) return;
+    setReviewOpen(true);
+    setReviewLoading(true);
+    setReviewError(false);
+    try {
+      setReviewData(await fetchReview());
+    } catch {
+      setReviewError(true);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const handleSimulateDraft = async () => {
+    if (!integrationId) return;
+    try {
+      await simulateDraftMutation.mutateAsync({});
+      if (reviewOpen) setReviewData(await fetchReview());
+      message.success('Simulation completed with no live request sent');
+    } catch {
+      message.error('Could not simulate draft');
+    }
+  };
+
+  const handlePublishDraft = async () => {
+    if (!integrationId || !draftState?.draft) return;
+    try {
+      const res = await publishDraftMutation.mutateAsync({
+        expectedRevision: draftState.liveRevision,
+        expectedDraftVersion: draftState.draft.version,
+      });
+      if (!res.conflict) {
+        setReviewOpen(false);
+        setReviewData(null);
+        message.success('Draft published');
+      }
+    } catch (err: any) {
+      message.error(err?.message || 'Could not publish draft');
+    }
+  };
+
+  const handleRebaseDraft = async () => {
+    if (!integrationId || !draftState?.draft) return;
+    try {
+      const res = await rebaseDraftMutation.mutateAsync(draftState.draft.version);
+      if (!res.conflict) {
+        setPublishConflict(null);
+        setReviewData(await fetchReview());
+        message.success('Reloaded onto latest live revision');
+      }
+    } catch {
+      message.error('Could not reload draft');
+    }
+  };
+
+  const handleDiscardDraft = async () => {
+    if (!integrationId || !draftState?.draft) return;
+    try {
+      await discardDraftMutation.mutateAsync(draftState.draft.version);
+      setReviewOpen(false);
+      setReviewData(null);
+      if (existingIntegration) setFlowState(payloadToFlow(existingIntegration, integrationId));
+      message.success('Draft discarded');
+    } catch {
+      message.error('Could not discard draft');
     }
   };
 
@@ -519,6 +639,33 @@ export const FlowBuilderRoute: React.FC = () => {
           onOpenNodePalette={() => setShowNodePalette(true)}
         />
 
+        {integrationId && draftState && (
+          <IntegrationDraftBanner
+            liveRevision={draftState.liveRevision}
+            draft={draftState.draft}
+            isEditMode
+            isSimulating={simulateDraftMutation.isPending}
+            isDiscarding={discardDraftMutation.isPending}
+            onSimulate={() => void handleSimulateDraft()}
+            onReviewPublish={() => void handleOpenReview()}
+            onDiscard={() => void handleDiscardDraft()}
+          />
+        )}
+
+        {conversionBlocked && (
+          <div style={{ padding: '0 var(--spacing-4) var(--spacing-3)' }}>
+            <Banner
+              status="warning"
+              title="Flow builder save blocked to prevent losing settings"
+              description={[
+                ...payloadConversionIssues.map((i) => i.reason),
+                ...nodeConversionIssues.map((i) => i.reason),
+              ].join(' ')}
+              collapsible={false}
+            />
+          </div>
+        )}
+
         {/* Main content area */}
         <div className="flow-builder-editor-workspace ui-extracted-27e18e9a31" >
           {/* Node palette (left sidebar) */}
@@ -597,6 +744,24 @@ export const FlowBuilderRoute: React.FC = () => {
 
         {/* Test run panel (bottom drawer) */}
         <FlowRunPanel visible={showTestPanel} executionResult={testResult} onClose={() => setShowTestPanel(false)} />
+
+        {integrationId && (
+          <PublishReviewDrawer
+            open={reviewOpen}
+            onClose={() => setReviewOpen(false)}
+            review={reviewData}
+            reviewLoading={reviewLoading}
+            reviewError={reviewError}
+            conflict={publishConflict}
+            isPublishing={publishDraftMutation.isPending}
+            isRebasing={rebaseDraftMutation.isPending}
+            isSimulating={simulateDraftMutation.isPending}
+            onPublish={() => void handlePublishDraft()}
+            onRebase={() => void handleRebaseDraft()}
+            onSimulate={() => void handleSimulateDraft()}
+            onDiscard={() => void handleDiscardDraft()}
+          />
+        )}
       </div>
     </PageTemplate>
   );

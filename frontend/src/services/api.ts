@@ -1079,6 +1079,15 @@ export const getIntegrationRestoreReview = async (
 
 // ─── Server-owned integration drafts (issue #32) ─────────────────────────────
 
+export type DraftResourceKind = 'outbound' | 'inbound' | 'scheduled';
+
+const draftBasePath = (kind: DraftResourceKind, integrationId: string): string => {
+  const id = encodeURIComponent(integrationId);
+  if (kind === 'inbound') return `/inbound-integrations/${id}/draft`;
+  if (kind === 'scheduled') return `/scheduled-jobs/${id}/draft`;
+  return `/outbound-integrations/${id}/draft`;
+};
+
 export interface IntegrationDraftCheck {
   kind: 'simulation' | 'live';
   status: 'passed' | 'failed';
@@ -1103,6 +1112,7 @@ export interface IntegrationDraft {
   clearedPaths: string[];
   clearedSecrets: string[];
   replacedSecrets: string[];
+  envVarStates?: Array<{ key: string; state: 'unset' | 'stored' | 'replaced' | 'removed' }>;
   changedFields: string[];
   changeKind: 'none' | 'label_only' | 'behaviour';
   requiresSimulation: boolean;
@@ -1196,10 +1206,13 @@ export interface IntegrationDraftSimulateResponse {
   };
   validation?: { valid: boolean; errors: Array<{ path: string; message: string }> };
   shadowComparison?: ShadowCompare | null;
+  nextRuns?: string[];
 }
 
-export const getIntegrationDraft = async (integrationId: string): Promise<IntegrationDraftState> =>
-  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft`);
+export const getIntegrationDraft = async (
+  integrationId: string,
+  kind: DraftResourceKind = 'outbound'
+): Promise<IntegrationDraftState> => request(draftBasePath(kind, integrationId));
 
 export const saveIntegrationDraft = async (
   integrationId: string,
@@ -1209,14 +1222,16 @@ export const saveIntegrationDraft = async (
     clearedPaths?: string[];
     revertedSecrets?: string[];
     keepReplacedSecrets?: string[];
+    envVarChanges?: Array<{ key: string; action: 'replace' | 'remove' | 'keep'; value?: string }>;
     replacePatch?: boolean;
     expectedDraftVersion?: number;
     expectedBaseRevision?: number;
     expectedBaseUpdatedAt?: string | null;
-  }
+  },
+  kind: DraftResourceKind = 'outbound'
 ): Promise<{ conflict: false; draft: IntegrationDraft } | IntegrationDraftPublishConflict> => {
   try {
-    return await request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft`, {
+    return await request(draftBasePath(kind, integrationId), {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
@@ -1230,30 +1245,35 @@ export const saveIntegrationDraft = async (
 
 export const discardIntegrationDraft = async (
   integrationId: string,
-  expectedDraftVersion?: number
+  expectedDraftVersion?: number,
+  kind: DraftResourceKind = 'outbound'
 ): Promise<{ discarded: boolean }> => {
   const qs = expectedDraftVersion !== undefined ? `?expectedDraftVersion=${expectedDraftVersion}` : '';
-  return request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft${qs}`, { method: 'DELETE' });
+  return request(`${draftBasePath(kind, integrationId)}${qs}`, { method: 'DELETE' });
 };
 
 export const simulateIntegrationDraft = async (
   integrationId: string,
-  sample?: Record<string, unknown>
+  sample?: Record<string, unknown>,
+  kind: DraftResourceKind = 'outbound'
 ): Promise<IntegrationDraftSimulateResponse> =>
-  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/simulate`, {
+  request(`${draftBasePath(kind, integrationId)}/simulate`, {
     method: 'POST',
     body: JSON.stringify({ sample: sample || {} }),
   });
 
-export const getIntegrationDraftReview = async (integrationId: string): Promise<IntegrationDraftReview> =>
-  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/review`);
+export const getIntegrationDraftReview = async (
+  integrationId: string,
+  kind: DraftResourceKind = 'outbound'
+): Promise<IntegrationDraftReview> => request(`${draftBasePath(kind, integrationId)}/review`);
 
 export const publishIntegrationDraft = async (
   integrationId: string,
-  payload: { expectedRevision?: number; expectedUpdatedAt?: string | null; expectedDraftVersion?: number }
+  payload: { expectedRevision?: number; expectedUpdatedAt?: string | null; expectedDraftVersion?: number },
+  kind: DraftResourceKind = 'outbound'
 ): Promise<{ conflict: false; published: true; revision: number; integration: any } | IntegrationDraftPublishConflict> => {
   try {
-    return await request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/publish`, {
+    return await request(`${draftBasePath(kind, integrationId)}/publish`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -1267,11 +1287,21 @@ export const publishIntegrationDraft = async (
 
 export const rebaseIntegrationDraft = async (
   integrationId: string,
-  expectedDraftVersion?: number
+  expectedDraftVersion?: number,
+  kind: DraftResourceKind = 'outbound'
 ): Promise<{ conflict: false; droppedSensitivePaths: string[]; draft: IntegrationDraft } | IntegrationDraftPublishConflict> =>
-  request(`/outbound-integrations/${encodeURIComponent(integrationId)}/draft/rebase`, {
+  request(`${draftBasePath(kind, integrationId)}/rebase`, {
     method: 'POST',
     body: JSON.stringify({ expectedDraftVersion }),
+  });
+
+export const validateScheduledJob = async (
+  jobId: string,
+  changes?: Record<string, unknown>
+): Promise<{ valid: boolean; errors: Array<{ path: string; message: string }>; declaration?: any }> =>
+  request(`/scheduled-jobs/${encodeURIComponent(jobId)}/validate`, {
+    method: 'POST',
+    body: JSON.stringify({ changes: changes || {} }),
   });
 
 /** Super admin only; the server audits every call. Returns unmasked credentials. */

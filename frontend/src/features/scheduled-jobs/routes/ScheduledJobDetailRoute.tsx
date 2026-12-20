@@ -30,14 +30,22 @@ import { useThemeMode } from '../../../app/theme-provider';
 import {
   getScheduledJobById,
   createScheduledJob,
-  updateScheduledJob,
   executeScheduledJob,
   installScheduledJobDependencies,
   revealScheduledJobEnvVar,
   getScheduledJobLogs,
   getUIConfig,
   testDataSource,
+  validateScheduledJob,
+  type IntegrationDraftReview,
 } from '../../../services/api';
+import { useIntegrationDraft } from '../../integrations/routes/integrationDetail/hooks/useIntegrationDraft';
+import { IntegrationDraftBanner } from '../../integrations/routes/integrationDetail/components/IntegrationDraftBanner';
+import { PublishReviewDrawer } from '../../integrations/routes/integrationDetail/components/PublishReviewDrawer';
+import { extractDraftChanges } from '../../integrations/routes/integrationDetail/utils/draftDelta';
+import { EditorStepList } from '../../editors/EditorStepList';
+import { buildScheduledDataSteps, buildScheduledScriptSteps } from '../../editors/editorModels';
+import { buildScriptVarRows, buildEnvVarDraftPayload, scriptVarStateLabel } from '../../editors/scriptJobVariables';
 import { formatDateTime } from '../../../utils/format';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { AuthenticationFields } from '../../../shared/integration-forms';
@@ -222,6 +230,115 @@ const ScheduledJobFullForm = () => {
     staleTime: 30_000,
   });
 
+  const {
+    draftState,
+    publishConflict,
+    setPublishConflict,
+    saveDraftMutation,
+    simulateDraftMutation,
+    publishDraftMutation,
+    rebaseDraftMutation,
+    discardDraftMutation,
+    fetchReview,
+  } = useIntegrationDraft({
+    integrationId: id,
+    isCreate,
+    kind: 'scheduled',
+    existingIntegration: job,
+    form,
+    messageApi: message,
+  });
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewData, setReviewData] = useState<IntegrationDraftReview | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState(false);
+  const [isValidatingScriptJob, setIsValidatingScriptJob] = useState(false);
+
+  const handleOpenScheduledReview = async () => {
+    if (!id) return;
+    setReviewOpen(true);
+    setReviewLoading(true);
+    setReviewError(false);
+    try {
+      setReviewData(await fetchReview());
+    } catch {
+      setReviewError(true);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const handleSimulateScheduledDraft = async () => {
+    if (!id) return;
+    try {
+      await simulateDraftMutation.mutateAsync({});
+      if (reviewOpen) setReviewData(await fetchReview());
+      message.success('Simulation completed with no live request sent');
+    } catch {
+      message.error('Could not simulate draft');
+    }
+  };
+
+  const handlePublishScheduledDraft = async () => {
+    if (!id || !draftState?.draft) return;
+    try {
+      const res = await publishDraftMutation.mutateAsync({
+        expectedRevision: draftState.liveRevision,
+        expectedDraftVersion: draftState.draft.version,
+      });
+      if (!res.conflict) {
+        setReviewOpen(false);
+        setReviewData(null);
+        message.success('Draft published');
+      }
+    } catch (err: any) {
+      message.error(err?.message || 'Could not publish draft');
+    }
+  };
+
+  const handleRebaseScheduledDraft = async () => {
+    if (!id || !draftState?.draft) return;
+    try {
+      const res = await rebaseDraftMutation.mutateAsync(draftState.draft.version);
+      if (!res.conflict) {
+        setPublishConflict(null);
+        setReviewData(await fetchReview());
+        message.success('Reloaded onto latest live revision');
+      }
+    } catch {
+      message.error('Could not reload draft');
+    }
+  };
+
+  const handleDiscardScheduledDraft = async () => {
+    if (!id || !draftState?.draft) return;
+    try {
+      await discardDraftMutation.mutateAsync(draftState.draft.version);
+      setReviewOpen(false);
+      setReviewData(null);
+      message.success('Draft discarded');
+    } catch {
+      message.error('Could not discard draft');
+    }
+  };
+
+  const handleValidateScriptJob = async () => {
+    if (!id) return;
+    setIsValidatingScriptJob(true);
+    try {
+      const res = await validateScheduledJob(id);
+      if (res.valid) {
+        message.success('Validation passed (no job was run)');
+      } else {
+        message.error(res.errors[0]?.message || 'Validation failed');
+      }
+    } catch (err: any) {
+      message.error(err?.message || 'Validation failed');
+    } finally {
+      setIsValidatingScriptJob(false);
+    }
+  };
+
   // Execution history. Previously this tab rendered `job.lastExecution`, a field
   // the backend never writes — so it always claimed "No executions yet" even for
   // jobs that had run hundreds of times. The /logs endpoint is the real source.
@@ -350,13 +467,39 @@ const ScheduledJobFullForm = () => {
       if (isCreate) {
         return createScheduledJob(payload, orgId!);
       } else {
-        return updateScheduledJob(id!, payload, orgId!);
+        const { changes, clearedSecrets } = extractDraftChanges(job || {}, payload);
+        if (jobMode === 'SCRIPT_JOB') {
+          delete changes.environmentVariables;
+          const varRows = (values.environmentVariables || []).map((row: any) => ({
+            key: String(row?.key || '').trim().toUpperCase(),
+            state: row?.value && row.value !== '********' ? ('replaced' as const) : row?.hasValue ? ('stored' as const) : ('unset' as const),
+            pendingValue: row?.value && row.value !== '********' ? String(row.value) : undefined,
+          }));
+          const envVarChanges = buildEnvVarDraftPayload(varRows);
+          return saveDraftMutation.mutateAsync({
+            changes,
+            clearedSecrets,
+            envVarChanges,
+            expectedDraftVersion: draftState?.draft?.version,
+            expectedBaseRevision: draftState?.liveRevision,
+          });
+        }
+        return saveDraftMutation.mutateAsync({
+          changes,
+          clearedSecrets,
+          expectedDraftVersion: draftState?.draft?.version,
+          expectedBaseRevision: draftState?.liveRevision,
+        });
       }
     },
-    onSuccess: () => {
-      message.success(`Scheduled job ${isCreate ? 'created' : 'updated'} successfully`);
-      queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] });
-      navigate(`/scheduled-jobs?orgId=${orgId}`);
+    onSuccess: (res: any) => {
+      if (isCreate) {
+        message.success('Scheduled job created successfully');
+        queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] });
+        navigate(`/scheduled-jobs?orgId=${orgId}`);
+      } else if (!res?.conflict) {
+        message.success('Saved to draft. Live job was not changed.');
+      }
     },
     onError: (error: any) => {
       message.error(error.message || `Failed to ${isCreate ? 'create' : 'update'} scheduled job`);
@@ -671,8 +814,21 @@ const ScheduledJobFullForm = () => {
               const row = form.getFieldValue(['environmentVariables', name]) || {};
               const isFetched = fetchedEnvVars[name];
               const isRevealing = revealingEnvVar === name;
+              const draftVar = draftState?.draft?.envVarStates?.find((v) => v.key === String(row.key || '').trim().toUpperCase());
+              const varState =
+                row.value && row.value !== '********'
+                  ? 'replaced'
+                  : draftVar?.state || (row.hasValue ? 'stored' : 'unset');
               return (
                 <div key={key} className="script-env-var-row">
+                  <div style={{ gridColumn: '1 / -1', marginBottom: 4 }}>
+                    <StatusBadge
+                      label={scriptVarStateLabel(varState)}
+                      variant={varState === 'replaced' ? 'warning' : varState === 'stored' ? 'success' : 'neutral'}
+                      size="small"
+                      showIcon={false}
+                    />
+                  </div>
                   <Form.Item {...restField} name={[name, 'secretKey']} hidden>
                     <Input />
                   </Form.Item>
@@ -792,6 +948,13 @@ const ScheduledJobFullForm = () => {
           {!isCreate && (
             <Space>
               {status && <StatusBadge status={(job as any).depsStatus} label={status.label} variant={status.variant} />}
+              <Button
+                size="small"
+                onClick={() => void handleValidateScriptJob()}
+                loading={isValidatingScriptJob}
+              >
+                Validate
+              </Button>
               <Button
                 size="small"
                 icon={
@@ -1150,6 +1313,48 @@ const ScheduledJobFullForm = () => {
         />
       }
     >
+      {!isCreate && job && (
+        <>
+          <IntegrationDraftBanner
+            liveRevision={draftState?.liveRevision ?? (job as any)?.liveRevision ?? 1}
+            draft={draftState?.draft ?? null}
+            isEditMode
+            isReadOnly={readOnly}
+            isSimulating={simulateDraftMutation.isPending}
+            isDiscarding={discardDraftMutation.isPending}
+            onSimulate={() => void handleSimulateScheduledDraft()}
+            onReviewPublish={() => void handleOpenScheduledReview()}
+            onDiscard={() => void handleDiscardScheduledDraft()}
+          />
+          <EditorStepList
+            ariaLabel={jobMode === 'SCRIPT_JOB' ? 'Script job steps' : 'Scheduled data job steps'}
+            steps={
+              jobMode === 'SCRIPT_JOB'
+                ? buildScheduledScriptSteps(
+                    job as Record<string, any>,
+                    buildScriptVarRows((job as any)?.environmentVariables || [], draftState?.draft?.envVarStates || []),
+                    Array.isArray(executions) && executions[0]
+                      ? { status: executions[0].status, elapsedMs: executions[0].durationMs ?? null }
+                      : null
+                  )
+                : buildScheduledDataSteps(job as Record<string, any>, {
+                    durationMs: testResult?.durationMs ?? null,
+                    rowsRead: testResult?.rowsRead ?? testResult?.recordsFetched ?? null,
+                    rowsPreviewed: testResult?.rowsPreviewed ?? null,
+                  })
+            }
+            onStepAction={(stepId) => {
+              if (stepId === 'runtime' && !isCreate) {
+                installDepsMutation.mutate();
+              } else if (stepId === 'script' && !isCreate) {
+                void handleValidateScriptJob();
+              } else if (stepId === 'run-output' && !isCreate) {
+                executeMutation.mutate({});
+              }
+            }}
+          />
+        </>
+      )}
       <Form
         form={form}
         layout="vertical"
@@ -2541,6 +2746,23 @@ const ScheduledJobFullForm = () => {
           </Space>
         )}
       </Modal>
+      {!isCreate && id && (
+        <PublishReviewDrawer
+          open={reviewOpen}
+          onClose={() => setReviewOpen(false)}
+          review={reviewData}
+          reviewLoading={reviewLoading}
+          reviewError={reviewError}
+          conflict={publishConflict}
+          isPublishing={publishDraftMutation.isPending}
+          isRebasing={rebaseDraftMutation.isPending}
+          isSimulating={simulateDraftMutation.isPending}
+          onPublish={() => void handlePublishScheduledDraft()}
+          onRebase={() => void handleRebaseScheduledDraft()}
+          onSimulate={() => void handleSimulateScheduledDraft()}
+          onDiscard={() => void handleDiscardScheduledDraft()}
+        />
+      )}
     </PageTemplate>
   );
 };

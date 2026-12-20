@@ -126,9 +126,21 @@ export const MultiActionList = ({
                                 <div
                                   className="multi-action-card-header"
                                 >
-                                  <Text size="base" weight="semibold">
-                                    Destination {index + 1}
-                                  </Text>
+                                  <Space size={8}>
+                                    <Text size="base" weight="semibold">
+                                      Destination {index + 1}
+                                    </Text>
+                                    <Form.Item noStyle shouldUpdate>
+                                      {() => {
+                                        const actionId = form.getFieldValue(['actions', name, 'id']);
+                                        return actionId ? (
+                                          <Text type="code" size="sm" color="secondary">
+                                            {actionId}
+                                          </Text>
+                                        ) : null;
+                                      }}
+                                    </Form.Item>
+                                  </Space>
                                   <Space>
                                     {index > 0 && (
                                       <Button

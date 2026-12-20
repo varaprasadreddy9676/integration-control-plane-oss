@@ -21,10 +21,22 @@ require('./route-authorization').authorizeRouter(router, {
 }, {
   permissionForPath(method, path, fallback) {
     if (method === 'POST' && path.indexOf('/refresh-token') !== -1) return 'integration:configure_auth';
+    if (method === 'POST' && path.endsWith('/draft/simulate')) return 'integration:test';
+    if (method === 'POST' && (path.endsWith('/draft/publish') || path.endsWith('/draft/rebase'))) return 'integration:edit';
+    if (method === 'DELETE' && path.endsWith('/draft')) return 'integration:edit';
     if (method === 'POST' && path.endsWith('/test')) return 'integration:test';
     if (method === 'POST' && path !== '/') return 'integration:view';
     return fallback;
   },
+  pathPermissions: [
+    { method: 'GET', path: '/:id/draft', permission: 'integration:view' },
+    { method: 'PUT', path: '/:id/draft', permission: 'integration:edit' },
+    { method: 'DELETE', path: '/:id/draft', permission: 'integration:edit' },
+    { method: 'POST', path: '/:id/draft/simulate', permission: 'integration:test' },
+    { method: 'GET', path: '/:id/draft/review', permission: 'integration:view' },
+    { method: 'POST', path: '/:id/draft/publish', permission: 'integration:edit' },
+    { method: 'POST', path: '/:id/draft/rebase', permission: 'integration:edit' },
+  ],
 });
 const { requestAxiosForOrg } = require('../services/destination-http-client');
 const { claimInboundRequest } = require('../services/inbound-deduplication');
@@ -502,6 +514,119 @@ router.get('/:id([0-9a-fA-F]{24})', async (req, res) => {
       success: false,
       error: 'Failed to fetch inbound integration',
     });
+  }
+});
+
+// Drafts on revisions for inbound integrations (#35)
+const inboundDraftService = () => require('../services/integration-draft-service');
+const inboundActorFrom = (req) =>
+  req.user ? { id: String(req.user.id || req.user._id || ''), email: req.user.email || null } : null;
+
+router.get('/:id([0-9a-fA-F]{24})/draft', async (req, res, next) => {
+  try {
+    return res.json(await inboundDraftService().getDraftState(req.orgId, req.params.id));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/:id([0-9a-fA-F]{24})/draft', async (req, res, next) => {
+  try {
+    if (req.user?.isPortalSession || req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Read-only access cannot edit drafts.' });
+    }
+    const body = req.body || {};
+    const result = await inboundDraftService().saveDraft(req.orgId, req.params.id, {
+      changes: body.changes || {},
+      clearedSecrets: body.clearedSecrets,
+      clearedPaths: body.clearedPaths,
+      revertedSecrets: body.revertedSecrets,
+      keepReplacedSecrets: body.keepReplacedSecrets,
+      replacePatch: body.replacePatch === true,
+      expectedDraftVersion: body.expectedDraftVersion,
+      expectedBaseRevision: body.expectedBaseRevision,
+      expectedBaseUpdatedAt: body.expectedBaseUpdatedAt,
+      actor: inboundActorFrom(req),
+    });
+    if (result.conflict) return res.status(409).json(result);
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/:id([0-9a-fA-F]{24})/draft', async (req, res, next) => {
+  try {
+    if (req.user?.isPortalSession || req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Read-only access cannot discard drafts.' });
+    }
+    const expectedDraftVersion = req.query.expectedDraftVersion ?? req.body?.expectedDraftVersion;
+    const result = await inboundDraftService().discardDraft(req.orgId, req.params.id, { expectedDraftVersion });
+    if (result.conflict) return res.status(409).json(result);
+    return res.json({ discarded: result.discarded });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/:id([0-9a-fA-F]{24})/draft/simulate', async (req, res, next) => {
+  try {
+    if (req.user?.isPortalSession || req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Read-only access cannot simulate drafts.' });
+    }
+    const result = await inboundDraftService().simulateDraft(req.orgId, req.params.id, {
+      sample: req.body?.sample,
+      actor: inboundActorFrom(req),
+      user: req.user,
+    });
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/:id([0-9a-fA-F]{24})/draft/review', async (req, res, next) => {
+  try {
+    return res.json(await inboundDraftService().reviewDraft(req.orgId, req.params.id, { user: req.user }));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/:id([0-9a-fA-F]{24})/draft/publish', async (req, res, next) => {
+  try {
+    if (req.user?.isPortalSession || req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Read-only access cannot publish drafts.' });
+    }
+    const body = req.body || {};
+    const result = await inboundDraftService().publishDraft(req.orgId, req.params.id, {
+      expectedRevision: body.expectedRevision,
+      expectedUpdatedAt: body.expectedUpdatedAt,
+      expectedDraftVersion: body.expectedDraftVersion,
+      user: req.user,
+      req,
+      auditIntegration,
+    });
+    if (result.conflict) return res.status(409).json(result);
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/:id([0-9a-fA-F]{24})/draft/rebase', async (req, res, next) => {
+  try {
+    if (req.user?.isPortalSession || req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Read-only access cannot rebase drafts.' });
+    }
+    const result = await inboundDraftService().rebaseDraft(req.orgId, req.params.id, {
+      expectedDraftVersion: req.body?.expectedDraftVersion,
+      actor: inboundActorFrom(req),
+    });
+    if (result.conflict) return res.status(409).json(result);
+    return res.json(result);
+  } catch (error) {
+    return next(error);
   }
 });
 

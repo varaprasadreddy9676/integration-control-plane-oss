@@ -35,13 +35,19 @@ import type { StepEditors } from '../../stages/canvas/stepEditors';
 import {
   getInboundIntegration,
   createInboundIntegration,
-  updateInboundIntegration,
   getUIConfig,
   testInboundRuntime,
   listSenderProfiles,
   getInboundIntegrationCredentials,
   getApiBaseUrl,
+  type IntegrationDraftReview,
 } from '../../../services/api';
+import { useIntegrationDraft } from '../../integrations/routes/integrationDetail/hooks/useIntegrationDraft';
+import { IntegrationDraftBanner } from '../../integrations/routes/integrationDetail/components/IntegrationDraftBanner';
+import { PublishReviewDrawer } from '../../integrations/routes/integrationDetail/components/PublishReviewDrawer';
+import { extractDraftChanges } from '../../integrations/routes/integrationDetail/utils/draftDelta';
+import { EditorStepList } from '../../editors/EditorStepList';
+import { buildInboundSteps } from '../../editors/editorModels';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ConfigSection } from '../../../components/common/ConfigSection';
 import { ConfigGrid } from '../../../components/common/ConfigGrid';
@@ -471,6 +477,97 @@ return {
     enabled: !isCreate,
     staleTime: 30_000,
   });
+
+  const {
+    draftState,
+    publishConflict,
+    setPublishConflict,
+    saveDraftMutation,
+    simulateDraftMutation,
+    publishDraftMutation,
+    rebaseDraftMutation,
+    discardDraftMutation,
+    fetchReview,
+  } = useIntegrationDraft({
+    integrationId: id,
+    isCreate,
+    kind: 'inbound',
+    existingIntegration: integration,
+    form,
+    messageApi,
+  });
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewData, setReviewData] = useState<IntegrationDraftReview | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState(false);
+
+  const handleOpenInboundReview = async () => {
+    if (!id) return;
+    setReviewOpen(true);
+    setReviewLoading(true);
+    setReviewError(false);
+    try {
+      setReviewData(await fetchReview());
+    } catch {
+      setReviewError(true);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const handleSimulateInboundDraft = async () => {
+    if (!id) return;
+    try {
+      await simulateDraftMutation.mutateAsync({});
+      if (reviewOpen) setReviewData(await fetchReview());
+      messageApi.success('Simulation completed with no live request sent');
+    } catch {
+      messageApi.error('Could not simulate draft');
+    }
+  };
+
+  const handlePublishInboundDraft = async () => {
+    if (!id || !draftState?.draft) return;
+    try {
+      const res = await publishDraftMutation.mutateAsync({
+        expectedRevision: draftState.liveRevision,
+        expectedDraftVersion: draftState.draft.version,
+      });
+      if (!res.conflict) {
+        setReviewOpen(false);
+        setReviewData(null);
+        messageApi.success('Draft published');
+      }
+    } catch (err: any) {
+      messageApi.error(err?.message || 'Could not publish draft');
+    }
+  };
+
+  const handleRebaseInboundDraft = async () => {
+    if (!id || !draftState?.draft) return;
+    try {
+      const res = await rebaseDraftMutation.mutateAsync(draftState.draft.version);
+      if (!res.conflict) {
+        setPublishConflict(null);
+        setReviewData(await fetchReview());
+        messageApi.success('Reloaded onto latest live revision');
+      }
+    } catch {
+      messageApi.error('Could not reload draft');
+    }
+  };
+
+  const handleDiscardInboundDraft = async () => {
+    if (!id || !draftState?.draft) return;
+    try {
+      await discardDraftMutation.mutateAsync(draftState.draft.version);
+      setReviewOpen(false);
+      setReviewData(null);
+      messageApi.success('Draft discarded');
+    } catch {
+      messageApi.error('Could not discard draft');
+    }
+  };
 
   // Update transformation script template when action type changes
   useEffect(() => {
@@ -1003,13 +1100,20 @@ return {
       if (isCreate) {
         await createInboundIntegration(payload);
         messageApi.success('Inbound integration created successfully');
+        queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
+        navigate('/inbound-integrations');
       } else {
-        await updateInboundIntegration(id!, payload);
-        messageApi.success('Inbound integration updated successfully');
+        const { changes, clearedSecrets } = extractDraftChanges(integration || {}, payload);
+        const res = await saveDraftMutation.mutateAsync({
+          changes,
+          clearedSecrets,
+          expectedDraftVersion: draftState?.draft?.version,
+          expectedBaseRevision: draftState?.liveRevision,
+        });
+        if (!res.conflict) {
+          messageApi.success('Saved to draft. Live integration was not changed.');
+        }
       }
-
-      queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
-      navigate('/inbound-integrations');
     } catch (error: any) {
       messageApi.error(error.message || 'Failed to save inbound integration');
     } finally {
@@ -1152,6 +1256,36 @@ return {
         </Space>
       }
     >
+      {!isCreate && integration && (
+        <>
+          <IntegrationDraftBanner
+            liveRevision={draftState?.liveRevision ?? (integration as any)?.liveRevision ?? 1}
+            draft={draftState?.draft ?? null}
+            isEditMode
+            isSimulating={simulateDraftMutation.isPending}
+            isDiscarding={discardDraftMutation.isPending}
+            onSimulate={() => void handleSimulateInboundDraft()}
+            onReviewPublish={() => void handleOpenInboundReview()}
+            onDiscard={() => void handleDiscardInboundDraft()}
+          />
+          <EditorStepList
+            ariaLabel="Inbound integration steps"
+            steps={buildInboundSteps(integration as Record<string, any>, {
+              resultSource: draftState?.draft?.lastCheck ? 'simulation' : 'none',
+            })}
+            onStepAction={(stepId) => {
+              const tabMap: Record<string, string> = {
+                endpoint: 'basic',
+                'caller-auth': 'inbound-auth',
+                'request-mapping': 'request-transform',
+                'target-call': 'http',
+                'response-to-caller': 'response-transform',
+              };
+              setActiveTab(tabMap[stepId] || 'basic');
+            }}
+          />
+        </>
+      )}
       {/* Form */}
       <Form
         form={form}
@@ -2444,6 +2578,23 @@ return {
           <InlineHint tone="warning">This sends immediately using the saved SMTP configuration.</InlineHint>
         </Space>
       </Modal>
+      {!isCreate && id && (
+        <PublishReviewDrawer
+          open={reviewOpen}
+          onClose={() => setReviewOpen(false)}
+          review={reviewData}
+          reviewLoading={reviewLoading}
+          reviewError={reviewError}
+          conflict={publishConflict}
+          isPublishing={publishDraftMutation.isPending}
+          isRebasing={rebaseDraftMutation.isPending}
+          isSimulating={simulateDraftMutation.isPending}
+          onPublish={() => void handlePublishInboundDraft()}
+          onRebase={() => void handleRebaseInboundDraft()}
+          onSimulate={() => void handleSimulateInboundDraft()}
+          onDiscard={() => void handleDiscardInboundDraft()}
+        />
+      )}
     </PageTemplate>
   );
 };

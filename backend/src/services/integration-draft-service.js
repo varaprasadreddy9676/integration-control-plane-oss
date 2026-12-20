@@ -34,9 +34,40 @@ const { compareRevision, stubRequest } = require('../services/integration-shadow
 const { executeDeps } = require('../stages/executor');
 const { declare, destinationCount } = require('../utils/test-declaration');
 const { currentActor } = require('../utils/request-context');
+const cron = require('node-cron');
+const { computeNextRuns } = require('../utils/schedule-runs');
+const { getSecret, setSecret, deleteSecret } = require('./gateway-secrets');
+const { normalizeDependencies, validateDependencies } = require('./node-script-runner');
+const { getScheduledJobWorker } = require('../processor/scheduled-job-worker');
 
 const SCHEDULED_DIRECTIONS = new Set(['SCHEDULED', 'SCRIPT_JOB']);
 const editPermissionFor = (direction) => (SCHEDULED_DIRECTIONS.has(direction) ? 'scheduled:edit' : 'integration:edit');
+
+function draftFingerprintDoc(candidate, draft) {
+  if (!draft || !Array.isArray(draft.draftEnvVars) || draft.draftEnvVars.length === 0) {
+    return candidate;
+  }
+  return { ...candidate, _draftEnvVars: draft.draftEnvVars };
+}
+
+function classifyWithEnvVars(baseDoc, candidate, draft) {
+  const direction = String(candidate?.direction || baseDoc?.direction || '').toUpperCase();
+  const baseClassification = drafts.classifyChanges(
+    baseDoc,
+    direction === 'SCRIPT_JOB'
+      ? { ...candidate, environmentVariables: baseDoc?.environmentVariables }
+      : candidate
+  );
+  const draftEnvVars = Array.isArray(draft?.draftEnvVars) ? draft.draftEnvVars : [];
+  if (draftEnvVars.length === 0) return baseClassification;
+  const envFields = draftEnvVars.map((e) => `environmentVariables.${e.key}`);
+  return {
+    ...baseClassification,
+    changeKind: 'behaviour',
+    requiresSimulation: true,
+    changedFields: [...new Set([...baseClassification.changedFields, ...envFields])],
+  };
+}
 
 async function validateTargetUrlForOrg(targetUrl, orgId) {
   const policy = await getOrgDestinationPolicy(orgId);
@@ -68,10 +99,71 @@ async function validateCandidate(orgId, candidate, { existing, user } = {}) {
     addError('name', 'Integration name is required');
   }
 
+  const direction = String(candidate.direction || existing?.direction || 'OUTBOUND').toUpperCase();
+
+  if (direction === 'INBOUND') {
+    if (!candidate.type || !String(candidate.type).trim()) {
+      addError('type', 'Inbound integration type is required');
+    } else {
+      const db = await mongodb.getDbSafe();
+      const existingId = existing?._id || candidate._id;
+      const duplicate = await db.collection('integration_configs').findOne({
+        orgId,
+        direction: 'INBOUND',
+        type: candidate.type,
+        ...(existingId ? { _id: { $ne: existingId } } : {}),
+      });
+      if (duplicate) {
+        addError('type', `Inbound integration with type '${candidate.type}' already exists for this organization`, 'DUPLICATE_TYPE');
+      }
+    }
+    const isCommunication = String(candidate.actionType || '').toUpperCase() === 'COMMUNICATION';
+    if (!isCommunication && candidate.targetUrl) {
+      const urlCheck = await validateTargetUrlForOrg(candidate.targetUrl, orgId);
+      if (!urlCheck.valid) addError('targetUrl', urlCheck.reason, 'TARGET_URL_INVALID');
+    }
+    if (candidate.requestTransformation?.mode === 'SCRIPT' && candidate.requestTransformation?.script && !validateScript(candidate.requestTransformation.script)) {
+      addError('requestTransformation.script', 'Invalid request transformation script', 'SCRIPT_INVALID');
+    }
+    if (candidate.responseTransformation?.mode === 'SCRIPT' && candidate.responseTransformation?.script && !validateScript(candidate.responseTransformation.script)) {
+      addError('responseTransformation.script', 'Invalid response transformation script', 'SCRIPT_INVALID');
+    }
+  } else if (SCHEDULED_DIRECTIONS.has(direction)) {
+    const schedule = candidate.schedule;
+    if (schedule?.type === 'CRON') {
+      if (!schedule.expression || !cron.validate(String(schedule.expression))) {
+        addError('schedule.expression', 'Invalid cron expression', 'CRON_INVALID');
+      }
+    } else if (schedule?.type === 'INTERVAL') {
+      const intervalMs = Number(schedule.intervalMs);
+      if (!Number.isFinite(intervalMs) || intervalMs < 60000) {
+        addError('schedule.intervalMs', 'Interval must be at least 60000ms (1 minute)', 'INTERVAL_INVALID');
+      }
+    }
+    if (direction === 'SCRIPT_JOB') {
+      const runtime = candidate.runtime || existing?.runtime || 'VM_SANDBOX';
+      if (runtime === 'NODE_PROCESS' && !config.security?.allowNodeProcessJobs) {
+        addError('runtime', 'NODE_PROCESS scheduled jobs are disabled on this server', 'RUNTIME_DISABLED');
+      }
+      if (runtime === 'NODE_PROCESS' && candidate.dependencies !== undefined) {
+        const depCheck = validateDependencies(normalizeDependencies(candidate.dependencies));
+        if (depCheck && depCheck.valid === false) {
+          addError('dependencies', (depCheck.errors || []).join(', ') || 'Invalid dependencies', 'DEPENDENCIES_INVALID');
+        }
+      }
+    } else {
+      const destType = candidate.destination?.type || 'HTTP_API';
+      if (destType === 'HTTP_API' && candidate.targetUrl) {
+        const urlCheck = await validateTargetUrlForOrg(candidate.targetUrl, orgId);
+        if (!urlCheck.valid) addError('targetUrl', urlCheck.reason, 'TARGET_URL_INVALID');
+      }
+    }
+  }
+
   const actions = Array.isArray(candidate.actions) ? candidate.actions : [];
   const isMultiAction = actions.length > 0;
 
-  if (isMultiAction) {
+  if (direction === 'OUTBOUND' && isMultiAction) {
     for (let i = 0; i < actions.length; i += 1) {
       const action = actions[i] || {};
       if (!action.name || !String(action.name).trim()) {
@@ -102,13 +194,13 @@ async function validateCandidate(orgId, candidate, { existing, user } = {}) {
         addError(`actions[${i}].responseRules`, problem);
       }
     }
-  } else {
+  } else if (direction === 'OUTBOUND') {
     if (candidate.targetUrl) {
       const urlCheck = await validateTargetUrlForOrg(candidate.targetUrl, orgId);
       if (!urlCheck.valid) {
         addError('targetUrl', urlCheck.reason, 'TARGET_URL_INVALID');
       }
-    } else if (String(candidate.direction || 'OUTBOUND').toUpperCase() === 'OUTBOUND') {
+    } else {
       addError('targetUrl', 'Target URL is required', 'TARGET_URL_INVALID');
     }
   }
@@ -218,8 +310,8 @@ async function getDraftState(orgId, integrationId) {
       draft: null,
     };
   }
-  const classification = drafts.classifyChanges(baseDoc, candidate);
-  const fingerprint = await drafts.computeDraftFingerprint(orgId, candidate);
+  const classification = classifyWithEnvVars(baseDoc, candidate, draft);
+  const fingerprint = await drafts.computeDraftFingerprint(orgId, draftFingerprintDoc(candidate, draft));
   return {
     integrationId: String(live._id),
     liveRevision,
@@ -239,8 +331,10 @@ async function discardDraft(orgId, integrationId, options) {
 async function simulateDraft(orgId, integrationId, { sample, actor = currentActor(), user } = {}) {
   const db = await mongodb.getDbSafe();
   const { live, draft, baseDoc, candidate } = await resolveBaseAndCandidate(db, orgId, integrationId);
-  const fingerprint = await drafts.computeDraftFingerprint(orgId, candidate);
+  const direction = String(candidate.direction || baseDoc.direction || 'OUTBOUND').toUpperCase();
+  const fingerprint = await drafts.computeDraftFingerprint(orgId, draftFingerprintDoc(candidate, draft));
   const validation = await validateCandidate(orgId, candidate, { existing: baseDoc, user });
+  const nextRuns = SCHEDULED_DIRECTIONS.has(direction) ? computeNextRuns(candidate.schedule, 3) : undefined;
 
   const totalDestinations = destinationCount(candidate);
   const buildDeclaration = (stepsRun) =>
@@ -299,6 +393,24 @@ async function simulateDraft(orgId, integrationId, { sample, actor = currentActo
         transformErrors.push({ path: `actions.${action.id || action.name}`, message: err.message });
       }
     }
+  } else if (direction === 'INBOUND') {
+    stepsRun.push('request-transformation', 'response-transformation');
+    try {
+      const reqTransform = candidate.requestTransformation;
+      const reqOut =
+        reqTransform && reqTransform.mode && reqTransform.mode !== 'NONE'
+          ? await applyTransform(
+              { ...candidate, transformationMode: reqTransform.mode, transformation: reqTransform },
+              samplePayload,
+              { eventType: candidate.type, orgId }
+            )
+          : samplePayload;
+      transformPreview.push({ actionId: null, actionName: 'Request mapping', output: reqOut });
+    } catch (err) {
+      transformErrors.push({ path: 'requestTransformation', message: err.message });
+    }
+  } else if (direction === 'SCRIPT_JOB') {
+    stepsRun.push('schedule', 'dependencies');
   } else {
     stepsRun.push('transformation');
     try {
@@ -390,6 +502,7 @@ async function simulateDraft(orgId, integrationId, { sample, actor = currentActo
     validation,
     transformPreview,
     shadowComparison,
+    ...(nextRuns ? { nextRuns } : {}),
     check,
     declaration: buildDeclaration(stepsRun),
   };
@@ -459,8 +572,8 @@ async function reviewDraft(orgId, integrationId, { user } = {}) {
     };
   }
 
-  const classification = drafts.classifyChanges(baseDoc, candidate);
-  const fingerprint = await drafts.computeDraftFingerprint(orgId, candidate);
+  const classification = classifyWithEnvVars(baseDoc, candidate, draft);
+  const fingerprint = await drafts.computeDraftFingerprint(orgId, draftFingerprintDoc(candidate, draft));
   const validation = await validateCandidate(orgId, candidate, { existing: live, user });
   const destinationSummary = drafts.describeDestinationChanges(baseDoc, candidate);
   const pendingWork = await countPendingWork(db, orgId, live, candidate);
@@ -573,7 +686,7 @@ async function publishDraft(
     }
   }
 
-  const classification = drafts.classifyChanges(baseDoc, candidate);
+  const classification = classifyWithEnvVars(baseDoc, candidate, draft);
   if (classification.changeKind === 'none') {
     throw Object.assign(new Error('Draft has no changes to publish'), { statusCode: 400, code: 'NO_DRAFT_CHANGES' });
   }
@@ -593,7 +706,7 @@ async function publishDraft(
     });
   }
 
-  const fingerprint = await drafts.computeDraftFingerprint(orgId, candidate);
+  const fingerprint = await drafts.computeDraftFingerprint(orgId, draftFingerprintDoc(candidate, draft));
   const checkStatus = drafts.evaluateCheckStatus(draft, fingerprint, classification);
 
   if (checkStatus === 'failed') {
@@ -618,11 +731,44 @@ async function publishDraft(
   }
 
   // Build save payload from candidate snapshot (normal save path reconciles destination IDs and stages).
+  const direction = String(live.direction || '').toUpperCase();
   const savePatch = revisions.toSnapshot(candidate);
   const unsetPaths = [
     ...(Array.isArray(draft.clearedPaths) ? draft.clearedPaths : []),
     ...(Array.isArray(draft.clearedSecrets) ? draft.clearedSecrets : []),
   ];
+
+  // For SCRIPT_JOB drafts, apply pending environment variable replacements/removals atomically on publish.
+  const draftEnvVars = Array.isArray(draft.draftEnvVars) ? draft.draftEnvVars : [];
+  if (direction === 'SCRIPT_JOB' && draftEnvVars.length > 0) {
+    const existingRows = Array.isArray(live.environmentVariables) ? live.environmentVariables : [];
+    const byKey = new Map(existingRows.map((row) => [String(row.key || '').trim().toUpperCase(), { ...row }]));
+    const jobIdStr = String(live._id);
+    const now = new Date();
+    for (const entry of draftEnvVars) {
+      const key = String(entry.key || '').trim().toUpperCase();
+      if (!key) continue;
+      const draftKey = drafts.draftEnvVarSecretKey(jobIdStr, key);
+      const liveKey = byKey.get(key)?.secretKey || `script-job:${jobIdStr}:${key}`;
+      if (entry.state === 'replaced') {
+        const value = await getSecret(draftKey, orgId);
+        if (value !== null) {
+          await setSecret(liveKey, value, orgId);
+          byKey.set(key, {
+            key,
+            secretKey: liveKey,
+            hasValue: true,
+            updatedAt: now,
+            createdAt: byKey.get(key)?.createdAt || now,
+          });
+        }
+      } else if (entry.state === 'removed') {
+        await deleteSecret(liveKey, orgId).catch(() => null);
+        byKey.delete(key);
+      }
+    }
+    savePatch.environmentVariables = [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+  }
 
   const updateResult = await integrations.updateIntegration(orgId, String(live._id), savePatch, {
     atomicCas: true,
@@ -647,6 +793,16 @@ async function publishDraft(
 
   const updated = updateResult.integration;
   const newRevision = updateResult.revision?.revision || updated?.liveRevision || liveRevision + 1;
+
+  if (SCHEDULED_DIRECTIONS.has(direction)) {
+    try {
+      const worker = getScheduledJobWorker();
+      if (updated?.isActive) worker.scheduleJob(updated);
+      else worker.unscheduleJob(String(live._id));
+    } catch {
+      // Worker may not be initialized in isolated test contexts.
+    }
+  }
 
   await drafts.discardDraft(orgId, String(live._id));
 
@@ -686,6 +842,12 @@ async function rebaseDraft(orgId, integrationId, { expectedDraftVersion, actor =
   }
 
   const { patch: safePatch, droppedSensitivePaths } = drafts.stripSensitivePatchFields(existing.patch || {});
+  const droppedEnvKeys = (Array.isArray(existing.draftEnvVars) ? existing.draftEnvVars : []).map(
+    (entry) => `environmentVariables.${entry.key}`
+  );
+  if (droppedEnvKeys.length > 0) {
+    await drafts.cleanupDraftEnvVarSecrets(orgId, String(live._id), existing.draftEnvVars);
+  }
   const rebasedCandidate = drafts.applyDraft(live, { patch: safePatch, clearedPaths: existing.clearedPaths || [], clearedSecrets: [] });
   const classification = drafts.classifyChanges(live, rebasedCandidate);
   const fingerprint = await drafts.computeDraftFingerprint(orgId, rebasedCandidate);
@@ -698,6 +860,7 @@ async function rebaseDraft(orgId, integrationId, { expectedDraftVersion, actor =
     lastSavedAt: new Date(),
     patch: safePatch,
     clearedSecrets: [],
+    draftEnvVars: [],
     changedFields: classification.changedFields,
     lastCheck: null, // invalidated on rebase
   };
@@ -720,7 +883,7 @@ async function rebaseDraft(orgId, integrationId, { expectedDraftVersion, actor =
 
   return {
     conflict: false,
-    droppedSensitivePaths,
+    droppedSensitivePaths: [...droppedSensitivePaths, ...droppedEnvKeys],
     draft: drafts.maskDraftForResponse(saved, live, { liveRevision: currentLiveRev, fingerprint, classification }),
   };
 }
