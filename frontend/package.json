@@ -29,7 +29,6 @@
     "audit:states": "node scripts/audit-states.mjs"
   },
   "dependencies": {
-    "@ant-design/icons": "^5.3.7",
     "@ant-design/v5-patch-for-react-19": "^1.0.3",
     "@astryxdesign/core": "0.7.17",
     "@astryxdesign/theme-neutral": "0.7.17",
