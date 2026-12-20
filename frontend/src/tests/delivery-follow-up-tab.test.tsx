@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Form } from 'antd';
+import { Form } from '../components/common/form';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
 import { buildIntegrationSectionItems } from '../features/integrations/routes/integrationDetail/components/IntegrationSectionsContent';

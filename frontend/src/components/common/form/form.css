@@ -1,0 +1,11 @@
+.icp-form-item { display: flex; flex-direction: column; gap: var(--spacing-1, 4px); margin-bottom: var(--spacing-4, 16px); min-width: 0; }
+.icp-form-item__label { display: flex; align-items: center; gap: var(--spacing-1, 4px); font-size: var(--console-type-body, 14px); font-weight: 500; }
+.icp-form-item__required { color: var(--color-text-error, #c0392b); }
+.icp-form-item__control { display: flex; flex-direction: column; gap: var(--spacing-1, 4px); min-width: 0; }
+.icp-form-item__error { font-size: var(--console-type-caption, 12px); }
+.icp-form-item__help, .icp-form-item__extra { font-size: var(--console-type-caption, 12px); color: var(--color-text-secondary, #6b7280); }
+.icp-form--horizontal .icp-form-item { flex-direction: row; align-items: flex-start; gap: var(--spacing-3, 12px); }
+.icp-form--horizontal .icp-form-item__label { flex: 0 0 160px; }
+.icp-form--horizontal .icp-form-item__control { flex: 1; }
+.icp-form--inline { display: flex; flex-wrap: wrap; gap: var(--spacing-3, 12px); }
+.icp-form--inline .icp-form-item { margin-bottom: 0; }

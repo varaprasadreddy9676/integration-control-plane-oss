@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Form } from 'antd';
+import { Form } from '../form';
 import { LegacyInput } from './Input';
 
 vi.mock('@astryxdesign/core/TextInput', () => ({

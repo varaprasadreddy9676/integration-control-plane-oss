@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
-import { Form, Input as AntdInput } from 'antd';
+import { Input as AntdInput } from 'antd';
+import { useFormItemStatus } from '../form';
 import type { InputProps as AntdInputProps } from 'antd';
 import type { TextAreaProps as AntdTextAreaProps } from 'antd/es/input';
 import { TextInput as AstryxTextInput } from '@astryxdesign/core/TextInput';
@@ -9,7 +10,7 @@ type TextInputType = ComponentProps<typeof AstryxTextInput>['type'];
 type LegacyInputProps = AntdInputProps & { 'aria-label'?: string };
 type LegacyTextAreaProps = AntdTextAreaProps & { 'aria-label'?: string };
 
-const formStatus = (status: ReturnType<typeof Form.Item.useStatus>['status'], explicit?: string) => {
+const formStatus = (status: ReturnType<typeof useFormItemStatus>['status'], explicit?: string) => {
   const type = explicit || status;
   return type === 'error' || type === 'warning' || type === 'success' ? { type: type as 'error' | 'warning' | 'success' } : undefined;
 };
@@ -40,7 +41,7 @@ const LegacyInputBase = ({
   'aria-label': ariaLabel,
   ...props
 }: LegacyInputProps) => {
-  const form = Form.Item.useStatus();
+  const form = useFormItemStatus();
   const supportedType = ['text', 'password', 'email', 'search', 'tel', 'url'].includes(type || 'text');
   const needsAntd =
     !supportedType ||
@@ -134,7 +135,7 @@ const LegacyTextArea = ({
   'aria-label': ariaLabel,
   ...props
 }: LegacyTextAreaProps) => {
-  const form = Form.Item.useStatus();
+  const form = useFormItemStatus();
   const validAutoCapitalize = ['off', 'none', 'on', 'sentences', 'words', 'characters'].includes(autoCapitalize || '');
   const needsAntd =
     autoSize !== undefined ||

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Form } from 'antd';
+import { Form } from '../form';
 import { LegacyCheckbox } from './Checkbox';
 
 vi.mock('@astryxdesign/core/CheckboxInput', () => ({

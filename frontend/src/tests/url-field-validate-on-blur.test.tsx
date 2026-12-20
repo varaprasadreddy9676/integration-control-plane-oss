@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { Form } from 'antd';
+import { Form } from '../components/common/form';
 import { HttpConfigFields } from '../shared/integration-forms/http/HttpConfigFields';
 
 const colors = { primary: { 600: '#1677ff' } } as any;

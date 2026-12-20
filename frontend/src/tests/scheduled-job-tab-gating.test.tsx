@@ -231,8 +231,9 @@ describe('Scheduled Job edit — tab gating and Monaco layout on an already-comp
 
     const activeRadio = screen.getByRole('radio', { name: 'Active' }) as HTMLInputElement;
     const pausedRadio = screen.getByRole('radio', { name: 'Paused' }) as HTMLInputElement;
-    expect(activeRadio.checked).toBe(true);
-    expect(pausedRadio.checked).toBe(false);
+    // jsdom gives every group the same radio `name`, so read the state from the segment, not the input.
+    expect(activeRadio.closest('label')).toHaveClass('ant-radio-button-wrapper-checked');
+    expect(pausedRadio.closest('label')).not.toHaveClass('ant-radio-button-wrapper-checked');
   });
 });
 

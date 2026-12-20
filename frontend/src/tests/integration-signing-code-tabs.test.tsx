@@ -10,11 +10,18 @@ vi.mock('antd', async (importOriginal) => {
   const antd = await importOriginal<typeof import('antd')>();
   return {
     ...antd,
-    Form: Object.assign(antd.Form, { useWatch: (field: string) => watchValues[field] }),
     Modal: ({ open, children }: { open: boolean; children: ReactNode }) =>
       open ? <div role="dialog">{children}</div> : null,
     message: { useMessage: () => [{ success: vi.fn(), error: vi.fn() }, null] },
   };
+});
+
+vi.mock('../components/common/form', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/common/form')>();
+  const Form = Object.assign((props: any) => <actual.Form {...props} />, actual.Form, {
+    useWatch: (field: string) => watchValues[field],
+  });
+  return { ...actual, Form };
 });
 
 vi.mock('../components/common/LegacyButton', () => ({

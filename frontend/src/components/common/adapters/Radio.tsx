@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { isValidElement } from 'react';
-import { Form, Radio as AntdRadio } from 'antd';
+import { Radio as AntdRadio } from 'antd';
+import { useFormItemStatus } from '../form';
 import type { RadioGroupProps as AntdRadioGroupProps, RadioProps as AntdRadioProps } from 'antd';
 import { RadioList as AstryxRadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 
@@ -24,7 +25,7 @@ const LegacyRadioGroup = ({
   'aria-label': ariaLabel,
   ...props
 }: LegacyGroupProps) => {
-  const { status } = Form.Item.useStatus();
+  const { status } = useFormItemStatus();
   const childrenArray = Array.isArray(children) ? children : [children];
   const radioChildren = childrenArray.filter((child): child is RadioChild =>
     isValidElement(child) && child.type === LegacyRadio
