@@ -7,10 +7,12 @@ import dayjs from 'dayjs';
 import {
   getIntegrationRevisionDiff,
   getIntegrationRevisions,
+  getIntegrationRestoreReview,
   restoreIntegrationRevision,
   compareIntegrationRevision,
   type IntegrationRevisionSummary,
 } from '../../services/api';
+import { RestoreReviewDrawer } from './RestoreReviewDrawer';
 import { cssVar } from '../../design-system/utils';
 import { formatDateTime } from '../../utils/format';
 import { RevisionChanges } from './RevisionChanges';
@@ -116,11 +118,13 @@ export const IntegrationHistoryDrawer = ({
   onClose,
   onRestored,
 }: IntegrationHistoryDrawerProps) => {
-  const { modal, message } = App.useApp();
+  const { message } = App.useApp();
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const [selected, setSelected] = useState<number | null>(initialRevision);
   const [against, setAgainst] = useState<number | 'current'>('current');
+  const [reviewRevision, setReviewRevision] = useState<number | null>(null);
+  const [restoreConflict, setRestoreConflict] = useState<string | null>(null);
 
   useEffect(() => {
     if (open && typeof initialRevision === 'number' && Number.isInteger(initialRevision) && initialRevision > 0) {
@@ -149,17 +153,47 @@ export const IntegrationHistoryDrawer = ({
     enabled: open && selected !== null && selected !== against,
   });
 
+  const restoreReviewQuery = useQuery({
+    queryKey: ['integration-restore-review', integrationId, reviewRevision],
+    queryFn: () => getIntegrationRestoreReview(integrationId, reviewRevision as number),
+    enabled: open && reviewRevision !== null && Boolean(integrationId),
+  });
+
   const restore = useMutation({
-    mutationFn: (revision: number) => restoreIntegrationRevision(integrationId, revision),
+    mutationFn: ({
+      revision,
+      expectedRevision,
+      expectedUpdatedAt,
+    }: {
+      revision: number;
+      expectedRevision?: number;
+      expectedUpdatedAt?: string | null;
+    }) =>
+      restoreIntegrationRevision(integrationId, revision, {
+        ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+      }),
     onSuccess: (result) => {
       message.success(`Restored revision ${result.restoredFrom}. Saved as revision ${result.revision}.`);
+      setRestoreConflict(null);
+      setReviewRevision(null);
       setSelected(null);
       setAgainst('current');
       queryClient.invalidateQueries({ queryKey: ['integration-history', integrationId] });
       queryClient.invalidateQueries({ queryKey: ['integration-history-diff', integrationId] });
+      queryClient.invalidateQueries({ queryKey: ['integration-draft', integrationId] });
+      queryClient.invalidateQueries({ queryKey: ['integration-draft-review', integrationId] });
       onRestored?.();
     },
-    onError: (error: Error) => message.error(error.message || 'Could not restore this revision'),
+    onError: (error: Error & { statusCode?: number; code?: string }) => {
+      if (error.statusCode === 409 || error.code === 'STALE_VERSION') {
+        setRestoreConflict(
+          error.message || 'This integration changed since you loaded it. Reload and review before restoring.'
+        );
+        return;
+      }
+      message.error(error.message || 'Could not restore this revision');
+    },
   });
 
   // Shadow versions: what would the revision have done to the same event?
@@ -168,14 +202,17 @@ export const IntegrationHistoryDrawer = ({
     onError: (error: Error) => message.error(error.message || 'Could not compare the revision'),
   });
 
-  const confirmRestore = (revision: number) => {
-    modal.confirm({
-      title: `Restore revision ${revision}?`,
-      content:
-        'The current configuration is replaced with this revision. Whether the integration is active does not change, and the current configuration stays in history, so you can undo this.',
-      okText: 'Restore',
-      cancelText: 'Cancel',
-      onOk: () => restore.mutateAsync(revision),
+  const openRestoreReview = (revision: number) => {
+    setRestoreConflict(null);
+    setReviewRevision(revision);
+  };
+
+  const confirmRestore = () => {
+    if (reviewRevision === null || !restoreReviewQuery.data) return;
+    restore.mutate({
+      revision: reviewRevision,
+      expectedRevision: restoreReviewQuery.data.liveRevision,
+      expectedUpdatedAt: restoreReviewQuery.data.liveUpdatedAt,
     });
   };
 
@@ -313,9 +350,9 @@ export const IntegrationHistoryDrawer = ({
                       type="primary"
                       icon={<GatewayIcon name="RollbackOutlined" />}
                       loading={restore.isPending}
-                      onClick={() => confirmRestore(selected)}
+                      onClick={() => openRestoreReview(selected)}
                     >
-                      Restore revision {selected}
+                      Restore revision {selected} as a new revision
                     </Button>
                   </Space>
                 )}
@@ -359,6 +396,24 @@ export const IntegrationHistoryDrawer = ({
           </section>
         </div>
       )}
+      <RestoreReviewDrawer
+        open={reviewRevision !== null}
+        revision={reviewRevision}
+        review={restoreReviewQuery.data ?? null}
+        isLoading={restoreReviewQuery.isLoading}
+        isError={restoreReviewQuery.isError}
+        conflictError={restoreConflict}
+        isRestoring={restore.isPending}
+        onClose={() => {
+          setRestoreConflict(null);
+          setReviewRevision(null);
+        }}
+        onReload={() => {
+          setRestoreConflict(null);
+          void restoreReviewQuery.refetch();
+        }}
+        onConfirm={confirmRestore}
+      />
     </Drawer>
   );
 };

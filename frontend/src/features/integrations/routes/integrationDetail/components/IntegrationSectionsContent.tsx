@@ -139,6 +139,7 @@ export interface IntegrationSectionsContentProps {
   onSingleTransformationChange?: (script: string, definition?: any) => void;
   mappingDefinition?: any;
   confirm: (options: any) => void;
+  secretDraftNode?: ReactNode;
 }
 
 export const buildIntegrationSectionItems = ({
@@ -190,6 +191,7 @@ export const buildIntegrationSectionItems = ({
   onSingleTransformationChange,
   mappingDefinition,
   confirm,
+  secretDraftNode,
 }: IntegrationSectionsContentProps): IntegrationSectionItem[] => {
   const wrapContent = (content: ReactNode) => (
     <fieldset
@@ -458,6 +460,7 @@ export const buildIntegrationSectionItems = ({
           colors={colors}
           currentEventType={selectedEventType}
         />
+        {secretDraftNode}
         <Text strong>Message</Text>
         {transformationEditor}
         {destinationSteps(null, ['after_response', 'after_delivery', 'on_failure'])}
@@ -500,16 +503,19 @@ export const buildIntegrationSectionItems = ({
         isReadOnly ? (
           renderAuthSummary()
         ) : (
-          <AuthenticationPanelContent
-            form={form}
-            uiConfig={uiConfig}
-            selectedAuthType={selectedAuthType}
-            isMultiAction={isMultiAction}
-            spacing={spacing}
-            colors={colors}
-            isLoading={isLoading}
-            currentEventType={selectedEventType}
-          />
+          <>
+            <AuthenticationPanelContent
+              form={form}
+              uiConfig={uiConfig}
+              selectedAuthType={selectedAuthType}
+              isMultiAction={isMultiAction}
+              spacing={spacing}
+              colors={colors}
+              isLoading={isLoading}
+              currentEventType={selectedEventType}
+            />
+            {!isMultiAction ? secretDraftNode : null}
+          </>
         )
       ),
     },

@@ -57,6 +57,9 @@ require('./route-authorization').authorizeRouter(router, {
   GET: 'integration:view', POST: 'integration:create', PUT: 'integration:edit', PATCH: 'integration:edit', DELETE: 'integration:delete',
 }, { permissionForPath(method, path, fallback) {
   if (method === 'POST' && path.indexOf('test') !== -1) return 'integration:test';
+  if (method === 'POST' && path.endsWith('/draft/simulate')) return 'integration:test';
+  if (method === 'POST' && (path.endsWith('/draft/publish') || path.endsWith('/draft/rebase'))) return 'integration:edit';
+  if (method === 'DELETE' && path.endsWith('/draft')) return 'integration:edit';
   if (method === 'POST' && (path.endsWith('/hold') || path.endsWith('/resume') || path.endsWith('/disable') || path.endsWith('/enable'))) return 'integrations:write';
   if (method === 'POST' && path.endsWith('/held/cancel')) return 'ops:replay';
   if (method === 'POST' && path.includes('/resume/') && path.endsWith('/cancel')) return 'ops:replay';
@@ -74,7 +77,85 @@ require('./route-authorization').authorizeRouter(router, {
   { method: 'POST', path: '/:id/resume/:jobId/cancel', permission: 'ops:replay' },
   { method: 'GET', path: '/:id/actions-to-steps/preview', permission: 'integration:view' },
   { method: 'PUT', path: '/:id/actions-to-steps/opt-in', permission: 'stages:edit' },
+  { method: 'GET', path: '/:id/draft', permission: 'integration:view' },
+  { method: 'PUT', path: '/:id/draft', permission: 'integration:edit' },
+  { method: 'DELETE', path: '/:id/draft', permission: 'integration:edit' },
+  { method: 'POST', path: '/:id/draft/simulate', permission: 'integration:test' },
+  { method: 'GET', path: '/:id/draft/review', permission: 'integration:view' },
+  { method: 'POST', path: '/:id/draft/publish', permission: 'integration:edit' },
+  { method: 'POST', path: '/:id/draft/rebase', permission: 'integration:edit' },
 ] });
+
+const draftService = () => require('../services/integration-draft-service');
+
+router.get('/:id/draft', asyncHandler(async (req, res) => {
+  const state = await draftService().getDraftState(req.orgId, req.params.id);
+  return res.json(state);
+}));
+
+router.put('/:id/draft', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const result = await draftService().saveDraft(req.orgId, req.params.id, {
+    changes: body.changes || {},
+    clearedSecrets: body.clearedSecrets,
+    clearedPaths: body.clearedPaths,
+    revertedSecrets: body.revertedSecrets,
+    keepReplacedSecrets: body.keepReplacedSecrets,
+    replacePatch: body.replacePatch === true,
+    expectedDraftVersion: body.expectedDraftVersion,
+    expectedBaseRevision: body.expectedBaseRevision,
+    expectedBaseUpdatedAt: body.expectedBaseUpdatedAt,
+    actor: req.user ? { id: String(req.user.id || req.user._id || ''), email: req.user.email || null } : null,
+  });
+  if (result.conflict) return res.status(409).json(result);
+  return res.json(result);
+}));
+
+router.delete('/:id/draft', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const expectedDraftVersion = req.query.expectedDraftVersion ?? req.body?.expectedDraftVersion;
+  const result = await draftService().discardDraft(req.orgId, req.params.id, { expectedDraftVersion });
+  if (result.conflict) return res.status(409).json(result);
+  return res.json({ discarded: result.discarded });
+}));
+
+router.post('/:id/draft/simulate', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const result = await draftService().simulateDraft(req.orgId, req.params.id, {
+    sample: body.sample,
+    actor: req.user ? { id: String(req.user.id || req.user._id || ''), email: req.user.email || null } : null,
+    user: req.user,
+  });
+  return res.json(result);
+}));
+
+router.get('/:id/draft/review', asyncHandler(async (req, res) => {
+  const review = await draftService().reviewDraft(req.orgId, req.params.id, { user: req.user });
+  return res.json(review);
+}));
+
+router.post('/:id/draft/publish', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const result = await draftService().publishDraft(req.orgId, req.params.id, {
+    expectedRevision: body.expectedRevision,
+    expectedUpdatedAt: body.expectedUpdatedAt,
+    expectedDraftVersion: body.expectedDraftVersion,
+    user: req.user,
+    req,
+    auditIntegration,
+  });
+  if (result.conflict) return res.status(409).json(result);
+  return res.json(result);
+}));
+
+router.post('/:id/draft/rebase', assertPortalNotReadOnly, asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const result = await draftService().rebaseDraft(req.orgId, req.params.id, {
+    expectedDraftVersion: body.expectedDraftVersion,
+    actor: req.user ? { id: String(req.user.id || req.user._id || ''), email: req.user.email || null } : null,
+  });
+  if (result.conflict) return res.status(409).json(result);
+  return res.json(result);
+}));
 
 router.get('/:id/actions-to-steps/preview', assertViewAllowed('dashboard'), asyncHandler(async (req, res) => {
   const integration = await data.getOrgIntegration(req.orgId, req.params.id);
@@ -731,6 +812,9 @@ router.put(
       });
     }
     const beforeIntegration = await data.getIntegration(req.params.id);
+    if (beforeIntegration && beforeIntegration.orgId === req.orgId && staleVersion(req, res, beforeIntegration)) {
+      return undefined;
+    }
     // The edit form sends back the masks it was given; keep the stored values.
     if (beforeIntegration && beforeIntegration.orgId === req.orgId) {
       req.body = restoreMaskedSecrets(req.body, beforeIntegration);

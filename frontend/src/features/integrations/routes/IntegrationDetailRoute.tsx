@@ -9,12 +9,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import {
   createIntegration,
-  updateIntegration,
   rotateIntegrationSecret,
   removeIntegrationSecret,
   getIntegrationCredentials,
   getLogs,
   getLogById,
+  type IntegrationDraftReview,
 } from '../../../services/api';
 import type {} from '../../../mocks/types';
 import { IntegrationSigningSection } from '../components/IntegrationSigningSection';
@@ -36,6 +36,10 @@ import { useSamplePayload } from './integrationDetail/hooks/useSamplePayload';
 import { useIntegrationTest } from './integrationDetail/hooks/useIntegrationTest';
 import { useIntegrationImportExport } from './integrationDetail/hooks/useIntegrationImportExport';
 import { IntegrationPageHeader } from './integrationDetail/components/IntegrationPageHeader';
+import { IntegrationDraftBanner } from './integrationDetail/components/IntegrationDraftBanner';
+import { PublishReviewDrawer } from './integrationDetail/components/PublishReviewDrawer';
+import { SecretDraftActions } from './integrationDetail/components/SecretDraftActions';
+import { applyServerDraftToIntegration, extractDraftChanges } from './integrationDetail/utils/draftDelta';
 import { CredentialCheckButton } from './integrationDetail/components/CredentialCheckButton';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { IntegrationContextRail } from '../components/IntegrationContextRail';
@@ -165,6 +169,42 @@ export const IntegrationDetailRoute = () => {
     selectedEventTypeData,
   } = useIntegrationQueries(id, formState.selectedEventType);
 
+  const {
+    clearDraft,
+    draftState,
+    publishConflict,
+    setPublishConflict,
+    saveDraftMutation,
+    simulateDraftMutation,
+    publishDraftMutation,
+    rebaseDraftMutation,
+    discardDraftMutation,
+    fetchReview,
+  } = useIntegrationDraft({
+    integrationId: id,
+    isCreate,
+    existingIntegration,
+    form,
+    messageApi,
+  });
+
+  const [clearedSecrets, setClearedSecrets] = useState<string[]>([]);
+  const [revertedSecrets, setRevertedSecrets] = useState<string[]>([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewData, setReviewData] = useState<IntegrationDraftReview | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState(false);
+
+  const effectiveIntegration = useMemo(
+    () => applyServerDraftToIntegration(existingIntegration, draftState?.draft) as typeof existingIntegration,
+    [existingIntegration, draftState?.draft]
+  );
+
+  useEffect(() => {
+    setClearedSecrets(draftState?.draft?.clearedSecrets || []);
+    setRevertedSecrets([]);
+  }, [draftState?.draft?.id, draftState?.draft?.version]);
+
   const hasConfiguredSample = Boolean(sampleInput.trim() || selectedEventTypeData?.samplePayload);
   const { data: recentEventSample } = useQuery({
     queryKey: ['integration-stage-sample', id],
@@ -223,15 +263,19 @@ export const IntegrationDetailRoute = () => {
   const tagTone = createTagTone(spacing);
 
   useEffect(() => {
-    if (existingIntegration) {
-      setMultiActionMode(Boolean(existingIntegration.actions && existingIntegration.actions.length > 0));
+    const loadedIntegration = effectiveIntegration || existingIntegration;
+    if (!loadedIntegration) return;
+    // Never overwrite unsaved in-progress form edits during background/realtime refetches.
+    if (isEditMode && form.isFieldsTouched()) return;
+    if (loadedIntegration) {
+      setMultiActionMode(Boolean(loadedIntegration.actions && loadedIntegration.actions.length > 0));
       // Transform CUSTOM_HEADERS object format to array format for Form.List
-      let outgoingAuthConfig = existingIntegration.outgoingAuthConfig;
+      let outgoingAuthConfig = loadedIntegration.outgoingAuthConfig;
       if (
-        existingIntegration.outgoingAuthType === 'CUSTOM_HEADERS' &&
-        existingIntegration.outgoingAuthConfig?.headers
+        loadedIntegration.outgoingAuthType === 'CUSTOM_HEADERS' &&
+        loadedIntegration.outgoingAuthConfig?.headers
       ) {
-        const headersObject = existingIntegration.outgoingAuthConfig.headers;
+        const headersObject = loadedIntegration.outgoingAuthConfig.headers;
         if (typeof headersObject === 'object' && !Array.isArray(headersObject)) {
           const headersArray = Object.entries(headersObject).map(([key, value]) => ({
             key,
@@ -241,14 +285,14 @@ export const IntegrationDetailRoute = () => {
         }
       }
 
-      const normalizedTransformation = existingIntegration.transformation
+      const normalizedTransformation = loadedIntegration.transformation
         ? {
-            ...existingIntegration.transformation,
-            script: (existingIntegration.transformation as any).script,
+            ...loadedIntegration.transformation,
+            script: (loadedIntegration.transformation as any).script,
           }
-        : existingIntegration.transformation;
+        : loadedIntegration.transformation;
 
-      const normalizedActions = existingIntegration.actions?.map((action: any) => ({
+      const normalizedActions = loadedIntegration.actions?.map((action: any) => ({
         ...action,
         // Restore UI toggle + placeholdersJson from stored providerRef
         useProviderRef: !!(action.providerRef?.providerKey && action.providerRef?.operationKey),
@@ -268,15 +312,15 @@ export const IntegrationDetailRoute = () => {
           : action.transformation,
       }));
 
-      const subjectExtractionFields = subjectExtractionToFormFields(existingIntegration.subjectExtraction);
-      const conditionFields = conditionConfigToFormFields(existingIntegration.conditionConfig);
+      const subjectExtractionFields = subjectExtractionToFormFields(loadedIntegration.subjectExtraction);
+      const conditionFields = conditionConfigToFormFields(loadedIntegration.conditionConfig);
       // Prefer lifecycleRules; fall back to legacy cancelOnEvents so existing integrations display correctly
-      const hasLifecycleRules = (existingIntegration.lifecycleRules?.length ?? 0) > 0;
+      const hasLifecycleRules = (loadedIntegration.lifecycleRules?.length ?? 0) > 0;
       const legacyCancelRules =
-        !hasLifecycleRules && (existingIntegration.cancelOnEvents?.length ?? 0) > 0
+        !hasLifecycleRules && (loadedIntegration.cancelOnEvents?.length ?? 0) > 0
           ? [
               {
-                eventTypes: existingIntegration.cancelOnEvents as string[],
+                eventTypes: loadedIntegration.cancelOnEvents as string[],
                 action: 'CANCEL_PENDING' as const,
                 matchKeys: [] as string[],
                 ruleMode: 'SIMPLE' as const,
@@ -285,35 +329,35 @@ export const IntegrationDetailRoute = () => {
             ]
           : [];
       const normalizedLifecycleRules = hasLifecycleRules
-        ? normalizeLifecycleRulesForForm(existingIntegration.lifecycleRules)
+        ? normalizeLifecycleRulesForForm(loadedIntegration.lifecycleRules)
         : legacyCancelRules;
 
-      const existingCustomHeaders = (existingIntegration as any).customHeaders;
+      const existingCustomHeaders = (loadedIntegration as any).customHeaders;
       const customHeadersJson =
         existingCustomHeaders && typeof existingCustomHeaders === 'object'
           ? JSON.stringify(existingCustomHeaders, null, 2)
           : existingCustomHeaders || undefined;
 
       form.setFieldsValue({
-        ...existingIntegration,
+        ...loadedIntegration,
         ...subjectExtractionFields,
         ...conditionFields,
         lifecycleRules: normalizedLifecycleRules,
         outgoingAuthConfig,
         customHeaders: customHeadersJson,
         auth: {},
-        transformationMode: existingIntegration.transformationMode,
+        transformationMode: loadedIntegration.transformationMode,
         transformation: normalizedTransformation,
         actions: normalizedActions,
       });
-      if ((existingIntegration.transformation as any)?.script) {
-        setScriptValue((existingIntegration.transformation as any).script);
+      if ((loadedIntegration.transformation as any)?.script) {
+        setScriptValue((loadedIntegration.transformation as any).script);
       }
-      const savedMapping = (existingIntegration.transformation as any)?.mappingDefinition;
+      const savedMapping = (loadedIntegration.transformation as any)?.mappingDefinition;
       setMappingDefinition(savedMapping?.version === 1 && Array.isArray(savedMapping.rows) ? savedMapping : null);
 
       // Load response transformation
-      const responseScript = (existingIntegration as any).responseTransformation?.script;
+      const responseScript = (loadedIntegration as any).responseTransformation?.script;
       if (responseScript && responseScript.trim()) {
         setResponseTransformScript(responseScript);
         setResponseTransformEnabled(true);
@@ -321,10 +365,10 @@ export const IntegrationDetailRoute = () => {
 
       // On steps already (old settings cleared): the classic tabs show and edit its steps.
       const onSteps =
-        (existingIntegration as any).stageMigration?.state === 'SWITCHED' &&
-        !((existingIntegration.actions?.length ?? 0) > 0);
+        (loadedIntegration as any).stageMigration?.state === 'SWITCHED' &&
+        !((loadedIntegration.actions?.length ?? 0) > 0);
       if (onSteps) {
-        const classic = classicFromSteps((existingIntegration as any).stages);
+        const classic = classicFromSteps((loadedIntegration as any).stages);
         classicOnLoad.current = classic;
         setResponseTransformEnabled(classic.response.on);
         if (classic.response.script) setResponseTransformScript(classic.response.script);
@@ -339,7 +383,7 @@ export const IntegrationDetailRoute = () => {
         classicOnLoad.current = null;
       }
     }
-  }, [existingIntegration, form]);
+  }, [effectiveIntegration, existingIntegration, form, isEditMode]);
 
   useEffect(() => {
     if (hasActions) {
@@ -683,12 +727,25 @@ const firstTime = addHours(now(), 1);
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
           navigate('/integrations');
         } else if (existingIntegration) {
-          await updateIntegration(existingIntegration.id, payload);
-          messageApi.success('Integration updated');
-          // Exit edit mode and return to view mode (professional enterprise pattern)
+          const delta = extractDraftChanges(existingIntegration as Record<string, any>, payload as Record<string, any>, {
+            clearedSecrets,
+            revertedSecrets,
+            keepReplacedSecrets: draftState?.draft?.replacedSecrets || [],
+          });
+          const res = await saveDraftMutation.mutateAsync({
+            ...delta,
+            replacePatch: true,
+            expectedDraftVersion: draftState?.draft?.version ?? 0,
+            expectedBaseRevision: draftState?.liveRevision,
+            expectedBaseUpdatedAt: existingIntegration.updatedAt,
+          });
+          if (res.conflict) {
+            setReviewOpen(true);
+            return;
+          }
+          messageApi.success('Saved to draft. Live configuration unchanged until you publish.');
           setIsEditMode(false);
           setActivePanels([]);
-          queryClient.invalidateQueries({ queryKey: ['integrations'] });
         }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Failed to save integration';
@@ -737,12 +794,16 @@ const firstTime = addHours(now(), 1);
         cancelText: 'Keep editing',
         onOk: () => {
           form.resetFields();
+          setClearedSecrets(draftState?.draft?.clearedSecrets || []);
+          setRevertedSecrets([]);
           setIsEditMode(false);
           setActivePanels([]);
         },
       });
     } else {
       form.resetFields();
+      setClearedSecrets(draftState?.draft?.clearedSecrets || []);
+      setRevertedSecrets([]);
       setIsEditMode(false);
       setActivePanels([]);
     }
@@ -842,18 +903,110 @@ const firstTime = addHours(now(), 1);
     setActivePanels,
   });
 
+  const loadReview = async () => {
+    if (!id || isCreate) return;
+    setReviewLoading(true);
+    setReviewError(false);
+    try {
+      const review = await fetchReview();
+      setReviewData(review);
+    } catch {
+      setReviewError(true);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const handleOpenPublishReview = () => {
+    setPublishConflict(null);
+    setReviewOpen(true);
+    void loadReview();
+  };
+
+  const handleSimulateDraft = async () => {
+    let parsedSample: Record<string, unknown> = {};
+    if (sampleInput.trim()) {
+      try {
+        parsedSample = JSON.parse(sampleInput);
+      } catch {
+        parsedSample = {};
+      }
+    }
+    try {
+      const result = await simulateDraftMutation.mutateAsync(parsedSample);
+      if (result.passed) {
+        messageApi.success('Simulation passed — no live partner requests sent.');
+      } else {
+        messageApi.error(result.check?.summary || 'Simulation failed');
+      }
+      if (reviewOpen) void loadReview();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : 'Simulation failed');
+    }
+  };
+
+  const handlePublishDraft = async () => {
+    if (!existingIntegration) return;
+    try {
+      const res = await publishDraftMutation.mutateAsync({
+        expectedRevision: draftState?.liveRevision,
+        expectedUpdatedAt: existingIntegration.updatedAt,
+        expectedDraftVersion: draftState?.draft?.version,
+      });
+      if (res.conflict) {
+        return;
+      }
+      messageApi.success(`Published revision v${res.revision}`);
+      setReviewOpen(false);
+      setIsEditMode(false);
+      setActivePanels([]);
+      setClearedSecrets([]);
+      setRevertedSecrets([]);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : 'Publish failed');
+      void loadReview();
+    }
+  };
+
+  const handleRebaseDraft = async () => {
+    try {
+      const res = await rebaseDraftMutation.mutateAsync(draftState?.draft?.version);
+      if (res.conflict) {
+        messageApi.error(res.error);
+        return;
+      }
+      setClearedSecrets([]);
+      setRevertedSecrets([]);
+      messageApi.info(
+        res.droppedSensitivePaths?.length
+          ? 'Reloaded live configuration keeping non-sensitive edits. Re-enter replaced secrets and re-run simulation.'
+          : 'Reloaded live configuration keeping your edits. Re-run simulation before publishing.'
+      );
+      void loadReview();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : 'Failed to reload live configuration');
+    }
+  };
+
+  const handleDiscardDraft = async () => {
+    try {
+      await discardDraftMutation.mutateAsync(draftState?.draft?.version);
+      setClearedSecrets([]);
+      setRevertedSecrets([]);
+      setReviewOpen(false);
+      setIsEditMode(false);
+      setActivePanels([]);
+      messageApi.info('Draft discarded');
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : 'Could not discard draft');
+    }
+  };
+
   useIntegrationKeyboardShortcuts({
     isCreate,
     isEditMode,
     form,
     onCancelEdit: handleCancelEdit,
-  });
-
-  const { clearDraft } = useIntegrationDraft({
-    isCreate,
-    existingIntegration,
-    form,
-    messageApi,
   });
 
   if (!isCreate && !integrationLoading && !existingIntegration) {
@@ -928,11 +1081,17 @@ const firstTime = addHours(now(), 1);
               onExport={handleExport}
               onImport={handleImport}
               isPortalSession={isPortalSession}
+              liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? undefined}
+              draft={draftState?.draft ?? null}
               extraActions={
                 <Space size="small" wrap>
                   <IntegrationHistoryButton
                     integrationId={isCreate ? undefined : id}
-                    onRestored={() => queryClient.invalidateQueries({ queryKey: ['integration', id] })}
+                    onRestored={() => {
+                      queryClient.invalidateQueries({ queryKey: ['integration', id] });
+                      queryClient.invalidateQueries({ queryKey: ['integration-draft', id] });
+                      queryClient.invalidateQueries({ queryKey: ['integration-draft-review', id] });
+                    }}
                   />
                   {/* An engine migration switch, for operators only: everyone else just sees destinations and their steps. */}
                   {isMultiAction && getAuthUser()?.role === 'SUPER_ADMIN' && (
@@ -958,6 +1117,20 @@ const firstTime = addHours(now(), 1);
           >
           <div className="integration-detail-layout">
             <div className="integration-detail-main">
+              {!isCreate && existingIntegration && !isDetailLoading && (
+                <IntegrationDraftBanner
+                  liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? 1}
+                  draft={draftState?.draft ?? null}
+                  isEditMode={isEditMode}
+                  isReadOnly={isPortalSession}
+                  isSimulating={simulateDraftMutation.isPending}
+                  isDiscarding={discardDraftMutation.isPending}
+                  onSimulate={handleSimulateDraft}
+                  onReviewPublish={handleOpenPublishReview}
+                  onDiscard={handleDiscardDraft}
+                  onContinueEdit={handleEnterEditMode}
+                />
+              )}
               {isDetailLoading ? (
                 <StatePanel glyph="connecting" tone="busy" title="Loading configuration" size="regular" />
               ) : (
@@ -991,6 +1164,8 @@ const firstTime = addHours(now(), 1);
                         onOk: () => {
                           if (isEditMode) {
                             form.resetFields();
+                            setClearedSecrets(draftState?.draft?.clearedSecrets || []);
+                            setRevertedSecrets([]);
                             setIsEditMode(false);
                             setActivePanels([]);
                           } else {
@@ -1001,6 +1176,8 @@ const firstTime = addHours(now(), 1);
                     } else {
                       if (isEditMode) {
                         form.resetFields();
+                        setClearedSecrets(draftState?.draft?.clearedSecrets || []);
+                        setRevertedSecrets([]);
                         setIsEditMode(false);
                         setActivePanels([]);
                       } else {
@@ -1008,7 +1185,7 @@ const firstTime = addHours(now(), 1);
                       }
                     }
                   }}
-                  saveText={isCreate ? 'Review & Create' : 'Save Changes'}
+                  saveText={isCreate ? 'Review & Create' : 'Apply to draft'}
                   testText={sendLiveTestTo(existingIntegration?.name)}
                   formAlerts={
                     <FormAlerts
@@ -1081,6 +1258,22 @@ const firstTime = addHours(now(), 1);
                     responseTransformScript,
                     onResponseTransformEnabledChange: setResponseTransformEnabled,
                     onResponseTransformScriptChange: setResponseTransformScript,
+                    secretDraftNode: !isCreate ? (
+                      <SecretDraftActions
+                        authType={formState.selectedAuthType}
+                        clearedSecrets={clearedSecrets}
+                        replacedSecrets={draftState?.draft?.replacedSecrets || []}
+                        isReadOnly={!isEditMode || isPortalSession}
+                        onClearSecret={(path) => {
+                          setClearedSecrets((prev) => [...new Set([...prev, path])]);
+                          setRevertedSecrets((prev) => prev.filter((p) => p !== path));
+                        }}
+                        onUndoSecretChange={(path) => {
+                          setClearedSecrets((prev) => prev.filter((p) => p !== path));
+                          setRevertedSecrets((prev) => [...new Set([...prev, path])]);
+                        }}
+                      />
+                    ) : null,
                   })}
                 />
               )}
@@ -1091,6 +1284,24 @@ const firstTime = addHours(now(), 1);
           </div>
           </IntegrationPageHeader>
         </IntegrationFormContainer>
+
+        {!isCreate && existingIntegration && (
+          <PublishReviewDrawer
+            open={reviewOpen}
+            onClose={() => setReviewOpen(false)}
+            review={reviewData}
+            reviewLoading={reviewLoading}
+            reviewError={reviewError}
+            conflict={publishConflict}
+            isPublishing={publishDraftMutation.isPending}
+            isRebasing={rebaseDraftMutation.isPending}
+            isSimulating={simulateDraftMutation.isPending}
+            onPublish={handlePublishDraft}
+            onRebase={handleRebaseDraft}
+            onSimulate={handleSimulateDraft}
+            onDiscard={handleDiscardDraft}
+          />
+        )}
 
         {/* Integration Signing Modal - TEMPORARILY HIDDEN */}
         {/*

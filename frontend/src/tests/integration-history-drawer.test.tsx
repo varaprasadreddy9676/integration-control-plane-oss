@@ -12,6 +12,7 @@ vi.mock('@monaco-editor/react', () => ({
 const mockApi = {
   getIntegrationRevisions: vi.fn(),
   getIntegrationRevisionDiff: vi.fn(),
+  getIntegrationRestoreReview: vi.fn(),
   restoreIntegrationRevision: vi.fn(),
   compareIntegrationRevision: vi.fn(),
 };
@@ -74,6 +75,25 @@ describe('IntegrationHistoryDrawer', () => {
       fromSnapshot: {},
       toSnapshot: {},
     });
+    mockApi.getIntegrationRestoreReview.mockResolvedValue({
+      integrationId: 'abc123',
+      revision: 2,
+      liveRevision: 3,
+      liveUpdatedAt: '2026-10-21T10:00:00.000Z',
+      changes: [
+        { path: 'targetUrl', kind: 'changed', before: 'https://a.example', after: 'https://b.example' },
+        { path: 'outgoingAuthConfig.apiKey', kind: 'changed', before: '********', after: '********', secret: true },
+      ],
+      affectedDestinations: [{ id: 'act_aaaaaaaaaaaa', name: 'Orders CRM', targetUrl: 'https://a.example' }],
+      destinationChanges: [{ id: 'act_aaaaaaaaaaaa', name: 'Orders CRM', kind: 'modified', changedFields: ['targetUrl'] }],
+      warnings: [
+        'Delivered or in-flight events cannot be recalled.',
+        'Restoring may reschedule upcoming jobs.',
+        'Restoring may reinstall job dependencies.',
+        'An unpublished draft based on v3 exists and will become out of date.',
+      ],
+      hasActiveDraft: true,
+    });
     mockApi.restoreIntegrationRevision.mockResolvedValue({ restoredFrom: 2, revision: 4 });
   });
 
@@ -97,18 +117,49 @@ describe('IntegrationHistoryDrawer', () => {
     expect(screen.getAllByText(/Hidden/).length).toBeGreaterThan(0);
   });
 
-  it('asks before restoring, then restores and reports back', async () => {
+  it('reviews warnings and changes before restoring as a new revision, then restores with version check', async () => {
     const { onRestored } = await renderDrawer();
     fireEvent.click(await screen.findByRole('button', { name: /Revision 2/ }));
-    fireEvent.click(await screen.findByRole('button', { name: /Restore revision 2/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Restore revision 2 as a new revision/i }));
 
-    expect((await screen.findAllByText('Restore revision 2?')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(mockApi.getIntegrationRestoreReview).toHaveBeenCalledWith('abc123', 2));
+    expect(await screen.findByText(/cannot be recalled/i)).toBeInTheDocument();
+    expect(screen.getByText(/reschedule upcoming jobs/i)).toBeInTheDocument();
+    expect(screen.getByText(/reinstall job dependencies/i)).toBeInTheDocument();
+    expect(screen.getByText(/unpublished draft based on v3/i)).toBeInTheDocument();
     expect(mockApi.restoreIntegrationRevision).not.toHaveBeenCalled();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Restore' })[0]);
 
-    await waitFor(() => expect(mockApi.restoreIntegrationRevision).toHaveBeenCalledWith('abc123', 2));
+    const confirmButtons = screen.getAllByRole('button', { name: /Restore revision 2 as a new revision/i });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() =>
+      expect(mockApi.restoreIntegrationRevision).toHaveBeenCalledWith('abc123', 2, {
+        expectedRevision: 3,
+        expectedUpdatedAt: '2026-10-21T10:00:00.000Z',
+      })
+    );
     expect(mockApi.restoreIntegrationRevision).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(onRestored).toHaveBeenCalled());
+  });
+
+  it('keeps the review drawer open and explains stale-version conflicts on restore', async () => {
+    mockApi.restoreIntegrationRevision.mockRejectedValueOnce(
+      Object.assign(new Error('This integration changed since you loaded it. Reload and review before restoring.'), {
+        statusCode: 409,
+        code: 'STALE_VERSION',
+      })
+    );
+    const { onRestored } = await renderDrawer();
+    fireEvent.click(await screen.findByRole('button', { name: /Revision 2/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Restore revision 2 as a new revision/i }));
+
+    await waitFor(() => expect(mockApi.getIntegrationRestoreReview).toHaveBeenCalledWith('abc123', 2));
+    const confirmButtons = await screen.findAllByRole('button', { name: /Restore revision 2 as a new revision/i });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    expect(await screen.findByText(/changed since you loaded it/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reload review/i })).toBeInTheDocument();
+    expect(onRestored).not.toHaveBeenCalled();
   });
 
   it('explains when the user may not view history', async () => {

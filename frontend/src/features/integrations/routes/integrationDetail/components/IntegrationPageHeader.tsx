@@ -5,6 +5,7 @@ import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { IntegrationConfig } from '../../../../../mocks/types';
+import type { IntegrationDraft } from '../../../../../services/api';
 import { PageTemplate } from '../../../../../components/common/PageTemplate';
 import { FormActions } from '../../../components/common';
 import { formatDateTime } from '../../../../../utils/format';
@@ -31,6 +32,8 @@ interface IntegrationPageHeaderProps {
   onExport: () => void;
   onImport: () => void;
   isPortalSession?: boolean;
+  liveRevision?: number;
+  draft?: IntegrationDraft | null;
   /** Shown in both view and edit mode (e.g. the super admin credential reveal). */
   extraActions?: ReactNode;
 }
@@ -55,11 +58,14 @@ export const IntegrationPageHeader = ({
   onExport,
   onImport,
   isPortalSession = false,
+  liveRevision,
+  draft,
   extraActions,
 }: IntegrationPageHeaderProps) => {
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
   const summary = [
-    isCreate ? 'Draft' : null,
+    isCreate ? 'Draft' : liveRevision ? `Live v${liveRevision}` : null,
+    !isCreate && draft ? `Draft based on v${draft.baseRevision}` : null,
     isMultiAction ? 'Send to several places' : 'Send to one place',
     deliveryModeValue ? getDeliveryModeChipLabel(deliveryModeValue) : null,
     !isCreate && existingIntegration?.updatedAt

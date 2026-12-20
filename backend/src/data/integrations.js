@@ -17,7 +17,7 @@ const {
 } = require('../services/condition-config');
 const { normalizeOrgId, integrationOrgQuery, getCollection, mapIntegrationFromMongo } = require('./helpers');
 const { v2FieldsFor, assertParity } = require('../services/integration-contract');
-const { captureRevision } = require('./integration-revisions');
+const { captureRevision, recordRevision } = require('./integration-revisions');
 
 const allowedParentsCache = {
   values: null,
@@ -538,12 +538,15 @@ async function addIntegration(orgId, payload) {
 
   const result = await db.collection('integration_configs').insertOne(integration);
   integration._id = result.insertedId;
-  await captureRevision({ integrationId: result.insertedId, source: 'CREATED' });
+  const createdRevision = await captureRevision({ integrationId: result.insertedId, source: 'CREATED' });
+  if (createdRevision && createdRevision.revision) {
+    integration.liveRevision = createdRevision.revision;
+  }
 
   return mapIntegrationFromMongo(integration);
 }
 
-async function updateIntegration(orgId, id, patch) {
+async function updateIntegration(orgId, id, patch, options = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
   if (!normalizedOrgId) return undefined;
 
@@ -653,6 +656,15 @@ async function updateIntegration(orgId, id, patch) {
     delete updateDoc.subjectMapping;
     unsetDoc.subjectMapping = '';
   }
+  if (Array.isArray(options.unsetPaths)) {
+    for (const path of options.unsetPaths) {
+      if (!path || typeof path !== 'string') continue;
+      const topKey = path.split('.')[0];
+      if (!Object.prototype.hasOwnProperty.call(updateDoc, topKey)) {
+        unsetDoc[path] = '';
+      }
+    }
+  }
 
   log('debug', 'Updating integration', {
     operation: 'updateIntegration',
@@ -682,9 +694,56 @@ async function updateIntegration(orgId, id, patch) {
 
   const selector = { _id: mongodb.toObjectId(id), ...integrationOrgQuery(normalizedOrgId) };
   const previous = await db.collection('integration_configs').findOne(selector);
+  if (options.atomicCas && !previous) {
+    return { conflict: false, integration: undefined };
+  }
+
+  if (previous) {
+    if (options.expectedUpdatedAt) {
+      selector.updatedAt =
+        options.expectedUpdatedAt instanceof Date ? options.expectedUpdatedAt : new Date(options.expectedUpdatedAt);
+    }
+    if (
+      options.expectedLiveRevision !== undefined &&
+      options.expectedLiveRevision !== null &&
+      previous.liveRevision !== undefined &&
+      previous.liveRevision !== null
+    ) {
+      selector.liveRevision = Number(options.expectedLiveRevision);
+    }
+  }
+
   const writeResult = await db.collection('integration_configs').updateOne(selector, updateOperation);
+  if (options.atomicCas && writeResult.matchedCount === 0) {
+    return { conflict: true, current: await getIntegration(id) };
+  }
+
+  let savedRevision = null;
   if (previous && writeResult.matchedCount !== 0) {
-    await captureRevision({ integrationId: previous._id, source: 'UPDATED', previous });
+    if (options.strictRevision) {
+      try {
+        savedRevision = await recordRevision({
+          integrationId: previous._id,
+          source: options.revisionSource || 'UPDATED',
+          previous,
+        });
+      } catch (revErr) {
+        // Roll back the live config so a failed publish leaves the previous live revision untouched.
+        await db
+          .collection('integration_configs')
+          .replaceOne({ _id: previous._id }, previous)
+          .catch((rollbackErr) => {
+            logError(rollbackErr, { scope: 'updateIntegration.rollback', integrationId: String(previous._id) });
+          });
+        throw revErr;
+      }
+    } else {
+      savedRevision = await captureRevision({
+        integrationId: previous._id,
+        source: options.revisionSource || 'UPDATED',
+        previous,
+      });
+    }
   }
 
   const updated = await getIntegration(id);
@@ -700,7 +759,11 @@ async function updateIntegration(orgId, id, patch) {
     type: updated?.type,
   });
 
-  return updated && updated.orgId === normalizedOrgId ? updated : undefined;
+  const mapped = updated && updated.orgId === normalizedOrgId ? updated : undefined;
+  if (options.atomicCas) {
+    return { conflict: false, integration: mapped, revision: savedRevision };
+  }
+  return mapped;
 }
 
 /**
