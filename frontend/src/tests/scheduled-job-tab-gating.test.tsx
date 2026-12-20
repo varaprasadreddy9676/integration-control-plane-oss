@@ -84,6 +84,14 @@ const mockApi = {
   getScheduledJobLogs: vi.fn(),
   getUIConfig: vi.fn(),
   testDataSource: vi.fn(),
+  validateScheduledJob: vi.fn(),
+  getIntegrationDraft: vi.fn(),
+  saveIntegrationDraft: vi.fn(),
+  discardIntegrationDraft: vi.fn(),
+  simulateIntegrationDraft: vi.fn(),
+  getIntegrationDraftReview: vi.fn(),
+  publishIntegrationDraft: vi.fn(),
+  rebaseIntegrationDraft: vi.fn(),
 };
 
 vi.mock('../services/api', () => mockApi);
@@ -100,6 +108,8 @@ describe('Scheduled Job edit — tab gating and Monaco layout on an already-comp
     vi.clearAllMocks();
     monacoOptionsSeen.length = 0;
     mockApi.getUIConfig.mockResolvedValue({});
+    mockApi.getIntegrationDraft.mockResolvedValue({ integrationId: '6a4611f9a3e87fcccd2548c7', liveRevision: 1, liveUpdatedAt: null, draft: null });
+    mockApi.saveIntegrationDraft.mockResolvedValue({ conflict: false, draft: { id: 'd1', version: 1, baseRevision: 1, staleBase: false, patch: {}, clearedPaths: [], clearedSecrets: [], replacedSecrets: [], changedFields: [], changeKind: 'none', requiresSimulation: false, checkStatus: 'not_required', lastCheck: null } });
     mockApi.getScheduledJobById.mockResolvedValue({
       _id: '6a4611f9a3e87fcccd2548c7',
       name: 'Nova Daily Sync Report',
@@ -235,6 +245,8 @@ describe('Scheduled Job edit — environment variable reveal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockApi.getUIConfig.mockResolvedValue({});
+    mockApi.getIntegrationDraft.mockResolvedValue({ integrationId: '6a4611f9a3e87fcccd2548c7', liveRevision: 1, liveUpdatedAt: null, draft: null });
+    mockApi.saveIntegrationDraft.mockResolvedValue({ conflict: false, draft: { id: 'd1', version: 1, baseRevision: 1, staleBase: false, patch: {}, clearedPaths: [], clearedSecrets: [], replacedSecrets: [], changedFields: [], changeKind: 'none', requiresSimulation: false, checkStatus: 'not_required', lastCheck: null } });
     mockApi.getScheduledJobById.mockResolvedValue({
       _id: '6a4679fdc45b4f1c52bc08fa',
       name: 'Nova Daily Sync Report',
@@ -337,6 +349,8 @@ describe('Scheduled Job — Execution History tab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockApi.getUIConfig.mockResolvedValue({});
+    mockApi.getIntegrationDraft.mockResolvedValue({ integrationId: '6a4611f9a3e87fcccd2548c7', liveRevision: 1, liveUpdatedAt: null, draft: null });
+    mockApi.saveIntegrationDraft.mockResolvedValue({ conflict: false, draft: { id: 'd1', version: 1, baseRevision: 1, staleBase: false, patch: {}, clearedPaths: [], clearedSecrets: [], replacedSecrets: [], changedFields: [], changeKind: 'none', requiresSimulation: false, checkStatus: 'not_required', lastCheck: null } });
     mockApi.getScheduledJobLogs.mockReset();
     mockApi.getScheduledJobById.mockReset().mockResolvedValue({
       _id: JOB_ID,

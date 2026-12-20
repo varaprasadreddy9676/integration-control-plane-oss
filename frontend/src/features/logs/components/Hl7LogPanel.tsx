@@ -12,6 +12,7 @@ import { ModernTable } from '../../../components/common/ModernTable';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Button } from '../../../components/common/LegacyButton';
+import { describeHl7Outcome, redactHl7RawMessage } from '../../editors/hl7EditorUtils';
 
 const { Text } = Typography;
 
@@ -197,6 +198,7 @@ export function Hl7LogPanel({
   const [replayOpen, setReplayOpen] = useState(false);
   const [replaySubmitting, setReplaySubmitting] = useState(false);
   const [activeTabKey, setActiveTabKey] = useState<Hl7TabKey>('request');
+  const [showRedacted, setShowRedacted] = useState(true);
   const request = parseHl7(requestPayload);
   const response = parseHl7(responseBody);
   const hl7Meta = metadata?.hl7 || {};
@@ -211,8 +213,17 @@ export function Hl7LogPanel({
   const ackCode = hl7Meta.ackCode || response?.ackCode || null;
   const accepted = hl7Meta.accepted ?? (ackCode ? ['AA', 'CA'].includes(String(ackCode)) : undefined);
   const rawRequest = request?.raw || toRawHl7(requestPayload) || '';
+  const displayedRequest = showRedacted && rawRequest ? redactHl7RawMessage(rawRequest) : rawRequest;
   const rawResponse = response?.raw || toRawHl7(responseBody) || '';
   const classification = classifyHl7Issue({ ackCode, accepted, errorMessage, responseBody });
+  const outcome = describeHl7Outcome({
+    status,
+    errorMessage,
+    responseStatus,
+    metadata,
+    parsedRequest: request ? { ...request, messageType: request.messageType ?? null, messageControlId: request.messageControlId ?? null, version: request.version ?? null, ackCode: request.ackCode ?? null, ackMessageControlId: request.ackMessageControlId ?? null, ackReason: request.ackReason ?? null } : null,
+    parsedResponse: response ? { ...response, messageType: response.messageType ?? null, messageControlId: response.messageControlId ?? null, version: response.version ?? null, ackCode: response.ackCode ?? null, ackMessageControlId: response.ackMessageControlId ?? null, ackReason: response.ackReason ?? null } : null,
+  });
   const replayPayload = originalPayload ?? metadata?.originalPayload ?? requestPayload ?? {};
 
   const handleReplay = async (options: { payload: unknown; reason: string; force: boolean }) => {
@@ -256,7 +267,23 @@ export function Hl7LogPanel({
     );
 
   const tabItems: Array<{ key: Hl7TabKey; label: string; content: ReactNode }> = [
-    { key: 'request', label: 'Request HL7', content: renderRawMessage(rawRequest, 'No HL7 request captured') },
+    {
+      key: 'request',
+      label: 'Request HL7',
+      content: (
+        <Space direction="vertical" className="console-width-full" size={6}>
+          <Space size={8}>
+            <Button size="small" onClick={() => setShowRedacted((prev) => !prev)}>
+              {showRedacted ? 'Show unredacted raw message' : 'Show redacted raw message'}
+            </Button>
+            <Text type="supporting" color="secondary">
+              {showRedacted ? 'Redacted PID/NK1/IN1 fields shown' : 'Full raw message shown'}
+            </Text>
+          </Space>
+          {renderRawMessage(displayedRequest, 'No HL7 request captured')}
+        </Space>
+      ),
+    },
     { key: 'ack', label: 'ACK', content: renderRawMessage(rawResponse, 'No ACK captured') },
     {
       key: 'request-fields',
@@ -353,24 +380,26 @@ export function Hl7LogPanel({
         <Descriptions.Item label="MSH-10">
           <Text code>{hl7Meta.messageControlId || request?.messageControlId || '-'}</Text>
         </Descriptions.Item>
+        <Descriptions.Item label="Transport result">
+          <StatusBadge
+            label={outcome.transportResult}
+            variant={outcome.transportTone}
+            showIcon={false}
+          />
+        </Descriptions.Item>
         <Descriptions.Item label="ACK">
-          {ackCode ? (
-            <Space size={8}>
-              <Text code>{ackCode}</Text>
-              <StatusBadge
-                label={accepted ? 'Delivered' : 'Failed'}
-                variant={accepted ? 'success' : 'error'}
-                showIcon={false}
-              />
-            </Space>
-          ) : (
-            <Text type="secondary">No ACK captured</Text>
-          )}
-          {(hl7Meta.ackMessageControlId || response?.ackMessageControlId) && (
-            <Text code style={{ marginLeft: spacing[1] }}>
-              {hl7Meta.ackMessageControlId || response?.ackMessageControlId}
-            </Text>
-          )}
+          <Space size={8}>
+            <StatusBadge
+              label={outcome.ackResult}
+              variant={outcome.ackTone}
+              showIcon={false}
+            />
+            {(hl7Meta.ackMessageControlId || response?.ackMessageControlId) && (
+              <Text code>
+                {hl7Meta.ackMessageControlId || response?.ackMessageControlId}
+              </Text>
+            )}
+          </Space>
         </Descriptions.Item>
         {(hl7Meta.requestBytes || hl7Meta.responseBytes) && (
           <Descriptions.Item label="Bytes">

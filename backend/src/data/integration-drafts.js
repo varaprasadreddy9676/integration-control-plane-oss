@@ -24,8 +24,39 @@ const {
 const { currentActor } = require('../utils/request-context');
 const { stableStringify } = require('../stages/store/definitions');
 const { normalizeDependencies } = require('../services/node-script-runner');
+const { setSecret, deleteSecret } = require('../services/gateway-secrets');
 
 const COLLECTION = 'integration_drafts';
+const ENV_VAR_KEY_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+const draftEnvVarSecretKey = (integrationId, key) => `script-job-draft:${integrationId}:${key}`;
+
+function computeEnvVarStates(baseDoc, draftEnvVars = []) {
+  const byKey = new Map();
+  const baseRows = Array.isArray(baseDoc?.environmentVariables) ? baseDoc.environmentVariables : [];
+  for (const row of baseRows) {
+    const key = String(row?.key || '').trim().toUpperCase();
+    if (!key) continue;
+    byKey.set(key, { key, state: row.hasValue === false ? 'unset' : 'stored' });
+  }
+  for (const entry of Array.isArray(draftEnvVars) ? draftEnvVars : []) {
+    const key = String(entry?.key || '').trim().toUpperCase();
+    if (!key) continue;
+    const state = entry.state;
+    if (state === 'replaced' || state === 'removed' || state === 'unset' || state === 'stored') {
+      byKey.set(key, { key, state });
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+async function cleanupDraftEnvVarSecrets(orgId, integrationId, draftEnvVars = []) {
+  for (const entry of Array.isArray(draftEnvVars) ? draftEnvVars : []) {
+    const key = String(entry?.key || '').trim().toUpperCase();
+    if (!key) continue;
+    await deleteSecret(draftEnvVarSecretKey(integrationId, key), orgId).catch(() => null);
+  }
+}
 
 const LABEL_ONLY_TOP_LEVEL = new Set(['name', 'description', 'notes', 'versionNotes']);
 const LABEL_ONLY_METADATA = new Set(['description', 'notes', 'label', 'tags']);
@@ -527,6 +558,8 @@ function maskDraftForResponse(draft, baseDoc, { liveRevision, fingerprint, class
   if (!draft) return null;
   const checkStatus = evaluateCheckStatus(draft, fingerprint, classification);
   const replacedSecrets = listSecretPathsInPatch(draft.patch || {});
+  const isScriptJob = String(baseDoc?.direction || '').toUpperCase() === 'SCRIPT_JOB' || (Array.isArray(draft.draftEnvVars) && draft.draftEnvVars.length > 0);
+  const envVarStates = isScriptJob ? computeEnvVarStates(baseDoc, draft.draftEnvVars) : undefined;
   return {
     id: String(draft._id || ''),
     integrationId: String(draft.integrationId),
@@ -541,6 +574,7 @@ function maskDraftForResponse(draft, baseDoc, { liveRevision, fingerprint, class
     clearedPaths: Array.isArray(draft.clearedPaths) ? draft.clearedPaths : [],
     clearedSecrets: Array.isArray(draft.clearedSecrets) ? draft.clearedSecrets : [],
     replacedSecrets,
+    ...(envVarStates ? { envVarStates } : {}),
     changedFields: classification ? classification.changedFields : draft.changedFields || [],
     changeKind: classification ? classification.changeKind : 'none',
     requiresSimulation: classification ? classification.requiresSimulation : false,
@@ -575,6 +609,7 @@ async function saveDraft(orgId, integrationId, options = {}) {
     clearedPaths = [],
     revertedSecrets = [],
     keepReplacedSecrets = [],
+    envVarChanges = [],
     replacePatch = false,
     expectedDraftVersion,
     expectedBaseRevision,
@@ -585,6 +620,12 @@ async function saveDraft(orgId, integrationId, options = {}) {
   if (containsSecretMask(changes)) {
     throw Object.assign(
       new Error('Masked secret values cannot be saved in a draft. Replace or clear the secret explicitly.'),
+      { statusCode: 400, code: 'MASKED_VALUE_NOT_ALLOWED' }
+    );
+  }
+  if (Array.isArray(envVarChanges) && envVarChanges.some((row) => containsSecretMask(row?.value))) {
+    throw Object.assign(
+      new Error('Masked environment variable values cannot be saved in a draft. Replace or remove the variable explicitly.'),
       { statusCode: 400, code: 'MASKED_VALUE_NOT_ALLOWED' }
     );
   }
@@ -710,16 +751,71 @@ async function saveDraft(orgId, integrationId, options = {}) {
     clearedPaths: [...nextClearedPaths],
     clearedSecrets: [...nextClearedSecrets],
   });
+  // Never store raw Script Job env var values inside the draft patch.
+  delete draftCandidate.environmentVariables;
+
+  // Handle Script Job envVarChanges separately in gateway_secrets under a draft key.
+  const draftEnvVarMap = new Map(
+    (Array.isArray(existingDraft?.draftEnvVars) ? existingDraft.draftEnvVars : []).map((e) => [e.key, e])
+  );
+  if (String(live.direction || '').toUpperCase() === 'SCRIPT_JOB' && Array.isArray(envVarChanges) && envVarChanges.length > 0) {
+    for (const item of envVarChanges) {
+      const key = String(item?.key || '').trim().toUpperCase();
+      if (!key) continue;
+      if (!ENV_VAR_KEY_RE.test(key)) {
+        throw Object.assign(new Error(`Invalid environment variable key: ${key}`), { statusCode: 400, code: 'VALIDATION_ERROR' });
+      }
+      const action = String(item?.action || '').toLowerCase();
+      if (action === 'replace') {
+        const val = item?.value;
+        if (val === undefined || val === null || val === '') {
+          draftEnvVarMap.set(key, { key, state: 'unset', updatedAt: new Date().toISOString() });
+        } else {
+          await setSecret(draftEnvVarSecretKey(String(id), key), String(val), orgId);
+          draftEnvVarMap.set(key, { key, state: 'replaced', updatedAt: new Date().toISOString() });
+        }
+      } else if (action === 'remove') {
+        await deleteSecret(draftEnvVarSecretKey(String(id), key), orgId).catch(() => null);
+        draftEnvVarMap.set(key, { key, state: 'removed', updatedAt: new Date().toISOString() });
+      } else if (action === 'keep') {
+        await deleteSecret(draftEnvVarSecretKey(String(id), key), orgId).catch(() => null);
+        draftEnvVarMap.delete(key);
+      }
+    }
+  }
+  const nextDraftEnvVars = [...draftEnvVarMap.values()].sort((a, b) => a.key.localeCompare(b.key));
+
   const candidateSnapshot = toSnapshot(draftCandidate);
   const minimal = computeMinimalPatch(baseSnapshot, candidateSnapshot);
   // Keep explicit clearedSecrets separately so publish unsets/clears them deterministically.
   const finalPatch = minimal.patch;
+  if (String(live.direction || '').toUpperCase() === 'SCRIPT_JOB') {
+    delete finalPatch.environmentVariables;
+  }
   for (const secretPath of nextClearedSecrets) {
     deleteByPath(finalPatch, secretPath);
   }
 
-  const classification = classifyChanges(baseDoc, draftCandidate);
-  const fingerprint = await computeDraftFingerprint(orgId, draftCandidate);
+  const baseClassification = classifyChanges(baseDoc, {
+    ...draftCandidate,
+    ...(String(live.direction || '').toUpperCase() === 'SCRIPT_JOB'
+      ? { environmentVariables: baseDoc.environmentVariables }
+      : {}),
+  });
+  const envVarChangedFields = nextDraftEnvVars.map((e) => `environmentVariables.${e.key}`);
+  const classification =
+    nextDraftEnvVars.length > 0
+      ? {
+          ...baseClassification,
+          changeKind: 'behaviour',
+          requiresSimulation: true,
+          changedFields: [...new Set([...baseClassification.changedFields, ...envVarChangedFields])],
+        }
+      : baseClassification;
+  const fingerprint = await computeDraftFingerprint(orgId, {
+    ...draftCandidate,
+    ...(nextDraftEnvVars.length > 0 ? { _draftEnvVars: nextDraftEnvVars } : {}),
+  });
   const now = new Date();
 
   const nextDoc = {
@@ -732,8 +828,9 @@ async function saveDraft(orgId, integrationId, options = {}) {
     lastSavedBy: actor || null,
     lastSavedAt: now,
     patch: finalPatch,
-    clearedPaths: minimal.clearedPaths.filter((p) => !nextClearedSecrets.has(p)),
+    clearedPaths: minimal.clearedPaths.filter((p) => !nextClearedSecrets.has(p) && p !== 'environmentVariables'),
     clearedSecrets: [...nextClearedSecrets],
+    draftEnvVars: nextDraftEnvVars,
     changedFields: classification.changedFields,
     lastCheck: existingDraft?.lastCheck || null,
   };
@@ -798,9 +895,9 @@ async function discardDraft(orgId, integrationId, { expectedDraftVersion } = {})
   const id = mongodb.toObjectId(integrationId);
   if (!id) throw Object.assign(new Error('Invalid integration id'), { statusCode: 400, code: 'VALIDATION_ERROR' });
   const filter = { integrationId: id, orgId };
+  const existing = await db.collection(COLLECTION).findOne(filter);
+  if (!existing) return { discarded: false, conflict: false };
   if (expectedDraftVersion !== undefined && expectedDraftVersion !== null) {
-    const existing = await db.collection(COLLECTION).findOne(filter);
-    if (!existing) return { discarded: false, conflict: false };
     if (existing.version !== Number(expectedDraftVersion)) {
       return {
         discarded: false,
@@ -812,11 +909,18 @@ async function discardDraft(orgId, integrationId, { expectedDraftVersion } = {})
     filter.version = existing.version;
   }
   const del = await db.collection(COLLECTION).deleteOne(filter);
+  if (del.deletedCount > 0 && Array.isArray(existing.draftEnvVars) && existing.draftEnvVars.length > 0) {
+    await cleanupDraftEnvVarSecrets(orgId, String(id), existing.draftEnvVars);
+  }
   return { discarded: del.deletedCount > 0, conflict: false };
 }
 
 module.exports = {
   COLLECTION,
+  ENV_VAR_KEY_RE,
+  draftEnvVarSecretKey,
+  computeEnvVarStates,
+  cleanupDraftEnvVarSecrets,
   applyDraft,
   classifyChanges,
   computeDraftFingerprint,

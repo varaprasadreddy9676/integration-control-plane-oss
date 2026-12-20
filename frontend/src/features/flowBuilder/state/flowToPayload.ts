@@ -74,7 +74,23 @@ export function flowToPayload(flowState: FlowState, orgId: number): BackendInteg
     };
   }
 
-  return payload;
+  return stripMasksFromPayload(payload);
+}
+
+const SECRET_MASK = '********';
+
+function stripMasksFromPayload<T>(value: T): T {
+  if (value === SECRET_MASK) return undefined as unknown as T;
+  if (Array.isArray(value)) return value.map((item) => stripMasksFromPayload(item)) as unknown as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (child === SECRET_MASK) continue;
+      out[key] = stripMasksFromPayload(child);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 // ============================================================================

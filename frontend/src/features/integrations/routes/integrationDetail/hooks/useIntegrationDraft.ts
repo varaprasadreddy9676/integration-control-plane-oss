@@ -9,6 +9,7 @@ import {
   rebaseIntegrationDraft,
   saveIntegrationDraft,
   simulateIntegrationDraft,
+  type DraftResourceKind,
   type IntegrationDraftPublishConflict,
 } from '../../../../../services/api';
 
@@ -16,7 +17,8 @@ interface IntegrationDraftOptions {
   integrationId?: string;
   isCreate: boolean;
   existingIntegration?: any;
-  form: FormInstance;
+  form?: FormInstance;
+  kind?: DraftResourceKind;
   messageApi: {
     info?: (content: string) => void;
     success?: (content: string) => void;
@@ -27,6 +29,7 @@ interface IntegrationDraftOptions {
 export const useIntegrationDraft = ({
   integrationId,
   isCreate,
+  kind = 'outbound',
   messageApi,
 }: IntegrationDraftOptions) => {
   const queryClient = useQueryClient();
@@ -35,25 +38,32 @@ export const useIntegrationDraft = ({
   const DRAFT_KEY = 'integration_draft';
 
   const enabled = Boolean(!isCreate && integrationId && integrationId !== 'new');
+  const draftKey = kind === 'outbound' ? ['integration-draft', integrationId] : ['integration-draft', kind, integrationId];
+  const reviewKey =
+    kind === 'outbound' ? ['integration-draft-review', integrationId] : ['integration-draft-review', kind, integrationId];
 
   const draftQuery = useQuery({
-    queryKey: ['integration-draft', integrationId],
-    queryFn: () => getIntegrationDraft(integrationId as string),
+    queryKey: draftKey,
+    queryFn: () => getIntegrationDraft(integrationId as string, kind),
     enabled,
     staleTime: 15_000,
   });
 
   const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: ['integration-draft', integrationId] });
-    void queryClient.invalidateQueries({ queryKey: ['integration-draft-review', integrationId] });
+    void queryClient.invalidateQueries({ queryKey: draftKey });
+    void queryClient.invalidateQueries({ queryKey: reviewKey });
     void queryClient.invalidateQueries({ queryKey: ['integration', integrationId] });
+    void queryClient.invalidateQueries({ queryKey: ['inbound-integration', integrationId] });
+    void queryClient.invalidateQueries({ queryKey: ['scheduled-job', integrationId] });
     void queryClient.invalidateQueries({ queryKey: ['integrations'] });
+    void queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
+    void queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] });
     void queryClient.invalidateQueries({ queryKey: ['integration-history', integrationId] });
   };
 
   const saveDraftMutation = useMutation({
     mutationFn: (payload: Parameters<typeof saveIntegrationDraft>[1]) =>
-      saveIntegrationDraft(integrationId as string, payload),
+      saveIntegrationDraft(integrationId as string, payload, kind),
     onSuccess: (res) => {
       if (res.conflict) {
         setPublishConflict(res);
@@ -67,7 +77,7 @@ export const useIntegrationDraft = ({
 
   const simulateDraftMutation = useMutation({
     mutationFn: (sample?: Record<string, unknown>) =>
-      simulateIntegrationDraft(integrationId as string, sample),
+      simulateIntegrationDraft(integrationId as string, sample, kind),
     onSuccess: () => {
       invalidate();
     },
@@ -75,7 +85,7 @@ export const useIntegrationDraft = ({
 
   const publishDraftMutation = useMutation({
     mutationFn: (payload: Parameters<typeof publishIntegrationDraft>[1]) =>
-      publishIntegrationDraft(integrationId as string, payload),
+      publishIntegrationDraft(integrationId as string, payload, kind),
     onSuccess: (res) => {
       if (res.conflict) {
         setPublishConflict(res);
@@ -88,7 +98,7 @@ export const useIntegrationDraft = ({
 
   const rebaseDraftMutation = useMutation({
     mutationFn: (expectedDraftVersion?: number) =>
-      rebaseIntegrationDraft(integrationId as string, expectedDraftVersion),
+      rebaseIntegrationDraft(integrationId as string, expectedDraftVersion, kind),
     onSuccess: (res) => {
       if (!res.conflict) {
         setPublishConflict(null);
@@ -99,7 +109,7 @@ export const useIntegrationDraft = ({
 
   const discardDraftMutation = useMutation({
     mutationFn: (expectedDraftVersion?: number) =>
-      discardIntegrationDraft(integrationId as string, expectedDraftVersion),
+      discardIntegrationDraft(integrationId as string, expectedDraftVersion, kind),
     onSuccess: () => {
       setPublishConflict(null);
       invalidate();
@@ -133,6 +143,6 @@ export const useIntegrationDraft = ({
     publishDraftMutation,
     rebaseDraftMutation,
     discardDraftMutation,
-    fetchReview: () => getIntegrationDraftReview(integrationId as string),
+    fetchReview: () => getIntegrationDraftReview(integrationId as string, kind),
   };
 };

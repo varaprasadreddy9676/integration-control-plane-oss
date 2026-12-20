@@ -414,6 +414,135 @@ router.get('/:id', requirePermission('scheduled:view'), async (req, res) => {
   }
 });
 
+// Drafts on revisions for scheduled data and script jobs (#35)
+const scheduledDraftService = () => require('../services/integration-draft-service');
+const scheduledActorFrom = (req) =>
+  req.user ? { id: String(req.user.id || req.user._id || ''), email: req.user.email || null } : null;
+
+router.get('/:id/draft', requirePermission('scheduled:view'), async (req, res) => {
+  try {
+    res.json(await scheduledDraftService().getDraftState(req.orgId, req.params.id));
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+router.put('/:id/draft', requirePermission('scheduled:edit'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const result = await scheduledDraftService().saveDraft(req.orgId, req.params.id, {
+      changes: body.changes || {},
+      clearedSecrets: body.clearedSecrets,
+      clearedPaths: body.clearedPaths,
+      revertedSecrets: body.revertedSecrets,
+      keepReplacedSecrets: body.keepReplacedSecrets,
+      envVarChanges: body.envVarChanges,
+      replacePatch: body.replacePatch === true,
+      expectedDraftVersion: body.expectedDraftVersion,
+      expectedBaseRevision: body.expectedBaseRevision,
+      expectedBaseUpdatedAt: body.expectedBaseUpdatedAt,
+      actor: scheduledActorFrom(req),
+    });
+    if (result.conflict) return res.status(409).json(result);
+    res.json(result);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message, code: error.code });
+  }
+});
+
+router.delete('/:id/draft', requirePermission('scheduled:edit'), async (req, res) => {
+  try {
+    const expectedDraftVersion = req.query.expectedDraftVersion ?? req.body?.expectedDraftVersion;
+    const result = await scheduledDraftService().discardDraft(req.orgId, req.params.id, { expectedDraftVersion });
+    if (result.conflict) return res.status(409).json(result);
+    res.json({ discarded: result.discarded });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+router.post('/:id/draft/simulate', requirePermission('scheduled:view'), async (req, res) => {
+  try {
+    const result = await scheduledDraftService().simulateDraft(req.orgId, req.params.id, {
+      sample: req.body?.sample,
+      actor: scheduledActorFrom(req),
+      user: req.user,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+router.get('/:id/draft/review', requirePermission('scheduled:view'), async (req, res) => {
+  try {
+    res.json(await scheduledDraftService().reviewDraft(req.orgId, req.params.id, { user: req.user }));
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+router.post('/:id/draft/publish', requirePermission('scheduled:edit'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const result = await scheduledDraftService().publishDraft(req.orgId, req.params.id, {
+      expectedRevision: body.expectedRevision,
+      expectedUpdatedAt: body.expectedUpdatedAt,
+      expectedDraftVersion: body.expectedDraftVersion,
+      user: req.user,
+      req,
+      auditIntegration: auditScheduledJob,
+    });
+    if (result.conflict) return res.status(409).json(result);
+    res.json(result);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message, code: error.code, errors: error.errors });
+  }
+});
+
+router.post('/:id/draft/rebase', requirePermission('scheduled:edit'), async (req, res) => {
+  try {
+    const result = await scheduledDraftService().rebaseDraft(req.orgId, req.params.id, {
+      expectedDraftVersion: req.body?.expectedDraftVersion,
+      actor: scheduledActorFrom(req),
+    });
+    if (result.conflict) return res.status(409).json(result);
+    res.json(result);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+router.post('/:id/validate', requirePermission('scheduled:view'), async (req, res) => {
+  try {
+    const db = await getDb();
+    const job = await db.collection('integration_configs').findOne({
+      _id: new ObjectId(req.params.id),
+      direction: { $in: ['SCHEDULED', 'SCRIPT_JOB'] },
+      ...buildOrgScopeQuery(req.orgId),
+    });
+    if (!job) return res.status(404).json({ error: 'Scheduled job not found' });
+    const candidate = { ...job, ...(req.body?.changes || {}) };
+    const validation = await scheduledDraftService().validateCandidate(req.orgId, candidate, {
+      existing: job,
+      user: req.user,
+    });
+    res.json({
+      ...validation,
+      declaration: declare({
+        kind: 'simulation',
+        target: revisionOf(job),
+        stepsRun: ['validation'],
+        stubbed: ['execution'],
+        omitted: ['running job', 'sending to destination'],
+        networkEffects: 'none',
+      }),
+    });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
 /**
  * PUT /scheduled-jobs/:id
  * Update scheduled job
@@ -929,12 +1058,14 @@ router.post('/test-datasource', requirePermission('scheduled:create'), async (re
       timeoutHandle = setTimeout(() => reject(new Error('Data source test timed out after 30 seconds')), 30000);
     });
 
+    const startedAt = Date.now();
     const executePromise = executeDataSource(dataSource, mockIntegrationConfig);
 
     // Same leak class fixed in src/utils/timeout.js: Promise.race never cancels
     // the loser, so every successful test (the common case) left this 30s timer
     // running in the background.
     const result = await Promise.race([executePromise, timeout]).finally(() => clearTimeout(timeoutHandle));
+    const durationMs = Date.now() - startedAt;
 
     // Limit result size for response
     let sampleData = result;
@@ -945,6 +1076,7 @@ router.post('/test-datasource', requirePermission('scheduled:create'), async (re
       sampleData = result.slice(0, 10);
       limitedRecords = true;
     }
+    const rowsPreviewed = Array.isArray(sampleData) ? sampleData.length : sampleData ? 1 : 0;
 
     // Check data size and truncate if needed
     const dataString = JSON.stringify(sampleData);
@@ -964,8 +1096,19 @@ router.post('/test-datasource', requirePermission('scheduled:create'), async (re
       success: true,
       message: 'Data source connected successfully',
       recordsFetched: totalRecords,
+      rowsRead: totalRecords,
+      rowsPreviewed,
+      durationMs,
       sampleData,
       limitedRecords,
+      declaration: declare({
+        kind: 'simulation',
+        target: req.body.jobId ? String(req.body.jobId) : 'unsaved',
+        stepsRun: ['query'],
+        stubbed: ['destination delivery'],
+        omitted: ['transformation', 'sending to destination'],
+        networkEffects: 'none',
+      }),
     });
   } catch (error) {
     logError(error, { scope: 'POST /scheduled-jobs/test-datasource' });
