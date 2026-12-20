@@ -14,10 +14,6 @@ vi.mock('../utils/navigation', async (importOriginal) => ({
 }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN' } }) }));
 vi.mock('../components/common/PageHeader', () => ({ PageHeader: ({ title }: { title: string }) => <div>{title}</div> }));
-vi.mock('../components/common/ModernTable', async () => {
-  const antd = await import('antd');
-  return { ModernTable: (props: any) => <antd.Table {...props} pagination={false} /> };
-});
 
 const UPDATED = '2026-12-01T10:00:00.000Z';
 const mockApi = {
