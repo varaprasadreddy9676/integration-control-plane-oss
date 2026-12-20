@@ -107,6 +107,30 @@ export const setCurrentOrgId = (orgId: number | null) => {
  */
 export const getCurrentOrgId = (): number | null => currentOrgId;
 
+export interface SearchRecord {
+  kind: 'integration' | 'job' | 'delivery' | 'event';
+  id: string;
+  title: string;
+  subtitle: string;
+  link: string;
+}
+
+export interface RecordSearchResponse {
+  orgId: number;
+  results: SearchRecord[];
+  limited: boolean;
+  restricted?: { reason: 'IDENTIFIER_NOT_SEARCHABLE'; message: string };
+}
+
+// The GET variant requires a URL query. Keep private input in the POST body only.
+export const searchRecords = (orgId: number, term: string) =>
+  request<RecordSearchResponse>(`/search?orgId=${orgId}`, {
+    method: 'POST',
+    body: JSON.stringify({ q: term }),
+    cache: 'no-store',
+    retries: 0,
+  });
+
 export interface DeliveryHealthSummary {
   scope: 'delivery';
   informational: true;

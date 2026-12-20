@@ -594,6 +594,7 @@ export const App = () => {
     onToggle: toggleSidebar,
   };
 
+  const searchLabel = !isPortalSession && orgId > 0 ? 'Search pages and records' : 'Search pages';
   const hasAppNavigation = !isEmbedded && !isSystemStatusStandaloneRoute;
   const renderShell = () => (
     <div className="app-shell">
@@ -603,6 +604,8 @@ export const App = () => {
       {cmdPaletteOpen && (
         <Suspense fallback={null}>
           <CommandPalette
+            key={JSON.stringify([user?.id, user?.role, isPortalSession])}
+            orgId={isPortalSession ? undefined : orgId}
             open={cmdPaletteOpen}
             onClose={() => setCmdPaletteOpen(false)}
             navGroups={navGroups}
@@ -659,15 +662,15 @@ export const App = () => {
 
                   {/* Right: Actions */}
                   <Space className="product-top-nav-actions" size={spacingToNumber(spacing[2])}>
-                    <Tooltip title="Search pages (⌘K)">
+                    <Tooltip title={`${searchLabel} (⌘K)`}>
                       <Button
                         className="global-search-trigger"
                         type="default"
                         icon={<GatewayIcon name="SearchOutlined" />}
                         onClick={() => setCmdPaletteOpen(true)}
-                        aria-label="Search pages"
+                        aria-label={searchLabel}
                       >
-                        <span>Search pages</span>
+                        <span>{searchLabel}</span>
                         {!isMobile && <kbd>⌘K</kbd>}
                       </Button>
                     </Tooltip>
@@ -783,11 +786,11 @@ export const App = () => {
                       ) : null}
                       <ShellEnvironment />
                     </div>
-                    <Tooltip title="Search pages">
+                    <Tooltip title={searchLabel}>
                       <Button
                         type="text"
                         icon={<GatewayIcon name="SearchOutlined" />}
-                        aria-label="Search pages"
+                        aria-label={searchLabel}
                         onClick={() => setCmdPaletteOpen(true)}
                       />
                     </Tooltip>
