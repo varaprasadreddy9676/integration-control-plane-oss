@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { createServer } from 'vite';
-import { buildScenario, checkSave, respondScenario, SCENARIOS } from './review-scenarios.mjs';
+import { buildScenario, checkSave, respondScenario, reviewMessages, SCENARIOS } from './review-scenarios.mjs';
 
 // REVIEW_SCENARIO=quiet|busy|cases switches to deterministic scenario data;
 // unset keeps the original two-integration fixture. REVIEW_ROLE=viewer signs in
@@ -1164,25 +1164,22 @@ function respond(pathname, searchParams) {
       checks: { api: { status: 'healthy', durationMs: 18 }, database: { status: 'healthy', durationMs: 24 } },
     };
   }
-  if (pathname === '/analytics/overview')
+  if (pathname === '/analytics/overview') {
+    const messages = reviewMessages(logs, searchParams, now);
     return {
-      summary: { total: 1284, successful: 1271, failed: 3, skipped: 10, retrying: 0, pending: 0, successRate: 99.0 },
-      performance: { avgResponseTime: 284, p95ResponseTime: 620, totalRequests: 1284 },
-      eventTypes: {
-        APPOINTMENT_CREATED: { total: 842, successful: 838, failed: 2 },
-        VISIT_COMPLETED: { total: 442, successful: 433, failed: 1 },
-      },
-      integrationPerformance: outbound.map((item, index) => ({
-        id: item.id,
-        name: item.name,
-        total: index ? 442 : 842,
-        successful: index ? 433 : 838,
-        failed: 1,
-        skipped: 4,
-        successRate: index ? 98.0 : 99.5,
-        avgResponseTime: index ? 310 : 184,
+      ...(searchParams.get('includeMessages') === 'true' && { messages }),
+      summary: { ...messages.summary, retrying: 0, pending: 0, successRate: emptyStats.successRate },
+      performance: { avgResponseTime: emptyStats.averageResponseTime, p95ResponseTime: 3000, totalRequests: logs.length },
+      eventTypes: Object.fromEntries(logs.map((row) => [row.eventType, {
+        total: 1, successful: Number(row.status === 'SUCCESS'), failed: Number(row.status === 'FAILED'),
+      }])),
+      integrationPerformance: messages.contributors.map(({ id, name, total, failed }) => ({
+        id, name, total, successful: total - failed, failed, skipped: 0,
+        successRate: (total - failed) * 100 / total,
+        avgResponseTime: logs.find((row) => row.integrationConfigId === id).responseTimeMs,
       })),
     };
+  }
   if (pathname === '/analytics/timeseries')
     return {
       data: [

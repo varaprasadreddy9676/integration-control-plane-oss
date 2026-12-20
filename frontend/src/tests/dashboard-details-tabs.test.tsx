@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../app/theme-provider';
@@ -69,4 +70,23 @@ describe('DashboardDetailsTabs legend', () => {
 
     expect(screen.getByRole('button', { name: 'Failed' })).toBeDisabled();
   });
+});
+
+it('spaces the Details tabs on the inner Astryx strip with a spacing token', () => {
+  render(
+    <ThemeProvider>
+      <DashboardDetailsTabs activeKey="overview" onChange={vi.fn()}
+        items={[{ key: 'overview', label: 'Overview' }, { key: 'errors', label: 'Errors' }]} />
+    </ThemeProvider>
+  );
+  const css = document.createElement('style');
+  // jsdom cannot parse the cascade layers elsewhere in the global stylesheet.
+  const styles = readFileSync('src/design-system/theme/global.css', 'utf8');
+  css.textContent = styles.match(/\.dashboard-details-tab-list[^{]*\{[^}]*\}/g)?.join('\n') ?? '';
+  document.head.append(css);
+  try {
+    expect(getComputedStyle(screen.getByRole('tablist')).gap).toMatch(/^var\(--space-\d+\)$/);
+  } finally {
+    css.remove();
+  }
 });

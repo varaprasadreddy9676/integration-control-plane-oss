@@ -1,3 +1,4 @@
+import { needsDeliveryAttention } from '../../../utils/deliveryHealth';
 import { Text } from '@astryxdesign/core/Text';
 import { Link } from 'react-router-dom';
 import { prefetchDetailRoute } from '../../../app/route-prefetch';
@@ -28,6 +29,9 @@ export function rowHealth(active: boolean, health: IntegrationHealth | undefined
   if (health.status === 'failing' || health.status === 'auth-broken')
     return { state: 'Failing', tone: 'error' } as const;
   if (health.status === 'ok' && (health.attempts24h > 0 || health.attempts7d > 0)) {
+    if (needsDeliveryAttention(health.failures24h)) {
+      return { state: `Working · ${health.failures24h} failed`, tone: 'warning' } as const;
+    }
     return { state: 'Working', tone: 'success' } as const;
   }
   return { state: 'Health unavailable', tone: 'neutral' } as const;

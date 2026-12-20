@@ -101,3 +101,29 @@ describe('review fixture scenarios', () => {
     for (const h of hosts) expect(h.endsWith('.example.test')).toBe(true);
   });
 });
+
+it('includes message outcomes, attention evidence and hourly totals only when requested', () => {
+  const scenario = buildScenario('busy', { now: NOW });
+  const overview = (params: URLSearchParams) => respondScenario(scenario, '/analytics/overview', params);
+  expect(overview(empty()).messages).toBeUndefined();
+  const { messages, summary } = overview(new URLSearchParams({ includeMessages: 'true', days: '1', timezone: '+05:30' }));
+  expect(messages?.timeline[0].key).toMatch(/^\d{2}$/);
+  expect(messages?.summary).toMatchObject({
+    total: summary.total, failed: summary.failed, successful: summary.successful, skipped: summary.skipped,
+  });
+  expect(messages.contributors.find((row: any) => row.failed > 0)).toMatchObject({
+    name: expect.any(String), lastFailure: expect.any(String), version: expect.any(String),
+  });
+  for (const group of [messages.timeline, messages.contributors]) {
+    for (const key of ['total', 'failed']) {
+      expect(group.reduce((sum: number, row: any) => sum + row[key], 0)).toBe(summary[key]);
+    }
+  }
+});
+
+it('keeps review message counts available for an unsupported time zone', () => {
+  const scenario = buildScenario('quiet', { now: NOW });
+  const params = new URLSearchParams({ includeMessages: 'true', timezone: 'Unsupported' });
+  const { messages } = respondScenario(scenario, '/analytics/overview', params);
+  expect(messages.summary.total).toBe(scenario.dashboard.totalDeliveries24h);
+});
