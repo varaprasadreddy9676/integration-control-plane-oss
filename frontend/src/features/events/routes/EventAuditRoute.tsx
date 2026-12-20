@@ -1,29 +1,26 @@
 import { AUDIT_TRAIL_WARNING, TEST_LABELS } from '../../testing/testLabels';
-import { useEffect, useMemo, useState } from 'react';
-import {
-  App,
-  Card,
-  DatePicker,
-  Input,
-  Select,
-  Space,
-  Dropdown,
-  Modal,
-  Form,
-  InputNumber,
-  Switch,
-} from '@/components/common/LegacyAntdControls';
-import { Text } from '@astryxdesign/core/Text';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
+import { useMemo, useState } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { MultiSelector } from '@astryxdesign/core/MultiSelector';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { MetaTag } from '../../../components/common/MetaTag';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { LoadingState } from '../../../components/common/ConsoleStates';
+import { RowTable } from '../../../components/common/RowTable';
+import { StatePanel } from '../../../components/common/StatePanel';
 import { getStatusLabel, StatusBadge } from '../../../components/common/StatusBadge';
 import { StatPillRow } from '../../../components/common/StatPillRow';
+import { useNotify } from '../../../hooks/useNotify';
 import {
   getEventAudit,
   getEventAuditById,
@@ -33,15 +30,12 @@ import {
   getEventTypes,
 } from '../../../services/api';
 import type { EventAuditRecord } from '../../../mocks/types';
-import { formatDateTimeWithSeconds, formatNumber } from '../../../utils/format';
+import { formatDateTimeWithSeconds } from '../../../utils/format';
 import { createExportProgress } from '../../../utils/export-progress';
-import { cssVar, useDesignTokens, spacingToNumber } from '../../../design-system/utils';
+import { cssVar } from '../../../design-system/utils';
 import { EventAuditDrawer } from '../components/EventAuditDrawer';
 import { BulkImportModal } from '../components/BulkImportModal';
 import { useTenant } from '../../../app/tenant-context';
-import { Button } from '../../../components/common/LegacyButton';
-
-const { RangePicker } = DatePicker;
 
 const statusOptions = ['RECEIVED', 'PROCESSING', 'DELIVERED', 'SKIPPED', 'FAILED', 'STUCK'];
 const skipCategoryOptions = [
@@ -59,21 +53,83 @@ const skipCategoryOptions = [
   'TEST_EVENT',
 ];
 const sourceOptions = ['mysql', 'kafka', 'sqs', 'http'];
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const PAGE_SIZES = ['10', '20', '50', '100'];
+
+const statusLabel = (status: string) =>
+  status === 'RECEIVED' ? 'Pending (received)' : status === 'PROCESSING' ? 'Pending (processing)' : status === 'STUCK' ? 'Failed (stuck)' : getStatusLabel(status);
+
+/** The two typed days as a date range, or null when either is blank or not a day (YYYY-MM-DD). */
+export function dayRange(from: string, to: string): [string, string] | null {
+  return DAY.test(from) && DAY.test(to) ? [from, to] : null;
+}
+
+export interface TestEventsForm {
+  orgId: number | null;
+  orgUnitRid: number | null;
+  phone: string;
+  mrn: string;
+  datetime: string;
+  createdAt: string;
+  limit: number | null;
+  randomizeDates: boolean;
+  randomDaysBack: number | null;
+  randomDaysForward: number | null;
+  eventTypes: string[];
+}
+
+/** What must be filled in before live test events are inserted. */
+export function validateTestEvents(form: TestEventsForm): { orgId?: string; orgUnitRid?: string } {
+  const errors: { orgId?: string; orgUnitRid?: string } = {};
+  if (!form.orgUnitRid) errors.orgUnitRid = 'Please enter org unit RID';
+  if (!form.orgId) errors.orgId = 'Please enter org ID';
+  return errors;
+}
+
+/** The request body for inserting test events, leaving blank fields out. */
+export function testEventsPayload(form: TestEventsForm) {
+  return {
+    orgId: Number(form.orgId),
+    orgUnitRid: Number(form.orgUnitRid),
+    phone: form.phone || undefined,
+    mrn: form.mrn || undefined,
+    datetime: form.datetime || undefined,
+    createdAt: form.createdAt || undefined,
+    limit: form.limit ? Number(form.limit) : undefined,
+    eventTypes: form.eventTypes.length > 0 ? form.eventTypes : undefined,
+    randomizeDates: Boolean(form.randomizeDates),
+    randomDaysBack: form.randomDaysBack ? Number(form.randomDaysBack) : undefined,
+    randomDaysForward: form.randomDaysForward ? Number(form.randomDaysForward) : undefined,
+  };
+}
+
+const emptyTestForm = (orgId?: number): TestEventsForm => ({
+  orgId: orgId || null,
+  orgUnitRid: orgId || null,
+  phone: '',
+  mrn: '',
+  datetime: '',
+  createdAt: '',
+  limit: null,
+  randomizeDates: false,
+  randomDaysBack: 7,
+  randomDaysForward: 7,
+  eventTypes: [],
+});
 
 export const EventAuditRoute = () => {
-  const location = useLocation();
-  const { spacing, token } = useDesignTokens();
   const colors = cssVar.legacy;
-  const { message: msgApi } = App.useApp();
+  const notify = useNotify();
   const { orgId } = useTenant();
 
   const [statusFilter, setStatusFilter] = useState<string>();
   const [sourceFilter, setSourceFilter] = useState<string>();
   const [eventTypeFilter, setEventTypeFilter] = useState<string>();
   const [skipCategoryFilter, setSkipCategoryFilter] = useState<string>();
-  const [dateRange, setDateRange] = useState<[string, string] | null>(null);
+  const [fromDay, setFromDay] = useState('');
+  const [toDay, setToDay] = useState('');
+  const dateRange = useMemo(() => dayRange(fromDay, toDay), [fromDay, toDay]);
   const [search, setSearch] = useState('');
-  const [searchDraft, setSearchDraft] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [selectedEvent, setSelectedEvent] = useState<EventAuditRecord | null>(null);
@@ -87,9 +143,8 @@ export const EventAuditRoute = () => {
   const [testModalOpen, setTestModalOpen] = useState(false);
   const [testLoading, setTestLoading] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const [testForm] = Form.useForm();
-
-
+  const [testForm, setTestForm] = useState<TestEventsForm>(emptyTestForm());
+  const [testErrors, setTestErrors] = useState<{ orgId?: string; orgUnitRid?: string }>({});
 
   const hoursBack = useMemo(() => {
     if (!dateRange) return 24;
@@ -177,7 +232,7 @@ export const EventAuditRoute = () => {
 
   const handleExportCsv = async () => {
     setExportLoading(true);
-    const { onProgress, finish } = createExportProgress(msgApi, 'Export CSV');
+    const { onProgress, finish } = createExportProgress(notify.progress, 'Export CSV');
     try {
       await exportEventAuditToCsv(
         {
@@ -200,45 +255,35 @@ export const EventAuditRoute = () => {
     }
   };
 
-  const handleTestSubmit = async (values: any) => {
+  const handleTestSubmit = async () => {
+    const found = validateTestEvents(testForm);
+    setTestErrors(found);
+    if (found.orgId || found.orgUnitRid) return;
     setTestLoading(true);
     try {
-      const payload = {
-        orgId: Number(values.orgId),
-        orgUnitRid: Number(values.orgUnitRid),
-        phone: values.phone || undefined,
-        mrn: values.mrn || undefined,
-        datetime: values.datetime || undefined,
-        createdAt: values.createdAt || undefined,
-        limit: values.limit ? Number(values.limit) : undefined,
-        eventTypes: values.eventTypes && values.eventTypes.length > 0 ? values.eventTypes : undefined,
-        randomizeDates: Boolean(values.randomizeDates),
-        randomDaysBack: values.randomDaysBack ? Number(values.randomDaysBack) : undefined,
-        randomDaysForward: values.randomDaysForward ? Number(values.randomDaysForward) : undefined,
-      };
-      const result = await insertTestNotificationQueueEvents(payload);
-      msgApi.success(`Inserted ${result.inserted} test events.`);
+      const result = await insertTestNotificationQueueEvents(testEventsPayload(testForm));
+      notify.success(`Inserted ${result.inserted} test events.`);
       setTestModalOpen(false);
-      testForm.resetFields();
+      setTestForm(emptyTestForm());
       refetchEvents();
       refetchStats();
     } catch (error) {
-      msgApi.error(error instanceof Error ? error.message : 'Failed to insert test events');
+      notify.error(error instanceof Error ? error.message : 'Failed to insert test events');
     } finally {
       setTestLoading(false);
     }
   };
 
-  const exportMenu = {
-    items: [
-      {
-        key: 'csv',
-        label: 'Export CSV',
-        icon: <GatewayIcon name="DownloadOutlined" />,
-        onClick: handleExportCsv,
-      },
-    ],
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const resetPage = () => setPage(1);
+  const dayStatus = (value: string) => (value && !DAY.test(value) ? { type: 'error' as const, message: 'Use YYYY-MM-DD' } : undefined);
+  const filtered = Boolean(statusFilter || sourceFilter || eventTypeFilter || skipCategoryFilter || dateRange || search);
+  const patchTest = (change: Partial<TestEventsForm>) => {
+    setTestForm((prev) => ({ ...prev, ...change }));
+    setTestErrors({});
   };
+  const statusBadgeVariant = (value: string) =>
+    value === 'DELIVERED' ? 'success' : value === 'FAILED' || value === 'STUCK' ? 'error' : value === 'SKIPPED' ? 'warning' : value === 'PROCESSING' || value === 'RECEIVED' ? 'info' : 'neutral';
 
   return (
     <PageTemplate
@@ -246,47 +291,12 @@ export const EventAuditRoute = () => {
       description="Track every event received, skipped, delivered, or failed."
       compact
       actions={
-        <Space size={spacingToNumber(spacing[2])} wrap>
-          <Button
-            type="primary"
-            icon={<GatewayIcon name="UploadOutlined" />}
-            onClick={() => setImportModalOpen(true)}
-            size="small"
-          >
-            Bulk Import
-          </Button>
-          <Button
-            onClick={() => {
-              testForm.setFieldsValue({
-                orgId: orgId || undefined,
-                orgUnitRid: orgId || undefined,
-                randomizeDates: false,
-                randomDaysBack: 7,
-                randomDaysForward: 7,
-              });
-              setTestModalOpen(true);
-            }}
-            size="small"
-          >
-            {TEST_LABELS.insertLiveTestEvents}
-          </Button>
-          <Dropdown menu={exportMenu} trigger={['click']}>
-            <Button icon={<GatewayIcon name="DownloadOutlined" />} disabled={exportLoading} size="small">
-              Export CSV
-            </Button>
-          </Dropdown>
-          <Button
-            icon={<GatewayIcon name="ReloadOutlined" />}
-            loading={eventsFetching || statsFetching}
-            onClick={() => {
-              refetchEvents();
-              refetchStats();
-            }}
-            size="small"
-          >
-            Refresh
-          </Button>
-        </Space>
+        <Stack direction="horizontal" gap={2} wrap="wrap">
+          <Button label="Bulk import" variant="primary" size="sm" onClick={() => setImportModalOpen(true)} />
+          <Button label={TEST_LABELS.insertLiveTestEvents} variant="secondary" size="sm" onClick={() => { setTestForm(emptyTestForm(orgId)); setTestErrors({}); setTestModalOpen(true); }} />
+          <Button label="Export CSV" variant="secondary" size="sm" isDisabled={exportLoading} isLoading={exportLoading} onClick={() => void handleExportCsv()} />
+          <Button label="Refresh" variant="secondary" size="sm" isLoading={eventsFetching || statsFetching} onClick={() => { refetchEvents(); refetchStats(); }} />
+        </Stack>
       }
     >
       <div className="event-audit-stats">
@@ -294,379 +304,136 @@ export const EventAuditRoute = () => {
           activeFilter={statusFilter}
           onFilterChange={(value) => {
             setStatusFilter(value);
-            setPage(1);
+            resetPage();
           }}
           items={[
-            {
-              title: 'Total',
-              value: total,
-              icon: <GatewayIcon name="DatabaseOutlined" />,
-              tone: cssVar.text.secondary,
-              filterValue: null,
-            },
-            {
-              title: 'Delivered',
-              value: stats?.delivered,
-              icon: <GatewayIcon name="CheckCircleOutlined" />,
-              tone: colors.success[600],
-              filterValue: 'DELIVERED',
-            },
-            {
-              title: 'Skipped',
-              value: stats?.skipped,
-              icon: <GatewayIcon name="MinusCircleOutlined" />,
-              tone: colors.warning[700],
-              filterValue: 'SKIPPED',
-            },
-            {
-              title: 'Failed',
-              value: stats?.failed,
-              icon: <GatewayIcon name="CloseCircleOutlined" />,
-              tone: colors.error[600],
-              filterValue: 'FAILED',
-            },
-            {
-              title: 'Failed (stuck)',
-              value: stats?.stuck,
-              icon: <GatewayIcon name="WarningOutlined" />,
-              tone: colors.warning[600],
-              filterValue: 'STUCK',
-            },
+            { title: 'Total', value: total, tone: cssVar.text.secondary, filterValue: null },
+            { title: 'Delivered', value: stats?.delivered, tone: colors.success[600], filterValue: 'DELIVERED' },
+            { title: 'Skipped', value: stats?.skipped, tone: colors.warning[700], filterValue: 'SKIPPED' },
+            { title: 'Failed', value: stats?.failed, tone: colors.error[600], filterValue: 'FAILED' },
+            { title: 'Failed (stuck)', value: stats?.stuck, tone: colors.warning[600], filterValue: 'STUCK' },
           ]}
         />
       </div>
 
-      <Card className="event-audit-filter-panel" styles={{ body: { padding: spacing[3] } }}>
-        <Space wrap size={spacingToNumber(spacing[2])} className="event-audit-filter-row">
-          <Select
-            placeholder="Status"
-          aria-label="Filter by status"
-            allowClear
-            className="event-audit-filter-select"
-            value={statusFilter}
-            onChange={(value) => {
-              setStatusFilter(value);
-              setPage(1);
-            }}
-            options={statusOptions.map((status) => ({
-              value: status,
-              label:
-                status === 'RECEIVED'
-                  ? 'Pending (received)'
-                  : status === 'PROCESSING'
-                    ? 'Pending (processing)'
-                    : status === 'STUCK'
-                      ? 'Failed (stuck)'
-                      : getStatusLabel(status),
-            }))}
-            size="small"
-          />
-          <Select
-            placeholder="Source"
-          aria-label="Filter by source"
-            allowClear
-            className="event-audit-filter-select"
-            value={sourceFilter}
-            onChange={(value) => {
-              setSourceFilter(value);
-              setPage(1);
-            }}
-            options={sourceOptions.map((source) => ({ value: source, label: source.toUpperCase() }))}
-            size="small"
-          />
-          <Select
-            placeholder="Event Type"
-          aria-label="Filter by event type"
-            allowClear
-            className="console-filter-field"
-            value={eventTypeFilter}
-            onChange={(value) => {
-              setEventTypeFilter(value);
-              setPage(1);
-            }}
-            options={eventTypeOptions}
-            size="small"
-          />
-          <Select
-            placeholder="Skip Category"
-          aria-label="Filter by skip category"
-            allowClear
-            className="console-filter-field"
-            value={skipCategoryFilter}
-            onChange={(value) => {
-              setSkipCategoryFilter(value);
-              setPage(1);
-            }}
-            options={skipCategoryOptions.map((category) => ({ value: category, label: category }))}
-            size="small"
-          />
-          <RangePicker
-            className="event-audit-filter-range"
-            onChange={(dates, dateStrings) => {
-              if (dateStrings[0] && dateStrings[1]) {
-                setDateRange([dateStrings[0], dateStrings[1]]);
-              } else {
-                setDateRange(null);
-              }
-              setPage(1);
-            }}
-            size="small"
-          />
-          <Input.Search
-            placeholder="Search event ID, source ID, or summary"
-            allowClear
-            className="event-audit-filter-search"
-            value={searchDraft}
-            onChange={(e) => { setSearchDraft(e.target.value); setSearch(e.target.value.trim()); setPage(1); }}
-            size="small"
-          />
-        </Space>
+      <Card className="event-audit-filter-panel" padding={3}>
+        <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
+          <Selector label="Filter by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} options={statusOptions.map((status) => ({ value: status, label: statusLabel(status) }))} onChange={(value) => { setStatusFilter(value ?? undefined); resetPage(); }} />
+          <Selector label="Filter by source" isLabelHidden placeholder="Source" hasClear value={sourceFilter ?? null} options={sourceOptions.map((source) => ({ value: source, label: source.toUpperCase() }))} onChange={(value) => { setSourceFilter(value ?? undefined); resetPage(); }} />
+          <Selector label="Filter by event type" isLabelHidden placeholder="Event Type" hasClear value={eventTypeFilter ?? null} options={eventTypeOptions} onChange={(value) => { setEventTypeFilter(value ?? undefined); resetPage(); }} />
+          <Selector label="Filter by skip category" isLabelHidden placeholder="Skip Category" hasClear value={skipCategoryFilter ?? null} options={skipCategoryOptions.map((category) => ({ value: category, label: category }))} onChange={(value) => { setSkipCategoryFilter(value ?? undefined); resetPage(); }} />
+          <TextInput label="From day" placeholder="YYYY-MM-DD" value={fromDay} status={dayStatus(fromDay)} onChange={(value) => { setFromDay(value); resetPage(); }} />
+          <TextInput label="To day" placeholder="YYYY-MM-DD" value={toDay} status={dayStatus(toDay)} onChange={(value) => { setToDay(value); resetPage(); }} />
+          <TextInput label="Search events" type="search" placeholder="Search event ID, source ID, or summary" hasClear value={search} onChange={(value) => { setSearch(value.trim()); resetPage(); }} />
+        </Stack>
       </Card>
 
-      <Modal
-        title="Insert live test events"
-        open={testModalOpen}
-        onCancel={() => setTestModalOpen(false)}
-        okText={TEST_LABELS.insertLiveTestEvents}
-        onOk={() => testForm.submit()}
-        confirmLoading={testLoading}
-        destroyOnClose
-      >
-        <Banner
-          status="warning"
-          title={`${AUDIT_TRAIL_WARNING} This is not a preview or sandbox.`}
-          className="console-margin-bottom-4"
-        />
-        <Form form={testForm} layout="vertical" onFinish={handleTestSubmit} requiredMark="optional">
-          <Form.Item
-            name="orgUnitRid"
-            label="Org Unit RID"
-            rules={[{ required: true, message: 'Please enter org unit RID' }]}
-          >
-            <InputNumber className="console-width-full" placeholder="e.g., 353" min={1} />
-          </Form.Item>
-          <Form.Item name="orgId" label="Org ID" rules={[{ required: true, message: 'Please enter org ID' }]}>
-            <InputNumber className="console-width-full" placeholder="e.g., 353" min={1} />
-          </Form.Item>
-          <Form.Item name="phone" label="Patient Mobile">
-            <Input placeholder="e.g., 9886106330" />
-          </Form.Item>
-          <Form.Item name="mrn" label="Patient MRN">
-            <Input placeholder="e.g., 25-26/GGKN/05338" />
-          </Form.Item>
-          <Form.Item name="datetime" label="Payload DateTime">
-            <Input placeholder="e.g., 27/01/2026 02:58 PM" />
-          </Form.Item>
-          <Form.Item name="createdAt" label="DB Created At">
-            <Input placeholder="e.g., 2026-02-05 15:44:02" />
-          </Form.Item>
-          <Form.Item name="limit" label="Limit Events">
-            <InputNumber className="console-width-full" placeholder="Insert first N events" min={1} />
-          </Form.Item>
-          <Form.Item
-            name="randomizeDates"
-            label="Randomize Date Fields"
-            valuePropName="checked"
-            extra="Replaces date-like fields in the payloads within a random range."
-          >
-            <Switch />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={(prev, next) => prev.randomizeDates !== next.randomizeDates}>
-            {({ getFieldValue }) =>
-              getFieldValue('randomizeDates') ? (
-                <Space size="middle" className="console-width-full">
-                  <Form.Item name="randomDaysBack" label="Days Back" className="event-audit-random-date-field">
-                    <InputNumber className="console-width-full" placeholder="e.g., 7" min={0} />
-                  </Form.Item>
-                  <Form.Item name="randomDaysForward" label="Days Forward" className="event-audit-random-date-field">
-                    <InputNumber className="console-width-full" placeholder="e.g., 7" min={0} />
-                  </Form.Item>
-                </Space>
-              ) : null
-            }
-          </Form.Item>
-          <Form.Item name="eventTypes" label="Event Types" extra="Leave empty to insert all event types.">
-            <Select
-              mode="multiple"
-              placeholder="Select event types to insert"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              options={allEventTypes.map((type) => ({ label: type, value: type }))}
-              maxTagCount={4}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <Dialog isOpen={testModalOpen} onOpenChange={(open) => { if (!open && !testLoading) setTestModalOpen(false); }} aria-label="Insert live test events" purpose="form" width={620}>
+        <Stack gap={3} padding={4}>
+          <Text type="large">Insert live test events</Text>
+          <Banner status="warning" title={`${AUDIT_TRAIL_WARNING} This is not a preview or sandbox.`} />
+          <NumberInput label="Org Unit RID" isRequired min={1} placeholder="e.g., 353" value={testForm.orgUnitRid} status={testErrors.orgUnitRid ? { type: 'error', message: testErrors.orgUnitRid } : undefined} onChange={(value) => patchTest({ orgUnitRid: value })} />
+          <NumberInput label="Org ID" isRequired min={1} placeholder="e.g., 353" value={testForm.orgId} status={testErrors.orgId ? { type: 'error', message: testErrors.orgId } : undefined} onChange={(value) => patchTest({ orgId: value })} />
+          <TextInput label="Patient Mobile" isOptional placeholder="e.g., 5550100" value={testForm.phone} onChange={(value) => patchTest({ phone: value })} />
+          <TextInput label="Patient MRN" isOptional placeholder="e.g., 25-26/ABC/00001" value={testForm.mrn} onChange={(value) => patchTest({ mrn: value })} />
+          <TextInput label="Payload DateTime" isOptional placeholder="e.g., 27/01/2026 02:58 PM" value={testForm.datetime} onChange={(value) => patchTest({ datetime: value })} />
+          <TextInput label="DB Created At" isOptional placeholder="e.g., 2026-02-05 15:44:02" value={testForm.createdAt} onChange={(value) => patchTest({ createdAt: value })} />
+          <NumberInput label="Limit Events" isOptional min={1} placeholder="Insert first N events" value={testForm.limit} onChange={(value) => patchTest({ limit: value })} />
+          <Switch label="Randomize date fields" description="Replaces date-like fields in the payloads within a random range." value={testForm.randomizeDates} onChange={(value) => patchTest({ randomizeDates: value })} />
+          {testForm.randomizeDates && (
+            <Stack direction="horizontal" gap={3}>
+              <NumberInput label="Days Back" min={0} placeholder="e.g., 7" value={testForm.randomDaysBack} onChange={(value) => patchTest({ randomDaysBack: value })} />
+              <NumberInput label="Days Forward" min={0} placeholder="e.g., 7" value={testForm.randomDaysForward} onChange={(value) => patchTest({ randomDaysForward: value })} />
+            </Stack>
+          )}
+          <MultiSelector label="Event Types" description="Leave empty to insert all event types." placeholder="Select event types to insert" value={testForm.eventTypes} options={allEventTypes.map((type) => ({ label: type, value: type }))} onChange={(value: string[]) => patchTest({ eventTypes: value })} />
+          <Stack direction="horizontal" gap={2} justify="end">
+            <Button label="Cancel" variant="secondary" isDisabled={testLoading} onClick={() => setTestModalOpen(false)} />
+            <Button label={TEST_LABELS.insertLiveTestEvents} variant="primary" isLoading={testLoading} onClick={() => void handleTestSubmit()} />
+          </Stack>
+        </Stack>
+      </Dialog>
 
       {(eventsError || statsError) && (
         <Banner
           status="error"
           title="Could not load event audit data"
-          description={
-            eventsError instanceof Error
-              ? eventsError.message
-              : statsError instanceof Error
-                ? statsError.message
-                : 'An unexpected error occurred.'
-          }
-          endContent={
-            <AstryxButton
-              label="Retry"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                refetchEvents();
-                refetchStats();
-              }}
-            />
-          }
-          className="console-margin-bottom-3"
+          description={eventsError instanceof Error ? eventsError.message : statsError instanceof Error ? statsError.message : 'An unexpected error occurred.'}
+          endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => { refetchEvents(); refetchStats(); }} />}
         />
       )}
 
       <div className="event-audit-table-wrapper">
-        <Card className="event-audit-table-panel">
-          <ModernTable<EventAuditRecord>
-            dataSource={events}
-            rowKey={(record) => record._id || record.eventId || record.id || ''}
-            loading={eventsFetching}
-            pagination={{
-              current: page,
-              pageSize,
-              total,
-              showSizeChanger: true,
-              onChange: (nextPage, nextPageSize) => {
-                setPage(nextPage);
-                if (nextPageSize) setPageSize(nextPageSize);
-              },
-            }}
-            size="small"
-            columns={[
-              {
-                title: 'Received At',
-                dataIndex: 'receivedAt',
-                key: 'receivedAt',
-                width: 140,
-                render: (value: string) => (value ? formatDateTimeWithSeconds(value) : '—'),
-                sorter: (a: any, b: any) =>
-                  new Date(a.receivedAt || 0).getTime() - new Date(b.receivedAt || 0).getTime(),
-              },
-              {
-                title: 'Event Type',
-                dataIndex: 'eventType',
-                key: 'eventType',
-                width: 150,
-                render: (value: string) => <MetaTag variant="event">{value || '—'}</MetaTag>,
-              },
-              {
-                title: 'Status',
-                dataIndex: 'status',
-                key: 'status',
-                width: 96,
-                render: (value: string) => (
-                  <StatusBadge
-                    // Same casing as delivery logs: "Delivered", not "DELIVERED".
-                    label={value ? `${value.charAt(0)}${value.slice(1).toLowerCase()}` : '—'}
-                    variant={
-                      value === 'DELIVERED'
-                        ? 'success'
-                        : value === 'FAILED' || value === 'STUCK'
-                          ? 'error'
-                          : value === 'SKIPPED'
-                            ? 'warning'
-                            : value === 'PROCESSING' || value === 'RECEIVED'
-                              ? 'info'
-                              : 'neutral'
-                    }
-                    showIcon={false}
-                    size="small"
-                  />
-                ),
-              },
-              {
-                title: 'Source',
-                dataIndex: 'source',
-                key: 'source',
-                width: 118,
-                render: (value: string, record: EventAuditRecord) => (
-                  <Space direction="vertical" size={0} className="console-min-width-0">
-                    <MetaTag variant="neutral">{(value || '—').toUpperCase()}</MetaTag>
-                    {record.sourceId && (
-                      <Text
-                        type="supporting"
+        <Card className="event-audit-table-panel" padding={3}>
+          {eventsFetching && events.length === 0 ? (
+            <LoadingState />
+          ) : events.length === 0 && !eventsError ? (
+            <StatePanel size="compact" glyph="searching" title={filtered ? 'No events match these filters' : 'No events yet'} description={filtered ? 'Change or clear a filter to see more.' : 'Events appear here as they are received.'} />
+          ) : (
+            <Stack gap={2}>
+              <RowTable<EventAuditRecord>
+                label="Event audit"
+                rows={events}
+                rowKey={(record) => record._id || record.eventId || record.id || ''}
+                columns={[
+                  { key: 'receivedAt', header: 'Received at', render: (r) => <Text>{r.receivedAt ? formatDateTimeWithSeconds(r.receivedAt) : '—'}</Text> },
+                  { key: 'eventType', header: 'Event type', render: (r) => <MetaTag variant="event">{r.eventType || '—'}</MetaTag> },
+                  { key: 'status', header: 'Status', width: '6.5rem', render: (r) => <StatusBadge label={r.status ? `${r.status.charAt(0)}${r.status.slice(1).toLowerCase()}` : '—'} variant={statusBadgeVariant(r.status || '')} showIcon={false} size="small" /> },
+                  {
+                    key: 'source',
+                    header: 'Source',
+                    render: (r) => (
+                      <Stack gap={0}>
+                        <MetaTag variant="neutral">{(r.source || '—').toUpperCase()}</MetaTag>
+                        {r.sourceId && <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>{r.sourceId}</Text>}
+                      </Stack>
+                    ),
+                  },
+                  {
+                    key: 'delivery',
+                    header: 'Delivery',
+                    width: 'minmax(0, 1.3fr)',
+                    render: (r) => {
+                      const delivery = r.deliveryStatus || {};
+                      return <Text>{delivery.integrationsMatched ?? 0} matched · {delivery.deliveredCount ?? 0} ok · {delivery.failedCount ?? 0} failed</Text>;
+                    },
+                  },
+                  {
+                    key: 'reason',
+                    header: 'Skip / reason',
+                    render: (r) => <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>{`${r.skipCategory ? `${r.skipCategory}: ` : ''}${r.skipReason || r.errorMessage || '—'}`}</Text>,
+                  },
+                  { key: 'eventId', header: 'Event ID', render: (r) => <Text type="code" maxLines={1} hasTruncateTooltip>{r.eventId || '—'}</Text> },
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    width: '5rem',
+                    render: (r) => (
+                      <Button
+                        label="View"
+                        variant="ghost"
                         size="sm"
-                        color="secondary"
-                        maxLines={1}
-                        hasTruncateTooltip
-                        className="event-audit-source-id"
-                      >
-                        {record.sourceId}
-                      </Text>
-                    )}
-                  </Space>
-                ),
-              },
-              {
-                title: 'Delivery',
-                key: 'delivery',
-                width: 190,
-                render: (_: any, record: EventAuditRecord) => {
-                  const delivery = record.deliveryStatus || {};
-                  return (
-                    <Text>
-                      {delivery.integrationsMatched ?? 0} matched · {delivery.deliveredCount ?? 0} ok ·{' '}
-                      {delivery.failedCount ?? 0} failed
-                    </Text>
-                  );
-                },
-              },
-              {
-                title: 'Skip / Reason',
-                dataIndex: 'skipReason',
-                key: 'skipReason',
-                width: 158,
-                ellipsis: true,
-                render: (_: any, record: EventAuditRecord) => {
-                  const reason = `${record.skipCategory ? `${record.skipCategory}: ` : ''}${record.skipReason || record.errorMessage || '—'}`;
-                  return (
-                    <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip className="event-audit-reason">
-                      {reason}
-                    </Text>
-                  );
-                },
-              },
-              {
-                title: 'Event ID',
-                dataIndex: 'eventId',
-                key: 'eventId',
-                width: 140,
-                render: (value: string) => (
-                  <Text type="code" maxLines={1} hasTruncateTooltip className="event-audit-id">
-                    {value || '—'}
-                  </Text>
-                ),
-              },
-              {
-                title: '',
-                key: 'actions',
-                width: 56,
-                align: 'right' as const,
-                render: (_: any, record: EventAuditRecord) => (
-                  <Button
-                    type="text"
-                    aria-label={`View ${record.eventId}`}
-                    icon={<GatewayIcon name="EyeOutlined" />}
-                    onClick={() => {
-                      setSelectedEvent(record);
-                      setSelectedEventId(record.eventId);
-                      setDrawerOpen(true);
-                    }}
-                  />
-                ),
-              },
-            ]}
-          />
+                        aria-label={`View ${r.eventId}`}
+                        onClick={() => {
+                          setSelectedEvent(r);
+                          setSelectedEventId(r.eventId);
+                          setDrawerOpen(true);
+                        }}
+                      />
+                    ),
+                  },
+                ]}
+              />
+              <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
+                <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${total.toLocaleString()} events`}</Text>
+                <Stack direction="horizontal" gap={2} align="end">
+                  <Selector label="Rows per page" value={String(pageSize)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => { setPageSize(Number(value ?? 20)); resetPage(); }} />
+                  <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
+                  <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
+                </Stack>
+              </Stack>
+            </Stack>
+          )}
         </Card>
       </div>
 

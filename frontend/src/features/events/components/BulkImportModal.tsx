@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { Modal, Upload, Progress, Space, Input, message, Checkbox } from "@/components/common/LegacyAntdControls";
 import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { Dialog } from '@astryxdesign/core/Dialog';
+import { FileInput } from '@astryxdesign/core/FileInput';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
 import { Tab, TabList } from '@astryxdesign/core';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import type { UploadFile } from "@/components/common/LegacyAntdControls";
 import { bulkImportEvents, bulkImportEventsJSON, downloadImportTemplate } from '../../../services/api';
-import { cssVar } from '../../../design-system/utils';
-import { Button } from '../../../components/common/LegacyButton';
+import { useNotify } from '../../../hooks/useNotify';
 
 interface ImportResult {
   success: boolean;
@@ -48,14 +51,63 @@ interface BulkImportModalProps {
   onSuccess: () => void;
 }
 
+const JSON_PLACEHOLDER = `Paste JSON array or object with events array:
+[
+  {
+    "eventType": "APPOINTMENT_SCHEDULED",
+    "tenantId": 12345,
+    "payload": {
+      "entityId": 100,
+      "doctorId": 50,
+      "appointmentDate": "2024-03-20"
+    },
+    "source": "BULK_IMPORT",
+    "sourceId": "optional-id"
+  }
+]`;
+
+/** The events array in pasted JSON, or the sentence saying why it can't be imported. */
+export function parseEventsJson(text: string): { events?: unknown[]; error?: string } {
+  let parsed: any;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error: any) {
+    return { error: 'Invalid JSON: ' + error.message };
+  }
+  const events = Array.isArray(parsed) ? parsed : parsed?.events;
+  if (!events || !Array.isArray(events)) return { error: 'JSON must contain an "events" array or be an array' };
+  return { events };
+}
+
+const FIRST = 10;
+
+/** The first few problems, then how many more there are. */
+function Problems({ lines, noun }: { lines: string[]; noun: string }) {
+  return (
+    <Stack gap={1}>
+      {lines.slice(0, FIRST).map((line, index) => (
+        <Text key={index}>{line}</Text>
+      ))}
+      {lines.length > FIRST && <Text type="supporting" color="secondary">{`… and ${lines.length - FIRST} more ${noun}`}</Text>}
+    </Stack>
+  );
+}
+
 export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalProps) => {
-  const [fileList, setFileList] = useState<UploadFile[]>([]);
+  const notify = useNotify();
+  const [file, setFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [importMode, setImportMode] = useState<'file' | 'json'>('file');
   const [jsonInput, setJsonInput] = useState('');
-  const [dryRun, setDryRun] = useState(false);
   const [continueOnError, setContinueOnError] = useState(true);
+
+  const handleClose = () => {
+    setFile(null);
+    setJsonInput('');
+    setResult(null);
+    onClose();
+  };
 
   const handleImport = async (validateOnly: boolean) => {
     setImporting(true);
@@ -65,100 +117,57 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
       let data: ImportResult;
 
       if (importMode === 'file') {
-        if (fileList.length === 0) {
-          message.error('Please select a file to import');
-          setImporting(false);
+        if (!file) {
+          notify.error('Please select a file to import');
           return;
         }
-
-        data = await bulkImportEvents(fileList[0].originFileObj as File, validateOnly, continueOnError);
+        data = await bulkImportEvents(file, validateOnly, continueOnError);
       } else {
         if (!jsonInput.trim()) {
-          message.error('Please enter JSON data to import');
-          setImporting(false);
+          notify.error('Please enter JSON data to import');
           return;
         }
-
-        try {
-          const parsedData = JSON.parse(jsonInput);
-          const events = Array.isArray(parsedData) ? parsedData : parsedData.events;
-
-          if (!events || !Array.isArray(events)) {
-            message.error('JSON must contain an "events" array or be an array');
-            setImporting(false);
-            return;
-          }
-
-          data = await bulkImportEventsJSON(events, validateOnly, continueOnError);
-        } catch (error: any) {
-          message.error('Invalid JSON: ' + error.message);
-          setImporting(false);
+        const parsed = parseEventsJson(jsonInput);
+        if (!parsed.events) {
+          notify.error(parsed.error as string);
           return;
         }
+        data = await bulkImportEventsJSON(parsed.events, validateOnly, continueOnError);
       }
 
       setResult(data);
 
       if (data.success && !validateOnly) {
-        message.success(`Successfully imported ${data.summary.successful} events`);
+        notify.success(`Successfully imported ${data.summary.successful} events`);
         onSuccess();
         handleClose();
       } else if (validateOnly) {
         if (data.summary.failed === 0) {
-          message.success(`Validation complete. All ${data.summary.total} events are valid.`);
+          notify.success(`Validation complete. All ${data.summary.total} events are valid.`);
         } else {
-          message.warning(`Validation complete. ${data.summary.failed} events have errors.`);
+          notify.warning(`Validation complete. ${data.summary.failed} events have errors.`);
         }
       } else if (data.summary.failed > 0) {
-        message.warning(
-          `Partial import: ${data.summary.successful} successful, ${data.summary.failed} failed, ${data.summary.duplicates} duplicates`
-        );
+        notify.warning(`Partial import: ${data.summary.successful} successful, ${data.summary.failed} failed, ${data.summary.duplicates} duplicates`);
       }
     } catch (error: any) {
-      message.error('Import failed: ' + (error.message || 'Unknown error'));
-      console.error('Import error:', error);
+      notify.error('Import failed: ' + (error.message || 'Unknown error'));
     } finally {
       setImporting(false);
     }
   };
 
-  const handleClose = () => {
-    setFileList([]);
-    setJsonInput('');
-    setResult(null);
-    setDryRun(false);
-    onClose();
-  };
+  const templateButtons = (formats: Array<{ format: 'csv' | 'xlsx' | 'json'; label: string }>) =>
+    formats.map(({ format, label }) => (
+      <Button key={format} label={label} variant="secondary" size="sm" onClick={() => downloadImportTemplate(format)} />
+    ));
 
-  const handleDownloadTemplate = (format: 'csv' | 'xlsx' | 'json') => {
-    downloadImportTemplate(format);
-  };
+  const clean = result && result.summary.failed === 0 && result.summary.duplicates === 0;
 
   return (
-    <Modal
-      title="Bulk Import Events"
-      open={open}
-      onCancel={handleClose}
-      width={900}
-      footer={[
-        <Button key="close" onClick={handleClose} disabled={importing}>
-          Close
-        </Button>,
-        <Button key="validate" onClick={() => handleImport(true)} disabled={importing} loading={importing}>
-          Validate Only
-        </Button>,
-        <Button
-          key="import"
-          type="primary"
-          onClick={() => handleImport(false)}
-          loading={importing}
-          disabled={importing}
-        >
-          Import Events
-        </Button>,
-      ]}
-    >
-      <Space direction="vertical" className="console-width-full" size="large">
+    <Dialog isOpen={open} onOpenChange={(next) => { if (!next && !importing) handleClose(); }} aria-label="Bulk Import Events" purpose="form" width={900}>
+      <Stack gap={4} padding={4}>
+        <Text type="large">Bulk import events</Text>
         <Banner
           title="Import up to 1000 events at once"
           description="Events will be processed through existing OUTBOUND integrations automatically. Supported formats: CSV, Excel (XLSX/XLS), JSON."
@@ -179,206 +188,59 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
           <Tab id="json-input-tab" value="json" label="JSON Input" panelId="json-input-panel" />
         </TabList>
 
-        <div
-          id="file-upload-panel"
-          role="tabpanel"
-          aria-labelledby="file-upload-tab"
-          hidden={importMode !== 'file'}
-          tabIndex={0}
-        >
-          <Space direction="vertical" className="console-width-full" size="middle">
-            <Upload
-              maxCount={1}
-              fileList={fileList}
-              onChange={({ fileList: newFileList }) => {
-                setFileList(newFileList);
-                setResult(null);
-              }}
-              beforeUpload={() => false}
-              accept=".csv,.xlsx,.xls,.json"
-              onRemove={() => {
-                setFileList([]);
-                setResult(null);
-              }}
-            >
-              <Button icon={<GatewayIcon name="UploadOutlined" />}>Select File (CSV, Excel, JSON)</Button>
-            </Upload>
-
-            <div>
-              <strong>Download Templates:</strong>
-              <Space className="ui-extracted-6d1808fc27">
-                <Button
-                  size="small"
-                  icon={<GatewayIcon name="DownloadOutlined" />}
-                  onClick={() => handleDownloadTemplate('xlsx')}
-                >
-                  Excel
-                </Button>
-                <Button
-                  size="small"
-                  icon={<GatewayIcon name="DownloadOutlined" />}
-                  onClick={() => handleDownloadTemplate('csv')}
-                >
-                  CSV
-                </Button>
-                <Button
-                  size="small"
-                  icon={<GatewayIcon name="DownloadOutlined" />}
-                  onClick={() => handleDownloadTemplate('json')}
-                >
-                  JSON
-                </Button>
-              </Space>
-            </div>
-          </Space>
+        <div id="file-upload-panel" role="tabpanel" aria-labelledby="file-upload-tab" hidden={importMode !== 'file'} tabIndex={0}>
+          <Stack gap={3}>
+            <FileInput label="Select file (CSV, Excel, JSON)" accept=".csv,.xlsx,.xls,.json" value={file} onChange={(files) => { setFile(Array.isArray(files) ? files[0] ?? null : files); setResult(null); }} />
+            <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
+              <Text weight="semibold">Download templates:</Text>
+              {templateButtons([{ format: 'xlsx', label: 'Excel' }, { format: 'csv', label: 'CSV' }, { format: 'json', label: 'JSON' }])}
+            </Stack>
+          </Stack>
         </div>
 
-        <div
-          id="json-input-panel"
-          role="tabpanel"
-          aria-labelledby="json-input-tab"
-          hidden={importMode !== 'json'}
-          tabIndex={0}
-        >
-          <Space direction="vertical" className="console-width-full" size="middle">
-            <Input.TextArea
-              rows={12}
-              placeholder={`Paste JSON array or object with events array:
-[
-  {
-    "eventType": "APPOINTMENT_SCHEDULED",
-    "tenantId": 12345,
-    "payload": {
-      "entityId": 100,
-      "doctorId": 50,
-      "appointmentDate": "2024-03-20"
-    },
-    "source": "BULK_IMPORT",
-    "sourceId": "optional-id"
-  }
-]`}
-              value={jsonInput}
-              onChange={(e) => {
-                setJsonInput(e.target.value);
-                setResult(null);
-              }}
-              className="console-mono-caption"
-            />
-
-            <Button
-              size="small"
-              icon={<GatewayIcon name="DownloadOutlined" />}
-              onClick={() => handleDownloadTemplate('json')}
-            >
-              Download JSON Template
-            </Button>
-          </Space>
+        <div id="json-input-panel" role="tabpanel" aria-labelledby="json-input-tab" hidden={importMode !== 'json'} tabIndex={0}>
+          <Stack gap={3}>
+            <TextArea label="Events JSON" placeholder={JSON_PLACEHOLDER} rows={12} value={jsonInput} onChange={(value) => { setJsonInput(value); setResult(null); }} />
+            <div>{templateButtons([{ format: 'json', label: 'Download JSON template' }])}</div>
+          </Stack>
         </div>
 
-        <Checkbox checked={continueOnError} onChange={(e) => setContinueOnError(e.target.checked)}>
-          Continue on error (import valid events even if some fail)
-        </Checkbox>
+        <CheckboxInput label="Continue on error (import valid events even if some fail)" value={continueOnError} onChange={setContinueOnError} />
 
-        {importing && (
-          <div>
-            <Progress percent={100} status="active" />
-            <div className="ui-extracted-e22abc11d6">
-              Processing import...
-            </div>
-          </div>
-        )}
+        {importing && <Text color="secondary">Processing import…</Text>}
 
         {result && (
-          <Space direction="vertical" className="console-width-full" size="middle">
+          <Stack gap={3}>
             <Banner
               status={result.success ? 'success' : result.summary.successful > 0 ? 'warning' : 'error'}
-              title={`Import ${result.summary.failed === 0 && result.summary.duplicates === 0 ? 'Successful' : 'Completed with Issues'}`}
-              description={
-                <div className="console-type-body">
-                  <div>
-                    <strong>Total:</strong> {result.summary.total}
-                  </div>
-                  <div className="console-text-success">
-                    <strong>Successful:</strong> {result.summary.successful}
-                  </div>
-                  <div style={{ color: cssVar.warning.text }}>
-                    <strong>Duplicates:</strong> {result.summary.duplicates}
-                  </div>
-                  <div className="console-text-error">
-                    <strong>Failed:</strong> {result.summary.failed}
-                  </div>
-                </div>
-              }
+              title={`Import ${clean ? 'successful' : 'completed with issues'}`}
+              description={`Total ${result.summary.total} · Successful ${result.summary.successful} · Duplicates ${result.summary.duplicates} · Failed ${result.summary.failed}`}
             />
 
             {result.parseErrors && result.parseErrors.length > 0 && (
-              <Banner
-                status="warning"
-                title={`${result.parseErrors.length} Parse Errors`}
-                description={
-                  <div
-                    className="ui-extracted-85050fcaa5"
-                  >
-                    {result.parseErrors.slice(0, 10).map((err, idx) => (
-                      <div key={idx} className="console-margin-bottom-1">
-                        <strong>Row {err.row}:</strong> {err.error}
-                      </div>
-                    ))}
-                    {result.parseErrors.length > 10 && (
-                      <div className="ui-extracted-f40f2d91e4">
-                        ... and {result.parseErrors.length - 10} more parse errors
-                      </div>
-                    )}
-                  </div>
-                }
-              />
+              <Banner status="warning" title={`${result.parseErrors.length} parse errors`} description={<Problems noun="parse errors" lines={result.parseErrors.map((err) => `Row ${err.row}: ${err.error}`)} />} />
             )}
 
             {result.results.failed.length > 0 && (
-              <Banner
-                status="error"
-                title={`${result.results.failed.length} Validation Failures`}
-                description={
-                  <div
-                    className="ui-extracted-85050fcaa5"
-                  >
-                    {result.results.failed.slice(0, 10).map((err, idx) => (
-                      <div key={idx} className="console-margin-bottom-1">
-                        <strong>Event {err.index + 1}</strong> ({err.eventType || 'unknown'}): {err.error}
-                      </div>
-                    ))}
-                    {result.results.failed.length > 10 && (
-                      <div className="ui-extracted-f40f2d91e4">
-                        ... and {result.results.failed.length - 10} more validation errors
-                      </div>
-                    )}
-                  </div>
-                }
-              />
+              <Banner status="error" title={`${result.results.failed.length} validation failures`} description={<Problems noun="validation errors" lines={result.results.failed.map((err) => `Event ${err.index + 1} (${err.eventType || 'unknown'}): ${err.error}`)} />} />
             )}
 
             {result.results.duplicates.length > 0 && (
-              <Banner
-                status="warning"
-                title={`${result.results.duplicates.length} Duplicate Events Skipped`}
-                description={
-                  <div className="ui-extracted-17a1ad90e6">
-                    Events with duplicate eventKey were skipped to avoid reprocessing.
-                  </div>
-                }
-              />
+              <Banner status="warning" title={`${result.results.duplicates.length} duplicate events skipped`} description="Events with duplicate eventKey were skipped to avoid reprocessing." />
             )}
 
-            {result.summary.successful > 0 && result.summary.failed === 0 && result.summary.duplicates === 0 && (
-              <Banner
-                status="success"
-                title="All events imported successfully"
-                description="Events are now being processed through OUTBOUND integrations."
-              />
+            {result.summary.successful > 0 && clean && (
+              <Banner status="success" title="All events imported successfully" description="Events are now being processed through OUTBOUND integrations." />
             )}
-          </Space>
+          </Stack>
         )}
-      </Space>
-    </Modal>
+
+        <Stack direction="horizontal" gap={2} justify="end">
+          <Button label="Close" variant="secondary" isDisabled={importing} onClick={handleClose} />
+          <Button label="Validate only" variant="secondary" isDisabled={importing} isLoading={importing} onClick={() => void handleImport(true)} />
+          <Button label="Import events" variant="primary" isDisabled={importing} isLoading={importing} onClick={() => void handleImport(false)} />
+        </Stack>
+      </Stack>
+    </Dialog>
   );
 };

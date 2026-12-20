@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Typography } from '@/components/common/LegacyTypography';
-import { Card, Col, Descriptions, List, Row, Space, Statistic } from "@/components/common/LegacyAntdControls";
+import type { ReactNode } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Tab, TabList } from '@astryxdesign/core';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
@@ -34,11 +38,57 @@ import {
   getWorkerStatusPresentation,
 } from '../system-status-utils';
 import { useSearchParams } from 'react-router-dom';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { RowTable } from '../../../components/common/RowTable';
+import { TitledCard } from '../../../components/common/TitledCard';
 import { StatePanel } from '../../../components/common/StatePanel';
-import { Button } from '../../../components/common/LegacyButton';
 
-const { Text, Paragraph } = Typography;
+/** Text with the few emphasis options this screen uses. */
+function Text({ strong, type, code, children }: { strong?: boolean; type?: 'secondary'; code?: boolean; className?: string; children?: ReactNode }) {
+  return (
+    <AstryxText type={code ? 'code' : undefined} weight={strong ? 'semibold' : undefined} color={type === 'secondary' ? 'secondary' : undefined}>
+      {children}
+    </AstryxText>
+  );
+}
+
+type DataColumn<T> = { title: string; key: string; dataIndex?: string | string[]; render?: (value: any, row: T) => ReactNode };
+
+/** Aligned rows for a list of records; columns are given as title, key, an optional field path and an optional renderer. */
+function DataTable<T>({ label, columns, dataSource, rowKey }: { label: string; columns: DataColumn<T>[]; dataSource: T[]; rowKey: (row: T) => string }) {
+  const read = (row: any, path?: string | string[]) => (path === undefined ? undefined : (Array.isArray(path) ? path : [path]).reduce((value, part) => value?.[part], row));
+  return (
+    <RowTable<T>
+      label={label}
+      rows={dataSource}
+      rowKey={rowKey}
+      columns={columns.map((column) => ({
+        key: column.key,
+        header: column.title,
+        render: (row) => {
+          const value = read(row, column.dataIndex);
+          const out = column.render ? column.render(value, row) : (value ?? '—');
+          return typeof out === 'string' || typeof out === 'number' ? <AstryxText>{out}</AstryxText> : out;
+        },
+      }))}
+    />
+  );
+}
+
+/** One figure with its label. */
+function Stat({ title, value, prefix }: { title: string; value: ReactNode; prefix?: ReactNode }) {
+  return (
+    <Stack gap={1}>
+      <AstryxText type="supporting" color="secondary">{title}</AstryxText>
+      <Stack direction="horizontal" gap={2} align="center">
+        {prefix}
+        <AstryxText type="large" weight="semibold">{value}</AstryxText>
+      </Stack>
+    </Stack>
+  );
+}
+
+const Cell = ({ full, children }: { full?: boolean; children: ReactNode }) => <div style={full ? { gridColumn: '1 / -1' } : undefined}>{children}</div>;
+const cards = (max: number, minWidth = 320) => ({ minWidth, max });
 
 const TAB_KEYS = ['overview', 'workers', 'event-sources', 'runtime', 'traffic', 'alerts'] as const;
 type TabKey = (typeof TAB_KEYS)[number];
@@ -88,28 +138,27 @@ function KeyValueTable({ rows }: { rows: Array<{ label: string; value: React.Rea
 
 function WorkerTable({ workers }: { workers: SystemStatusWorker[] }) {
   return (
-    <ModernTable
-      size="small"
-      rowKey={(worker) => worker.workerName}
-      pagination={false}
+    <DataTable
+      label="Workers"
+      rowKey={(worker: SystemStatusWorker) => worker.workerName}
       dataSource={workers}
       columns={[
         {
           title: 'Worker',
           key: 'worker',
-          render: (_, worker) => (
-            <Space direction="vertical" size={0}>
+          render: (_: unknown, worker: any) => (
+            <Stack gap={0}>
               <Text strong>{worker.displayName}</Text>
               <Text type="secondary" className="console-type-caption">
                 {worker.workerName}
               </Text>
-            </Space>
+            </Stack>
           ),
         },
         {
           title: 'Status',
           key: 'status',
-          render: (_, worker) => {
+          render: (_: unknown, worker: any) => {
             const presentation = getWorkerStatusPresentation(worker);
             return statusTag(presentation.label, presentation.color === 'orange' ? 'warning' : presentation.color);
           },
@@ -117,22 +166,22 @@ function WorkerTable({ workers }: { workers: SystemStatusWorker[] }) {
         {
           title: 'Heartbeat',
           key: 'heartbeat',
-          render: (_, worker) => <DataAgeLabel timestamp={worker.lastHeartbeat} />,
+          render: (_: unknown, worker: any) => <DataAgeLabel timestamp={worker.lastHeartbeat} />,
         },
         {
           title: 'Last Success',
           key: 'success',
-          render: (_, worker) => <DataAgeLabel timestamp={worker.lastSuccessAt} />,
+          render: (_: unknown, worker: any) => <DataAgeLabel timestamp={worker.lastSuccessAt} />,
         },
         {
           title: 'Last Error',
           key: 'error',
-          render: (_, worker) => worker.lastErrorMessage || '—',
+          render: (_: unknown, worker: any) => worker.lastErrorMessage || '—',
         },
         {
           title: 'Metadata',
           key: 'meta',
-          render: (_, worker) => {
+          render: (_: unknown, worker: any) => {
             const entries = Object.entries(worker.meta || {});
             if (!entries.length) return '—';
             return (
@@ -153,10 +202,9 @@ function WorkerTable({ workers }: { workers: SystemStatusWorker[] }) {
 function EventSourceTable({ adapters }: { adapters: SystemStatusAdapter[] }) {
   const showOrgColumn = adapters.some((adapter) => Number.isFinite(Number(adapter.orgId)));
   return (
-    <ModernTable
-      size="small"
-      rowKey={(adapter) => `${adapter.orgId}-${adapter.sourceType}-${adapter.name}`}
-      pagination={false}
+    <DataTable
+      label="Event sources"
+      rowKey={(adapter: SystemStatusAdapter) => `${adapter.orgId}-${adapter.sourceType}-${adapter.name}`}
       dataSource={adapters}
       columns={[
         ...(showOrgColumn
@@ -172,19 +220,19 @@ function EventSourceTable({ adapters }: { adapters: SystemStatusAdapter[] }) {
         {
           title: 'Source',
           key: 'source',
-          render: (_, adapter) => (
-            <Space direction="vertical" size={0}>
+          render: (_: unknown, adapter: any) => (
+            <Stack gap={0}>
               <Text strong>{adapter.sourceType?.toUpperCase() || 'Unknown'}</Text>
               <Text type="secondary" className="console-type-caption">
                 {adapter.name}
               </Text>
-            </Space>
+            </Stack>
           ),
         },
         {
           title: 'Connection',
           key: 'status',
-          render: (_, adapter) => {
+          render: (_: unknown, adapter: any) => {
             const presentation = getAdapterStatusPresentation(adapter);
             return statusTag(presentation.label, presentation.color === 'orange' ? 'warning' : presentation.color);
           },
@@ -192,7 +240,7 @@ function EventSourceTable({ adapters }: { adapters: SystemStatusAdapter[] }) {
         {
           title: 'Last Activity',
           key: 'activity',
-          render: (_, adapter) => (
+          render: (_: unknown, adapter: any) => (
             <DataAgeLabel
               timestamp={
                 adapter.lastMessageAt || adapter.lastSuccessAt || adapter.lastPollFinishedAt || adapter.lastConnectAt
@@ -203,7 +251,7 @@ function EventSourceTable({ adapters }: { adapters: SystemStatusAdapter[] }) {
         {
           title: 'Probe / Runtime',
           key: 'probe',
-          render: (_, adapter) => {
+          render: (_: unknown, adapter: any) => {
             if (adapter.connectionProbe?.ok) {
               return `Probe OK${adapter.connectionProbe.responseTimeMs ? ` (${adapter.connectionProbe.responseTimeMs} ms)` : ''}`;
             }
@@ -216,7 +264,7 @@ function EventSourceTable({ adapters }: { adapters: SystemStatusAdapter[] }) {
         {
           title: 'Details',
           key: 'details',
-          render: (_, adapter) => {
+          render: (_: unknown, adapter: any) => {
             const details: string[] = [];
             if (adapter.topic) details.push(`Topic: ${adapter.topic}`);
             if (adapter.groupId) details.push(`Group: ${adapter.groupId}`);
@@ -236,28 +284,27 @@ function EventSourceTable({ adapters }: { adapters: SystemStatusAdapter[] }) {
 
 function OrganizationStatusTable({ organizations }: { organizations: SystemStatusOrganizationRow[] }) {
   return (
-    <ModernTable<SystemStatusOrganizationRow>
-      size="small"
-      rowKey={(row) => row.orgId}
-      pagination={false}
+    <DataTable<SystemStatusOrganizationRow>
+      label="Organizations"
+      rowKey={(row) => String(row.orgId)}
       dataSource={organizations}
       columns={[
         {
           title: 'Organization',
           key: 'org',
-          render: (_, row) => (
-            <Space direction="vertical" size={0}>
+          render: (_: unknown, row: any) => (
+            <Stack gap={0}>
               <Text strong>{row.name || `Org ${row.orgId}`}</Text>
               <Text type="secondary" className="console-type-caption">
                 {row.code || `Org ${row.orgId}`}
               </Text>
-            </Space>
+            </Stack>
           ),
         },
         {
           title: 'Status',
           key: 'status',
-          render: (_, row) => {
+          render: (_: unknown, row: any) => {
             const presentation = getOverallStatusPresentation(row.status);
             return statusTag(presentation.label, presentation.color === 'orange' ? 'warning' : presentation.color);
           },
@@ -270,17 +317,17 @@ function OrganizationStatusTable({ organizations }: { organizations: SystemStatu
         {
           title: 'Success Rate',
           key: 'successRate24h',
-          render: (_, row) => formatPercentage(row.summary?.successRate24h),
+          render: (_: unknown, row: any) => formatPercentage(row.summary?.successRate24h),
         },
         {
           title: 'P95',
           key: 'p95ResponseTimeMs',
-          render: (_, row) => formatDuration(row.summary?.p95ResponseTimeMs),
+          render: (_: unknown, row: any) => formatDuration(row.summary?.p95ResponseTimeMs),
         },
         {
           title: 'Event Source',
           key: 'eventSources',
-          render: (_, row) => {
+          render: (_: unknown, row: any) => {
             if (!row.eventSources?.configured) {
               return <Text type="secondary">Not configured</Text>;
             }
@@ -298,22 +345,21 @@ function OrganizationStatusTable({ organizations }: { organizations: SystemStatu
 
 function SenderProfilesTable({ items }: { items: SystemStatusResponse['senderProfiles']['items'] }) {
   return (
-    <ModernTable
-      size="small"
-      rowKey={(row) => row.id}
-      pagination={false}
+    <DataTable
+      label="Sender profiles"
+      rowKey={(row: SystemStatusResponse['senderProfiles']['items'][number]) => row.id}
       dataSource={items}
       columns={[
         {
           title: 'Sender',
           key: 'sender',
-          render: (_, row) => (
-            <Space direction="vertical" size={0}>
+          render: (_: unknown, row: any) => (
+            <Stack gap={0}>
               <Text strong>{row.name}</Text>
               <Text type="secondary" className="console-type-caption">
                 {row.fromEmail || '—'}
               </Text>
-            </Space>
+            </Stack>
           ),
         },
         {
@@ -325,18 +371,18 @@ function SenderProfilesTable({ items }: { items: SystemStatusResponse['senderPro
         {
           title: 'Flags',
           key: 'flags',
-          render: (_, row) => (
-            <Space size={[4, 4]} wrap>
+          render: (_: unknown, row: any) => (
+            <Stack direction="horizontal" gap={1} wrap="wrap">
               {row.isDefault && <Text type="secondary">Default</Text>}
               {!row.isActive && statusTag('Inactive', 'red')}
               {row.key && <Text code>{row.key}</Text>}
-            </Space>
+            </Stack>
           ),
         },
         {
           title: 'Aliases',
           key: 'aliases',
-          render: (_, row) => (row.aliases?.length ? <Text type="secondary">{row.aliases.join(' · ')}</Text> : '—'),
+          render: (_: unknown, row: any) => (row.aliases?.length ? <Text type="secondary">{row.aliases.join(' · ')}</Text> : '—'),
         },
       ]}
     />
@@ -348,69 +394,46 @@ function AlertsList({ data }: { data: SystemStatusResponse }) {
   const checkEntries = Object.entries(data.checks || {});
 
   return (
-    <Row gutter={[16, 16]}>
-      <Col xs={24} lg={12}>
-        <Card title="Alerts" size="small">
+    <Grid columns={cards(2)} gap={4} width="100%">
+      <Cell>
+        <TitledCard title="Alerts">
           {alertItems.length === 0 ? (
             <StatePanel size="compact" glyph="searching" title="No active alerts" />
           ) : (
-            <List
-              dataSource={alertItems}
-              renderItem={(alert) => (
-                <List.Item>
-                  <List.Item.Meta
-                    title={
-                      <Space>
-                        {statusTag(
-                          String(alert.severity || 'unknown'),
-                          alert.severity === 'critical'
-                            ? 'red'
-                            : alert.severity === 'warning'
-                              ? 'warning'
-                              : alert.severity === 'info'
-                                ? 'blue'
-                                : 'default'
-                        )}
-                        <Text strong>{alert.type}</Text>
-                      </Space>
-                    }
-                    description={alert.message}
-                  />
-                </List.Item>
-              )}
-            />
+            <Stack gap={3}>
+              {alertItems.map((alert, index) => (
+                <Stack key={`${alert.type}-${index}`} gap={1}>
+                  <Stack direction="horizontal" gap={2} align="center">
+                    {statusTag(
+                      String(alert.severity || 'unknown'),
+                      alert.severity === 'critical' ? 'red' : alert.severity === 'warning' ? 'warning' : alert.severity === 'info' ? 'blue' : 'default'
+                    )}
+                    <Text strong>{alert.type}</Text>
+                  </Stack>
+                  <AstryxText color="secondary">{alert.message}</AstryxText>
+                </Stack>
+              ))}
+            </Stack>
           )}
-        </Card>
-      </Col>
-      <Col xs={24} lg={12}>
-        <Card title="Checks" size="small">
+        </TitledCard>
+      </Cell>
+      <Cell>
+        <TitledCard title="Checks">
           {checkEntries.length === 0 ? (
             <StatePanel size="compact" glyph="searching" title="No check data" />
           ) : (
-            <List
-              dataSource={checkEntries}
-              renderItem={([key, value]) => (
-                <List.Item>
-                  <Space className="console-width-full-between">
-                    <Text>{key}</Text>
-                    {statusTag(
-                      String(value),
-                      value === 'warning'
-                        ? 'warning'
-                        : value === 'healthy'
-                          ? 'green'
-                          : value === 'error'
-                            ? 'red'
-                            : 'default'
-                    )}
-                  </Space>
-                </List.Item>
-              )}
-            />
+            <Stack gap={2}>
+              {checkEntries.map(([key, value]) => (
+                <Stack key={key} direction="horizontal" gap={2} justify="between" align="center">
+                  <Text>{key}</Text>
+                  {statusTag(String(value), value === 'warning' ? 'warning' : value === 'healthy' ? 'green' : value === 'error' ? 'red' : 'default')}
+                </Stack>
+              ))}
+            </Stack>
           )}
-        </Card>
-      </Col>
-    </Row>
+        </TitledCard>
+      </Cell>
+    </Grid>
   );
 }
 
@@ -652,52 +675,32 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
       key: 'overview',
       label: 'Overview',
       children: (
-        <Space direction="vertical" size={16} className="console-width-full">
+        <Stack gap={4}>
           {overallHealthFactors.length > 0 && (
-            <Card size="small" title="Health Drivers">
-              <List
-                size="small"
-                dataSource={overallHealthFactors}
-                renderItem={(factor) => (
-                  <List.Item>
-                    <List.Item.Meta
-                      title={
-                        <Space>
-                          {statusTag(
-                            factor.severity === 'critical'
-                              ? 'Critical'
-                              : factor.severity === 'warning'
-                                ? 'Warning'
-                                : 'Info',
-                            factor.severity === 'critical' ? 'red' : factor.severity === 'warning' ? 'warning' : 'blue'
-                          )}
-                          <Text strong>{factor.label}</Text>
-                        </Space>
-                      }
-                      description={factor.detail}
-                    />
-                  </List.Item>
-                )}
-              />
-            </Card>
+            <TitledCard title="Health Drivers">
+              <Stack gap={3}>
+                {overallHealthFactors.map((factor) => (
+                  <Stack key={factor.key} gap={1}>
+                    <Stack direction="horizontal" gap={2} align="center">
+                      {statusTag(
+                        factor.severity === 'critical' ? 'Critical' : factor.severity === 'warning' ? 'Warning' : 'Info',
+                        factor.severity === 'critical' ? 'red' : factor.severity === 'warning' ? 'warning' : 'blue'
+                      )}
+                      <Text strong>{factor.label}</Text>
+                    </Stack>
+                    <AstryxText color="secondary">{factor.detail}</AstryxText>
+                  </Stack>
+                ))}
+              </Stack>
+            </TitledCard>
           )}
 
-          <Row gutter={[16, 16]}>
-            <Col xs={12} sm={12} xl={6}>
-              <Card size="small">
-                <Statistic
+          <Grid columns={cards(4, 200)} gap={4} width="100%">
+            <Cell>
+              <Card padding={3}>
+                <Stat
                   title="Overall Health"
                   value={overallStatus.label}
-                  // Health is a status, so it carries the one colour the design
-                  // allows: green when well, amber when degraded, red when down.
-                  valueStyle={{
-                    color:
-                      overallStatus.color === 'green'
-                        ? cssVar.success.text
-                        : overallStatus.color === 'red'
-                          ? cssVar.error.text
-                          : cssVar.warning.text,
-                  }}
                   prefix={
                     overallStatus.color === 'green' ? (
                       <GatewayIcon name="CheckCircleOutlined" />
@@ -709,10 +712,10 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                   }
                 />
               </Card>
-            </Col>
-            <Col xs={12} sm={12} xl={6}>
-              <Card size="small">
-                <Statistic
+            </Cell>
+            <Cell>
+              <Card padding={3}>
+                <Stat
                   title="Process State"
                   value={lifecycleStatus.label}
                   prefix={
@@ -726,15 +729,15 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                   }
                 />
               </Card>
-            </Col>
-            <Col xs={12} sm={12} xl={6}>
-              <Card size="small">
-                <Statistic title="Alerts" value={data?.overall?.alertCount?.total ?? 0} />
+            </Cell>
+            <Cell>
+              <Card padding={3}>
+                <Stat title="Alerts" value={data?.overall?.alertCount?.total ?? 0} />
               </Card>
-            </Col>
-            <Col xs={12} sm={12} xl={6}>
-              <Card size="small">
-                <Statistic
+            </Cell>
+            <Cell>
+              <Card padding={3}>
+                <Stat
                   title={isGlobalScope ? 'Organizations' : 'Deliveries (24h)'}
                   value={
                     isGlobalScope
@@ -743,12 +746,12 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                   }
                 />
               </Card>
-            </Col>
-          </Row>
+            </Cell>
+          </Grid>
 
-          <Row gutter={[16, 16]}>
-            <Col xs={24} xl={8}>
-              <Card size="small" title="Traffic Windows">
+          <Grid columns={cards(3)} gap={4} width="100%">
+            <Cell>
+              <TitledCard title="Traffic Windows">
                 <KeyValueTable
                   rows={[
                     { label: 'Deliveries · 5m', value: data?.traffic?.deliveries?.last5m ?? 0 },
@@ -768,15 +771,15 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                     { label: 'Uptime', value: data?.process?.uptime?.formatted || '—' },
                   ]}
                 />
-              </Card>
-            </Col>
-            <Col xs={24} xl={8}>
-              <Card size="small" title="Backlog Snapshot">
+              </TitledCard>
+            </Cell>
+            <Cell>
+              <TitledCard title="Backlog Snapshot">
                 <KeyValueTable rows={backlogRows.map((row) => ({ label: row.label, value: row.value }))} />
-              </Card>
-            </Col>
-            <Col xs={24} xl={8}>
-              <Card size="small" title="Log Freshness">
+              </TitledCard>
+            </Cell>
+            <Cell>
+              <TitledCard title="Log Freshness">
                 <KeyValueTable
                   rows={[
                     {
@@ -811,12 +814,12 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                     },
                   ]}
                 />
-              </Card>
-            </Col>
-          </Row>
+              </TitledCard>
+            </Cell>
+          </Grid>
 
           {isGlobalScope && (
-            <Card size="small" title="Organization Health">
+            <TitledCard title="Organization Health">
               <KeyValueTable
                 rows={[
                   {
@@ -830,9 +833,9 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                 ]}
               />
               <OrganizationStatusTable organizations={organizations} />
-            </Card>
+            </TitledCard>
           )}
-        </Space>
+        </Stack>
       ),
     },
     {
@@ -844,8 +847,8 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
       key: 'event-sources',
       label: 'Event Sources',
       children: (
-        <Space direction="vertical" size={16} className="console-width-full">
-          <Card size="small" title="Configuration">
+        <Stack gap={4}>
+          <TitledCard title="Configuration">
             <KeyValueTable
               rows={
                 isGlobalScope
@@ -874,8 +877,8 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                     ]
               }
             />
-          </Card>
-          <Card size="small" title="Sender Profiles">
+          </TitledCard>
+          <TitledCard title="Sender Profiles">
             {isGlobalScope ? (
               <KeyValueTable
                 rows={[
@@ -902,7 +905,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             ) : (
               <StatePanel size="compact" glyph="searching" title="No sender profiles" />
             )}
-          </Card>
+          </TitledCard>
           {!isGlobalScope &&
           (data?.eventSources?.configuration?.state === 'not_configured' ||
             (data?.eventSources?.orgAdapters?.length || 0) === 0) ? (
@@ -912,16 +915,16 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
           ) : (
             <EventSourceTable adapters={data?.eventSources?.orgAdapters || []} />
           )}
-        </Space>
+        </Stack>
       ),
     },
     {
       key: 'runtime',
       label: 'Runtime',
       children: (
-        <Row gutter={[16, 16]}>
-          <Col xs={24} xl={12}>
-            <Card size="small" title="Application Runtime">
+        <Grid columns={cards(2)} gap={4} width="100%">
+          <Cell>
+            <TitledCard title="Application Runtime">
               <KeyValueTable
                 rows={[
                   { label: 'Version', value: data?.process?.appVersion || '—' },
@@ -935,10 +938,10 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                   { label: 'MySQL', value: data?.process?.mysql?.status || '—' },
                 ]}
               />
-            </Card>
-          </Col>
-          <Col xs={24} xl={12}>
-            <Card size="small" title="Memory & Host">
+            </TitledCard>
+          </Cell>
+          <Cell>
+            <TitledCard title="Memory & Host">
               <KeyValueTable
                 rows={[
                   {
@@ -989,10 +992,10 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                   { label: 'Hostname', value: data?.process?.host?.hostname || '—' },
                 ]}
               />
-            </Card>
-          </Col>
-          <Col xs={24}>
-            <Card size="small" title="Lifecycle Diagnostics">
+            </TitledCard>
+          </Cell>
+          <Cell full>
+            <TitledCard title="Lifecycle Diagnostics">
               <KeyValueTable
                 rows={[
                   { label: 'Current Status', value: lifecycleStatus.label },
@@ -1022,14 +1025,13 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                   { label: 'Previous Reason', value: data?.processLifecycle?.abruptRestart?.previousReason || '—' },
                 ]}
               />
-            </Card>
-          </Col>
-          <Col xs={24}>
-            <Card size="small" title="Log Files">
-              <ModernTable
-                size="small"
-                pagination={false}
-                rowKey={(row) => row.key}
+            </TitledCard>
+          </Cell>
+          <Cell full>
+            <TitledCard title="Log Files">
+              <DataTable
+                label="Log files"
+                rowKey={(row: any) => row.key}
                 dataSource={[
                   { key: 'app', label: 'App Log', ...data?.logs?.app },
                   { key: 'access', label: 'Access Log', ...data?.logs?.access },
@@ -1039,7 +1041,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                   {
                     title: 'Status',
                     key: 'status',
-                    render: (_, row) =>
+                    render: (_: unknown, row: any) =>
                       statusTag(
                         String(row.status || 'unknown'),
                         row.status === 'fresh'
@@ -1051,28 +1053,28 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                               : 'default'
                       ),
                   },
-                  { title: 'Modified', key: 'modifiedAt', render: (_, row) => formatDateTime(row.modifiedAt) },
+                  { title: 'Modified', key: 'modifiedAt', render: (_: unknown, row: any) => formatDateTime(row.modifiedAt) },
                   {
                     title: 'Age',
                     key: 'age',
-                    render: (_, row) => (row.modifiedAt ? formatAgeLabel(row.modifiedAt) : '—'),
+                    render: (_: unknown, row: any) => (row.modifiedAt ? formatAgeLabel(row.modifiedAt) : '—'),
                   },
-                  { title: 'Size', key: 'size', render: (_, row) => formatBytes(row.sizeBytes) },
+                  { title: 'Size', key: 'size', render: (_: unknown, row: any) => formatBytes(row.sizeBytes) },
                   { title: 'File', dataIndex: 'fileName', key: 'fileName', render: (value: string) => value || '—' },
                 ]}
               />
-            </Card>
-          </Col>
-        </Row>
+            </TitledCard>
+          </Cell>
+        </Grid>
       ),
     },
     {
       key: 'traffic',
       label: 'Traffic & Backlog',
       children: (
-        <Row gutter={[16, 16]}>
-          <Col xs={24} xl={12}>
-            <Card size="small" title="Direction Mix (60m)">
+        <Grid columns={cards(2)} gap={4} width="100%">
+          <Cell>
+            <TitledCard title="Direction Mix (60m)">
               {Object.keys(directionMix).length === 0 ? (
                 <StatePanel size="compact" glyph="searching" title="No direction data" />
               ) : (
@@ -1082,66 +1084,55 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                     .join(' · ')}
                 </Text>
               )}
-            </Card>
-          </Col>
-          <Col xs={24} xl={12}>
-            <Card size="small" title="Backlog Breakdown">
-              <Descriptions size="small" column={1}>
-                <Descriptions.Item label="Pending Deliveries">
-                  {Object.entries(data?.backlogs?.pendingDeliveries || {})
-                    .map(([key, value]) => `${humanizeKey(key)}: ${value}`)
-                    .join(' · ') || '0'}
-                </Descriptions.Item>
-                <Descriptions.Item label="DLQ">
-                  {Object.entries(data?.backlogs?.dlq || {})
-                    .map(([key, value]) => `${humanizeKey(key)}: ${value}`)
-                    .join(' · ') || '0'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Scheduled Integrations">
-                  {Object.entries(data?.backlogs?.scheduledIntegrations || {})
-                    .map(([key, value]) => `${humanizeKey(key)}: ${value}`)
-                    .join(' · ') || '0'}
-                </Descriptions.Item>
-              </Descriptions>
-            </Card>
-          </Col>
-          <Col xs={24}>
-            <Card size="small" title="Scheduled Jobs">
-              <Row gutter={[16, 16]} className="console-margin-bottom-4">
-                <Col xs={24} md={8}>
-                  <Statistic title="Total" value={data?.scheduledJobs?.summary?.total ?? 0} />
-                </Col>
-                <Col xs={24} md={8}>
-                  <Statistic title="Active" value={data?.scheduledJobs?.summary?.active ?? 0} />
-                </Col>
-                <Col xs={24} md={8}>
-                  <Statistic title="Loaded Tasks" value={data?.scheduledJobs?.worker?.loadedTasks ?? 0} />
-                </Col>
-              </Row>
-              <ModernTable
-                size="small"
-                rowKey={(row) => `${row.integrationId}-${row.correlationId}`}
-                pagination={false}
+            </TitledCard>
+          </Cell>
+          <Cell>
+            <TitledCard title="Backlog Breakdown">
+              <KeyValueTable
+                rows={[
+                  { label: 'Pending Deliveries', value: Object.entries(data?.backlogs?.pendingDeliveries || {}).map(([key, value]) => `${humanizeKey(key)}: ${value}`).join(' · ') || '0' },
+                  { label: 'DLQ', value: Object.entries(data?.backlogs?.dlq || {}).map(([key, value]) => `${humanizeKey(key)}: ${value}`).join(' · ') || '0' },
+                  { label: 'Scheduled Integrations', value: Object.entries(data?.backlogs?.scheduledIntegrations || {}).map(([key, value]) => `${humanizeKey(key)}: ${value}`).join(' · ') || '0' },
+                ]}
+              />
+            </TitledCard>
+          </Cell>
+          <Cell full>
+            <TitledCard title="Scheduled Jobs">
+              <Grid columns={cards(3, 200)} gap={4} width="100%">
+                <Cell>
+                  <Stat title="Total" value={data?.scheduledJobs?.summary?.total ?? 0} />
+                </Cell>
+                <Cell>
+                  <Stat title="Active" value={data?.scheduledJobs?.summary?.active ?? 0} />
+                </Cell>
+                <Cell>
+                  <Stat title="Loaded Tasks" value={data?.scheduledJobs?.worker?.loadedTasks ?? 0} />
+                </Cell>
+              </Grid>
+              <DataTable
+                label="Recent scheduled job runs"
+                rowKey={(row: any) => `${row.integrationId}-${row.correlationId}`}
                 dataSource={data?.scheduledJobs?.recentExecutions || []}
                 columns={[
                   { title: 'Job', dataIndex: 'integrationName', key: 'integrationName' },
                   {
                     title: 'Status',
                     key: 'status',
-                    render: (_, row) =>
+                    render: (_: unknown, row: any) =>
                       statusTag(
                         String(row.status || 'unknown'),
                         row.status === 'success' ? 'green' : row.status === 'failed' ? 'red' : 'default'
                       ),
                   },
-                  { title: 'Started', key: 'startedAt', render: (_, row) => formatDateTime(row.startedAt) },
-                  { title: 'Duration', key: 'durationMs', render: (_, row) => formatDuration(row.durationMs) },
+                  { title: 'Started', key: 'startedAt', render: (_: unknown, row: any) => formatDateTime(row.startedAt) },
+                  { title: 'Duration', key: 'durationMs', render: (_: unknown, row: any) => formatDuration(row.durationMs) },
                   { title: 'Records', dataIndex: 'recordsFetched', key: 'recordsFetched' },
                 ]}
               />
-            </Card>
-          </Col>
-        </Row>
+            </TitledCard>
+          </Cell>
+        </Grid>
       ),
     },
     {
@@ -1160,15 +1151,9 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
         description={`${viewingLabel} · ${dataUpdatedAt ? `Updated ${lastUpdatedAge}s ago` : 'Live diagnostics'}`}
         titleSuffix={isPortalSession ? <PortalScopeBadge /> : undefined}
         actions={
-          <Space wrap>
-            <Button
-              icon={<GatewayIcon name="ReloadOutlined" />}
-              onClick={handleManualRefresh}
-              loading={manualRefreshPending}
-            >
-              {manualRefreshPending ? 'Refreshing…' : 'Refresh'}
-            </Button>
-          </Space>
+          <Stack direction="horizontal" gap={2} wrap="wrap">
+            <Button label={manualRefreshPending ? 'Refreshing…' : 'Refresh'} variant="secondary" isLoading={manualRefreshPending} onClick={() => void handleManualRefresh()} />
+          </Stack>
         }
       >
         <ServiceStatusStrip placement="system-status" role={user?.role} />
@@ -1197,13 +1182,11 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
         )}
 
         {isLoading && !data ? (
-          <Card>
-            <Paragraph type="secondary" className="console-margin-none">
-              Loading system status…
-            </Paragraph>
+          <Card padding={3}>
+            <AstryxText color="secondary">Loading system status…</AstryxText>
           </Card>
         ) : !data ? (
-          <Card>
+          <Card padding={3}>
             <StatePanel size="regular" glyph="searching" title="No system status data" />
           </Card>
         ) : (

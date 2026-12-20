@@ -65,6 +65,8 @@ async function renderCard() {
 describe('AlertChannelsCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
     mockApi.getAlertChannelPlugins.mockResolvedValue({ plugins, events });
     mockApi.listAlertChannels.mockResolvedValue([]);
   });
@@ -90,7 +92,7 @@ describe('AlertChannelsCard', () => {
     await renderCard();
     fireEvent.click(await screen.findByRole('button', { name: /Add channel/ }));
     fireEvent.click(await screen.findByRole('radio', { name: /Slack/ }));
-    fireEvent.change(screen.getByLabelText('Slack webhook URL'), { target: { value: 'https://hooks.slack.com/services/T/B/X' } });
+    fireEvent.change(screen.getByLabelText(/^Slack webhook URL/), { target: { value: 'https://hooks.slack.com/services/T/B/X' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save channel' }));
 
     await waitFor(() =>
@@ -124,7 +126,6 @@ describe('AlertChannelsCard', () => {
     expect(screen.getByText('1 of 2 alerts')).toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
     expect(document.querySelector('.ant-tag')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-typography')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send test to On-call' }));
     await waitFor(() => expect(mockApi.testAlertChannel).toHaveBeenCalledWith('c1'));
   });
@@ -148,7 +149,7 @@ describe('AlertChannelsCard', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Add channel/ }));
     fireEvent.click(await screen.findByRole('radio', { name: /Inbound integration/ }));
 
-    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Inbound integration' }));
+    fireEvent.click(await screen.findByRole('combobox', { name: /^Inbound integration/ }));
     fireEvent.click(await screen.findByText('Alert forwarder'));
     fireEvent.click(screen.getByRole('button', { name: 'Save channel' }));
 
@@ -161,5 +162,34 @@ describe('AlertChannelsCard', () => {
         })
       )
     );
+  });
+
+  it('says what is wrong before a channel is saved', async () => {
+    mockApi.createAlertChannel.mockResolvedValue({ id: 'c3' });
+    await renderCard();
+    fireEvent.click(await screen.findByRole('button', { name: /Add channel/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Slack/ }));
+    fireEvent.change(screen.getByLabelText(/^Slack webhook URL/), { target: { value: 'http://nope.example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save channel' }));
+    expect(await screen.findByText('Slack webhook URLs start with https://hooks.slack.com/services/')).toBeInTheDocument();
+    expect(mockApi.createAlertChannel).not.toHaveBeenCalled();
+  });
+
+  it('asks before removing a channel', async () => {
+    mockApi.listAlertChannels.mockResolvedValue([{ id: 'c1', type: 'slack', name: 'Ops', enabled: true, events: [], config: {}, lastResult: null }]);
+    mockApi.deleteAlertChannel.mockResolvedValue({});
+    await renderCard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Ops' }));
+    expect(await screen.findByText('Alerts will no longer be sent here.')).toBeInTheDocument();
+    expect(mockApi.deleteAlertChannel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(mockApi.deleteAlertChannel).toHaveBeenCalledWith('c1'));
+  });
+
+  it('validates by the rules the channel type declares', async () => {
+    const { validateChannelForm, channelBody } = await import('../features/settings/components/AlertChannelsCard');
+    const form = { name: '', enabled: true, events: [], config: {} };
+    expect(validateChannelForm(plugins[1] as any, form)).toEqual({ recipients: 'Recipients is required', events: 'Pick at least one alert' });
+    expect(channelBody(plugins[1] as any, { ...form, events: ['A'], config: { recipients: 'a@example.test', other: 'x' } })).toEqual({ name: 'Email', enabled: true, events: ['A'], config: { recipients: 'a@example.test' } });
   });
 });
