@@ -42,6 +42,7 @@ import { useAuth } from '../../../app/auth-context';
 import { VisualFieldMapper } from '../components/VisualFieldMapper';
 import { mappingToScript, type MappingDefinition } from '../components/visual-mapper';
 import { MonacoEditorInput } from '../components/MonacoEditorInput';
+import { hasMaskedValues } from '../../../utils/credentials';
 import { confirmAction } from '../../../utils/confirm-action';
 import { NewIntegrationStepper, type StepDefinition } from './newIntegration/NewIntegrationStepper';
 import { SentencePreviewCard } from './newIntegration/SentencePreviewCard';
@@ -311,6 +312,9 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
           : authType === 'API_KEY'
             ? { headerName, apiKey: token }
             : {};
+    if (hasMaskedValues({ targetUrl, outgoingAuthConfig })) {
+      throw new Error('Replace masked credentials before saving or testing.');
+    }
     return {
       name: resolvedName,
       eventType: selectedEvent,
@@ -462,8 +466,8 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
     setError('');
     setSavingDraft(true);
     try {
-      const { id } = await ensureInactiveServerDraft();
-      navigate(`/integrations/${encodeURIComponent(id)}?created=1`);
+      const { id, draftVer } = await ensureInactiveServerDraft();
+      navigate(`/integrations/${encodeURIComponent(id)}?created=1&guidedDraft=${draftVer}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create the integration.');
     } finally {
@@ -578,116 +582,126 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
   };
 
   if (!guided) {
+    const picker = params.get('start');
     return (
       <PageTemplate
-        title="What starts this?"
+        title={picker === 'template' ? 'Start from a template' : picker === 'duplicate' ? 'Duplicate an existing one' : 'What starts this?'}
         breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}
         className="easy-create"
       >
         <VStack gap={5} padding={5}>
-          <VStack gap={1}>
-            <Text color="secondary">
-              Pick what triggers this integration. You can start blank, from a template, or from a safe duplicate.
-            </Text>
-          </VStack>
-
-          <HStack gap={4} wrap="wrap" className="easy-create__choices">
-            <Card padding={4}>
-              <VStack gap={3}>
-                <Heading level={3}>An event in our system</Heading>
-                <Text color="secondary">Send data out whenever an event happens.</Text>
-                <Button
-                  label="An event in our system"
-                  variant="primary"
-                  onClick={() => navigate('/integrations/new?guided=1')}
-                />
-              </VStack>
-            </Card>
-            <Card padding={4}>
-              <VStack gap={3}>
-                <Heading level={3}>A request from another system</Heading>
-                <Text color="secondary">Give callers an inbound address to send requests to.</Text>
-                <Button
-                  label="A request from another system"
-                  variant="secondary"
-                  onClick={() => navigate('/inbound-integrations/new')}
-                />
-              </VStack>
-            </Card>
-            <Card padding={4}>
-              <VStack gap={3}>
-                <Heading level={3}>A schedule</Heading>
-                <Text color="secondary">Query data and send results on a recurring schedule.</Text>
-                <Button
-                  label="A schedule"
-                  variant="secondary"
-                  onClick={() => navigate('/scheduled-jobs/new')}
-                />
-              </VStack>
-            </Card>
-          </HStack>
-
-          <Divider />
-
-          <HStack gap={4} wrap="wrap" className="easy-create__choices">
-            <Card padding={4}>
-              <VStack gap={3}>
-                <Heading level={3}>Start blank</Heading>
-                <Text color="secondary">Smallest runnable path with safe defaults, created inactive.</Text>
-                <Button label="Guided setup" variant="secondary" onClick={() => navigate('/integrations/new?guided=1')} />
-              </VStack>
-            </Card>
-            <Card padding={4}>
-              <VStack gap={3}>
-                <Heading level={3}>Start from a template or example</Heading>
-                <Text color="secondary">Use a prepared configuration and customize it safely.</Text>
-                {examples.map((example) => (
-                  <Button
-                    key={example.id}
-                    label={example.title}
-                    variant="secondary"
-                    onClick={() => chooseExample(example)}
-                  />
-                ))}
-                {templates.map((template: any) => (
-                  <Button
-                    key={template.id}
-                    label={template.name}
-                    variant="secondary"
-                    onClick={() => chooseTemplate(String(template.id))}
-                  />
-                ))}
-                {templates.length === 0 && (
-                  <Text type="supporting" color="secondary">
-                    No saved templates yet. Set up Slack, Stripe or HubSpot from{' '}
-                    <Link to="/templates">Templates</Link>.
-                  </Text>
-                )}
-              </VStack>
-            </Card>
-            <Card padding={4}>
-              <VStack gap={3}>
-                <Heading level={3}>Duplicate an existing integration</Heading>
+          {!picker && (
+            <>
+              <VStack gap={1}>
                 <Text color="secondary">
-                  Secrets, recipients, and active status are never copied. Fresh destination IDs are assigned.
+                  Pick what triggers this integration. You can start blank, from a template, or from a safe duplicate.
                 </Text>
-                {integrations.slice(0, 6).map((item: any) => (
-                  <Button
-                    key={item.id}
-                    label={`Duplicate ${item.name || item.eventType || 'integration'}`}
-                    variant="secondary"
-                    isDisabled={readonly || duplicatingId !== null}
-                    isLoading={duplicatingId === item.id}
-                    onClick={() => void handleDuplicate(String(item.id))}
-                  />
-                ))}
-                {integrations.length === 0 && (
-                  <Text type="supporting" color="secondary">
-                    No existing integrations to duplicate yet.
-                  </Text>
-                )}
               </VStack>
-            </Card>
+
+              <HStack gap={4} wrap="wrap" className="easy-create__choices">
+                <Card padding={4}>
+                  <VStack gap={3}>
+                    <Heading level={3}>An event in our system</Heading>
+                    <Text color="secondary">Send data out whenever an event happens.</Text>
+                    <Button
+                      label="An event in our system"
+                      variant="primary"
+                      onClick={() => navigate('/integrations/new?guided=1')}
+                    />
+                  </VStack>
+                </Card>
+                <Card padding={4}>
+                  <VStack gap={3}>
+                    <Heading level={3}>A request from another system</Heading>
+                    <Text color="secondary">Give callers an inbound address to send requests to.</Text>
+                    <Button
+                      label="A request from another system"
+                      variant="secondary"
+                      onClick={() => navigate('/inbound-integrations/new')}
+                    />
+                  </VStack>
+                </Card>
+                <Card padding={4}>
+                  <VStack gap={3}>
+                    <Heading level={3}>A schedule</Heading>
+                    <Text color="secondary">Query data and send results on a recurring schedule.</Text>
+                    <Button
+                      label="A schedule"
+                      variant="secondary"
+                      onClick={() => navigate('/scheduled-jobs/new')}
+                    />
+                  </VStack>
+                </Card>
+              </HStack>
+
+              <Divider />
+            </>
+          )}
+          <HStack gap={4} wrap="wrap" className="easy-create__choices">
+            {!picker && (
+              <Card padding={4}>
+                <VStack gap={3}>
+                  <Heading level={3}>Start blank</Heading>
+                  <Text color="secondary">Smallest runnable path with safe defaults, created inactive.</Text>
+                  <Button label="Guided setup" variant="secondary" onClick={() => navigate('/integrations/new?guided=1')} />
+                </VStack>
+              </Card>
+            )}
+            {picker !== 'duplicate' && (
+              <Card padding={4}>
+                <VStack gap={3}>
+                  <Heading level={3}>Start from a template or example</Heading>
+                  <Text color="secondary">Use a prepared configuration and customize it safely.</Text>
+                  {examples.map((example) => (
+                    <Button
+                      key={example.id}
+                      label={example.title}
+                      variant="secondary"
+                      onClick={() => chooseExample(example)}
+                    />
+                  ))}
+                  {templates.map((template: any) => (
+                    <Button
+                      key={template.id}
+                      label={template.name}
+                      variant="secondary"
+                      onClick={() => chooseTemplate(String(template.id))}
+                    />
+                  ))}
+                  {templates.length === 0 && (
+                    <Text type="supporting" color="secondary">
+                      No saved templates yet. Set up Slack, Stripe or HubSpot from{' '}
+                      <Link to="/templates">Templates</Link>.
+                    </Text>
+                  )}
+                </VStack>
+              </Card>
+            )}
+            {picker !== 'template' && (
+              <Card padding={4}>
+                <VStack gap={3}>
+                  <Heading level={3}>Duplicate an existing integration</Heading>
+                  <Text color="secondary">
+                    Secrets, recipients, and active status are never copied. Fresh destination IDs are assigned.
+                  </Text>
+                  {integrations.map((item: any) => (
+                    <Button
+                      key={item.id}
+                      label={`Duplicate ${item.name || item.eventType || 'integration'}`}
+                      variant="secondary"
+                      isDisabled={readonly || duplicatingId !== null}
+                      isLoading={duplicatingId === item.id}
+                      onClick={() => void handleDuplicate(String(item.id))}
+                    />
+                  ))}
+                  {integrations.length === 0 && (
+                    <Text type="supporting" color="secondary">
+                      No existing integrations to duplicate yet.
+                    </Text>
+                  )}
+                </VStack>
+              </Card>
+            )}
           </HStack>
 
           {error && (

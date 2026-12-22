@@ -63,15 +63,11 @@ export const IntegrationFormBody = ({
   validationErrors = [],
   onActivate,
 }: IntegrationFormBodyProps) => {
-  // Show status bar in create mode (progress toward a not-yet-existing integration is
-  // new information) or in edit mode only while there's something to flag — an already-valid,
-  // unchanged integration duplicates the Active/status chips already shown in the page header.
   const hasIssues = missingRequiredCount > 0 || validationErrors.length > 0;
-  const showStatusBar = isCreate || (isEditMode && hasIssues);
+  const showStatusBar = (isCreate || isEditMode) && hasIssues;
   const isValid = canSave && missingRequiredCount === 0 && validationErrors.length === 0;
 
   // Only show activate button when editing an inactive integration.
-  // Create flow uses the review drawer to choose draft vs activate.
   const shouldShowActivate = !isCreate && !isActiveValue;
 
   return (
