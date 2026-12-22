@@ -28,6 +28,7 @@ const mockApi = {
   cancelHeld: vi.fn().mockResolvedValue({ cancelled: 18 }),
 };
 vi.mock('../services/api', () => mockApi);
+vi.mock('../design-system/delight', () => ({ celebrateActivation: vi.fn() }));
 
 const row = (extra: Record<string, unknown>) => ({
   id: 'out-1', name: 'Orders feed', direction: 'OUTBOUND', eventType: 'ORDER_CREATED', httpMethod: 'POST', isActive: true, updatedAt: UPDATED, ...extra,
@@ -68,10 +69,11 @@ describe('hold, send held and cancel held on the integrations list', () => {
   it('disabling is explicit about dropping events and sends only the version, not the record', async () => {
     mockApi.getIntegrations.mockResolvedValue([row({})]);
     await renderRoute();
-    // Disabling is a named action in the row's menu (issue #28 removed the row switch).
+    expect(mockApi.disableIntegration).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Open actions for Orders feed' }));
-    fireEvent.click(await screen.findByText('Disable integration'));
+    fireEvent.click(await screen.findByText('Stop and discard new events'));
     expect(await screen.findByText(/dropped, not held/)).toBeInTheDocument();
+    expect(mockApi.disableIntegration).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Disable and drop new events' }));
     await waitFor(() => expect(mockApi.disableIntegration).toHaveBeenCalledWith('out-1', UPDATED));
   });
@@ -89,4 +91,97 @@ describe('hold, send held and cancel held on the integrations list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard 18 held' }));
     await waitFor(() => expect(mockApi.cancelHeld).toHaveBeenCalledWith('out-1', 18));
   });
+
+  it('pauses in one click and undoes with the refreshed version when nothing is waiting', async () => {
+    const updatedAt = '2026-12-01T10:01:00.000Z';
+    mockApi.getIntegrations.mockResolvedValueOnce([row({})]).mockResolvedValue([row({ holdPaused: true, updatedAt })]);
+    mockApi.holdIntegration.mockResolvedValue({ held: true, waiting: 0 });
+    mockApi.getHeldPreview.mockResolvedValue({ holding: true, waiting: 0 });
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Pause Orders feed' }));
+    expect(mockApi.holdIntegration).toHaveBeenCalledWith('out-1', UPDATED);
+    expect(mockApi.disableIntegration).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(mockApi.sendHeldNow).toHaveBeenCalledWith('out-1', updatedAt));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('checks the live count and only releases waiting events after confirmation', async () => {
+    mockApi.getIntegrations.mockResolvedValue([row({ holdPaused: true, heldWaiting: 0 })]);
+    mockApi.getHeldPreview.mockResolvedValue({ holding: true, waiting: 18 });
+    await renderRoute();
+    const control = await screen.findByRole('switch', { name: 'Resume Orders feed' });
+    expect(control).not.toBeChecked();
+    fireEvent.click(control);
+    expect(await screen.findByText('Send 18 held events now?')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep holding' }));
+    expect(mockApi.sendHeldNow).not.toHaveBeenCalled();
+    fireEvent.click(control);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send now' }));
+    await waitFor(() => expect(mockApi.sendHeldNow).toHaveBeenCalledWith('out-1', UPDATED));
+    expect(mockApi.enableIntegration).not.toHaveBeenCalled();
+  });
+
+  it('keeps the preview version even if the list refreshes before confirmation', async () => {
+    mockApi.getIntegrations.mockResolvedValueOnce([row({ holdPaused: true })])
+      .mockResolvedValue([row({ holdPaused: true, heldWaiting: 9, updatedAt: '2026-12-01T10:05:00.000Z' })]);
+    mockApi.getHeldPreview.mockResolvedValue({ holding: true, waiting: 1 });
+    await renderRoute();
+    const refresh = await screen.findByRole('button', { name: 'Refresh outbound integrations' });
+    fireEvent.click(await screen.findByRole('switch', { name: 'Resume Orders feed' }));
+    await screen.findByText('Send 1 held event now?');
+    fireEvent.click(refresh);
+    await screen.findByText('Holding new sends · 9 waiting');
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    await waitFor(() => expect(mockApi.sendHeldNow).toHaveBeenCalledWith('out-1', UPDATED));
+  });
+
+  it('does not release events if the preview fails', async () => {
+    mockApi.getIntegrations.mockResolvedValue([row({ holdPaused: true })]);
+    mockApi.getHeldPreview.mockRejectedValue(new Error('Preview unavailable'));
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Resume Orders feed' }));
+    await waitFor(() => expect(mockApi.getHeldPreview).toHaveBeenCalledWith('out-1'));
+    expect(mockApi.sendHeldNow).not.toHaveBeenCalled();
+  });
+
+  it('keeps inherited integrations read-only and enables inactive ones by version', async () => {
+    mockApi.getIntegrations.mockResolvedValue([row({ isActive: false }), row({ id: 'parent', name: 'Parent', isInherited: true })]);
+    await renderRoute();
+    const inherited = await screen.findByRole('switch', { name: 'Pause Parent' });
+    expect(inherited).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(inherited);
+    expect(mockApi.holdIntegration).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable Orders feed' }));
+    await waitFor(() => expect(mockApi.enableIntegration).toHaveBeenCalledWith('out-1', UPDATED));
+    expect(mockApi.sendHeldNow).not.toHaveBeenCalled();
+  });
+});
+
+vi.mock('../components/common/PageTemplate', () => ({
+  PageTemplate: ({ titleSuffix }: { titleSuffix: React.ReactNode }) => <>{titleSuffix}</>,
+}));
+
+it.each([false, true])('uses the live pause control in the detail header (read-only %s)', async (isPortalSession) => {
+  vi.clearAllMocks();
+  const { IntegrationPageHeader } = await import('../features/integrations/routes/integrationDetail/components/IntegrationPageHeader');
+  const props = {
+    isPortalSession, isCreate: false, isEditMode: false, isSaving: false, isMultiAction: false,
+    existingIntegration: row({}) as unknown as import('../mocks/types').IntegrationConfig,
+    spacing: {}, colors: {}, onSave: vi.fn(), onTest: vi.fn(), onCancelEdit: vi.fn(), onEnterEditMode: vi.fn(),
+    onDuplicate: vi.fn(), onExport: vi.fn(), onImport: vi.fn(),
+  };
+  render(<ThemeProvider><QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <IntegrationPageHeader {...props} />
+  </MemoryRouter></QueryClientProvider></ThemeProvider>);
+  const control = screen.getByRole('switch', { name: 'Pause Orders feed' });
+  if (isPortalSession) {
+    expect(control).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(control);
+    expect(mockApi.holdIntegration).not.toHaveBeenCalled();
+  } else {
+    fireEvent.click(control);
+    expect(mockApi.holdIntegration).toHaveBeenCalledWith('out-1', UPDATED);
+    expect(props.onSave).not.toHaveBeenCalled();
+  }
 });

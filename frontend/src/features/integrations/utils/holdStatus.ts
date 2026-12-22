@@ -46,4 +46,4 @@ export const ACTION_LABELS = {
 } as const;
 
 /** Disable stops the integration: new events are dropped, not held. */
-export const DISABLE_WARNING = 'New events for this integration will be dropped, not held. Use "Hold new sends" to keep them.';
+export const DISABLE_WARNING = 'New events for this integration will be dropped, not held. This cannot be undone. Use Pause to hold new events instead.';
