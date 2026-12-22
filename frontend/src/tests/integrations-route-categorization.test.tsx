@@ -120,7 +120,10 @@ describe('Outbound Integrations tab — categorization', () => {
     expect(table.getAllByRole('row')).toHaveLength(records.length + 1);
     const row = within(await findRow('Atlas'));
     expect(row.getByText('VISIT_CLOSED')).toBeVisible();
-    expect(row.getByTitle('When a visit closes, send to CRM.')).toHaveStyle({ textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+    // Two lines at most (one line was unreadable at laptop width); the full text is on hover.
+    const purpose = row.getByTitle('When a visit closes, send to CRM.');
+    expect(purpose).toHaveStyle({ overflow: 'hidden' });
+    expect(purpose.getAttribute('style')).toContain('line-clamp: 2');
     expect(row.getByTitle('Atlas')).toBeVisible();
     expect(row.getByRole('switch', {name: 'Pause Atlas'})).toBeChecked();
   });
