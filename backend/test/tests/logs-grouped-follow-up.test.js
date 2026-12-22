@@ -46,6 +46,19 @@ describe('grouped delivery list carries the follow-up outcome', () => {
     expect(page.data[0].followUp).toEqual(followUp);
   });
 
+  it('counts every send of a message, not just its delivery rows', async () => {
+    // One delivery retried five times is one row; the list must say 5 attempts, as the record does.
+    mockCollection.aggregate.mockReturnValue({
+      toArray: async () => [{ data: [{ _id: 'm1', docId: 'log1', status: 'FAILED', totalAttempts: 5 }], totalCount: [{ total: 1 }] }],
+    });
+
+    const page = await getLogsPageGroupedByMessage(145, {});
+
+    const group = mockCollection.aggregate.mock.calls[0][0].find((stage) => stage.$group).$group;
+    expect(group.totalAttempts).toEqual({ $sum: { $max: [1, { $ifNull: ['$attemptCount', 1] }] } });
+    expect(page.data[0].attemptCount).toBe(5);
+  });
+
   it('keeps the latest destination and outcome layers together on a message row', async () => {
     const fields = { actionName: 'Dispatch', gatewayOutcome: 'sent', partnerOutcome: 'rejected',
       partnerEvidence: { kind: 'http', httpStatus: 503 }, recipientOutcome: 'unavailable' };
