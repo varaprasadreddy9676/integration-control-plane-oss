@@ -2,7 +2,8 @@ import { needsDeliveryAttention } from '../../../utils/deliveryHealth';
 import { Text } from '@astryxdesign/core/Text';
 import { Link } from 'react-router-dom';
 import { prefetchDetailRoute } from '../../../app/route-prefetch';
-import { ConfigurationRow } from '../../../components/common/ConsoleRows';
+import type { RowTableColumn } from '../../../components/common/RowTable';
+import { MetaTag } from '../../../components/common/MetaTag';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { markMorphSource } from '../../../design-system/view-transition';
 import type { IntegrationConfig } from '../../../mocks/types';
@@ -21,7 +22,7 @@ export function integrationPurpose({ eventType, provider, actions }: Integration
 }
 
 export function rowHealth(active: boolean, health: IntegrationHealth | undefined, available: boolean) {
-  if (!active) return { state: 'Paused', tone: 'neutral' } as const;
+  if (!active) return { state: 'Inactive', tone: 'neutral' } as const;
   if (!available) return { state: 'Health unavailable', tone: 'neutral' } as const;
   // The endpoint returns only integrations with traffic in its seven-day window.
   if (!health || health.status === 'never') return { state: 'No activity in 7 days', tone: 'neutral' } as const;
@@ -37,97 +38,111 @@ export function rowHealth(active: boolean, health: IntegrationHealth | undefined
   return { state: 'Health unavailable', tone: 'neutral' } as const;
 }
 
+const singleLine = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } as const;
+
 function Evidence({ health, id, asOf }: { health: IntegrationHealth; id: string; asOf: number }) {
   const { attempts24h, failures24h, lastAttemptAt, silenceHours } = health;
-  if (health.status === 'auth-broken') {
-    const code = health.reason?.match(/\b(401|403)\b/)?.[1];
-    return (
-      <>
-        {code ? `Partner returned ${code}` : 'Partner refused the request'}
-        {lastAttemptAt && ` at ${formatDateTime(lastAttemptAt)}`} ·{' '}
-        <Link to={buildUrlWithOrgId(`/integrations/${id}`)}>Review authentication</Link>
-      </>
-    );
-  }
-  if (health.status === 'silent' && silenceHours != null) return `Last attempt ${silenceHours} h ago`;
   const params = new URLSearchParams({
     integrationId: id,
     status: 'FAILED',
     startDate: new Date(asOf - 24 * 60 * 60 * 1000).toISOString(),
     endDate: new Date(asOf).toISOString(),
   });
+  const code = health.reason?.match(/\b(401|403)\b/)?.[1];
+  const attempts = `${attempts24h} ${attempts24h === 1 ? 'attempt' : 'attempts'} in 24 h`;
+  let evidence = attempts;
+  if (health.status === 'auth-broken') evidence = code ? `Partner returned ${code}` : 'Partner refused the request';
+  else if (health.status === 'silent' && silenceHours != null) evidence = `Last attempt ${silenceHours} h ago`;
+  else if (health.status === 'failing' && failures24h > 0) evidence = `${failures24h} failed`;
+  const detail = [evidence, attempts, `${failures24h} failed`, lastAttemptAt && `Last attempt ${formatDateTime(lastAttemptAt)}`];
   return (
-    <>
-      <Text hasTabularNumbers>
-        {attempts24h} {attempts24h === 1 ? 'attempt' : 'attempts'} in 24 h
-      </Text>
-      {failures24h > 0 && (
-        <>
-          {' '}
-          ·{' '}
-          <Link to={buildUrlWithOrgId(`/logs?${params}`)}>
-            View {failures24h} {failures24h === 1 ? 'failure' : 'failures'}
-          </Link>
-        </>
-      )}
-      {attempts24h === 0 && lastAttemptAt && ` · Last attempt ${formatDateTime(lastAttemptAt)}`}
-    </>
+    <div title={[...new Set(detail.filter(Boolean))].join(' · ')} style={{ display: 'flex', gap: 'var(--spacing-2)', whiteSpace: 'nowrap' }}>
+      <span style={singleLine}>
+        {health.status === 'auth-broken' ? (
+          <Link aria-label="Review authentication" to={buildUrlWithOrgId(`/integrations/${id}`)}>{evidence}</Link>
+        ) : <Text hasTabularNumbers>{evidence}</Text>}
+      </span>
+      {failures24h > 0 && <Link to={buildUrlWithOrgId(`/logs?${params}`)}>View failures</Link>}
+    </div>
   );
 }
 
-export function IntegrationHealthRow({
-  record,
-  health,
-  available,
-  asOf,
-}: {
-  record: IntegrationConfig;
-  health?: IntegrationHealth;
-  available: boolean;
-  asOf: number;
-}) {
-  // A held integration is neither working nor paused: new events are stored, not sent.
-  const holding = record.isActive && record.holdPaused === true;
-  const status = holding ? ({ state: 'Holding', tone: 'warning' } as const) : rowHealth(record.isActive, health, available);
-  return (
-    <ConfigurationRow
-      {...status}
-      name={record.name}
-      nameContent={
+export function integrationColumns(
+  healthById: Map<string, IntegrationHealth>,
+  available: boolean,
+  asOf: number
+): RowTableColumn<IntegrationConfig>[] {
+  return [
+    {
+      key: 'name',
+      header: 'Name',
+      width: 'minmax(10rem, 1.2fr)',
+      render: (record) => (
         <>
           <Link
+            style={{ ...singleLine, display: 'block' }}
+            title={record.name}
             to={buildUrlWithOrgId(`/integrations/${record.id}`)}
             state={{ title: record.name }}
             onClick={(event) => markMorphSource(event.currentTarget)}
             onMouseEnter={() => prefetchDetailRoute('integration')}
             onFocus={() => prefetchDetailRoute('integration')}
           >
-            <Text as="span" color="accent" weight="semibold">
-              {record.name}
-            </Text>
+            <Text as="span" color="accent" weight="semibold">{record.name}</Text>
           </Link>
-          {record.isInherited && <StatusBadge status="INHERITED" size="small" />}
-          <Text as="div" type="supporting" color="secondary">
-            {record.scope === 'INCLUDE_CHILDREN' ? 'This organization and its branches' : 'This organization'}
-            {!!record.excludedOrgUnits?.length && ` · ${record.excludedOrgUnits.length} excluded`}
-          </Text>
+          <div style={singleLine} title={[
+            record.eventType,
+            record.scope === 'INCLUDE_CHILDREN' ? 'This organization and its branches' : 'This organization',
+            record.excludedOrgUnits?.length && `${record.excludedOrgUnits.length} excluded`,
+          ].filter(Boolean).join(' · ')}>
+            {record.isInherited && <StatusBadge status="INHERITED" size="small" />}
+            {record.eventType && <MetaTag variant="event" size="small">{record.eventType}</MetaTag>}
+          </div>
         </>
-      }
-      description={integrationPurpose(record)}
-      evidence={
-        holding ? (
-          holdingLabel(record.heldWaiting)
-        ) : status.state === 'Paused' ? (
-          'Integration disabled'
-        ) : status.state === 'Health unavailable' ? (
-          'No health data available'
-        ) : !health || health.status === 'never' ? (
-          '0 attempts in 7 days'
-        ) : (
-          <Evidence health={health} id={record.id} asOf={asOf} />
-        )
-      }
-      lastChange={formatDateTime(record.updatedAt)}
-    />
-  );
+      ),
+    },
+    {
+      key: 'purpose',
+      header: 'What it does',
+      width: 'minmax(10rem, 1.6fr)',
+      render: (record) => {
+        const purpose = integrationPurpose(record);
+        return <div style={singleLine} title={purpose}><Text>{purpose}</Text></div>;
+      },
+    },
+    {
+      key: 'state',
+      header: 'State',
+      width: '11rem',
+      render: (record) => {
+        const { state, tone } = record.isActive && record.holdPaused
+          ? { state: 'Paused', tone: 'warning' as const }
+          : rowHealth(record.isActive, healthById.get(record.id), available);
+        return <div style={singleLine} title={state}><StatusBadge status={state} label={state} variant={tone} size="small" /></div>;
+      },
+    },
+    {
+      key: 'evidence',
+      header: 'Last 24 h',
+      width: 'minmax(15rem, 1.2fr)',
+      render: (record) => {
+        const health = healthById.get(record.id);
+        const summary = record.holdPaused ? holdingLabel(record.heldWaiting)
+          : !record.isActive ? 'Integration disabled'
+          : !available ? 'No health data available'
+          : !health || health.status === 'never' ? '0 attempts in 7 days' : undefined;
+        if (summary || !health) return <div style={singleLine} title={summary}>{summary}</div>;
+        return <Evidence health={health} id={record.id} asOf={asOf} />;
+      },
+    },
+    {
+      key: 'changed',
+      header: 'Last change',
+      width: '9.5rem',
+      render: (record) => {
+        const changed = formatDateTime(record.updatedAt);
+        return <div style={singleLine} title={changed}><Text type="supporting">{changed}</Text></div>;
+      },
+    },
+  ];
 }

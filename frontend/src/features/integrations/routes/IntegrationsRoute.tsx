@@ -1,4 +1,4 @@
-import { ACTION_LABELS, DISABLE_WARNING, cancelPreviewLine, capWarning, holdingLabel, keepsLine } from '../utils/holdStatus';
+import { ACTION_LABELS, DISABLE_WARNING, cancelPreviewLine, capWarning, keepsLine } from '../utils/holdStatus';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
@@ -26,9 +26,6 @@ import {
   bulkDisableIntegrations,
   bulkDeleteIntegrations,
   disableIntegration,
-  enableIntegration,
-  holdIntegration,
-  sendHeldNow,
   getHeldPreview,
   cancelHeld,
   duplicateIntegration,
@@ -37,7 +34,9 @@ import {
 import { createExportProgress } from '../../../utils/export-progress';
 import { celebrateActivation } from '../../../design-system/delight';
 import type { IntegrationConfig } from '../../../mocks/types';
-import { IntegrationHealthRow, rowHealth } from './IntegrationHealthRow';
+import { LoadingState } from '../../../components/common/ConsoleStates';
+import { PauseSwitch } from '../components/PauseSwitch';
+import { integrationColumns, rowHealth } from './IntegrationHealthRow';
 
 interface IntegrationsRouteProps {
   hideHeader?: boolean;
@@ -226,71 +225,27 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     }
   };
 
-  const setIntegrationActive = async (record: IntegrationConfig, checked: boolean) => {
-    if (!checked) {
-      setConfirm({
-        title: `Disable "${record.name}"?`,
-        description: `Stops this integration now. ${DISABLE_WARNING}`,
-        actionLabel: 'Disable and drop new events',
-        destructive: true,
-        run: async () => {
-          try {
-            await disableIntegration(record.id, record.updatedAt);
-            notify.success('Integration disabled');
-            refetch();
-          } catch (error) {
-            notify.error(error instanceof Error ? error.message : 'Failed to update integration');
-          }
-        },
-      });
-      return;
-    }
-
-    try {
-      await enableIntegration(record.id, record.updatedAt);
-      celebrateActivation();
-      notify.success('Integration enabled');
-      refetch();
-    } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Failed to update integration');
-    }
+  const stopIntegration = (record: IntegrationConfig) => {
+    setConfirm({
+      title: `Stop "${record.name}"?`,
+      description: DISABLE_WARNING,
+      actionLabel: 'Disable and drop new events',
+      destructive: true,
+      run: async () => {
+        try {
+          await disableIntegration(record.id, record.updatedAt);
+          notify.success('Integration disabled');
+        } catch (error) {
+          notify.error(error instanceof Error ? error.message : 'Failed to update integration');
+        } finally {
+          refetch();
+          void queryClient.invalidateQueries({ queryKey: ['integration', record.id] });
+        }
+      },
+    });
   };
 
   const failure = (error: unknown, fallback: string) => notify.error(error instanceof Error ? error.message : fallback);
-
-  const onHold = async (record: IntegrationConfig) => {
-    try {
-      const result = await holdIntegration(record.id, record.updatedAt);
-      notify.success(`${holdingLabel(result.waiting)}. New events are stored, not sent.`);
-      refetch();
-    } catch (error) {
-      failure(error, 'Could not hold new sends');
-      refetch();
-    }
-  };
-
-  const onSendHeld = async (record: IntegrationConfig) => {
-    try {
-      const preview = await getHeldPreview(record.id);
-      setConfirm({
-        title: `Send held events for "${record.name}"?`,
-        description: `${preview.waiting} held ${preview.waiting === 1 ? 'event' : 'events'} will be sent in the background at 5 a second, oldest first. Then the integration goes back to sending new events normally.`,
-        actionLabel: ACTION_LABELS.sendHeld,
-        run: async () => {
-          try {
-            await sendHeldNow(record.id, record.updatedAt);
-            notify.success('Sending held events in the background');
-            refetch();
-          } catch (error) {
-            failure(error, 'Could not start sending held events');
-            refetch();
-          }
-        },
-      });
-    } catch (error) {
-      failure(error, 'Could not load the held events');
-    }
-  };
 
   const onCancelHeld = async (record: IntegrationConfig) => {
     try {
@@ -477,22 +432,12 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     });
 
   const rowActions = (record: IntegrationConfig) => (
-    <DropdownMenu button={{ label: 'Actions', 'aria-label': `Open actions for ${record.name}`, size: 'sm', variant: 'ghost' }}>
+    <DropdownMenu button={{ label: 'More', 'aria-label': `Open actions for ${record.name}`, size: 'sm', variant: 'ghost' }}>
       {!isPortalSession && <DropdownMenuItem label="Edit" onClick={() => navigate(`/integrations/${record.id}`)} />}
-      {!isPortalSession && (
-        <DropdownMenuItem
-          label={record.isActive ? 'Disable integration' : 'Enable integration'}
-          isDisabled={record.isInherited}
-          onClick={() => void setIntegrationActive(record, !record.isActive)}
-        />
-      )}
       {!isPortalSession && <DropdownMenuItem label="Duplicate" isDisabled={record.isInherited} onClick={() => void onDuplicate(record)} />}
-      {!isPortalSession && !record.isInherited &&
-        (record.holdPaused ? (
-          <DropdownMenuItem label={ACTION_LABELS.sendHeld} onClick={() => void onSendHeld(record)} />
-        ) : (
-          <DropdownMenuItem label={ACTION_LABELS.hold} onClick={() => void onHold(record)} />
-        ))}
+      {!isPortalSession && !record.isInherited && record.isActive && (
+        <DropdownMenuItem label="Stop and discard new events" variant="destructive" onClick={() => stopIntegration(record)} />
+      )}
       {!isPortalSession && !record.isInherited && record.holdPaused && (
         <DropdownMenuItem label={ACTION_LABELS.cancelHeld} variant="destructive" onClick={() => void onCancelHeld(record)} />
       )}
@@ -640,12 +585,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
         </div>
       )}
 
-      {/* Loading */}
-      {isLoading && (
-        <div role="status" style={{ padding: 'var(--spacing-4)' }}>
-          <Text color="secondary">Loading integrations…</Text>
-        </div>
-      )}
+      <LoadingState pending={isLoading} />
 
       {/* Empty states */}
       {!isLoading && !error && outboundData.length === 0 && (
@@ -704,18 +644,12 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                     />
                   ),
                 },
+                ...integrationColumns(healthById, healthQuery.isSuccess, healthQuery.dataUpdatedAt),
                 {
-                  key: 'integration',
-                  header: 'Integration',
-                  width: 'minmax(0, 1fr)',
-                  render: (record) => (
-                    <IntegrationHealthRow
-                      record={record}
-                      health={healthById.get(record.id)}
-                      available={healthQuery.isSuccess}
-                      asOf={healthQuery.dataUpdatedAt}
-                    />
-                  ),
+                  key: 'status',
+                  header: 'Status',
+                  width: '3.5rem',
+                  render: (record) => <PauseSwitch record={record} readOnly={isPortalSession} />,
                 },
                 { key: 'actions', header: '', width: '6.5rem', render: rowActions },
               ]}

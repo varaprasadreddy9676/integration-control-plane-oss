@@ -107,11 +107,27 @@ describe('Outbound Integrations tab — categorization', () => {
     { integrationId: 'frost', status: 'auth-broken', attempts24h: 1, failures24h: 1,
       reason: 'The last attempt was refused with HTTP 401.', lastAttemptAt: '2026-12-17T09:12:00Z' },
   ];
-  const order = () => screen.getAllByRole('article').map((row) => row.getAttribute('aria-label'));
+  const findRow = async (name: string) => (await screen.findByRole('link', { name })).closest<HTMLElement>('[role="row"]')!;
+  const order = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('link')[0].textContent);
+
+  it('has one header and one compact row per integration with hover text and event tags', async () => {
+    mockApi.getIntegrations.mockResolvedValue(records);
+    mockApi.getIntegrationHealth.mockResolvedValue(health);
+    await renderRoute();
+    const table = within(await screen.findByRole('table', { name: 'Integrations' }));
+    expect(table.getAllByRole('columnheader').map(cell => cell.textContent).filter(Boolean))
+      .toEqual(['Name', 'What it does', 'State', 'Last 24 h', 'Last change', 'Status']);
+    expect(table.getAllByRole('row')).toHaveLength(records.length + 1);
+    const row = within(await findRow('Atlas'));
+    expect(row.getByText('VISIT_CLOSED')).toBeVisible();
+    expect(row.getByTitle('When a visit closes, send to CRM.')).toHaveStyle({ textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+    expect(row.getByTitle('Atlas')).toBeVisible();
+    expect(row.getByRole('switch', {name: 'Pause Atlas'})).toBeChecked();
+  });
 
   it.each([
     ['Atlas', 'Working'],
-    ['Birch', 'Paused'],
+    ['Birch', 'Inactive'],
     ['Clover', 'Quiet'],
     ['Dawn', 'No activity in 7 days'],
     ['Elm', 'Failing'],
@@ -120,7 +136,7 @@ describe('Outbound Integrations tab — categorization', () => {
     mockApi.getIntegrations.mockResolvedValue(records);
     mockApi.getIntegrationHealth.mockResolvedValue(health);
     await renderRoute();
-    const row = await screen.findByRole('article', { name });
+    const row = await findRow(name);
     expect(await within(row).findByText(state)).toBeInTheDocument();
     expect(row.querySelector('.status-badge__dot')).toBeInTheDocument();
   });
@@ -176,7 +192,7 @@ describe('Outbound Integrations tab — categorization', () => {
     );
     expect(screen.getByText('1 integration needs attention')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Atlas 3 failed messages' })).toBeVisible();
-    const row = within(await screen.findByRole('article', { name: record.name }));
+    const row = within(await findRow(record.name));
     await row.findByText('19 attempts in 24 h');
     expect(row.getByText('Working · 3 failed').closest('.status-badge')).toHaveClass('status-badge--tone-warning');
     expect(row.queryByText('Working')).toBeNull();
@@ -186,17 +202,20 @@ describe('Outbound Integrations tab — categorization', () => {
     mockApi.getIntegrations.mockResolvedValue(records);
     mockApi.getIntegrationHealth.mockResolvedValue([{ ...health[0], failures24h: 2 }, ...health.slice(1)]);
     await renderRoute();
-    const row = within(await screen.findByRole('article', { name: 'Atlas' }));
+    const row = within(await findRow('Atlas'));
     expect(row.getByText('When a visit closes, send to CRM.')).toBeInTheDocument();
     expect(await row.findByText('96 attempts in 24 h')).toBeInTheDocument();
-    expect(row.getByRole('link', { name: 'View 2 failures' }).getAttribute('href')).toContain('/logs?integrationId=atlas&status=FAILED');
+    expect(row.getByRole('link', { name: 'View failures' }).getAttribute('href')).toContain('/logs?integrationId=atlas&status=FAILED');
+    const failing = within(await findRow('Elm'));
+    expect(failing.getByText('3 failed')).toBeVisible();
+    expect(failing.getByRole('link', { name: 'View failures' })).toHaveAttribute('href', expect.stringContaining('integrationId=elm&status=FAILED'));
     expect(screen.getByText(/Partner returned 401/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review authentication' })).toHaveAttribute('href', '/integrations/frost');
-    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(row.getByRole('switch', { name: 'Pause Atlas' })).toBeChecked();
     const trigger = screen.getByRole('button', { name: 'Open actions for Atlas' });
     fireEvent.click(trigger);
     const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '') as HTMLElement;
-    expect(await within(menu).findByRole('menuitem', { name: 'Disable integration' })).toBeInTheDocument();
+    expect(await within(menu).findByRole('menuitem', { name: 'Stop and discard new events' })).toBeInTheDocument();
   });
 
   it('does not crash when searching while an outbound record has no eventType', async () => {

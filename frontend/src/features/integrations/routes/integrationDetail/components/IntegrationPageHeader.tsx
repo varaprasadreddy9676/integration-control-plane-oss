@@ -1,5 +1,5 @@
 import { sendLiveTestTo } from '../../../../testing/testLabels';
-import { Dropdown, Form, Switch } from '@/components/common/LegacyAntdControls';
+import { Dropdown } from '@/components/common/LegacyAntdControls';
 import { Button } from '../../../../../components/common/LegacyButton';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import type { ReactNode } from 'react';
@@ -10,7 +10,7 @@ import { PageTemplate } from '../../../../../components/common/PageTemplate';
 import { FormActions } from '../../../components/common';
 import { formatDateTime } from '../../../../../utils/format';
 import { getDeliveryModeChipLabel } from '../utils/deliveryMode';
-import { StatusBadge } from '../../../../../components/common/StatusBadge';
+import { PauseSwitch } from '../../../components/PauseSwitch';
 
 interface IntegrationPageHeaderProps {
   children?: ReactNode;
@@ -94,16 +94,9 @@ export const IntegrationPageHeader = ({
       titleSuffix={
         !loading && !isCreate ? (
           <div className="console-flex-center-gap-2">
-            <StatusBadge
-              label={isActiveValue === false ? 'Paused' : 'Active'}
-              variant={isActiveValue === false ? 'neutral' : 'success'}
-              showIcon={false}
-              size="small"
-              className={isActiveValue === false ? undefined : 'integration-active-status'}
-            />
-            <Form.Item name="isActive" valuePropName="checked" noStyle>
-              <Switch size="small" disabled={isPortalSession} aria-label="Integration active" />
-            </Form.Item>
+            {existingIntegration && (
+              <PauseSwitch key={existingIntegration.id} record={existingIntegration} readOnly={isPortalSession || isSaving || isEditMode} showState />
+            )}
           </div>
         ) : undefined
       }
