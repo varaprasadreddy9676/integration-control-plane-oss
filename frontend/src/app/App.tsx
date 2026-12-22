@@ -203,7 +203,7 @@ export const App = () => {
   const queryClient = useQueryClient();
   const [activityOpen, setActivityOpen] = useState(false);
   const activity = useActivity(isAuthenticated && !isPortalSession);
-  const runningActivity = activity.data?.running.length ?? 0;
+  const runningActivity = activity.data?.running?.length ?? 0;
 
   // -------- PORTAL EMBED LOGIC --------
   const searchParams = new URLSearchParams(location.search);
