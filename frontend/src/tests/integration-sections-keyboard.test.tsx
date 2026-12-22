@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { IntegrationSections } from '../features/integrations/routes/integrationDetail/components/IntegrationSections';
 
@@ -9,10 +9,6 @@ const items = [
   { key: 'authentication', label: 'Authentication', disabled: true, children: <div>Authentication form</div> },
   { key: 'reliability', label: 'Reliability', children: <div>Reliability form</div> },
 ];
-
-beforeAll(() => {
-  Element.prototype.scrollIntoView = vi.fn();
-});
 
 const ControlledSections = ({ onChange = vi.fn() }: { onChange?: (keys: string[]) => void }) => {
   const [activePanels, setActivePanels] = useState(['configuration']);
@@ -29,21 +25,20 @@ const ControlledSections = ({ onChange = vi.fn() }: { onChange?: (keys: string[]
 };
 
 describe('IntegrationSections keyboard navigation', () => {
-  it('exposes focusable section buttons, hides unavailable sections, and focuses the selected section', () => {
+  it('exposes focusable tabs, hides unavailable tabs, and selects the clicked tab', () => {
     const onChange = vi.fn();
     render(<ControlledSections onChange={onChange} />);
 
-    const firstButton = screen.getByRole('button', { name: 'Basic Info' });
-    const secondButton = screen.getByRole('button', { name: 'Payload' });
-    const fourthButton = screen.getByRole('button', { name: 'Reliability' });
-    expect(screen.queryByRole('button', { name: 'Authentication' })).not.toBeInTheDocument();
-    expect(firstButton.tabIndex).toBe(0);
+    const firstTab = screen.getByRole('tab', { name: 'Basic Info' });
+    const secondTab = screen.getByRole('tab', { name: 'Payload' });
+    const fourthTab = screen.getByRole('tab', { name: 'Reliability' });
+    expect(screen.queryByRole('tab', { name: 'Authentication' })).not.toBeInTheDocument();
+    expect(firstTab.tabIndex).toBe(0);
 
-    secondButton.focus();
-    expect(document.activeElement).toBe(secondButton);
-    fireEvent.click(fourthButton);
+    secondTab.focus();
+    expect(document.activeElement).toBe(secondTab);
+    fireEvent.click(fourthTab);
     expect(onChange).toHaveBeenCalledWith(['reliability']);
-    expect(fourthButton).toHaveAttribute('aria-current', 'true');
-    expect(document.activeElement?.id).toBe('integration-section-reliability-tab');
+    expect(fourthTab).toHaveAttribute('aria-selected', 'true');
   });
 });

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import './integration-sections.css';
 
 export interface IntegrationSectionItem {
   key: string;
   label: string;
   disabled?: boolean;
+  completed?: boolean;
   children?: ReactNode;
 }
 
@@ -15,78 +16,101 @@ interface IntegrationSectionsProps {
   items?: IntegrationSectionItem[];
 }
 
+const tabId = (key: string) => `integration-section-${key}-tab`;
 const panelId = (key: string) => `integration-section-${key}-panel`;
-const headingId = (key: string) => `integration-section-${key}-heading`;
+
+function GreenCheck() {
+  return (
+    <span
+      className="integration-sections__check"
+      role="img"
+      aria-label="Complete"
+      title="Complete"
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="7" fill="currentColor" fillOpacity="0.14" />
+        <path
+          d="M5 8.2L7.1 10.3L11.2 5.9"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+}
 
 /**
- * The integration document: every section on one page, in order, each with a
- * heading. The nav beside it is a table of contents that scrolls to a section —
- * not a tab strip, because a tab strip hides most of the document behind a click
- * and asks the reader to remember what they have not seen yet.
- *
- * Sections stay mounted (they are one form), so state survives scrolling, and
- * `onOpenTab(key)` elsewhere on the page can still bring a section into view.
+ * Tabbed configuration form with a green check on each complete tab (#82 item 1).
+ * Uses Astryx TabList/Tab and keeps visited panels mounted so edits survive tab switches.
  */
 export const IntegrationSections = ({ activePanels, onChange, items = [] }: IntegrationSectionsProps) => {
   const visible = items.filter((item) => !item.disabled);
   const requested = activePanels[0];
-  const activeKey = visible.some((item) => item.key === requested) ? requested : visible[0]?.key;
-  const [current, setCurrent] = useState<string | undefined>(activeKey);
-  const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const selectedKey = visible.some((item) => item.key === requested) ? requested : visible[0]?.key;
+  const [visitedKeys, setVisitedKeys] = useState<Set<string>>(() => (selectedKey ? new Set([selectedKey]) : new Set()));
 
-  // A jump from elsewhere (the canvas's fixed steps) selects and scrolls.
   useEffect(() => {
-    if (!requested || requested === current) return;
-    if (!visible.some((item) => item.key === requested)) return;
-    setCurrent(requested);
-    document.getElementById(panelId(requested))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    // `current` is intentionally omitted: this reacts to an outside request only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requested]);
+    if (!selectedKey) return;
+    setVisitedKeys((prev) => {
+      if (prev.has(selectedKey)) return prev;
+      const next = new Set(prev);
+      next.add(selectedKey);
+      return next;
+    });
+  }, [selectedKey]);
 
-  const goTo = (key: string) => {
-    setCurrent(key);
+  if (visible.length === 0 || !selectedKey) return null;
+
+  const handleSelect = (key: string) => {
+    setVisitedKeys((prev) => new Set(prev).add(key));
     onChange([key]);
-    document.getElementById(panelId(key))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    navRefs.current[key]?.focus({ preventScroll: true });
   };
-
-  if (visible.length === 0) return null;
 
   return (
     <div className="integration-sections">
-      <nav className="integration-sections__nav" aria-label="Integration configuration sections">
-        {visible.map((item) => (
-          <button
-            key={item.key}
-            ref={(node) => {
-              navRefs.current[item.key] = node;
-            }}
-            type="button"
-            id={`integration-section-${item.key}-tab`}
-            aria-controls={panelId(item.key)}
-            aria-current={current === item.key ? 'true' : undefined}
-            className="integration-sections__nav-item"
-            onClick={() => goTo(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
-      <div className="integration-sections__body">
-        {visible.map((item) => (
-          <section
-            key={item.key}
-            id={panelId(item.key)}
-            className="integration-sections__section"
-            aria-labelledby={headingId(item.key)}
-          >
-            <h2 id={headingId(item.key)} className="integration-sections__heading">
-              {item.label}
-            </h2>
-            {item.children}
-          </section>
-        ))}
+      <div className="integration-sections__tabs">
+        <TabList
+          aria-label="Integration configuration sections"
+          value={selectedKey}
+          onChange={handleSelect}
+          role="tablist"
+          overflow="auto"
+          hasDivider
+          size="sm"
+        >
+          {visible.map((item) => (
+            <Tab
+              key={item.key}
+              id={tabId(item.key)}
+              value={item.key}
+              label={item.label}
+              aria-label={item.label}
+              panelId={panelId(item.key)}
+              endContent={item.completed ? <GreenCheck /> : undefined}
+            />
+          ))}
+        </TabList>
+      </div>
+      <div className="integration-sections__panels">
+        {visible.map((item) => {
+          const isActive = item.key === selectedKey;
+          const shouldRender = isActive || visitedKeys.has(item.key);
+          return (
+            <section
+              key={item.key}
+              id={panelId(item.key)}
+              role="tabpanel"
+              aria-labelledby={tabId(item.key)}
+              hidden={!isActive}
+              className="integration-sections__panel"
+              tabIndex={isActive ? 0 : -1}
+            >
+              {shouldRender ? item.children : null}
+            </section>
+          );
+        })}
       </div>
     </div>
   );

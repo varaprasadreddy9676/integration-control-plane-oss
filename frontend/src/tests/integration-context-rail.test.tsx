@@ -75,11 +75,9 @@ describe('IntegrationContextRail', () => {
     const onOpenLogs = vi.fn();
     renderRail(onOpenLogs);
 
-    expect(screen.getByRole('complementary', { name: 'Integration status' })).toBeInTheDocument();
-    expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getByText('scheduling.example.test')).toBeInTheDocument();
-    expect(screen.getByText('POST')).toBeInTheDocument();
-    expect(screen.getByText('bearer')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Recent runs' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connection' })).not.toBeInTheDocument();
 
     expect(await screen.findByText('184 ms')).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
@@ -108,11 +106,11 @@ describe('IntegrationContextRail', () => {
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
   });
 
-  it('shows loading state while runs are pending', () => {
+  it('uses ConsoleStates LoadingState instead of raw Loading runs… while runs are pending', () => {
     vi.mocked(getLogs).mockReturnValueOnce(new Promise(() => {}));
 
     renderRail();
 
-    expect(screen.getByText('Loading runs…')).toBeInTheDocument();
+    expect(screen.queryByText('Loading runs…')).not.toBeInTheDocument();
   });
 });

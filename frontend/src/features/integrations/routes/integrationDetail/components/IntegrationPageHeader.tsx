@@ -1,15 +1,14 @@
-import { sendLiveTestTo } from '../../../../testing/testLabels';
-import { Dropdown } from '@/components/common/LegacyAntdControls';
-import { Button } from '../../../../../components/common/LegacyButton';
-import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import type { ReactNode } from 'react';
+import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { DropdownMenu, type DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Form, Switch } from '@/components/common/LegacyAntdControls';
 import { useLocation } from 'react-router-dom';
+import { sendLiveTestTo } from '../../../../testing/testLabels';
 import type { IntegrationConfig } from '../../../../../mocks/types';
 import type { IntegrationDraft } from '../../../../../services/api';
 import { PageTemplate } from '../../../../../components/common/PageTemplate';
-import { FormActions } from '../../../components/common';
-import { formatDateTime } from '../../../../../utils/format';
-import { getDeliveryModeChipLabel } from '../utils/deliveryMode';
+import { StatusBadge } from '../../../../../components/common/StatusBadge';
 import { PauseSwitch } from '../../../components/PauseSwitch';
 
 interface IntegrationPageHeaderProps {
@@ -26,15 +25,24 @@ interface IntegrationPageHeaderProps {
   colors: any;
   onSave: () => void;
   onTest: () => void;
+  onTestWithoutSending?: () => void;
+  isTestingWithoutSending?: boolean;
   onCancelEdit: () => void;
   onEnterEditMode: () => void;
   onDuplicate: () => void;
   onExport: () => void;
   onImport: () => void;
+  onOpenFlowBuilder?: () => void;
+  flowBuilderBlocked?: boolean;
+  onRevealCredentials?: () => void;
+  canRevealCredentials?: boolean;
+  onCheckCredential?: () => void;
   isPortalSession?: boolean;
   liveRevision?: number;
   draft?: IntegrationDraft | null;
-  /** Shown in both view and edit mode (e.g. the super admin credential reveal). */
+  historyButton?: ReactNode;
+  healthSummary?: ReactNode;
+  /** Optional extra controls rendered beside History in edit mode or view mode. */
   extraActions?: ReactNode;
 }
 
@@ -44,50 +52,87 @@ export const IntegrationPageHeader = ({
   isCreate,
   isEditMode,
   existingIntegration,
-  isMultiAction,
-  deliveryModeValue,
   isActiveValue,
-  isSaving,
-  spacing,
-  colors,
-  onSave,
   onTest,
-  onCancelEdit,
+  onTestWithoutSending,
+  isTestingWithoutSending = false,
   onEnterEditMode,
   onDuplicate,
   onExport,
-  onImport,
+  onOpenFlowBuilder,
+  flowBuilderBlocked = false,
+  onRevealCredentials,
+  canRevealCredentials = false,
+  onCheckCredential,
   isPortalSession = false,
-  liveRevision,
-  draft,
+  isSaving,
+  historyButton,
+  healthSummary,
   extraActions,
 }: IntegrationPageHeaderProps) => {
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
-  const summary = [
-    isCreate ? 'Draft' : liveRevision ? `Live v${liveRevision}` : null,
-    !isCreate && draft ? `Draft based on v${draft.baseRevision}` : null,
-    isMultiAction ? 'Send to several places' : 'Send to one place',
-    deliveryModeValue ? getDeliveryModeChipLabel(deliveryModeValue) : null,
-    !isCreate && existingIntegration?.updatedAt
-      ? `Last updated ${formatDateTime(existingIntegration.updatedAt)}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+
+  const moreItems: DropdownMenuOption[] = [
+    ...(!isPortalSession
+      ? [
+          {
+            id: 'duplicate',
+            label: 'Duplicate',
+            onClick: onDuplicate,
+          },
+        ]
+      : []),
+    {
+      id: 'export',
+      label: 'Export',
+      onClick: onExport,
+    },
+    ...(canRevealCredentials && onRevealCredentials
+      ? [
+          {
+            id: 'reveal-credentials',
+            label: 'Reveal credentials',
+            onClick: onRevealCredentials,
+          },
+        ]
+      : []),
+    ...(onCheckCredential
+      ? [
+          {
+            id: 'check-credential',
+            label: 'Check credential',
+            onClick: onCheckCredential,
+          },
+        ]
+      : []),
+    ...(onOpenFlowBuilder
+      ? [
+          {
+            id: 'flow-builder',
+            label: flowBuilderBlocked ? 'Open in flow builder (blocked)' : 'Open in flow builder',
+            onClick: onOpenFlowBuilder,
+          },
+        ]
+      : []),
+    {
+      id: 'live-test',
+      label: sendLiveTestTo(existingIntegration?.name),
+      isDisabled: isActiveValue === false,
+      onClick: onTest,
+    },
+  ];
 
   return (
     <PageTemplate
       className="integration-detail-template configuration-workspace"
       contentClassName="integration-detail-template__content"
-      // While the record loads, show the name the list passed along, so the
-      // morphing title lands on the right text instead of a placeholder.
       title={
-        isCreate ? 'Create Integration' : (existingIntegration?.name ?? passedTitle ?? 'Integration Configuration')
+        isCreate ? 'Create integration' : (existingIntegration?.name ?? passedTitle ?? 'Integration configuration')
       }
       morphTitle={!isCreate}
       breadcrumb={[
         { label: 'Configuration', path: '/integrations' },
-        { label: 'Outbound Integrations', path: '/integrations' },
+        { label: 'Outbound integrations', path: '/integrations' },
         { label: isCreate ? 'New' : (existingIntegration?.name ?? 'Details') },
       ]}
       dense
@@ -100,68 +145,42 @@ export const IntegrationPageHeader = ({
           </div>
         ) : undefined
       }
-      summary={loading ? undefined : summary}
+      summary={loading ? undefined : healthSummary}
       actions={
         loading ? null : !isCreate && !isEditMode ? (
           <section className="integration-page-header-actions" aria-label="Integration actions">
-            {extraActions && <div className="integration-page-header-secondary-actions">{extraActions}</div>}
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  {
-                    key: 'export',
-                    label: 'Export configuration',
-                    icon: <GatewayIcon name="DownloadOutlined" />,
-                    onClick: onExport,
-                  },
-                  ...(!isPortalSession
-                    ? [
-                        {
-                          key: 'duplicate',
-                          label: 'Duplicate integration',
-                          icon: <GatewayIcon name="CopyOutlined" />,
-                          onClick: onDuplicate,
-                        },
-                      ]
-                    : []),
-                ],
-              }}
-            >
-              <Button icon={<GatewayIcon name="MoreOutlined" />} aria-label="More integration actions" />
-            </Dropdown>
-            <div className="integration-page-header-primary-actions ui-extracted-55a6f49ed2">
-              <FormActions
-                mode="view"
-                isEditMode={isEditMode}
-                isSaving={isSaving}
-                isActive={isActiveValue}
-                canTest={!isCreate}
-                canSave={false}
-                canDuplicate={false}
-                canExport={false}
-                canImport={false}
-                onSave={onSave}
-                onTest={onTest}
-                onCancel={onCancelEdit}
-                onToggleEdit={onEnterEditMode}
-                onDuplicate={onDuplicate}
-                onExport={onExport}
-                onImport={onImport}
-                saveText={isCreate ? 'Create Integration' : 'Save Changes'}
-                editText="Edit Integration"
-                testText={sendLiveTestTo(existingIntegration?.name)}
-                testDisabledTooltip="Enable the integration to test it"
-                testEnabledTooltip="Send a test event to this integration"
-                spacing={spacing}
-                colors={colors}
-                size="middle"
-                isPortalSession={isPortalSession}
+            <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
+              {historyButton}
+              {onTestWithoutSending && (
+                <AstryxButton
+                  size="sm"
+                  variant="secondary"
+                  label="Test without sending"
+                  isLoading={isTestingWithoutSending}
+                  onClick={onTestWithoutSending}
+                />
+              )}
+              {!isPortalSession && (
+                <AstryxButton size="sm" variant="primary" label="Edit" onClick={onEnterEditMode} />
+              )}
+              <DropdownMenu
+                button={{
+                  size: 'sm',
+                  variant: 'ghost',
+                  label: 'More',
+                  'aria-label': 'More integration actions',
+                }}
+                alignment="end"
+                items={moreItems}
               />
-            </div>
+              {extraActions}
+            </Stack>
           </section>
         ) : (
-          extraActions
+          <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
+            {historyButton}
+            {extraActions}
+          </Stack>
         )
       }
     >

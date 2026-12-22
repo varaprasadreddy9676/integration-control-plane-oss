@@ -1,92 +1,39 @@
-/* Integration configuration: one document with a table of contents.
-   Every section is on the page; the nav scrolls to one. */
+/* Integration configuration: tabbed form with green checks (#82 item 1). */
 .integration-sections {
-  display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: start;
-}
-
-.integration-sections__nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  position: sticky;
-  top: 76px;
-  padding-right: var(--space-2);
-  border-right: 1px solid var(--color-border);
+  min-width: 0;
+  border: 1px solid var(--color-border-default, var(--color-border));
+  border-radius: 8px;
+  background: var(--color-bg-surface, var(--color-background-surface));
+  overflow: hidden;
 }
 
-.integration-sections__nav-item {
-  display: flex;
+.integration-sections__tabs {
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--color-border-default, var(--color-border));
+  background: var(--color-bg-surface, var(--color-background-surface));
+}
+
+.integration-sections__check {
+  display: inline-flex;
   align-items: center;
-  min-height: 32px;
-  padding: 0 var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--console-type-body);
-  text-align: left;
-  cursor: pointer;
+  color: var(--color-status-success-fg, var(--color-success-600, #16a34a));
+  line-height: 0;
 }
 
-.integration-sections__nav-item:hover {
-  background: var(--color-background-muted);
-  color: var(--color-text-primary);
-}
-
-.integration-sections__nav-item[aria-current='true'] {
-  background: var(--color-background-surface);
-  border-color: var(--color-border);
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-
-.integration-sections__nav-item:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.integration-sections__body {
+.integration-sections__panels {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
+  padding: var(--space-4);
 }
 
-.integration-sections__section {
+.integration-sections__panel {
   min-width: 0;
-  scroll-margin-top: 76px;
+  outline: none;
 }
 
-.integration-sections__heading {
-  margin: 0 0 var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--color-border);
-  font-size: var(--console-type-body);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-@media (max-width: 1080px) {
-  .integration-sections {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .integration-sections__nav {
-    position: static;
-    flex-direction: row;
-    /* Wrap onto a second line on phones: every section stays visible, nothing hides off the edge. */
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding: 0 0 var(--space-2);
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  .integration-sections__nav-item {
-    white-space: nowrap;
+@media (max-width: 640px) {
+  .integration-sections__panels {
+    padding: var(--space-3);
   }
 }

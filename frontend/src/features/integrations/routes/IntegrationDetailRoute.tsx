@@ -8,15 +8,21 @@ import { InlineNotice as Notice } from '../../../components/common';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import {
   createIntegration,
   rotateIntegrationSecret,
   removeIntegrationSecret,
   getIntegrationCredentials,
+  getIntegrationHealth,
+  probeIntegrationCredential,
   getLogs,
   getLogById,
   type IntegrationDraftReview,
 } from '../../../services/api';
+import { fillMaskedValues, hasMaskedValues } from '../../../utils/credentials';
+import { DeliveryTab } from '../../stages/components/delivery-tab/DeliveryTab';
+import { deliveriesOf } from '../../stages/deliveryTargets';
 import type {} from '../../../mocks/types';
 import { IntegrationSigningSection } from '../components/IntegrationSigningSection';
 import { useDesignTokens, cssVar } from '../../../design-system/utils';
@@ -37,19 +43,26 @@ import { useSamplePayload } from './integrationDetail/hooks/useSamplePayload';
 import { useIntegrationTest } from './integrationDetail/hooks/useIntegrationTest';
 import { useIntegrationImportExport } from './integrationDetail/hooks/useIntegrationImportExport';
 import { IntegrationPageHeader } from './integrationDetail/components/IntegrationPageHeader';
+import { IntegrationHealthSummary } from './integrationDetail/components/IntegrationHealthSummary';
 import { IntegrationDraftBanner } from './integrationDetail/components/IntegrationDraftBanner';
 import { PublishReviewDrawer } from './integrationDetail/components/PublishReviewDrawer';
+import {
+  SaveChangeDialog,
+  extractFailureDetails,
+  isLabelOnlyChange,
+  type SaveFlowOutcome,
+  type SaveFlowProgress,
+} from './integrationDetail/components/SaveChangeDialog';
+import { focusFirstFieldInPanel } from './integrationDetail/utils/focusFirstField';
 import { SecretDraftActions } from './integrationDetail/components/SecretDraftActions';
 import { EditorStepList } from '../../editors/EditorStepList';
 import { buildOutboundSteps } from '../../editors/editorModels';
 import { detectUnconvertibleFields } from '../../flowBuilder/state/roundTripGuard';
 import { applyServerDraftToIntegration, extractDraftChanges } from './integrationDetail/utils/draftDelta';
-import { CredentialCheckButton } from './integrationDetail/components/CredentialCheckButton';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { IntegrationContextRail } from '../components/IntegrationContextRail';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
-import { RevealCredentialsButton } from '../../../components/common/RevealCredentialsButton';
 import { IntegrationHistoryButton } from '../../integration-history';
 import { buildIntegrationSectionItems } from './integrationDetail/components/IntegrationSectionsContent';
 import { IntegrationFormContainer } from './integrationDetail/components/IntegrationFormContainer';
@@ -131,7 +144,14 @@ export const IntegrationDetailRoute = () => {
   // View/Edit mode state (professional enterprise pattern)
   const [isEditMode, setIsEditMode] = useState(isCreate); // Create mode = always editable, Edit mode = start in view
 
-  // Collapsible sections state
+  // View switch: Form (default) | Steps | Diagram (#82 item 4)
+  const [detailView, setDetailView] = useState<'form' | 'steps' | 'diagram'>('form');
+
+  // Pending save delta for SaveChangeDialog (#82 item 6)
+  const [pendingSaveDelta, setPendingSaveDelta] = useState<ReturnType<typeof extractDraftChanges> | null>(null);
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+
+  // Active tab state
   const [activePanels, setActivePanels] = useState<string[]>(['configuration']);
 
   // Reset component state when navigating between different integrations or create/edit modes
@@ -139,12 +159,15 @@ export const IntegrationDetailRoute = () => {
     // Reset all state when id changes (e.g., from /integrations/123 to /integrations/new)
     const currentIsCreate = !id || id === 'new';
     setIsEditMode(currentIsCreate);
+    setDetailView('form');
+    setSaveDialogOpen(false);
+    setPendingSaveDelta(null);
 
     // Reset form and state
     form.resetFields();
     setScriptValue('');
     setMappingDefinition(null);
-    setActivePanels(currentIsCreate ? ['configuration'] : []);
+    setActivePanels(['configuration']);
     setMultiActionMode(false);
     setSchedulingScriptValidation({ status: 'idle' });
     setIsValidatingScript(false);
@@ -234,20 +257,36 @@ export const IntegrationDetailRoute = () => {
   const hasActions = Array.isArray(formState.actions) && formState.actions.length > 0;
   const isMultiAction = multiActionMode;
 
-  // Delivery records link to a setting in the current form and the revision that ran.
+  const { data: healthList, isSuccess: healthAvailable } = useQuery({
+    queryKey: ['integration-health'],
+    queryFn: getIntegrationHealth,
+    enabled: Boolean(!isCreate && id && id !== 'new'),
+    staleTime: 30_000,
+  });
+  const integrationHealth = useMemo(
+    () => healthList?.find((h) => h.integrationId === id),
+    [healthList, id]
+  );
+
+  // Delivery records link to a setting in the current form; switch to Form, enter Edit, select tab, focus first field (#82 item 7).
   useEffect(() => {
     if (!existingIntegration || isCreate) return;
     const tab = new URLSearchParams(location.search).get('tab');
-    if (!tab || !['authentication', 'transformation', 'whatHappens'].includes(tab)) return;
-    const frame = requestAnimationFrame(() => {
-      const section = document.getElementById(`integration-section-${tab}-panel`)
-        ?? document.getElementById('integration-section-whatHappens-panel');
-      if (!section) return;
-      section.tabIndex = -1;
-      section.focus({ preventScroll: true });
-      section.scrollIntoView({ block: 'start' });
-    });
-    return () => cancelAnimationFrame(frame);
+    if (!tab) return;
+    const tabMap: Record<string, string> = {
+      configuration: 'configuration',
+      authentication: 'authentication',
+      timingFollowUp: 'timingFollowUp',
+      reliability: 'reliability',
+      transformation: 'transformation',
+      responseTransform: 'responseTransform',
+      whatHappens: 'configuration',
+    };
+    const targetTab = tabMap[tab];
+    if (!targetTab) return;
+    setDetailView('form');
+    setActivePanels([targetTab]);
+    focusFirstFieldInPanel(`integration-section-${targetTab}-panel`);
   }, [existingIntegration, isCreate, location.search]);
 
 
@@ -736,20 +775,39 @@ const firstTime = addHours(now(), 1);
             revertedSecrets,
             keepReplacedSecrets: draftState?.draft?.replacedSecrets || [],
           });
-          const res = await saveDraftMutation.mutateAsync({
-            ...delta,
-            replacePatch: true,
-            expectedDraftVersion: draftState?.draft?.version ?? 0,
-            expectedBaseRevision: draftState?.liveRevision,
-            expectedBaseUpdatedAt: existingIntegration.updatedAt,
-          });
-          if (res.conflict) {
-            setReviewOpen(true);
+
+          // Label-only changes publish at once — no dialog, no test needed (#82 item 6).
+          if (isLabelOnlyChange(delta)) {
+            const draftRes = await saveDraftMutation.mutateAsync({
+              ...delta,
+              replacePatch: true,
+              expectedDraftVersion: draftState?.draft?.version ?? 0,
+              expectedBaseRevision: draftState?.liveRevision,
+              expectedBaseUpdatedAt: existingIntegration.updatedAt,
+            });
+            if (draftRes.conflict) {
+              setReviewOpen(true);
+              return;
+            }
+            const pubRes = await publishDraftMutation.mutateAsync({
+              expectedRevision: draftState?.liveRevision,
+              expectedUpdatedAt: existingIntegration.updatedAt,
+              expectedDraftVersion: draftRes.draft.version,
+            });
+            if (pubRes.conflict) {
+              setReviewOpen(true);
+              return;
+            }
+            messageApi.success(`Saved (v${pubRes.revision})`);
+            setIsEditMode(false);
+            setClearedSecrets([]);
+            setRevertedSecrets([]);
             return;
           }
-          messageApi.success('Saved to draft. Live configuration unchanged until you publish.');
-          setIsEditMode(false);
-          setActivePanels([]);
+
+          // Behaviour changes open one short confirmation dialog (#82 item 6).
+          setPendingSaveDelta(delta);
+          setSaveDialogOpen(true);
         }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Failed to save integration';
@@ -768,18 +826,17 @@ const firstTime = addHours(now(), 1);
     messageApi,
   });
 
-  // View/Edit mode handlers
+  // View/Edit mode handlers — turns the same tabs into fields in place (#82 item 1).
   const handleEnterEditMode = () => {
+    setDetailView('form');
     setIsEditMode(true);
-    // Expand all panels in edit mode for easier editing
-    const panels = ['configuration', 'authentication', 'delivery'];
-    if (isMultiAction) {
-      panels.splice(1, 0, 'multiAction');
-    } else {
-      panels.push('transformation');
-    }
-    panels.splice(panels.indexOf('delivery') + 1, 0, 'lifecycle');
-    setActivePanels(panels);
+  };
+
+  const jumpToTabAndFocus = (tabKey: string) => {
+    setDetailView('form');
+    setActivePanels([tabKey]);
+    setIsEditMode(true);
+    focusFirstFieldInPanel(`integration-section-${tabKey}-panel`);
   };
 
   // A long form that silently loses everything on refresh is the most
@@ -801,7 +858,6 @@ const firstTime = addHours(now(), 1);
           setClearedSecrets(draftState?.draft?.clearedSecrets || []);
           setRevertedSecrets([]);
           setIsEditMode(false);
-          setActivePanels([]);
         },
       });
     } else {
@@ -809,7 +865,6 @@ const firstTime = addHours(now(), 1);
       setClearedSecrets(draftState?.draft?.clearedSecrets || []);
       setRevertedSecrets([]);
       setIsEditMode(false);
-      setActivePanels([]);
     }
   };
 
@@ -963,12 +1018,170 @@ const firstTime = addHours(now(), 1);
       messageApi.success(`Published revision v${res.revision}`);
       setReviewOpen(false);
       setIsEditMode(false);
-      setActivePanels([]);
       setClearedSecrets([]);
       setRevertedSecrets([]);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : 'Publish failed');
       void loadReview();
+    }
+  };
+
+  const parseSampleForSim = (): Record<string, unknown> => {
+    if (!sampleInput.trim()) return {};
+    try {
+      return JSON.parse(sampleInput);
+    } catch {
+      return {};
+    }
+  };
+
+  const savedDraftVersionRef = useRef<number | undefined>(undefined);
+
+  const runSaveDraftOnly = async () => {
+    if (!existingIntegration || !pendingSaveDelta) return { conflict: true as const };
+    const draftRes = await saveDraftMutation.mutateAsync({
+      ...pendingSaveDelta,
+      replacePatch: true,
+      expectedDraftVersion: draftState?.draft?.version ?? 0,
+      expectedBaseRevision: draftState?.liveRevision,
+      expectedBaseUpdatedAt: existingIntegration.updatedAt,
+    });
+    if (draftRes.conflict) {
+      setReviewOpen(true);
+      return { conflict: true as const };
+    }
+    savedDraftVersionRef.current = draftRes.draft.version;
+    return { conflict: false as const, version: draftRes.draft.version };
+  };
+
+  const handleDialogTestFirst = async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+    try {
+      onProgress('saving');
+      const saved = await runSaveDraftOnly();
+      if (saved.conflict) return { ok: false, conflict: true };
+      onProgress('testing');
+      const sim = await simulateDraftMutation.mutateAsync(parseSampleForSim());
+      if (!sim.passed) {
+        return { ok: false, failure: extractFailureDetails(sim) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        failure: {
+          step: 'Test without sending',
+          reason: err instanceof Error ? err.message : 'The test could not run.',
+          fix: 'Check your changes and try again.',
+        },
+      };
+    }
+  };
+
+  const handleDialogPublishTested = async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+    if (!existingIntegration) return { ok: false };
+    try {
+      onProgress('publishing');
+      const pub = await publishDraftMutation.mutateAsync({
+        expectedRevision: draftState?.liveRevision,
+        expectedUpdatedAt: existingIntegration.updatedAt,
+        expectedDraftVersion: savedDraftVersionRef.current ?? draftState?.draft?.version,
+      });
+      if (pub.conflict) {
+        setReviewOpen(true);
+        return { ok: false, conflict: true };
+      }
+      messageApi.success(`Published revision v${pub.revision}`);
+      setSaveDialogOpen(false);
+      setPendingSaveDelta(null);
+      setIsEditMode(false);
+      setClearedSecrets([]);
+      setRevertedSecrets([]);
+      return { ok: true, revision: pub.revision };
+    } catch (err) {
+      return {
+        ok: false,
+        failure: {
+          step: 'Publish',
+          reason: err instanceof Error ? err.message : 'Publish failed.',
+          fix: 'Review the draft and try publishing again.',
+        },
+      };
+    }
+  };
+
+  const handleDialogSaveAndPublish = async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+    if (!existingIntegration) return { ok: false };
+    try {
+      onProgress('saving');
+      const saved = await runSaveDraftOnly();
+      if (saved.conflict) return { ok: false, conflict: true };
+      onProgress('testing');
+      const sim = await simulateDraftMutation.mutateAsync(parseSampleForSim());
+      if (!sim.passed) {
+        return { ok: false, failure: extractFailureDetails(sim) };
+      }
+      onProgress('publishing');
+      const pub = await publishDraftMutation.mutateAsync({
+        expectedRevision: draftState?.liveRevision,
+        expectedUpdatedAt: existingIntegration.updatedAt,
+        expectedDraftVersion: saved.version,
+      });
+      if (pub.conflict) {
+        setReviewOpen(true);
+        return { ok: false, conflict: true };
+      }
+      messageApi.success(`Published revision v${pub.revision}`);
+      setSaveDialogOpen(false);
+      setPendingSaveDelta(null);
+      setIsEditMode(false);
+      setClearedSecrets([]);
+      setRevertedSecrets([]);
+      return { ok: true, revision: pub.revision };
+    } catch (err) {
+      return {
+        ok: false,
+        failure: {
+          step: 'Save and publish',
+          reason: err instanceof Error ? err.message : 'Could not publish changes.',
+          fix: 'Your change is saved as a draft. Review it and try again.',
+        },
+      };
+    }
+  };
+
+  const handleRevealCredentialsFromMenu = async () => {
+    if (!id || isCreate) return;
+    const current = form.getFieldsValue(true);
+    if (!hasMaskedValues(current)) {
+      messageApi.info('There are no hidden credentials on this integration.');
+      return;
+    }
+    try {
+      const document = await getIntegrationCredentials(id);
+      form.setFieldsValue(
+        fillMaskedValues(current, {
+          outgoingAuthConfig: document.outgoingAuthConfig,
+          actions: document.actions,
+          customHeaders: document.customHeaders,
+        })
+      );
+      messageApi.success('Credentials revealed. This view has been recorded in the audit log.');
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : 'Could not reveal credentials');
+    }
+  };
+
+  const handleCheckCredentialFromMenu = async () => {
+    if (!id || isCreate) return;
+    try {
+      const result = await probeIntegrationCredential(String(id));
+      if (result.outcome === 'ok') {
+        messageApi.success(`Credential accepted (${result.durationMs} ms)`);
+      } else {
+        messageApi.warning(result.message || `Credential check: ${result.outcome}`);
+      }
+    } catch (err) {
+      messageApi.error(err instanceof Error ? err.message : 'Credential check failed');
     }
   };
 
@@ -1052,6 +1265,20 @@ const firstTime = addHours(now(), 1);
     return <EasyCreateRoute onOpenFullForm={() => navigate('/integrations/new?fullForm=1')} />;
   }
 
+  const flowIssues = useMemo(
+    () => (effectiveIntegration ? detectUnconvertibleFields(effectiveIntegration as Record<string, any>) : []),
+    [effectiveIntegration]
+  );
+
+  const handleOpenFlowBuilder = () => {
+    if (!id) return;
+    if (flowIssues.length > 0) {
+      messageApi.info(flowIssues[0].reason);
+      return;
+    }
+    navigate(`/flow-builder/${encodeURIComponent(String(id))}?mode=OUTBOUND_EVENT`);
+  };
+
   return (
       <div className="ui-extracted-d77a9b9b67">
         <IntegrationFormContainer
@@ -1079,44 +1306,51 @@ const firstTime = addHours(now(), 1);
               colors={colors}
               onSave={handlePrimarySave}
               onTest={handleTest}
+              onTestWithoutSending={handleSimulateDraft}
+              isTestingWithoutSending={simulateDraftMutation.isPending}
               onCancelEdit={handleCancelEdit}
               onEnterEditMode={handleEnterEditMode}
               onDuplicate={handleDuplicate}
               onExport={handleExport}
               onImport={handleImport}
+              onOpenFlowBuilder={!isCreate && id ? handleOpenFlowBuilder : undefined}
+              flowBuilderBlocked={flowIssues.length > 0}
+              canRevealCredentials={!isCreate && user?.role === 'SUPER_ADMIN'}
+              onRevealCredentials={!isCreate && user?.role === 'SUPER_ADMIN' ? () => void handleRevealCredentialsFromMenu() : undefined}
+              onCheckCredential={!isCreate && id ? () => void handleCheckCredentialFromMenu() : undefined}
               isPortalSession={isPortalSession}
               liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? undefined}
               draft={draftState?.draft ?? null}
+              historyButton={
+                <IntegrationHistoryButton
+                  integrationId={isCreate ? undefined : id}
+                  onRestored={() => {
+                    queryClient.invalidateQueries({ queryKey: ['integration', id] });
+                    queryClient.invalidateQueries({ queryKey: ['integration-draft', id] });
+                    queryClient.invalidateQueries({ queryKey: ['integration-draft-review', id] });
+                  }}
+                />
+              }
+              healthSummary={
+                !isCreate && existingIntegration ? (
+                  <IntegrationHealthSummary
+                    integrationId={existingIntegration.id}
+                    isActive={isActiveValue !== false}
+                    holdPaused={existingIntegration.holdPaused}
+                    heldWaiting={existingIntegration.heldWaiting}
+                    health={integrationHealth}
+                    available={healthAvailable}
+                  />
+                ) : undefined
+              }
               extraActions={
-                <Space size="small" wrap>
-                  <IntegrationHistoryButton
+                isMultiAction && getAuthUser()?.role === 'SUPER_ADMIN' ? (
+                  <ActionsToStepsPreview
                     integrationId={isCreate ? undefined : id}
-                    onRestored={() => {
-                      queryClient.invalidateQueries({ queryKey: ['integration', id] });
-                      queryClient.invalidateQueries({ queryKey: ['integration-draft', id] });
-                      queryClient.invalidateQueries({ queryKey: ['integration-draft-review', id] });
-                    }}
+                    enabled={existingIntegration?.useStepsForActions === true}
+                    isReadOnly={isPortalSession}
                   />
-                  {/* An engine migration switch, for operators only: everyone else just sees destinations and their steps. */}
-                  {isMultiAction && getAuthUser()?.role === 'SUPER_ADMIN' && (
-                    <ActionsToStepsPreview
-                      integrationId={isCreate ? undefined : id}
-                      enabled={existingIntegration?.useStepsForActions === true}
-                      isReadOnly={isPortalSession}
-                    />
-                  )}
-                  <CredentialCheckButton integrationId={isCreate ? undefined : id} />
-                  <RevealCredentialsButton
-                    integrationId={isCreate ? undefined : id}
-                    form={form}
-                    fetchCredentials={getIntegrationCredentials}
-                    toFormValues={(document) => ({
-                      outgoingAuthConfig: document.outgoingAuthConfig,
-                      actions: document.actions,
-                      customHeaders: document.customHeaders,
-                    })}
-                  />
-                </Space>
+                ) : undefined
               }
           >
           <div className="integration-detail-layout">
@@ -1137,7 +1371,7 @@ const firstTime = addHours(now(), 1);
                         ? 'Secrets, recipients, and active status were not copied, and fresh destination IDs were assigned.'
                         : createParams.get('activated') === '1'
                           ? 'Watching for matching events.'
-                          : 'Simulate saved steps to verify before activating.'
+                          : 'Test the saved steps before activating.'
                     }
                     endContent={
                       id ? (
@@ -1166,57 +1400,73 @@ const firstTime = addHours(now(), 1);
                     onDiscard={handleDiscardDraft}
                     onContinueEdit={handleEnterEditMode}
                   />
-                  {(() => {
-                    const flowIssues = detectUnconvertibleFields(effectiveIntegration as Record<string, any>);
-                    const outboundSteps = buildOutboundSteps(effectiveIntegration as Record<string, any>, {
-                      resultSource: draftState?.draft?.lastCheck ? 'simulation' : 'none',
-                    });
-                    return (
-                      <>
-                        <EditorStepList
-                          ariaLabel="Outbound integration steps"
-                          steps={outboundSteps}
-                          onStepAction={(stepId) => {
-                            const panelMap: Record<string, string> = {
-                              'event-scope': 'configuration',
-                              'conditions-lookups': 'configuration',
-                              shape: 'transformation',
-                              'destination-auth': 'authentication',
-                              send: 'whatHappens',
-                              'after-sending': 'whatHappens',
-                            };
-                            const panel = panelMap[stepId] || 'configuration';
-                            setActivePanels((prev) => (prev.includes(panel) ? prev : [...prev, panel]));
-                            setIsEditMode(true);
-                          }}
-                        />
-                        <div style={{ marginBottom: 'var(--spacing-3)', display: 'flex', justifyContent: 'flex-end' }}>
-                          <AstryxButton
-                            size="sm"
-                            variant="ghost"
-                            label={flowIssues.length > 0 ? 'Flow builder (blocked)' : 'Open in flow builder'}
-                            onClick={() => {
-                              if (flowIssues.length > 0) {
-                                messageApi.info(flowIssues[0].reason);
-                                return;
-                              }
-                              navigate(`/flow-builder/${encodeURIComponent(String(id))}?mode=OUTBOUND_EVENT`);
-                            }}
-                          />
-                        </div>
-                      </>
-                    );
-                  })()}
+                  <div style={{ marginBottom: 'var(--spacing-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <SegmentedControl
+                      label="Integration view"
+                      size="sm"
+                      value={detailView}
+                      onChange={(val) => setDetailView(val as 'form' | 'steps' | 'diagram')}
+                    >
+                      <SegmentedControlItem value="form" label="Form" />
+                      <SegmentedControlItem value="steps" label="Steps" />
+                      <SegmentedControlItem value="diagram" label="Diagram" />
+                    </SegmentedControl>
+                  </div>
                 </>
               )}
               {isDetailLoading ? (
                 <StatePanel glyph="connecting" tone="busy" title="Loading configuration" size="regular" />
+              ) : !isCreate && existingIntegration && detailView === 'steps' ? (
+                <EditorStepList
+                  ariaLabel="Outbound integration steps"
+                  steps={buildOutboundSteps(effectiveIntegration as Record<string, any>, {
+                    resultSource: draftState?.draft?.lastCheck ? 'simulation' : 'none',
+                  })}
+                  onStepAction={(stepId) => {
+                    const tabMap: Record<string, string> = {
+                      'event-scope': 'configuration',
+                      'conditions-lookups': 'timingFollowUp',
+                      shape: 'transformation',
+                      'destination-auth': 'authentication',
+                      send: 'configuration',
+                      'after-sending': 'responseTransform',
+                    };
+                    if (stepId === 'send' && !isEditMode) {
+                      void handleSimulateDraft();
+                      return;
+                    }
+                    jumpToTabAndFocus(tabMap[stepId] || 'configuration');
+                  }}
+                />
+              ) : !isCreate && existingIntegration && detailView === 'diagram' ? (
+                <div className="integration-tab-content">
+                  <DeliveryTab
+                    form={form}
+                    integrationId={existingIntegration.id}
+                    samplePayload={
+                      sampleInput || JSON.stringify(selectedEventTypeData?.samplePayload ?? recentEventSample ?? {})
+                    }
+                    readOnly={!isEditMode}
+                    stepsOnCards
+                    targets={deliveriesOf(form.getFieldsValue(true))}
+                    onOpenTab={(key) => jumpToTabAndFocus(key)}
+                    context={() => {
+                      const current = form.getFieldsValue(true);
+                      return {
+                        direction: current.direction || 'OUTBOUND',
+                        actions: current.actions || [],
+                        targetUrl: current.targetUrl,
+                      };
+                    }}
+                  />
+                </div>
               ) : (
                 <IntegrationFormBody
                   isCreate={isCreate}
                   isEditMode={isEditMode}
                   isMultiAction={isMultiAction}
                   isSaving={isSaving}
+                  isTesting={simulateDraftMutation.isPending}
                   isActiveValue={isActiveValue}
                   canTest={!isCreate}
                   canSave={isMultiAction ? multiActionValidationErrors.length === 0 && hasActions : true}
@@ -1228,7 +1478,7 @@ const firstTime = addHours(now(), 1);
                   activePanels={activePanels}
                   onPanelsChange={(keys) => setActivePanels(keys)}
                   onSave={handlePrimarySave}
-                  onTest={handleTest}
+                  onTest={handleSimulateDraft}
                   onCancel={() => {
                     if (form.isFieldsTouched()) {
                       modal.confirm({
@@ -1240,31 +1490,29 @@ const firstTime = addHours(now(), 1);
                         okButtonProps: { danger: true },
                         cancelText: 'Keep editing',
                         onOk: () => {
-                          if (isEditMode) {
+                          if (isEditMode && !isCreate) {
                             form.resetFields();
                             setClearedSecrets(draftState?.draft?.clearedSecrets || []);
                             setRevertedSecrets([]);
                             setIsEditMode(false);
-                            setActivePanels([]);
                           } else {
                             navigate('/integrations');
                           }
                         },
                       });
                     } else {
-                      if (isEditMode) {
+                      if (isEditMode && !isCreate) {
                         form.resetFields();
                         setClearedSecrets(draftState?.draft?.clearedSecrets || []);
                         setRevertedSecrets([]);
                         setIsEditMode(false);
-                        setActivePanels([]);
                       } else {
                         navigate('/integrations');
                       }
                     }
                   }}
-                  saveText={isCreate ? 'Review & Create' : 'Apply to draft'}
-                  testText={sendLiveTestTo(existingIntegration?.name)}
+                  saveText={isCreate ? 'Create' : 'Save'}
+                  testText="Test without sending"
                   formAlerts={
                     <FormAlerts
                       isDisabled={isActiveValue === false}
@@ -1364,21 +1612,30 @@ const firstTime = addHours(now(), 1);
         </IntegrationFormContainer>
 
         {!isCreate && existingIntegration && (
-          <PublishReviewDrawer
-            open={reviewOpen}
-            onClose={() => setReviewOpen(false)}
-            review={reviewData}
-            reviewLoading={reviewLoading}
-            reviewError={reviewError}
-            conflict={publishConflict}
-            isPublishing={publishDraftMutation.isPending}
-            isRebasing={rebaseDraftMutation.isPending}
-            isSimulating={simulateDraftMutation.isPending}
-            onPublish={handlePublishDraft}
-            onRebase={handleRebaseDraft}
-            onSimulate={handleSimulateDraft}
-            onDiscard={handleDiscardDraft}
-          />
+          <>
+            <SaveChangeDialog
+              open={saveDialogOpen}
+              onClose={() => setSaveDialogOpen(false)}
+              onTestFirst={handleDialogTestFirst}
+              onSaveAndPublish={handleDialogSaveAndPublish}
+              onPublishTested={handleDialogPublishTested}
+            />
+            <PublishReviewDrawer
+              open={reviewOpen}
+              onClose={() => setReviewOpen(false)}
+              review={reviewData}
+              reviewLoading={reviewLoading}
+              reviewError={reviewError}
+              conflict={publishConflict}
+              isPublishing={publishDraftMutation.isPending}
+              isRebasing={rebaseDraftMutation.isPending}
+              isSimulating={simulateDraftMutation.isPending}
+              onPublish={handlePublishDraft}
+              onRebase={handleRebaseDraft}
+              onSimulate={handleSimulateDraft}
+              onDiscard={handleDiscardDraft}
+            />
+          </>
         )}
 
         {/* Integration Signing Modal - TEMPORARILY HIDDEN */}

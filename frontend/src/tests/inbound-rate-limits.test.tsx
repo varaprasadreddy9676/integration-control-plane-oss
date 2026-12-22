@@ -91,6 +91,8 @@ describe('Inbound Integration Rate Limits Form', () => {
     mockApi.listSenderProfiles.mockResolvedValue([]);
     mockApi.getIntegrationDraft.mockResolvedValue({ integrationId: '507f1f77bcf86cd799439011', liveRevision: 1, liveUpdatedAt: null, draft: null });
     mockApi.saveIntegrationDraft.mockResolvedValue({ conflict: false, draft: { id: 'd1', version: 1, baseRevision: 1, staleBase: false, patch: {}, clearedPaths: [], clearedSecrets: [], replacedSecrets: [], changedFields: [], changeKind: 'none', requiresSimulation: false, checkStatus: 'not_required', lastCheck: null } });
+    mockApi.simulateIntegrationDraft.mockResolvedValue({ passed: true, status: 'passed', fingerprint: 'fp1', check: { kind: 'simulation', status: 'passed', fingerprint: 'fp1', checkedAt: '', summary: 'ok', errors: [] }, declaration: { kind: 'simulation', target: null, stepsRun: [], stubbed: [], omitted: [], networkEffects: 'none' } });
+    mockApi.publishIntegrationDraft.mockResolvedValue({ conflict: false, published: true, revision: 2, integration: {} });
   });
 
   it('persists and round-trips rateLimits from edit form to update payload', async () => {
@@ -145,7 +147,15 @@ describe('Inbound Integration Rate Limits Form', () => {
       expect(screen.getByDisplayValue('Lab Inbound')).toBeInTheDocument();
     });
 
+    HTMLDialogElement.prototype.showModal ??= function showModal() {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close ??= function close() {
+      this.removeAttribute('open');
+    };
     fireEvent.click(screen.getByText('Save Changes'));
+    const publishBtn = await screen.findByRole('button', { name: 'Save and publish' });
+    fireEvent.click(publishBtn);
 
     await waitFor(() => {
       expect(mockApi.saveIntegrationDraft).toHaveBeenCalledTimes(1);

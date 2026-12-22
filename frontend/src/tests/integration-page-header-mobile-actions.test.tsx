@@ -22,12 +22,13 @@ describe('IntegrationPageHeader mobile actions', () => {
               colors={{ success: { 600: 'var(--color-success-600)' }, warning: { 600: 'var(--color-warning-600)' } } as any}
               onSave={vi.fn()}
               onTest={vi.fn()}
+              onTestWithoutSending={vi.fn()}
               onCancelEdit={vi.fn()}
               onEnterEditMode={vi.fn()}
               onDuplicate={vi.fn()}
               onExport={vi.fn()}
               onImport={vi.fn()}
-              extraActions={<button type="button">Reveal credentials</button>}
+              historyButton={<button type="button">History</button>}
             />
           </Form>
         </MemoryRouter>
@@ -35,10 +36,7 @@ describe('IntegrationPageHeader mobile actions', () => {
     );
 
     const actions = within(container).getByRole('region', { name: 'Integration actions' });
-    expect(container.querySelector('.integration-page-header-primary-actions')).toHaveClass(
-      'integration-page-header-primary-actions'
-    );
-    for (const name of ['Send live test', 'Edit Integration', 'Reveal credentials', 'More integration actions']) {
+    for (const name of ['History', 'Test without sending', 'Edit', 'More integration actions']) {
       expect(within(actions).getByRole('button', { name })).toBeInTheDocument();
     }
     expect(within(actions).queryByRole('button', { name: 'Duplicate' })).not.toBeInTheDocument();
