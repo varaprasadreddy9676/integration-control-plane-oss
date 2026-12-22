@@ -5611,8 +5611,15 @@ export const runHealthCheck = async (): Promise<{ run?: HealthCheckRun; running?
 // ---- Background activity (issue #39) ----
 import type { OperationRecord } from '../features/activity/activityState';
 
-export const listOperations = async (): Promise<{ running: OperationRecord[]; recent: OperationRecord[]; asOf?: string }> =>
-  request('/operations');
+/** Background activity, always with both lists so the shell and the activity centre never crash on a partial answer. */
+export const listOperations = async (): Promise<{ running: OperationRecord[]; recent: OperationRecord[]; asOf?: string }> => {
+  const raw = (await request('/operations')) as Partial<{ running: OperationRecord[]; recent: OperationRecord[]; asOf: string }> | null;
+  return {
+    ...(raw ?? {}),
+    running: Array.isArray(raw?.running) ? raw.running : [],
+    recent: Array.isArray(raw?.recent) ? raw.recent : [],
+  };
+};
 
 export const cancelOperation = async (id: string): Promise<{ cancelled: boolean; done: number | null; total: number | null }> =>
   request(`/operations/${encodeURIComponent(id)}/cancel`, { method: 'POST' });

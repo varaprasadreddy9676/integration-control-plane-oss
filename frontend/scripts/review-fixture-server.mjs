@@ -472,6 +472,8 @@ function respond(pathname, searchParams) {
       user: { id: 'review-admin', email: 'review.admin@example.test', role: 'SUPER_ADMIN', orgId },
     };
   if (pathname === '/tenant') return tenant;
+  // Background activity centre (#39): nothing running in the review data.
+  if (pathname === '/operations') return { running: [], recent: [], asOf: new Date().toISOString() };
   if (pathname === '/dashboard')
     return {
       totalDeliveries24h: 1284,
