@@ -40,7 +40,7 @@ const makeChartTheme = (
     categorical: [
       tokens['--color-accent'],
       tokens['--color-text-secondary'],
-      tokens['--color-border'],
+      tokens['--color-data-blue-3'],
       tokens['--color-text-primary'],
       tokens['--color-icon-accent'],
       tokens['--color-text-secondary'],

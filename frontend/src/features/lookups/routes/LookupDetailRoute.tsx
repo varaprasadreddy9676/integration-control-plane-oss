@@ -130,12 +130,6 @@ export const LookupDetailRoute = () => {
       title={isEditMode ? 'Edit mapping' : 'New mapping'}
       description={isEditMode ? 'Update the source-to-target code mapping.' : 'Add a source-to-target code mapping.'}
       breadcrumb={[{ label: 'Lookup tables', path: '/lookups' }, { label: isEditMode ? 'Edit mapping' : 'New mapping' }]}
-      actions={
-        <Stack direction="horizontal" gap={2}>
-          <Button label="Cancel" variant="secondary" onClick={() => navigate('/lookups')} />
-          {!readOnly && <Button label={saveLabel} variant="primary" isLoading={isSaving} isDisabled={isEditMode && (!lookup || isLoading || isError)} onClick={() => void save()} />}
-        </Stack>
-      }
       compact
     >
       {isEditMode && orgId <= 0 ? (
@@ -219,7 +213,7 @@ export const LookupDetailRoute = () => {
             <Text color="secondary">Fields marked optional may be left blank.</Text>
             <Stack direction="horizontal" gap={2}>
               <Button label="Cancel" variant="secondary" onClick={() => navigate('/lookups')} />
-              {!readOnly && <Button label={saveLabel} variant="primary" isLoading={isSaving} onClick={() => void save()} />}
+              {!readOnly && <Button label={saveLabel} variant="primary" isLoading={isSaving} isDisabled={isEditMode && (!lookup || isLoading || isError)} onClick={() => void save()} />}
             </Stack>
           </div>
         </form>

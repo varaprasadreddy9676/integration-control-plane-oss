@@ -12,7 +12,7 @@ vi.mock('@monaco-editor/react', () => ({
 }));
 
 vi.mock('../components/common/PageHeader', () => ({
-  PageHeader: ({ title }: { title: string }) => <div>{title}</div>,
+  PageHeader: ({ title, actions, titleSuffix }: React.ComponentProps<typeof import("../components/common/PageHeader").PageHeader>) => <div>{title}{titleSuffix}{actions}</div>,
 }));
 
 vi.mock('../utils/navigation', () => ({
@@ -128,6 +128,7 @@ describe('Inbound HMAC signature format', () => {
       </QueryClientProvider>
     );
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     HTMLDialogElement.prototype.showModal ??= function showModal() {
       this.setAttribute('open', '');
     };
@@ -135,8 +136,9 @@ describe('Inbound HMAC signature format', () => {
       this.removeAttribute('open');
     };
     await waitFor(() => expect(screen.getByDisplayValue('Stripe webhooks')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('Save Changes'));
-    const publishBtn = await screen.findByRole('button', { name: 'Save and publish' });
+    fireEvent.change(screen.getByDisplayValue('Stripe webhooks'), { target: { value: 'Updated' } });
+    fireEvent.click(screen.getByText('Save changes'));
+    const publishBtn = await screen.findByRole('button', { name: 'Save' });
     fireEvent.click(publishBtn);
 
     await waitFor(() => expect(mockApi.saveIntegrationDraft).toHaveBeenCalledTimes(1));

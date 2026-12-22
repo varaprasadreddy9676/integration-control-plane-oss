@@ -175,7 +175,7 @@ export const RoleManagementRoute = () => {
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Administration' }]}
-      title="Role & Permission Management"
+      title="Roles"
       description="Define roles and assign feature permissions"
       actions={<Button label="Create Role" variant="primary" onClick={openCreate} />}
     >
@@ -218,7 +218,7 @@ export const RoleManagementRoute = () => {
                     }
                     actions={
                       <Stack direction="horizontal" gap={2} wrap="wrap">
-                        <Button label="Edit permissions" variant="primary" size="sm" aria-label={`Edit permissions for ${role.name}`} isDisabled={role.role === 'SUPER_ADMIN'} onClick={() => openEdit(role)} />
+                        <Button label="Edit permissions" variant="secondary" size="sm" aria-label={`Edit permissions for ${role.name}`} isDisabled={role.role === 'SUPER_ADMIN'} onClick={() => openEdit(role)} />
                         {role.isCustom && <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${role.name}`} onClick={() => setDeleting(role)} />}
                       </Stack>
                     }

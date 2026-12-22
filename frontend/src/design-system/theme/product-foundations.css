@@ -1242,7 +1242,7 @@ html[data-theme="dark"] body {
   display: flex;
   align-items: center;
   gap: var(--spacing-3);
-  padding: var(--spacing-3-5) var(--spacing-4);
+  padding: var(--spacing-4) var(--spacing-4);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -1303,7 +1303,7 @@ html[data-theme="dark"] body {
   align-items: center;
   gap: var(--spacing-3);
   margin-bottom: var(--spacing-1);
-  padding: var(--spacing-2) var(--spacing-2-5);
+  padding: var(--spacing-2) var(--spacing-2);
   border: 1px solid transparent;
   border-radius: var(--radius-surface);
   background: transparent;
@@ -1368,7 +1368,7 @@ html[data-theme="dark"] body {
 .command-palette-footer {
   display: flex;
   gap: var(--spacing-4);
-  padding: var(--spacing-2) var(--spacing-3-5);
+  padding: var(--spacing-2) var(--spacing-4);
   border-top: 1px solid var(--color-border);
   background: var(--color-background-muted);
 }
@@ -2138,6 +2138,8 @@ html[data-theme="dark"] body {
 @media (max-width: 767px) {
   .delivery-logs-workspace .mobile-card-mode .ant-table-tbody > tr.ant-table-row {
     display: grid;
+    height: auto;
+    overflow: visible;
     grid-template-columns: var(--spacing-5) minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--spacing-1) var(--spacing-2);
@@ -2622,7 +2624,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .event-audit-card {
-  border-radius: var(--radius-overlay);
+  border-radius: var(--radius-surface);
 }
 
 .event-audit-summary-row,
@@ -2820,7 +2822,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 .flow-builder-node {
   position: relative;
   min-width: 11.25rem;
-  max-width: 15.625rem;
+  max-width: 18rem;
   padding: var(--spacing-3) var(--spacing-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
@@ -2849,10 +2851,11 @@ html[data-theme="dark"] .dashboard-metric-tile {
 .flow-builder-node-content {
   display: flex;
   align-items: flex-start;
-  gap: var(--spacing-2-5);
+  gap: var(--spacing-2);
 }
 
 .flow-builder-node-icon {
+  flex: 0 0 auto;
   padding-top: var(--spacing-0-5);
   color: var(--color-text-secondary);
   font-size: var(--console-type-title);
@@ -2885,9 +2888,12 @@ html[data-theme="dark"] .dashboard-metric-tile {
   -webkit-line-clamp: 2;
 }
 
-.flow-builder-node-error-count .ant-badge-count {
-  margin-top: var(--spacing-1-5);
-  background: var(--color-error-text);
+.flow-builder-node-error-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  margin-top: var(--spacing-1);
+  color: var(--color-error-text);
   font-size: var(--console-type-caption);
 }
 
@@ -3000,10 +3006,11 @@ html[data-theme="dark"] .dashboard-metric-tile {
 .flow-builder-palette-item-content {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2-5);
+  gap: var(--spacing-2);
 }
 
 .flow-builder-palette-item-icon {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   color: var(--color-text-secondary);
@@ -3027,10 +3034,11 @@ html[data-theme="dark"] .dashboard-metric-tile {
   line-height: 1.4;
 }
 
-.flow-builder-palette-existing-badge .ant-badge-count {
-  margin-left: var(--spacing-1-5);
-  background: var(--color-success-text);
+.flow-builder-palette-existing-badge {
+  margin-inline-start: var(--spacing-2);
+  color: var(--color-text-secondary);
   font-size: var(--console-type-caption);
+  font-weight: 400;
 }
 
 .flow-builder-palette-help {
@@ -3125,7 +3133,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--spacing-2-5);
+  gap: var(--spacing-2);
 }
 
 .page-header-actions[data-narrow="true"],
@@ -3795,25 +3803,13 @@ html[data-theme="dark"] .dashboard-metric-tile {
   border-radius: var(--radius-surface);
 }
 
-@media (min-width: 768px) {
-  .product-top-nav .global-logout-trigger {
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-surface);
-  }
-}
-
 .product-top-nav .global-search-trigger {
   max-width: 28rem;
 }
 
 .product-top-nav .global-create-trigger {
-  color: var(--color-on-dark) !important;
-  background: var(--color-app-chrome-accent) !important;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
-}
-
-.product-top-nav .global-create-trigger:hover {
-  background: var(--color-app-chrome-accent-hover) !important;
 }
 
 .product-top-nav .global-user-menu-trigger > span {
@@ -3895,11 +3891,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
   flex-shrink: 0 !important;
 }
 
-.global-logout-trigger {
-  min-width: 36px;
-  width: max-content;
-  flex-shrink: 0 !important;
-}
 
 .mobile-account-actions {
   display: flex;
@@ -3966,12 +3957,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
     order: -1;
   }
 
-  .global-logout-trigger {
-    width: max-content;
-    min-width: 36px;
-    padding-inline: var(--spacing-2) !important;
-    gap: var(--spacing-1);
-  }
 
   .mobile-org-switcher {
     width: clamp(5.5rem, 28vw, 7rem);
@@ -4025,9 +4010,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
     max-width: 2.5rem;
   }
 
-  .global-logout-trigger--mobile {
-    padding-inline: var(--spacing-1) !important;
-  }
 
   .mobile-top-actions {
     gap: 2px !important;
@@ -4061,12 +4043,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
     display: none;
   }
 
-  .global-logout-trigger {
-    width: max-content;
-    min-width: 36px;
-    padding-inline: var(--spacing-2) !important;
-    gap: var(--spacing-1);
-  }
 
   .global-failure-counter {
     max-width: 7rem;
@@ -4078,6 +4054,12 @@ html[data-theme="dark"] .dashboard-metric-tile {
 .app-sidebar .astryx-side-nav-heading {
   color: var(--color-sidebar-active-text);
   padding-block: var(--spacing-2);
+}
+
+/* The product name wraps to a second line instead of being cut off. */
+.app-sidebar .astryx-side-nav-heading span {
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .app-sidebar__brand-mark {
@@ -4256,7 +4238,8 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .shell-connection {
-  padding-inline: var(--console-content-inset);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .integration-page-header-actions {
@@ -4346,8 +4329,10 @@ html[data-theme="dark"] .dashboard-metric-tile {
   padding-block: var(--spacing-2);
 }
 
+/* On the detail page the tab names this section and the panel frames it. */
 .configuration-workspace .integration-basic-summary-card {
-  padding: var(--spacing-3);
+  padding: 0;
+  border: 0;
 }
 
 .configuration-workspace .integration-basic-summary__row > * {
@@ -6226,4 +6211,46 @@ body .ant-switch-inner-unchecked {
   background: #fff7d6;
   border-bottom: 1px solid #f0d875;
   font-weight: 600;
+}
+
+/* Text and link buttons used as a name in a list or table start where the text around them starts. */
+.legacy-button-compat--link,
+.logs-open-delivery {
+  align-self: flex-start;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+/* Side-by-side sections start on the same line. */
+.lookup-editor-columns > .config-section + .config-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* The dashboard starts at the same left edge and height as every other page. */
+.dashboard-shell {
+  padding: 0;
+}
+
+/* The line under a list lines up with the list's first and last columns. */
+.list-pager {
+  padding: var(--spacing-2);
+}
+
+.lookup-table-surface > .astryx-stack > :last-child {
+  padding: var(--spacing-2);
+}
+
+
+.logs-monitoring .monitoring-row-aligned {
+  border-bottom: 0;
+}
+
+/* On a phone a table row is a card: it grows with its content. */
+@media (max-width: 767px) {
+  .mobile-card-mode .ant-table-tbody > tr.ant-table-row {
+    height: auto;
+    overflow: visible;
+  }
 }

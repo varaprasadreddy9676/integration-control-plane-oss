@@ -181,7 +181,7 @@ export const UserManagementRoute = () => {
       as="main"
       className="user-management-page"
       contentClassName="user-management-page__content"
-      title="User Management"
+      title="Team"
       description="Create and manage admins and org-scoped users."
       actions={isAdmin ? <Button label="Create user" variant="primary" onClick={openCreate} /> : null}
     >
@@ -261,7 +261,7 @@ export const UserManagementRoute = () => {
               <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap" paddingBlockStart={3}>
                 <Text color="secondary">{`Page ${page} of ${lastPage}`}</Text>
                 <Stack direction="horizontal" gap={2} align="center">
-                  <Selector label="Rows per page" value={String(pageSize)} options={PAGE_SIZES} onChange={(value) => { setPageSize(Number(value)); setPage(1); }} />
+                  <Selector label="Rows per page" isLabelHidden value={String(pageSize)} options={PAGE_SIZES} onChange={(value) => { setPageSize(Number(value)); setPage(1); }} />
                   <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
                   <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
                 </Stack>

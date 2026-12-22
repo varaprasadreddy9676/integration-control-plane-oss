@@ -1147,7 +1147,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
       <PageTemplate
         as="div"
         breadcrumb={[{ label: isStandalone ? 'Status' : 'Administration' }]}
-        title="System Status"
+        title="System diagnostics"
         description={`${viewingLabel} · ${dataUpdatedAt ? `Updated ${lastUpdatedAge}s ago` : 'Live diagnostics'}`}
         titleSuffix={isPortalSession ? <PortalScopeBadge /> : undefined}
         actions={

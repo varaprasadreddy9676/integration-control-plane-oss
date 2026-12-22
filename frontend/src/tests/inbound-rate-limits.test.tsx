@@ -12,7 +12,7 @@ vi.mock('@monaco-editor/react', () => ({
 }));
 
 vi.mock('../components/common/PageHeader', () => ({
-  PageHeader: ({ title }: { title: string }) => <div>{title}</div>,
+  PageHeader: ({ title, actions, titleSuffix }: React.ComponentProps<typeof import("../components/common/PageHeader").PageHeader>) => <div>{title}{titleSuffix}{actions}</div>,
 }));
 
 vi.mock('../utils/navigation', () => ({
@@ -140,8 +140,9 @@ describe('Inbound Integration Rate Limits Form', () => {
       </QueryClientProvider>
     );
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await waitFor(() => {
-      expect(screen.getByText('Save Changes')).toBeInTheDocument();
+      expect(screen.getByText('Save changes')).toBeInTheDocument();
     });
     await waitFor(() => {
       expect(screen.getByDisplayValue('Lab Inbound')).toBeInTheDocument();
@@ -153,8 +154,11 @@ describe('Inbound Integration Rate Limits Form', () => {
     HTMLDialogElement.prototype.close ??= function close() {
       this.removeAttribute('open');
     };
-    fireEvent.click(screen.getByText('Save Changes'));
-    const publishBtn = await screen.findByRole('button', { name: 'Save and publish' });
+    fireEvent.change(screen.getByDisplayValue('Lab Inbound'), { target: { value: 'Updated' } });
+    const saveChanges = screen.getByRole('button', { name: 'Save changes' });
+    await waitFor(() => expect(saveChanges).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(saveChanges);
+    const publishBtn = await screen.findByRole('button', { name: 'Save' });
     fireEvent.click(publishBtn);
 
     await waitFor(() => {

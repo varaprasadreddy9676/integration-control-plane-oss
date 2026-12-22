@@ -488,6 +488,12 @@ export const App = () => {
       onClick: toggleMode,
     },
     { type: 'divider' as const },
+    {
+      key: 'logout',
+      icon: <GatewayIcon name="LogoutOutlined" />,
+      label: 'Log out',
+      onClick: handleLogout,
+    },
   ];
 
   // Appearance menu — the packs plus the two modes, so a theme is one click away
@@ -569,6 +575,12 @@ export const App = () => {
           { type: 'divider' as const },
         ]
       : []),
+    {
+      key: 'logout',
+      icon: <GatewayIcon name="LogoutOutlined" />,
+      label: 'Log out',
+      onClick: handleLogout,
+    },
   ];
 
   useEffect(() => {
@@ -599,7 +611,6 @@ export const App = () => {
   const renderShell = () => (
     <div className="app-shell">
       <ToastHost />
-      {hasAppNavigation && !realtimeConnected && <div role="status" className="shell-connection">Reconnecting…</div>}
       <SendingPausedBanner paused={gatewayHealth?.sending?.paused === true} />
       {cmdPaletteOpen && (
         <Suspense fallback={null}>
@@ -658,6 +669,7 @@ export const App = () => {
                       />
                     )}
                     <ShellEnvironment />
+                    {!realtimeConnected && <span role="status" className="shell-connection">Reconnecting…</span>}
                   </div>
 
                   {/* Right: Actions */}
@@ -679,7 +691,7 @@ export const App = () => {
                       <Dropdown trigger={['click']} menu={{ items: createMenuItems }}>
                         <Button
                           className="global-create-trigger"
-                          type="primary"
+                          type="default"
                           icon={<GatewayIcon name="PlusOutlined" />}
                           aria-label="Create"
                         >
@@ -747,17 +759,6 @@ export const App = () => {
                         <GatewayIcon name="DownOutlined" aria-hidden="true" />
                       </Button>
                     </Dropdown>
-                    <Tooltip title="Log out">
-                      <Button
-                        type="default"
-                        icon={<GatewayIcon name="LogoutOutlined" />}
-                        className="global-logout-trigger"
-                        aria-label="Log out"
-                        onClick={handleLogout}
-                      >
-                        <span className="global-logout-label">Log out</span>
-                      </Button>
-                    </Tooltip>
                   </Space>
                 </div>
               }
@@ -785,6 +786,7 @@ export const App = () => {
                         </Typography.Text>
                       ) : null}
                       <ShellEnvironment />
+                      {!realtimeConnected && <span role="status" className="shell-connection">Reconnecting…</span>}
                     </div>
                     <Tooltip title={searchLabel}>
                       <Button
@@ -797,16 +799,6 @@ export const App = () => {
                     <Dropdown menu={{ items: mobileMoreMenuItems }} trigger={['click']} placement="bottomRight">
                       <Button type="text" icon={<GatewayIcon name="EllipsisOutlined" />} aria-label="Account and more actions" />
                     </Dropdown>
-                    <Tooltip title="Log out">
-                      <Button
-                        type="default"
-                        className="global-logout-trigger global-logout-trigger--mobile"
-                        aria-label="Log out"
-                        onClick={handleLogout}
-                      >
-                        <span className="global-logout-label">Log out</span>
-                      </Button>
-                    </Tooltip>
                   </Space>
                 ) : undefined
               }

@@ -392,6 +392,7 @@
 }
 
 .ui-extracted-d77a9b9b67 {
+  width: 100%;
   margin: 0 auto;
   max-width: 87.5rem;
 }
@@ -549,7 +550,7 @@
   font-weight: 700;
   letter-spacing: 0;
   opacity: 0.85;
-  padding: var(--spacing-px) var(--spacing-1-5);
+  padding: 1px var(--spacing-1-5);
 }
 
 .ui-extracted-4e0d83c466 {

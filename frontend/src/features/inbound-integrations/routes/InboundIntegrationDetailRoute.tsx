@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { RevealCredentialsButton } from '../../../components/common/RevealCredentialsButton';
+import { Button as Action } from '@astryxdesign/core/Button';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Stack } from '@astryxdesign/core/Stack';
+import { fillMaskedValues, hasMaskedValues } from '../../../utils/credentials';
+import { IntegrationContextRail } from '../../integrations/components/IntegrationContextRail';
+import { InboundState, InboundSwitch } from '../components/InboundSwitch';
+import { InboundSummary, duplicateDefaults } from '../components/InboundSummary';
+import { InboundSaveDialog } from '../components/InboundSaveDialog';
 import { IntegrationHistoryButton } from '../../integration-history';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
@@ -11,7 +18,6 @@ import {
   Space,
   Input,
   Divider,
-  Dropdown,
   Switch,
   Modal,
   App,
@@ -34,6 +40,8 @@ import { protocolOf } from '../../stages/deliveryTargets';
 import type { StepEditors } from '../../stages/canvas/stepEditors';
 import {
   getInboundIntegration,
+  deleteInboundIntegration,
+  getLogs,
   createInboundIntegration,
   getUIConfig,
   testInboundRuntime,
@@ -46,11 +54,8 @@ import { useIntegrationDraft } from '../../integrations/routes/integrationDetail
 import { IntegrationDraftBanner } from '../../integrations/routes/integrationDetail/components/IntegrationDraftBanner';
 import { PublishReviewDrawer } from '../../integrations/routes/integrationDetail/components/PublishReviewDrawer';
 import {
-  SaveChangeDialog,
   extractFailureDetails,
   isLabelOnlyChange,
-  type SaveFlowOutcome,
-  type SaveFlowProgress,
 } from '../../integrations/routes/integrationDetail/components/SaveChangeDialog';
 import { focusFirstFieldInPanel } from '../../integrations/routes/integrationDetail/utils/focusFirstField';
 import { extractDraftChanges } from '../../integrations/routes/integrationDetail/utils/draftDelta';
@@ -92,7 +97,7 @@ function TabGreenCheck() {
       role="img"
       aria-label="Complete"
       title="Complete"
-      style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--color-status-success-fg, #16a34a)', lineHeight: 0 }}
+      style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--color-success-text)', lineHeight: 0 }}
     >
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="8" cy="8" r="7" fill="currentColor" fillOpacity="0.14" />
@@ -180,7 +185,8 @@ function InboundIntegrationTabs({
 
 const InboundIntegrationFullForm = () => {
   // The name the list passed along, shown until the record loads (title morph target).
-  const passedTitle = (useLocation().state as { title?: string } | null)?.title;
+  const location = useLocation();
+  const passedTitle = location.state?.title;
   const { id } = useParams();
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
@@ -193,9 +199,12 @@ const InboundIntegrationFullForm = () => {
 
   const [form] = Form.useForm();
   const [isSaving, setIsSaving] = useState(false);
-  // This form is long enough that losing it to a stray refresh or a mis-clicked
-  // Cancel is a real cost. Cancel now asks first, and the browser warns on exit.
-  const hasUnsavedChanges = () => form.isFieldsTouched();
+
+  const user = getAuthUser();
+  const [editing, setEditing] = useState(isCreate);
+  const [baseline, setBaseline] = useState<Record<string, any>>();
+  const values = Form.useWatch([], form);
+  const [revealing, setRevealing] = useState(false);
   const [requestTransformEnabled, setRequestTransformEnabled] = useState(false);
   const [responseTransformEnabled, setResponseTransformEnabled] = useState(false);
 
@@ -212,6 +221,22 @@ const InboundIntegrationFullForm = () => {
   const communicationProvider = Form.useWatch(['communicationConfig', 'provider'], form); // SMTP, GMAIL_OAUTH, etc.
   const senderRoutingEnabled = communicationProvider === 'ROUTED_EMAIL';
 
+  const { data: integration, isLoading } = useQuery({
+    queryKey: ['inbound-integration', id],
+    queryFn: () => getInboundIntegration(id!),
+    enabled: !isCreate,
+    staleTime: 30_000,
+  });
+
+  const readOnly = user?.isPortalSession || user?.role === 'VIEWER' || integration?.isInherited;
+  const { data: runs } = useQuery({
+    queryKey: ['integration-context-runs', id],
+    queryFn: () => getLogs({ integrationId: id!, limit: 5 }),
+    enabled: !!integration && !isCreate,
+    staleTime: 30_000,
+  });
+  const showRuns = !!runs?.data?.length && !!integration && !isCreate;
+
   const runtimeUrlPreview = useMemo(() => {
     const apiBase = getApiBaseUrl();
     const base = apiBase.replace(/\/$/, '');
@@ -221,8 +246,8 @@ const InboundIntegrationFullForm = () => {
       !inboundAuthTypeValue || inboundAuthTypeValue === 'NONE' || inboundAuthTypeValue === 'HMAC'
         ? 'public/integrations'
         : 'integrations';
-    return `${base}/${runtimePath}/${typeSegment}?orgId=<orgId>`;
-  }, [formType, inboundAuthTypeValue]);
+    return `${base}/${runtimePath}/${typeSegment}?orgId=${integration?.orgId ?? orgId ?? '<orgId>'}`;
+  }, [formType, inboundAuthTypeValue, integration?.orgId, orgId]);
 
   // Watch SMTP fields for reactive button enabling
   const smtpHost = Form.useWatch(['communicationConfig', 'smtp', 'host'], form);
@@ -270,9 +295,7 @@ const InboundIntegrationFullForm = () => {
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [activeTab, setActiveTab] = useState('basic');
   const [detailView, setDetailView] = useState<'form' | 'steps'>('form');
-  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [pendingSaveDelta, setPendingSaveDelta] = useState<ReturnType<typeof extractDraftChanges> | null>(null);
-  const [pendingDraftVersion, setPendingDraftVersion] = useState<number | undefined>(undefined);
   const splitPolicyLines = (value: unknown) =>
     String(value || '')
       .split(/\r?\n|,/)
@@ -421,7 +444,7 @@ return {
   };
 
   const [requestTransformScript, setRequestTransformScript] = useState(getDefaultRequestTransformScript('HTTP'));
-  const [responseTransformScript, setResponseTransformScript] = useState(`/**
+  const defaultResponseScript = `/**
  * Response Transformation - External API → Client App
  *
  * IMPORTANT: Paste function BODY only (not the full function declaration)
@@ -476,7 +499,8 @@ return {
   success: true,
   data: payload.data
 };
-*/`);
+*/`;
+  const [responseTransformScript, setResponseTransformScript] = useState(defaultResponseScript);
 
   // Watch form values
   const authType = Form.useWatch('inboundAuthType', form);
@@ -493,7 +517,7 @@ return {
   };
 
   // Fetch UI config
-  const allowUiConfig = canReadUiConfig(getAuthUser());
+  const allowUiConfig = canReadUiConfig(user);
   const { data: uiConfig } = useQuery({
     queryKey: ['ui-config'],
     queryFn: getUIConfig,
@@ -502,13 +526,6 @@ return {
   });
 
   // Fetch integration if editing
-  const { data: integration, isLoading } = useQuery({
-    queryKey: ['inbound-integration', id],
-    queryFn: () => getInboundIntegration(id!),
-    enabled: !isCreate,
-    staleTime: 30_000,
-  });
-
   const {
     draftState,
     publishConflict,
@@ -567,6 +584,7 @@ return {
       if (!res.conflict) {
         setReviewOpen(false);
         setReviewData(null);
+        leaveEditor();
         messageApi.success('Draft published');
       }
     } catch (err: any) {
@@ -681,9 +699,7 @@ return {
     paramNames.delete('orgId');
 
     const defaultSampleValue = (name: string) => {
-      if (name === 'entityId') return String(orgId ?? 84);
-      if (name === 'entityName') return 'PAPPAMPATTI';
-      if (name === 'identifier') return 'SEHPAP-3045';
+      if (name === 'entityId') return String(orgId ?? '<orgId>');
       return `sample_${name}`;
     };
 
@@ -714,7 +730,7 @@ return {
     const inboundKey = options?.inboundKey?.trim();
     const inferredParams = inferCurlQueryParams(integrationConfig);
 
-    const queryEntries: Array<[string, string]> = [['orgId', String(orgId ?? 84)]];
+    const queryEntries: Array<[string, string]> = [['orgId', String(orgId ?? '<orgId>')]];
     if (httpMethod === 'GET') {
       inferredParams.forEach((param) => {
         const customValue = options?.queryParams?.[param.name];
@@ -900,7 +916,11 @@ return {
 
   // Populate form when editing
   useEffect(() => {
-    if (integration && !isCreate) {
+    if (isCreate && location.state?.duplicate) {
+      form.setFieldsValue(location.state.duplicate);
+    }
+    if (integration && !isCreate && !editing) {
+      form.resetFields();
       const requestScript = integration.requestTransformation?.script;
       const responseScript = integration.responseTransformation?.script;
 
@@ -918,7 +938,7 @@ return {
         targetUrl: integration.targetUrl,
         httpMethod: integration.httpMethod || 'POST',
         timeout: integration.timeout || 10000,
-        retryCount: integration.retryCount || 3,
+        retryCount: integration.retryCount ?? 3,
         contentType: integration.contentType || 'application/json',
         maxInboundFileSizeMb: integration.maxInboundFileSizeMb || 50,
         streamResponse: integration.streamResponse || false,
@@ -949,18 +969,14 @@ return {
         },
       });
 
-      // Set request and response transformation scripts
-      if (requestScript) {
-        setRequestTransformScript(requestScript);
-      }
-      if (responseScript) {
-        setResponseTransformScript(responseScript);
-      }
-
+      setRequestTransformScript(requestScript || getDefaultRequestTransformScript(detectedActionType));
+      setResponseTransformScript(responseScript || defaultResponseScript);
       setRequestTransformEnabled(Boolean(requestScript && requestScript.trim()));
-      setResponseTransformEnabled(Boolean(responseScript && responseScript.trim()));
+      setResponseTransformEnabled(Boolean(!integration.streamResponse && responseScript?.trim()));
+      if (location.state?.edit && !readOnly && !baseline) setEditing(true);
+      setBaseline(form.getFieldsValue(true));
     }
-  }, [integration, isCreate, form]);
+  }, [integration, isCreate, form, editing, location.state, readOnly]);
 
   // Custom form validation
   const validateForm = async () => {
@@ -1024,12 +1040,111 @@ return {
     return form.getFieldsValue();
   };
 
+  // Loading the saved values also marks registered fields as touched. Compare their
+  // contents instead, including the two editors that live outside the form store.
+  const savedRequest = integration?.requestTransformation?.script;
+  const savedResponse = integration?.responseTransformation?.script;
+  const dirty = editing && !!baseline && (
+    JSON.stringify(values) !== JSON.stringify(baseline) ||
+    (requestTransformEnabled ? requestTransformScript : '') !== (savedRequest?.trim() ? savedRequest : '') ||
+    (responseTransformEnabled ? responseTransformScript : '') !== (!integration?.streamResponse && savedResponse?.trim() ? savedResponse : '')
+  );
+  const hasUnsavedChanges = () => isCreate ? form.isFieldsTouched() : dirty;
+  const leaveEditor = () => {
+    if (isCreate) navigate('/inbound-integrations');
+    else {
+      setDetailView('form');
+      setEditing(false);
+    }
+  };
+
+  // Build payload from the form values
+  const buildPayload = (values: any, requestScript: string, responseScript: string) => {
+    // Build payload based on action type
+    const payload: any = {
+      name: values.name,
+      type: values.type,
+      direction: 'INBOUND',
+      inboundAuthType: values.inboundAuthType,
+      inboundAuthConfig: values.inboundAuthConfig,
+      requestTransformation: {
+        mode: 'SCRIPT',
+        script: requestScript,
+      },
+      // Editing never changes whether it is on; only the switch does.
+      isActive: isCreate ? true : integration?.isActive !== false,
+    };
+
+    const requestPolicy = {
+      rateLimit: values.requestPolicy?.rateLimit || { enabled: false, maxRequests: 100, windowSeconds: 60 },
+      allowedIpCidrs: splitPolicyLines(values.requestPolicy?.allowedIpCidrsText),
+      allowedBrowserOrigins: splitPolicyLines(values.requestPolicy?.allowedBrowserOriginsText),
+    };
+    payload.requestPolicy = requestPolicy;
+    payload.rateLimits = requestPolicy.rateLimit;
+
+    if (values.actionType === 'COMMUNICATION') {
+      const communicationConfig = {
+        ...values.communicationConfig,
+        senderRouting:
+          values.communicationConfig?.provider === 'ROUTED_EMAIL'
+            ? {
+                ...values.communicationConfig?.senderRouting,
+                enabled: true,
+              }
+            : {
+                ...values.communicationConfig?.senderRouting,
+                enabled: false,
+              },
+      };
+      // COMMUNICATION integration
+      payload.actions = [
+        {
+          name: `Send ${communicationConfig.channel}`,
+          kind: 'COMMUNICATION',
+          communicationConfig,
+          // Pipeline stages of this delivery (Delivery tab).
+          stages: values.stages,
+          send: values.send,
+        },
+      ];
+      payload.stagesPaused = values.stagesPaused;
+      // Response transformation not used for COMMUNICATION
+    } else {
+      // HTTP integration
+      payload.targetUrl = values.targetUrl;
+      payload.outgoingAuthType = values.outgoingAuthType || 'NONE';
+      payload.outgoingAuthConfig = values.outgoingAuthConfig || {};
+      payload.httpMethod = values.httpMethod || 'POST';
+      payload.timeout = values.timeout || 10000;
+      payload.retryCount = values.retryCount ?? 3;
+      payload.contentType = values.contentType || 'application/json';
+      payload.maxInboundFileSizeMb =
+        Number(values.maxInboundFileSizeMb) > 0 ? Number(values.maxInboundFileSizeMb) : 50;
+      payload.streamResponse = values.streamResponse || false;
+      payload.responseTransformation = {
+        mode: 'SCRIPT',
+        script: values.streamResponse ? '' : responseScript,
+      };
+      if (values.customHeaders) {
+        try {
+          payload.customHeaders = JSON.parse(values.customHeaders);
+        } catch {
+          // invalid JSON — form validator already caught this
+        }
+      } else {
+        payload.customHeaders = {};
+      }
+    }
+    return payload;
+  };
+
   // Handle form submission
   useUnsavedChangesWarning(hasUnsavedChanges);
 
   const handleCancel = () => {
     if (!hasUnsavedChanges()) {
-      navigate('/inbound-integrations');
+      leaveEditor();
       return;
     }
     modal.confirm({
@@ -1038,12 +1153,12 @@ return {
       okText: 'Discard changes',
       okButtonProps: { danger: true },
       cancelText: 'Keep editing',
-      onOk: () => navigate('/inbound-integrations'),
+      onOk: leaveEditor,
     });
   };
 
   const handleSubmit = async () => {
-    if (isSaving) return;
+    if (isSaving || !editing || (!isCreate && !dirty)) return;
 
     try {
       setIsSaving(true);
@@ -1052,81 +1167,11 @@ return {
       await validateForm();
       const values = form.getFieldsValue(true);
 
-      // Build payload based on action type
-      let payload: any = {
-        name: values.name,
-        type: values.type,
-        direction: 'INBOUND',
-        inboundAuthType: values.inboundAuthType,
-        inboundAuthConfig: values.inboundAuthConfig,
-        requestTransformation: {
-          mode: 'SCRIPT',
-          script: requestTransformEnabled ? requestTransformScript : '',
-        },
-        isActive: true,
-      };
-
-      const requestPolicy = {
-        rateLimit: values.requestPolicy?.rateLimit || { enabled: false, maxRequests: 100, windowSeconds: 60 },
-        allowedIpCidrs: splitPolicyLines(values.requestPolicy?.allowedIpCidrsText),
-        allowedBrowserOrigins: splitPolicyLines(values.requestPolicy?.allowedBrowserOriginsText),
-      };
-      payload.requestPolicy = requestPolicy;
-      payload.rateLimits = requestPolicy.rateLimit;
-
-      if (values.actionType === 'COMMUNICATION') {
-        const communicationConfig = {
-          ...values.communicationConfig,
-          senderRouting:
-            values.communicationConfig?.provider === 'ROUTED_EMAIL'
-              ? {
-                  ...values.communicationConfig?.senderRouting,
-                  enabled: true,
-                }
-              : {
-                  ...values.communicationConfig?.senderRouting,
-                  enabled: false,
-                },
-        };
-        // COMMUNICATION integration
-        payload.actions = [
-          {
-            name: `Send ${communicationConfig.channel}`,
-            kind: 'COMMUNICATION',
-            communicationConfig,
-            // Pipeline stages of this delivery (Delivery tab).
-            stages: values.stages,
-            send: values.send,
-          },
-        ];
-        payload.stagesPaused = values.stagesPaused;
-        // Response transformation not used for COMMUNICATION
-      } else {
-        // HTTP integration
-        payload.targetUrl = values.targetUrl;
-        payload.outgoingAuthType = values.outgoingAuthType || 'NONE';
-        payload.outgoingAuthConfig = values.outgoingAuthConfig || {};
-        payload.httpMethod = values.httpMethod || 'POST';
-        payload.timeout = values.timeout || 10000;
-        payload.retryCount = values.retryCount || 3;
-        payload.contentType = values.contentType || 'application/json';
-        payload.maxInboundFileSizeMb =
-          Number(values.maxInboundFileSizeMb) > 0 ? Number(values.maxInboundFileSizeMb) : 50;
-        payload.streamResponse = values.streamResponse || false;
-        payload.responseTransformation = {
-          mode: 'SCRIPT',
-          script: responseTransformEnabled && !values.streamResponse ? responseTransformScript : '',
-        };
-        if (values.customHeaders) {
-          try {
-            payload.customHeaders = JSON.parse(values.customHeaders);
-          } catch {
-            // invalid JSON — form validator already caught this
-          }
-        } else {
-          payload.customHeaders = {};
-        }
-      }
+      const payload = buildPayload(
+        values,
+        requestTransformEnabled ? requestTransformScript : '',
+        responseTransformEnabled ? responseTransformScript : ''
+      );
 
       if (isCreate) {
         await createInboundIntegration(payload);
@@ -1134,31 +1179,15 @@ return {
         queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
         navigate('/inbound-integrations');
       } else {
-        const delta = extractDraftChanges(integration || {}, payload);
-        if (isLabelOnlyChange(delta)) {
-          const res = await saveDraftMutation.mutateAsync({
-            changes: delta.changes,
-            clearedSecrets: delta.clearedSecrets,
-            expectedDraftVersion: draftState?.draft?.version,
-            expectedBaseRevision: draftState?.liveRevision,
-          });
-          if (res.conflict) {
-            setReviewOpen(true);
-            return;
-          }
-          const pub = await publishDraftMutation.mutateAsync({
-            expectedRevision: draftState?.liveRevision,
-            expectedDraftVersion: res.draft.version,
-          });
-          if (pub.conflict) {
-            setReviewOpen(true);
-            return;
-          }
-          messageApi.success(`Saved (v${pub.revision})`);
-        } else {
-          setPendingSaveDelta(delta);
-          setSaveDialogOpen(true);
-        }
+        // Compare with the form as it opened, so defaults the form filled in are not reported or saved as changes.
+        const opened = buildPayload(
+          baseline,
+          savedRequest?.trim() ? savedRequest : '',
+          savedResponse?.trim() ? savedResponse : ''
+        );
+        const delta = extractDraftChanges(opened, payload);
+        if (Object.keys(delta.changes).length) setPendingSaveDelta(delta);
+        else messageApi.info('No changes to save');
       }
     } catch (error: any) {
       messageApi.error(error.message || 'Failed to save inbound integration');
@@ -1166,6 +1195,91 @@ return {
       setIsSaving(false);
     }
   };
+
+  const confirmSave = async () => {
+    if (!pendingSaveDelta || isSaving) return;
+    setIsSaving(true);
+    try {
+      const saved = await saveDraftMutation.mutateAsync({
+        changes: pendingSaveDelta.changes,
+        clearedSecrets: pendingSaveDelta.clearedSecrets,
+        expectedDraftVersion: draftState?.draft?.version,
+        expectedBaseRevision: draftState?.liveRevision,
+      });
+      if (saved.conflict) {
+        setReviewOpen(true);
+        return;
+      }
+      if (!isLabelOnlyChange(pendingSaveDelta)) {
+        const result = await simulateDraftMutation.mutateAsync({});
+        if (!result.passed) {
+          const failure = extractFailureDetails(result);
+          messageApi.error(`${failure.reason} ${failure.fix}`);
+          return;
+        }
+      }
+      const published = await publishDraftMutation.mutateAsync({
+        expectedRevision: draftState?.liveRevision,
+        expectedDraftVersion: saved.draft.version,
+      });
+      if (published.conflict) {
+        setReviewOpen(true);
+        return;
+      }
+      leaveEditor();
+      messageApi.success('Changes saved');
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : 'Could not save changes');
+    } finally {
+      setPendingSaveDelta(null);
+      setIsSaving(false);
+    }
+  };
+
+  const reveal = async () => {
+    if (!id || revealing || user?.role !== 'SUPER_ADMIN') return;
+    if (!hasMaskedValues(values)) {
+      messageApi.info('There are no hidden credentials on this integration.');
+      return;
+    }
+    setRevealing(true);
+    try {
+      const document = await getInboundIntegrationCredentials(id);
+      const secrets = {
+        inboundAuthConfig: document.inboundAuthConfig,
+        outgoingAuthConfig: document.outgoingAuthConfig,
+        customHeaders: document.customHeaders,
+        communicationConfig: document.actions?.[0]?.communicationConfig,
+      };
+      form.setFieldsValue(fillMaskedValues(form.getFieldsValue(true), secrets));
+      setBaseline(fillMaskedValues(baseline, secrets));
+      setEditing(true);
+      setDetailView('form');
+      setActiveTab('auth');
+      messageApi.success('Credentials revealed. This view was recorded in the audit log.');
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : 'Could not reveal credentials');
+    } finally {
+      setRevealing(false);
+    }
+  };
+
+  const remove = () => modal.confirm({
+    title: `Delete "${integration.name}"?`,
+    content: 'Calls will fail. This cannot be undone.',
+    okText: 'Delete',
+    okButtonProps: { danger: true },
+    onOk: async () => {
+      try {
+        await deleteInboundIntegration(id!);
+        queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
+        messageApi.success('Integration deleted');
+        navigate('/inbound-integrations');
+      } catch (error) {
+        messageApi.error(error instanceof Error ? error.message : 'Could not delete integration');
+      }
+    },
+  });
 
   // Helper function to check if a tab is complete (uses watched values for reactivity)
   const isTabComplete = (tabKey: string): boolean => {
@@ -1200,6 +1314,8 @@ return {
           return true;
         }
         return !!(formTargetUrl && formHttpMethod);
+      case 'delivery':
+        return isTabComplete('http');
       case 'policy':
         return true; // Policy is optional
       case 'auth':
@@ -1231,6 +1347,16 @@ return {
       transform: [section('request-transform', 'Request transformation')],
       send: [section('http', 'Provider')],
     };
+    if (!editing) {
+      return tabs.map(tab => ({
+        ...tab, disabled: false, forceRender: false, completed: isTabComplete(tab.key),
+        children: integration && <InboundSummary tab={tab.key} record={integration} url={runtimeUrlPreview}
+          copy={async () => {
+            if (await copyTextToClipboard(runtimeUrlPreview)) messageApi.success('Caller URL copied');
+            else messageApi.error('Could not copy the URL');
+          }} />,
+      }));
+    }
     return tabs.map((tab) => {
       const completed = isTabComplete(tab.key);
       if (tab.key !== 'delivery') {
@@ -1276,41 +1402,59 @@ return {
       className="inbound-integration-detail-template configuration-workspace"
       contentClassName="inbound-integration-detail-template__content"
       title={
-        isCreate ? 'Create Inbound Integration' : integration?.name || passedTitle || 'Edit Inbound Integration'
+        isCreate ? 'Create inbound integration' : integration?.name || passedTitle || 'Inbound integration'
       }
       morphTitle={!isCreate}
       breadcrumb={[
         { label: 'Configuration', path: '/integrations' },
-        { label: 'Inbound Integrations', path: '/inbound-integrations' },
-        { label: isCreate ? 'New' : integration?.name || 'Edit' },
+        { label: 'Inbound integrations', path: '/inbound-integrations' },
+        { label: isCreate ? 'New' : integration?.name || 'Details' },
       ]}
       dense
-      actions={
-        <Space size="small" wrap>
-          <IntegrationHistoryButton
-            integrationId={isCreate ? undefined : id}
-            onRestored={() => queryClient.invalidateQueries({ queryKey: ['inbound-integration', id] })}
-          />
-          <RevealCredentialsButton
-            integrationId={isCreate ? undefined : id}
-            form={form}
-            fetchCredentials={getInboundIntegrationCredentials}
-            toFormValues={(document) => ({
-              inboundAuthConfig: document.inboundAuthConfig,
-              outgoingAuthConfig: document.outgoingAuthConfig,
-              customHeaders: document.customHeaders,
-              communicationConfig: document.actions?.[0]?.communicationConfig,
-            })}
-          />
-        </Space>
-      }
+      titleSuffix={!isCreate && integration && (
+        <div className="console-flex-center-gap-2">
+          <InboundState active={integration.isActive} />
+          <InboundSwitch record={integration} id={id!} message={messageApi} disabled={editing || readOnly || revealing} />
+        </div>
+      )}
+      actions={!isCreate && !editing && integration && baseline && (
+        <section className="integration-page-header-actions" aria-label="Integration actions">
+          <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
+            <IntegrationHistoryButton integrationId={id}
+              onRestored={() => queryClient.invalidateQueries({ queryKey: ['inbound-integration', id] })} />
+            <DropdownMenu button={{ label: 'Test', variant: 'secondary', size: 'sm' }}>
+              <DropdownMenuItem label="Copy curl" onClick={handleCopyCurl} />
+              {integration.actions?.length
+                ? <DropdownMenuItem label="Send test email" onClick={handleOpenTestEmailModal} />
+                : <DropdownMenuItem label="Test runtime" onClick={handleTestRuntime} />}
+            </DropdownMenu>
+            {!readOnly && <>
+              <Action label="Edit" variant="primary" size="sm" isDisabled={revealing} onClick={() => {
+                setDetailView('form');
+                setEditing(true);
+              }} />
+              <DropdownMenu button={{ label: 'More', variant: 'ghost', size: 'sm' }}>
+                {user?.role === 'SUPER_ADMIN' && <DropdownMenuItem label="Reveal credentials" isDisabled={revealing} onClick={reveal} />}
+                <DropdownMenuItem label="Duplicate" onClick={() => navigate('/inbound-integrations/new?fullForm=1', { state: { duplicate: duplicateDefaults(integration) } })} />
+                <DropdownMenuItem label="Delete" variant="destructive" onClick={remove} />
+              </DropdownMenu>
+            </>}
+          </Stack>
+        </section>
+      )}
     >
+      <div className={showRuns ? 'integration-detail-layout' : undefined}>
+      <div className="integration-detail-main">
+      {isCreate && location.state?.duplicate && (
+        <InlineHint>Choose a new address. Add the target or provider details, credentials and scripts before creating the copy.</InlineHint>
+      )}
       {!isCreate && integration && (
         <>
           <IntegrationDraftBanner
             liveRevision={draftState?.liveRevision ?? (integration as any)?.liveRevision ?? 1}
             draft={draftState?.draft ?? null}
-            isEditMode
+            isEditMode={editing}
+            isReadOnly={readOnly}
             isSimulating={simulateDraftMutation.isPending}
             isDiscarding={discardDraftMutation.isPending}
             onSimulate={() => void handleSimulateInboundDraft()}
@@ -1331,13 +1475,18 @@ return {
           {detailView === 'steps' && (
             <EditorStepList
               ariaLabel="Inbound integration steps"
-              steps={buildInboundSteps(integration as Record<string, any>, {
+              steps={buildInboundSteps({
+                ...integration,
+                actionType,
+                communicationConfig: integration.actions?.[0]?.communicationConfig,
+                targetUrl: integration.targetUrl ? 'Target URL set' : undefined,
+              }, {
                 resultSource: draftState?.draft?.lastCheck ? 'simulation' : 'none',
-              })}
+              }).map(step => readOnly ? { ...step, actionLabel: 'View' } : step)}
               onStepAction={(stepId) => {
                 const tabMap: Record<string, string> = {
                   endpoint: 'basic',
-                  'caller-auth': 'inbound-auth',
+                  'caller-auth': 'auth',
                   'request-mapping': 'request-transform',
                   'target-call': 'http',
                   'response-to-caller': 'response-transform',
@@ -1345,7 +1494,8 @@ return {
                 const target = tabMap[stepId] || 'basic';
                 setDetailView('form');
                 setActiveTab(target);
-                focusFirstFieldInPanel(`inbound-panel-${target}`);
+                if (!readOnly && stepId !== 'response-to-caller') setEditing(true);
+                if (!readOnly) focusFirstFieldInPanel(`inbound-panel-${target}`);
               }}
             />
           )}
@@ -1353,19 +1503,21 @@ return {
       )}
       {/* Form */}
       <Form
+        component={editing ? 'form' : false}
         form={form}
         layout="vertical"
         onFinish={handleSubmit}
         // The form runs well past one screen; without this a failed required
         // field just turns red somewhere out of sight.
         scrollToFirstError={{ behavior: 'smooth', block: 'center' }}
-        onFinishFailed={({ errorFields }) =>
+        onFinishFailed={({ errorFields }) => {
+          setDetailView('form');
           messageApi.error(
             errorFields.length === 1
               ? 'One field needs attention before this can be saved.'
               : `${errorFields.length} fields need attention before this can be saved.`
-          )
-        }
+          );
+        }}
         className="configuration-form"
         initialValues={{
           actionType: 'HTTP', // NEW: HTTP or COMMUNICATION
@@ -1398,7 +1550,8 @@ return {
           },
         }}
       >
-        <InboundIntegrationTabs
+        <div hidden={detailView !== 'form'}>
+        {(isCreate || (baseline && !isLoading)) && <InboundIntegrationTabs
           activeKey={activeTab}
           onChange={setActiveTab}
           items={withStepEditors([
@@ -1464,7 +1617,9 @@ return {
                       label="Action Type"
                       extra={
                         <ConfigFieldHelp>
-                          HTTP: Proxy to external API | COMMUNICATION: Send emails, SMS, WhatsApp, etc.
+                          {actionType === 'COMMUNICATION'
+                            ? 'Choose the channel and provider that will send the message.'
+                            : 'Choose the service that will receive each request.'}
                         </ConfigFieldHelp>
                       }
                       rules={[{ required: true, message: 'Action type is required' }]}
@@ -1576,7 +1731,7 @@ return {
 
                     {isCreate && (
                       <section className="ui-extracted-8d0d7af51a">
-                        <Button type="primary" onClick={() => setActiveTab('http')} disabled={!basicComplete}>
+                        <Button type="default" onClick={() => setActiveTab('http')} disabled={!basicComplete}>
                           {actionType === 'COMMUNICATION' ? 'Continue to Provider' : 'Continue to Target API'}
                         </Button>
                       </section>
@@ -1679,7 +1834,7 @@ return {
                             valuePropName="checked"
                             extra="If enabled, requests without a from field will use the default sender profile."
                           >
-                            <Switch checkedChildren="Use default" unCheckedChildren="Reject" />
+                            <Switch aria-label="Use default when sender is missing" checkedChildren="Use default" unCheckedChildren="Reject" />
                           </Form.Item>
 
                           <Form.Item
@@ -1688,7 +1843,7 @@ return {
                             valuePropName="checked"
                             extra="If disabled, unknown sender addresses are rejected instead of silently falling back."
                           >
-                            <Switch checkedChildren="Use default" unCheckedChildren="Reject" />
+                            <Switch aria-label="Use default for unknown senders" checkedChildren="Use default" unCheckedChildren="Reject" />
                           </Form.Item>
 
                           {senderProfiles.length > 0 ? (
@@ -1715,7 +1870,7 @@ return {
                               Back to Basic Info
                             </Button>
                             <Button
-                              type="primary"
+                              type="default"
                               size="middle"
                               onClick={() => setActiveTab('policy')}
                               disabled={!httpComplete}
@@ -1739,7 +1894,7 @@ return {
                                 </ConfigFieldHelp>
                               }
                             >
-                              <Input placeholder="smtp.gmail.com" />
+                              <Input placeholder="Mail server" />
                             </Form.Item>
 
                             <Form.Item
@@ -1761,7 +1916,7 @@ return {
                               rules={[{ required: true, message: 'SMTP username is required' }]}
                               extra={<ConfigFieldHelp>Usually your email address</ConfigFieldHelp>}
                             >
-                              <Input placeholder="your-email@gmail.com" />
+                              <Input placeholder="Account email" />
                             </Form.Item>
 
                             <Form.Item
@@ -1787,7 +1942,7 @@ return {
                             ]}
                             extra={<ConfigFieldHelp>Email address that will appear as sender</ConfigFieldHelp>}
                           >
-                            <Input placeholder="noreply@yourcompany.com" />
+                            <Input placeholder="Sender email" />
                           </Form.Item>
 
                           <Banner
@@ -1815,7 +1970,7 @@ return {
                               Back to Basic Info
                             </Button>
                             <Button
-                              type="primary"
+                              type="default"
                               size="middle"
                               onClick={() => setActiveTab('policy')}
                               disabled={!httpComplete}
@@ -1861,7 +2016,7 @@ return {
                           Back to Basic Info
                         </Button>
                         <Button
-                          type="primary"
+                          type="default"
                           size="middle"
                           onClick={() => setActiveTab('policy')}
                           disabled={!httpComplete}
@@ -1890,7 +2045,7 @@ return {
                       <Button size="middle" onClick={() => setActiveTab('http')}>
                         Back to {actionType === 'COMMUNICATION' ? 'Provider Config' : 'Target API'}
                       </Button>
-                      <Button type="primary" size="middle" onClick={() => setActiveTab('auth')}>
+                      <Button type="default" size="middle" onClick={() => setActiveTab('auth')}>
                         Continue to Authentication
                       </Button>
                     </div>
@@ -1939,7 +2094,7 @@ return {
                       <Button size="middle" onClick={() => setActiveTab('http')}>
                         Back to Provider Config
                       </Button>
-                      <Button type="primary" size="middle" onClick={() => setActiveTab('request-transform')}>
+                      <Button type="default" size="middle" onClick={() => setActiveTab('request-transform')}>
                         Continue to Request Transform
                       </Button>
                     </div>
@@ -2050,12 +2205,13 @@ return {
                             JavaScript Transformation Function
                           </Text>
                           <Editor
-                            height="320px"
+                            height="20rem"
                             language="javascript"
                             theme={mode === 'dark' ? 'vs-dark' : 'light'}
                             value={requestTransformScript}
                             onChange={(value) => setRequestTransformScript(value || '')}
                             options={{
+                              ariaLabel: 'Request script',
                               minimap: { enabled: false },
                               fontSize: editorFontSize('control'),
                               lineNumbers: 'on',
@@ -2075,12 +2231,12 @@ return {
                         Back to Authentication
                       </Button>
                       <Button
-                        type="primary"
+                        type="default"
                         size="middle"
-                        onClick={() => setActiveTab(actionType === 'COMMUNICATION' ? 'review' : 'response-transform')}
+                        onClick={() => setActiveTab(actionType === 'COMMUNICATION' ? (isCreate ? 'review' : 'delivery') : 'response-transform')}
                       >
                         {actionType === 'COMMUNICATION'
-                          ? 'Continue to Review & Submit'
+                          ? (isCreate ? 'Continue to review' : 'Continue to delivery')
                           : 'Continue to Response Transform'}
                       </Button>
                     </div>
@@ -2150,12 +2306,13 @@ return {
                                   JavaScript Transformation Function
                                 </Text>
                                 <Editor
-                                  height="320px"
+                                  height="20rem"
                                   language="javascript"
                                   theme={mode === 'dark' ? 'vs-dark' : 'light'}
                                   value={responseTransformScript}
                                   onChange={(value) => setResponseTransformScript(value || '')}
                                   options={{
+                                    ariaLabel: 'Response script',
                                     minimap: { enabled: false },
                                     fontSize: editorFontSize('control'),
                                     lineNumbers: 'on',
@@ -2174,9 +2331,9 @@ return {
                             <Button size="middle" onClick={() => setActiveTab('request-transform')}>
                               Back to Request Transform
                             </Button>
-                            <Button type="primary" size="middle" onClick={() => setActiveTab('review')}>
-                              Continue to Review & Submit
-                            </Button>
+                            {isCreate && <Button size="middle" onClick={() => setActiveTab('review')}>
+                              Continue to review
+                            </Button>}
                           </div>
                         </Space>
                       </div>
@@ -2196,7 +2353,7 @@ return {
                   },
                 ]
               : []),
-            {
+            ...(isCreate ? [{
               key: 'review',
               label: 'Review & Submit',
               icon: <GatewayIcon name="EyeOutlined" />,
@@ -2319,7 +2476,7 @@ return {
                             <Text type="secondary" className="console-label-min-width">
                               Retry Count:
                             </Text>
-                            <Text>{form.getFieldValue('retryCount') || 3}</Text>
+                            <Text>{form.getFieldValue('retryCount') ?? 3}</Text>
                           </div>
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
@@ -2463,67 +2620,23 @@ return {
                   </Space>
                 </div>
               ),
-            },
+            }] : []),
           ])}
-        />
+        />}
+        </div>
 
-        {/* Persistent sticky footer — always visible regardless of active tab */}
-        <footer className="configuration-action-bar">
-          {integration && (
-            <Dropdown
-              placement="topLeft"
-              trigger={['click']}
-              menu={{
-                items: [
-                  {
-                    key: 'curl',
-                    label: 'Copy curl',
-                    icon: <GatewayIcon name="CopyOutlined" />,
-                    onClick: handleCopyCurl,
-                  },
-                  actionType === 'COMMUNICATION' || integration.actions?.length
-                    ? {
-                        key: 'email',
-                        label: 'Send Test Email',
-                        icon: <GatewayIcon name="MailOutlined" />,
-                        onClick: handleOpenTestEmailModal,
-                      }
-                    : {
-                        key: 'runtime',
-                        label: 'Test runtime',
-                        icon: <GatewayIcon name="ThunderboltOutlined" />,
-                        onClick: handleTestRuntime,
-                      },
-                ],
-              }}
-            >
-              <Button size="small" icon={<GatewayIcon name="ThunderboltOutlined" />}>
-                Test tools
-              </Button>
-            </Dropdown>
-          )}
+        {editing && <footer className="configuration-action-bar">
           <Space className="configuration-save-actions" size="small" wrap>
-            <Button size="middle" onClick={handleCancel}>
-              Cancel
-            </Button>
-            {activeTab !== 'review' && (
-              <Button size="middle" onClick={() => setActiveTab('review')} icon={<GatewayIcon name="EyeOutlined" />}>
-                Review
-              </Button>
-            )}
-            <Button
-              type="primary"
-              size="middle"
-              icon={<GatewayIcon name="SaveOutlined" />}
-              onClick={() => form.submit()}
-              loading={isSaving}
-              disabled={isCreate && (!isTabComplete('basic') || !isTabComplete('http'))}
-            >
-              {isCreate ? 'Create Integration' : 'Save Changes'}
-            </Button>
+            <Action label="Cancel" variant="secondary" isDisabled={isSaving} onClick={handleCancel} />
+            <Action label={isCreate ? 'Create' : 'Save changes'} variant="primary"
+              onClick={() => form.submit()} isLoading={isSaving}
+              isDisabled={isCreate ? !basicComplete || !httpComplete : !dirty} />
           </Space>
-        </footer>
+        </footer>}
       </Form>
+      </div>
+      {showRuns && <IntegrationContextRail integration={{ ...integration, id }} />}
+      </div>
 
       <Modal
         title="Copy curl command"
@@ -2538,6 +2651,7 @@ return {
           </Text>
           {integration?.inboundAuthType === 'API_KEY' && (
             <Input.Password
+              aria-label="Integration API key"
               placeholder="Integration API Key"
               value={curlApiKey}
               onChange={(e) => {
@@ -2553,6 +2667,7 @@ return {
               {curlQueryParams.map((param) => (
                 <Input
                   key={param.name}
+                  aria-label={param.name}
                   addonBefore={param.name}
                   value={param.value}
                   onChange={(e) => {
@@ -2585,6 +2700,7 @@ return {
                 From Email (Sender Profile)
               </Text>
               <Select
+                aria-label="Sender profile"
                 placeholder="Select sender profile (uses default if not specified)"
                 value={testFromEmail || undefined}
                 onChange={(val) => setTestFromEmail(val)}
@@ -2606,6 +2722,7 @@ return {
             </Text>
             <Input
               type="email"
+              aria-label="Recipient email"
               placeholder="recipient@example.com"
               value={testEmailAddress}
               onChange={(e) => setTestEmailAddress(e.target.value)}
@@ -2619,6 +2736,7 @@ return {
               Subject *
             </Text>
             <Input
+              aria-label="Subject"
               placeholder="Email subject"
               value={testEmailSubject}
               onChange={(e) => setTestEmailSubject(e.target.value)}
@@ -2632,6 +2750,7 @@ return {
               Email Body (HTML) *
             </Text>
             <Input.TextArea
+              aria-label="Email body"
               placeholder="<h1>Hello!</h1><p>This is a test email.</p>"
               value={testEmailBody}
               onChange={(e) => setTestEmailBody(e.target.value)}
@@ -2645,107 +2764,8 @@ return {
       </Modal>
       {!isCreate && id && (
         <>
-          <SaveChangeDialog
-            open={saveDialogOpen}
-            onClose={() => setSaveDialogOpen(false)}
-            onTestFirst={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
-              if (!pendingSaveDelta) return { ok: false };
-              try {
-                onProgress('saving');
-                const saved = await saveDraftMutation.mutateAsync({
-                  changes: pendingSaveDelta.changes,
-                  clearedSecrets: pendingSaveDelta.clearedSecrets,
-                  expectedDraftVersion: draftState?.draft?.version,
-                  expectedBaseRevision: draftState?.liveRevision,
-                });
-                if (saved.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                setPendingDraftVersion(saved.draft.version);
-                onProgress('testing');
-                const sim = await simulateDraftMutation.mutateAsync({});
-                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
-                return { ok: true };
-              } catch (err) {
-                return {
-                  ok: false,
-                  failure: {
-                    step: 'Test without sending',
-                    reason: err instanceof Error ? err.message : 'The test could not run.',
-                    fix: 'Check your changes and try again.',
-                  },
-                };
-              }
-            }}
-            onPublishTested={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
-              try {
-                onProgress('publishing');
-                const pub = await publishDraftMutation.mutateAsync({
-                  expectedRevision: draftState?.liveRevision,
-                  expectedDraftVersion: pendingDraftVersion ?? draftState?.draft?.version,
-                });
-                if (pub.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                messageApi.success(`Published revision v${pub.revision}`);
-                setSaveDialogOpen(false);
-                setPendingSaveDelta(null);
-                return { ok: true, revision: pub.revision };
-              } catch (err) {
-                return {
-                  ok: false,
-                  failure: {
-                    step: 'Publish',
-                    reason: err instanceof Error ? err.message : 'Publish failed.',
-                    fix: 'Review the draft and try again.',
-                  },
-                };
-              }
-            }}
-            onSaveAndPublish={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
-              if (!pendingSaveDelta) return { ok: false };
-              try {
-                onProgress('saving');
-                const saved = await saveDraftMutation.mutateAsync({
-                  changes: pendingSaveDelta.changes,
-                  clearedSecrets: pendingSaveDelta.clearedSecrets,
-                  expectedDraftVersion: draftState?.draft?.version,
-                  expectedBaseRevision: draftState?.liveRevision,
-                });
-                if (saved.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                onProgress('testing');
-                const sim = await simulateDraftMutation.mutateAsync({});
-                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
-                onProgress('publishing');
-                const pub = await publishDraftMutation.mutateAsync({
-                  expectedRevision: draftState?.liveRevision,
-                  expectedDraftVersion: saved.draft.version,
-                });
-                if (pub.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                messageApi.success(`Published revision v${pub.revision}`);
-                setSaveDialogOpen(false);
-                setPendingSaveDelta(null);
-                return { ok: true, revision: pub.revision };
-              } catch (err) {
-                return {
-                  ok: false,
-                  failure: {
-                    step: 'Save and publish',
-                    reason: err instanceof Error ? err.message : 'Could not publish changes.',
-                    fix: 'Your change is saved as a draft. Review it and try again.',
-                  },
-                };
-              }
-            }}
-          />
+          {pendingSaveDelta && <InboundSaveDialog changes={pendingSaveDelta.changes} busy={isSaving}
+            onClose={() => setPendingSaveDelta(null)} onSave={confirmSave} />}
           <PublishReviewDrawer
             open={reviewOpen}
             onClose={() => setReviewOpen(false)}
@@ -2771,5 +2791,5 @@ export const InboundIntegrationDetailRoute = () => {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   if ((!id || id === 'new') && searchParams.get('fullForm') !== '1') return <InboundGuidedCreateRoute />;
-  return <InboundIntegrationFullForm />;
+  return <InboundIntegrationFullForm key={id} />;
 };

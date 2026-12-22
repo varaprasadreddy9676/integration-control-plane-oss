@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, message, notification } from 'antd';
@@ -31,11 +31,7 @@ vi.mock('@monaco-editor/react', () => ({
 }));
 
 vi.mock('../components/common/PageHeader', () => ({
-  PageHeader: ({ title }: { title: string }) => <div>{title}</div>,
-}));
-
-vi.mock('../features/scheduled-jobs/components/CronBuilder', () => ({
-  CronBuilder: () => <div data-testid="cron-builder" />,
+  PageHeader: ({ title, titleSuffix, actions }: any) => <div>{title}{titleSuffix}{actions}</div>,
 }));
 
 vi.mock('../shared/integration-forms', () => ({
@@ -124,7 +120,7 @@ describe('Scheduled Job edit — tab gating and Monaco layout on an already-comp
     });
   });
 
-  it('does not leave the Script or Review & Submit tabs disabled on initial render', async () => {
+  it('does not leave the Script tab disabled on initial render', async () => {
     const { ScheduledJobDetailRoute } = await import('../features/scheduled-jobs/routes/ScheduledJobDetailRoute');
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -141,12 +137,13 @@ describe('Scheduled Job edit — tab gating and Monaco layout on an already-comp
       </QueryClientProvider>
     );
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await waitFor(() => {
       expect(screen.getByDisplayValue('Nova Daily Sync Report')).toBeInTheDocument();
     });
 
     expect(container.querySelectorAll('[role="tab"][aria-disabled="true"]')).toHaveLength(0);
-    expect(screen.queryByRole('tab', { name: 'Data Source' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Data source' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Destination' })).not.toBeInTheDocument();
   });
 
@@ -167,6 +164,7 @@ describe('Scheduled Job edit — tab gating and Monaco layout on an already-comp
       </QueryClientProvider>
     );
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await waitFor(() => {
       expect(screen.getByDisplayValue('Nova Daily Sync Report')).toBeInTheDocument();
     });
@@ -179,61 +177,163 @@ describe('Scheduled Job edit — tab gating and Monaco layout on an already-comp
     }
   });
 
-  it('says "saving" rather than "creating" on Review & Submit when editing an existing job', async () => {
+  const openJob = async () => {
     const { ScheduledJobDetailRoute } = await import('../features/scheduled-jobs/routes/ScheduledJobDetailRoute');
-
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <QueryClientProvider client={qc}>
+      <QueryClientProvider client={client}>
         <App>
-          <MemoryRouter initialEntries={['/scheduled-jobs/6a4611f9a3e87fcccd2548c7?orgId=33']}>
+          <MemoryRouter initialEntries={['/scheduled-jobs/job']}>
+            <Routes><Route path="/scheduled-jobs/:id" element={<ScheduledJobDetailRoute />} /></Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>
+    );
+    return screen.findByRole('button', { name: 'Edit' });
+  };
+
+  it('creates a script job from the full form with a single Create action', async () => {
+    const { ScheduledJobDetailRoute } = await import('../features/scheduled-jobs/routes/ScheduledJobDetailRoute');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mockApi.createScheduledJob.mockResolvedValue({ _id: 'created' });
+    render(
+      <QueryClientProvider client={client}>
+        <App>
+          <MemoryRouter initialEntries={['/scheduled-jobs/new?fullForm=1']}>
             <Routes>
               <Route path="/scheduled-jobs/:id" element={<ScheduledJobDetailRoute />} />
+              <Route path="/scheduled-jobs" element={<div>Job list</div>} />
             </Routes>
           </MemoryRouter>
         </App>
       </QueryClientProvider>
     );
-
-    await waitFor(() => {
-      expect(screen.getByDisplayValue('Nova Daily Sync Report')).toBeInTheDocument();
-    });
-
-    const reviewTab = screen.getByRole('tab', { name: 'Review & Submit' });
-    fireEvent.click(reviewTab);
-    expect(reviewTab).toHaveAttribute('aria-selected', 'true');
-
-    expect(await screen.findByText(/Please review all settings before saving the scheduled job/)).toBeInTheDocument();
-    expect(screen.queryByText(/before creating the scheduled job/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Job name/), { target: { value: 'Daily report' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Script job' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await screen.findByText('Job list');
+    expect(mockApi.createScheduledJob).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Daily report', direction: 'SCRIPT_JOB', isActive: true,
+      schedule: expect.objectContaining({ type: 'CRON', expression: '0 9 * * *' }),
+    }), null);
   });
 
-  it('shows Active as selected in the Status radio group for an active job', async () => {
-    const { ScheduledJobDetailRoute } = await import('../features/scheduled-jobs/routes/ScheduledJobDetailRoute');
+  it('opens in read view', async () => {
+    const job = await mockApi.getScheduledJobById();
+    mockApi.getScheduledJobById.mockResolvedValue({ ...job, environmentVariables: [{ key: 'TOKEN', value: 'never-render' }] });
+    await openJob();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('Recent runs')).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'Active' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }));
+    expect(screen.getByText('Every day at 6:00 AM, Asia/Kolkata')).toBeVisible();
+    expect(screen.getByText('0 6 * * *')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Script' }));
+    expect(screen.getByText(/date.yesterday/)).toBeVisible();
+    expect(document.body.textContent).not.toContain('never-render');
+  });
 
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-
-    render(
-      <QueryClientProvider client={qc}>
-        <App>
-          <MemoryRouter initialEntries={['/scheduled-jobs/6a4611f9a3e87fcccd2548c7?orgId=33']}>
-            <Routes>
-              <Route path="/scheduled-jobs/:id" element={<ScheduledJobDetailRoute />} />
-            </Routes>
-          </MemoryRouter>
-        </App>
-      </QueryClientProvider>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByDisplayValue('Nova Daily Sync Report')).toBeInTheDocument();
+  it('turning off asks first and turning on does not', async () => {
+    const job = { ...await mockApi.getScheduledJobById(), _id: 'job' };
+    mockApi.getScheduledJobById.mockResolvedValue(job);
+    mockApi.updateScheduledJob.mockImplementation(async (_, patch) => {
+      const updated = { ...job, ...patch };
+      mockApi.getScheduledJobById.mockResolvedValue(updated);
+      return updated;
     });
+    await openJob();
+    fireEvent.click(screen.getByRole('switch'));
+    expect(await screen.findByText(/Missed runs are not made up later/)).toBeVisible();
+    expect(mockApi.updateScheduledJob).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    const toggle = await screen.findByRole('switch', { name: /Turn on/ });
+    expect(mockApi.updateScheduledJob).toHaveBeenCalledWith(job._id, { isActive: false }, null);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(mockApi.updateScheduledJob).toHaveBeenCalledWith(job._id, { isActive: true }, null));
+  });
 
-    const activeRadio = screen.getByRole('radio', { name: 'Active' }) as HTMLInputElement;
-    const pausedRadio = screen.getByRole('radio', { name: 'Paused' }) as HTMLInputElement;
-    // jsdom gives every group the same radio `name`, so read the state from the segment, not the input.
-    expect(activeRadio.closest('label')).toHaveClass('ant-radio-button-wrapper-checked');
-    expect(pausedRadio.closest('label')).not.toHaveClass('ant-radio-button-wrapper-checked');
+  it('save payload is unchanged', async () => {
+    mockApi.publishIntegrationDraft.mockResolvedValue({ conflict: false, revision: 2 });
+    fireEvent.click(await openJob());
+    expect(screen.queryByRole('tab', { name: /Review/ })).toBeNull();
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    const input = await screen.findByDisplayValue(/Daily Sync Report/);
+    fireEvent.change(input, { target: { value: 'Daily report' } });
+    fireEvent.click(save);
+    expect(await screen.findByText(/from the next run/)).toBeVisible();
+    expect(mockApi.saveIntegrationDraft).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(mockApi.saveIntegrationDraft).toHaveBeenCalledWith('job', {
+      changes: { name: 'Daily report' }, clearedSecrets: [], envVarChanges: [],
+      expectedDraftVersion: undefined, expectedBaseRevision: 1,
+    }, 'scheduled');
+    expect(mockApi.publishIntegrationDraft).toHaveBeenCalledWith('job', { expectedRevision: 1, expectedDraftVersion: 1 }, 'scheduled');
+  });
+
+  it('cancels once, restores saved values and disables save after a revert', async () => {
+    fireEvent.click(await openJob());
+    const input = await screen.findByDisplayValue(/Daily Sync Report/) as HTMLInputElement;
+    const original = input.value;
+    fireEvent.change(input, { target: { value: 'Changed' } });
+    fireEvent.change(input, { target: { value: original } });
+    expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(input, { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(await screen.findByDisplayValue(original)).toBeVisible();
+    expect(mockApi.saveIntegrationDraft).not.toHaveBeenCalled();
+  });
+
+  it('sends only a dry run for preview', async () => {
+    mockApi.executeScheduledJob.mockResolvedValue({ dryRun: true });
+    await openJob();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview run' }));
+    await waitFor(() => expect(mockApi.executeScheduledJob).toHaveBeenCalledWith(
+      expect.any(String), null, expect.objectContaining({ dryRun: true })
+    ));
+  });
+
+  it('simulates a changed schedule before publishing and keeps the original zone', async () => {
+    mockApi.simulateIntegrationDraft.mockResolvedValue({ passed: true });
+    mockApi.publishIntegrationDraft.mockResolvedValue({ conflict: false, revision: 2 });
+    fireEvent.click(await openJob());
+    fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }));
+    fireEvent.change(await screen.findByDisplayValue('0 6 * * *'), { target: { value: '0 7 * * *' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(mockApi.saveIntegrationDraft).toHaveBeenCalledWith('job', {
+      changes: { schedule: { expression: '0 7 * * *' } }, clearedSecrets: [], envVarChanges: [],
+      expectedDraftVersion: undefined, expectedBaseRevision: 1,
+    }, 'scheduled');
+    expect(mockApi.simulateIntegrationDraft).toHaveBeenCalledBefore(mockApi.publishIntegrationDraft);
+  });
+
+  it('starts with a clean form for a job with generated SQL connection details', async () => {
+    const job = await mockApi.getScheduledJobById();
+    mockApi.getScheduledJobById.mockResolvedValue({
+      ...job, direction: 'SCHEDULED', dataSource: { type: 'SQL', database: 'reports', host: 'source', query: 'SELECT 1' },
+      transformation: { script: 'return payload' }, destinationType: 'INTERNAL_EVENT',
+    });
+    await openJob();
+    fireEvent.click(screen.getByRole('tab', { name: 'Data source' }));
+    expect(screen.getByText('SELECT 1')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('run now asks before running', async () => {
+    mockApi.executeScheduledJob.mockResolvedValue({});
+    await openJob();
+    fireEvent.click(screen.getByRole('button', { name: /More/ }));
+    fireEvent.click(await screen.findByText('Run now'));
+    expect(await screen.findByText(/really runs/)).toBeVisible();
+    expect(mockApi.executeScheduledJob).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+    await waitFor(() => expect(mockApi.executeScheduledJob).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -292,6 +392,7 @@ describe('Scheduled Job edit — environment variable reveal', () => {
     mockApi.revealScheduledJobEnvVar.mockResolvedValue({ key: 'EMAIL_TO', value: 'ops@example.com' });
     const { container } = await renderRoute();
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await waitFor(() => expect(screen.getByDisplayValue('Nova Daily Sync Report')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('tab', { name: /Script/ }));
 
@@ -308,6 +409,7 @@ describe('Scheduled Job edit — environment variable reveal', () => {
     mockApi.revealScheduledJobEnvVar.mockRejectedValue(new Error('Environment variable not found'));
     const { container } = await renderRoute();
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await waitFor(() => expect(screen.getByDisplayValue('Nova Daily Sync Report')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('tab', { name: /Script/ }));
 
@@ -376,8 +478,8 @@ describe('Scheduled Job — Execution History tab', () => {
     await renderRoute();
     await openHistoryTab();
 
-    expect(await screen.findByText('Failed')).toBeInTheDocument();
-    expect(screen.getByText('Delivered')).toBeInTheDocument();
+    expect(await within(screen.getByRole('tabpanel')).findByText('Failed')).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel')).getByText('Delivered')).toBeInTheDocument();
     // Durations are humanised, not raw milliseconds.
     expect(screen.getByText('91.8s')).toBeInTheDocument();
     expect(screen.getByText('48.4s')).toBeInTheDocument();
@@ -395,7 +497,7 @@ describe('Scheduled Job — Execution History tab', () => {
     await renderRoute();
     await openHistoryTab();
 
-    expect(await screen.findByText('Delivered')).toBeInTheDocument();
+    expect(await within(screen.getByRole('tabpanel')).findByText('Delivered')).toBeInTheDocument();
     expect(consoleError.mock.calls.flat().join(' ')).not.toContain('unique "key" prop');
     consoleError.mockRestore();
   });

@@ -110,7 +110,7 @@ describe('Create inbound integration', () => {
       target: { value: 'https://partner.example.com/customers' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Create Integration/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create$/ }));
 
     await waitFor(() => {
       expect(mockApi.createInboundIntegration).toHaveBeenCalledTimes(1);

@@ -66,6 +66,7 @@ export const LegacyButton = ({
   const mappedClassName = [
     'legacy-button-compat',
     visualType === 'dashed' ? 'legacy-button-compat--dashed' : '',
+    visualType === 'link' ? 'legacy-button-compat--link' : '',
     ghost ? 'legacy-button-compat--ghost' : '',
     className,
   ].filter(Boolean).join(' ');

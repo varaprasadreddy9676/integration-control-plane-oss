@@ -253,7 +253,7 @@ export const FlowBuilderListRoute: React.FC = () => {
               Edit
             </Button>
             <Dropdown menu={{ items: menuItems }} trigger={['click']}>
-              <Button size="small" icon={<GatewayIcon name="EllipsisOutlined" />} />
+              <Button type="text" size="small" aria-label={`More actions for ${record.name}`}>More</Button>
             </Dropdown>
           </Space>
         );
@@ -288,23 +288,17 @@ export const FlowBuilderListRoute: React.FC = () => {
       as="main"
       className="flow-builder-list-workspace"
       contentClassName="flow-builder-list-workspace__content"
-      title="Flow Builder"
-      description="Visual integration designer - Create and manage integrations using a drag-and-drop flow builder"
-      breadcrumb={[{ label: 'Configuration' }, { label: 'Flow Builder' }]}
+      title="Flows"
+      description="Design inbound, event and scheduled integrations by drag and drop."
+      breadcrumb={[{ label: 'Configuration' }, { label: 'Flows' }]}
       actions={
         <Dropdown menu={{ items: createMenuItems }} placement="bottomRight">
           <Button type="primary" size="large" icon={<GatewayIcon name="PlusOutlined" />}>
-            Create New Integration
+            New flow
           </Button>
         </Dropdown>
       }
     >
-
-      <section className="flow-builder-capability-note" aria-label="About the flow builder">
-        <Text type="supporting" as="p">
-          Inbound, event-driven and scheduled integrations are designed in the same visual workflow.
-        </Text>
-      </section>
 
       {/* Filters */}
       <FilterBar>
@@ -321,9 +315,9 @@ export const FlowBuilderListRoute: React.FC = () => {
           onChange={(value) => setSelectedMode(value as 'all' | IntegrationMode)}
           options={[
             { label: 'All', value: 'all' },
-            { label: <><GatewayIcon name="ApiOutlined" /> Inbound</>, value: 'INBOUND' },
-            { label: <><GatewayIcon name="ThunderboltOutlined" /> Event</>, value: 'OUTBOUND_EVENT' },
-            { label: <><GatewayIcon name="ClockCircleOutlined" /> Scheduled</>, value: 'OUTBOUND_SCHEDULED' },
+            { label: 'Inbound', value: 'INBOUND' },
+            { label: 'Event', value: 'OUTBOUND_EVENT' },
+            { label: 'Scheduled', value: 'OUTBOUND_SCHEDULED' },
           ]}
         />
       </FilterBar>

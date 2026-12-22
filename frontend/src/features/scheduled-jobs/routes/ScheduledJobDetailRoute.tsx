@@ -1,5 +1,9 @@
-import { useMemo, useState, useEffect } from 'react';
-import { useRealtimeIsConnected } from '../../../hooks/useRealtimeInvalidation';
+import { useState, useEffect } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { JobActions, JobState, JobSwitch } from '../components/JobControls';
+import { JobReadView, RecentRuns } from '../components/JobReadView';
+import '../scheduled-jobs.css';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useUnsavedChangesWarning } from '../../../hooks/useUnsavedChangesWarning';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -42,13 +46,7 @@ import {
 import { useIntegrationDraft } from '../../integrations/routes/integrationDetail/hooks/useIntegrationDraft';
 import { IntegrationDraftBanner } from '../../integrations/routes/integrationDetail/components/IntegrationDraftBanner';
 import { PublishReviewDrawer } from '../../integrations/routes/integrationDetail/components/PublishReviewDrawer';
-import {
-  SaveChangeDialog,
-  extractFailureDetails,
-  isLabelOnlyChange,
-  type SaveFlowOutcome,
-  type SaveFlowProgress,
-} from '../../integrations/routes/integrationDetail/components/SaveChangeDialog';
+import { isLabelOnlyChange, extractFailureDetails } from '../../integrations/routes/integrationDetail/components/SaveChangeDialog';
 import { focusFirstFieldInPanel } from '../../integrations/routes/integrationDetail/utils/focusFirstField';
 import { extractDraftChanges } from '../../integrations/routes/integrationDetail/utils/draftDelta';
 import { EditorStepList } from '../../editors/EditorStepList';
@@ -160,8 +158,12 @@ const JOB_CATEGORY_OPTIONS = [
   { value: 'OTHER', label: 'Other' },
 ];
 
+function initialConnectionMode(source: any) {
+  return source?.connectionString && !(source.host || source.hostname || source.port || source.username || source.user || source.database)
+    ? 'STRING' : 'FIELDS';
+}
+
 const ScheduledJobFullForm = () => {
-  const realtimeConnected = useRealtimeIsConnected();
   // The name the list passed along, shown until the record loads (title morph target).
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
   const navigate = useNavigate();
@@ -172,15 +174,20 @@ const ScheduledJobFullForm = () => {
   const { mode } = useThemeMode();
   const colors = cssVar.legacy;
   const [form] = Form.useForm();
-  // Script jobs in particular hold a lot of typed-in work (the script body,
-  // env vars, cron) — losing it to a refresh or a mis-clicked Cancel is costly.
-  const hasUnsavedChanges = () => form.isFieldsTouched();
+
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const readOnly = user?.role === 'VIEWER';
 
   const orgId = searchParams.get('orgId');
   const isCreate = id === 'new';
+  const [editRequested, setEditRequested] = useState(!readOnly && searchParams.get('edit') === '1');
+  const [discardOpen, setDiscardOpen] = useState(false);
+  // The form store returns immutable snapshots. Watch the root so Monaco,
+  // list rows and programmatic cron edits participate in the same comparison.
+  const [baseline, setBaseline] = useState<Record<string, unknown>>();
+  const fields = Form.useWatch([], form) ?? {};
+  const editing = isCreate || (editRequested && !!baseline && !readOnly);
 
   const [dataSourceType, setDataSourceType] = useState<'SQL' | 'MONGODB' | 'API'>('SQL');
   const [scheduleType, setScheduleType] = useState<'CRON' | 'INTERVAL'>('CRON');
@@ -199,30 +206,11 @@ const ScheduledJobFullForm = () => {
   const [testModalOpen, setTestModalOpen] = useState(false);
   const [testResult, setTestResult] = useState<any>(null);
 
-  // Watch auth type from form
-  const authType = Form.useWatch('outgoingAuthType', form) || 'NONE';
-
-  // Watch form fields to trigger re-render and unlock tabs dynamically
-  const formName = Form.useWatch('name', form);
-  const formType = Form.useWatch('type', form);
-  const formCronExpression = Form.useWatch('cronExpression', form);
-  const formIntervalMs = Form.useWatch('intervalMs', form);
-  const formSqlQuery = Form.useWatch('sqlQuery', form);
-  const formSqlConnectionString = Form.useWatch('sqlConnectionString', form);
-  const formSqlHost = Form.useWatch('sqlHost', form);
-  const formSqlPort = Form.useWatch('sqlPort', form);
-  const formSqlUsername = Form.useWatch('sqlUsername', form);
-  const formSqlPassword = Form.useWatch('sqlPassword', form);
-  const formSqlDatabase = Form.useWatch('sqlDatabase', form);
-  const formMongoQuery = Form.useWatch('mongoQuery', form);
-  const formApiUrl = Form.useWatch('apiUrl', form);
-  const formTransformScript = Form.useWatch('transformScript', form);
-  const formRuntime = Form.useWatch('runtime', form) || 'VM_SANDBOX';
+  const authType = fields.outgoingAuthType || 'NONE';
+  const { sqlConnectionString: formSqlConnectionString, sqlHost: formSqlHost, sqlPort: formSqlPort,
+    sqlUsername: formSqlUsername, sqlPassword: formSqlPassword, sqlDatabase: formSqlDatabase } = fields;
+  const formRuntime = fields.runtime || 'VM_SANDBOX';
   const isNodeProcess = formRuntime === 'NODE_PROCESS';
-  const formTargetUrl = Form.useWatch('targetUrl', form);
-  // Destination field watchers — needed so tab-unlock re-evaluates when these change
-  const formDestSqlQuery = Form.useWatch('destSqlQuery', form);
-  const formDestCollection = Form.useWatch('destCollection', form);
 
   // Fetch UI config for auth types
   const { data: uiConfig } = useQuery({
@@ -232,12 +220,19 @@ const ScheduledJobFullForm = () => {
   });
 
   // Fetch job details
-  const { data: job, isLoading } = useQuery({
+  const { data: liveJob, isLoading } = useQuery({
     queryKey: ['scheduled-job', id],
     queryFn: () => getScheduledJobById(id!, orgId!),
     enabled: !isCreate && !!id,
     staleTime: 30_000,
   });
+
+  // Keep the edit base stable if a refresh arrives while someone is typing.
+  const [editBase, setEditBase] = useState<typeof liveJob>();
+  const job = editing && editBase ? editBase : liveJob;
+  useEffect(() => {
+    if (editing && !isCreate && !editBase) setEditBase(liveJob);
+  }, [editing, isCreate, editBase, liveJob]);
 
   const {
     draftState,
@@ -264,13 +259,38 @@ const ScheduledJobFullForm = () => {
   const [isValidatingScriptJob, setIsValidatingScriptJob] = useState(false);
   const [detailView, setDetailView] = useState<'form' | 'steps'>('form');
   const [activeTabKey, setActiveTabKey] = useState<string>('basic');
-  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [pendingSavePayload, setPendingSavePayload] = useState<{
     changes: Record<string, unknown>;
     clearedSecrets: string[];
     envVarChanges?: Array<{ key: string; action: 'replace' | 'remove' | 'keep'; value?: string }>;
   } | null>(null);
-  const [pendingDraftVersion, setPendingDraftVersion] = useState<number | undefined>(undefined);
+  const changedFields = baseline && editing ? Object.keys({ ...baseline, ...fields }).filter(key => {
+    // In field mode this value is generated from the individual SQL fields.
+    if (key === 'sqlConnectionString' && sqlConnectionMode === 'FIELDS') return false;
+    return fields[key] !== baseline[key] && JSON.stringify(fields[key]) !== JSON.stringify(baseline[key]);
+  }) : [];
+  if (dataSourceType !== (job?.dataSource?.type || 'SQL')) changedFields.push('dataSource');
+  if (scheduleType !== (job?.schedule?.type || 'CRON')) changedFields.push('schedule');
+  if (destinationType !== (job?.destinationType || 'HTTP_API')) changedFields.push('destination');
+  if (sqlConnectionMode !== initialConnectionMode(job?.dataSource)) changedFields.push('connectionMethod');
+  const dirty = editing && (isCreate ? form.isFieldsTouched() : changedFields.length > 0);
+
+  const exitEdit = () => {
+    setPendingSavePayload(null);
+    setDiscardOpen(false);
+    setDetailView('form');
+    setVisibleEnvVars({});
+    setFetchedEnvVars({});
+    setTestModalOpen(false);
+    setTestResult(null);
+    setEditRequested(false);
+    setEditBase(undefined);
+    if (searchParams.has('edit')) {
+      const params = new URLSearchParams(searchParams);
+      params.delete('edit');
+      navigate({ search: params.toString() }, { replace: true });
+    }
+  };
 
   const handleOpenScheduledReview = async () => {
     if (!id) return;
@@ -307,6 +327,7 @@ const ScheduledJobFullForm = () => {
       if (!res.conflict) {
         setReviewOpen(false);
         setReviewData(null);
+        exitEdit();
         message.success('Draft published');
       }
     } catch (err: any) {
@@ -369,8 +390,6 @@ const ScheduledJobFullForm = () => {
     queryFn: () => getScheduledJobLogs(id!, { limit: 20 }, orgId),
     enabled: !isCreate && !!id,
     staleTime: 10_000,
-    // A run triggered from this page takes a few seconds; poll briefly so the
-    // result appears without the user reloading.
   });
 
   // Create/Update mutation
@@ -505,38 +524,14 @@ const ScheduledJobFullForm = () => {
             : undefined;
 
         const savePayload = { changes, clearedSecrets, ...(envVarChanges ? { envVarChanges } : {}) };
-        if (isLabelOnlyChange(savePayload)) {
-          const saved = await saveDraftMutation.mutateAsync({
-            ...savePayload,
-            expectedDraftVersion: draftState?.draft?.version,
-            expectedBaseRevision: draftState?.liveRevision,
-          });
-          if (saved.conflict) {
-            setReviewOpen(true);
-            return saved;
-          }
-          const pub = await publishDraftMutation.mutateAsync({
-            expectedRevision: draftState?.liveRevision,
-            expectedDraftVersion: saved.draft.version,
-          });
-          if (pub.conflict) {
-            setReviewOpen(true);
-            return pub;
-          }
-          return { ...pub, labelOnlyPublished: true };
-        }
         setPendingSavePayload(savePayload);
-        setSaveDialogOpen(true);
-        return { deferredToDialog: true };
       }
     },
-    onSuccess: (res: any) => {
+    onSuccess: () => {
       if (isCreate) {
         message.success('Scheduled job created successfully');
         queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] });
         navigate(`/scheduled-jobs?orgId=${orgId}`);
-      } else if (res?.labelOnlyPublished) {
-        message.success(`Saved (v${res.revision})`);
       }
     },
     onError: (error: any) => {
@@ -544,19 +539,36 @@ const ScheduledJobFullForm = () => {
     },
   });
 
-  // Execute mutation
-  const executeMutation = useMutation({
-    mutationFn: (options?: { dryRun?: boolean; reason?: string }) => executeScheduledJob(id!, orgId!, options),
-    onSuccess: (result) => {
-      message.success(
-        result.dryRun
-          ? 'Preview started: it queries and transforms, and does not dispatch or run the script'
-          : 'Job execution triggered'
-      );
-      queryClient.invalidateQueries({ queryKey: ['scheduled-job', id] });
+  const publishChanges = useMutation({
+    mutationFn: async () => {
+      if (!pendingSavePayload) throw new Error('No changes to save');
+      const saved = await saveDraftMutation.mutateAsync({
+        ...pendingSavePayload,
+        expectedDraftVersion: draftState?.draft?.version,
+        expectedBaseRevision: draftState?.liveRevision,
+      });
+      if (saved.conflict) return saved;
+      if (!isLabelOnlyChange(pendingSavePayload)) {
+        const simulation = await simulateDraftMutation.mutateAsync({});
+        if (!simulation.passed) throw new Error(extractFailureDetails(simulation).reason);
+      }
+      return publishDraftMutation.mutateAsync({
+        expectedRevision: draftState?.liveRevision,
+        expectedDraftVersion: saved.draft.version,
+      });
     },
-    onError: () => {
-      message.error('Failed to trigger job execution');
+    onSuccess: result => {
+      setPendingSavePayload(null);
+      if (result.conflict) {
+        void handleOpenScheduledReview();
+        return;
+      }
+      exitEdit();
+      message.success('Changes saved');
+    },
+    onError: (error) => {
+      setPendingSavePayload(null);
+      message.error(error.message || 'Could not save changes');
     },
   });
 
@@ -707,6 +719,7 @@ const ScheduledJobFullForm = () => {
       setApiBody(job.dataSource?.body ? JSON.stringify(job.dataSource.body, null, 2) : '');
       setTransformScript(loadedJobMode === 'SCRIPT_JOB' ? job.script || '' : job.transformation?.script || '');
 
+      form.resetFields();
       form.setFieldsValue({
         name: job.name,
         type: job.type,
@@ -753,23 +766,10 @@ const ScheduledJobFullForm = () => {
         destOperation: (job as any).destination?.operation || 'insert',
         destFilter: (job as any).destination?.filter ? JSON.stringify((job as any).destination.filter, null, 2) : '',
       });
-      const hasFieldConfig = !!(
-        job.dataSource?.host ||
-        job.dataSource?.hostname ||
-        job.dataSource?.port ||
-        job.dataSource?.username ||
-        job.dataSource?.user ||
-        job.dataSource?.database
-      );
-      if (hasFieldConfig) {
-        setSqlConnectionMode('FIELDS');
-      } else if (job.dataSource?.connectionString) {
-        setSqlConnectionMode('STRING');
-      } else {
-        setSqlConnectionMode('FIELDS');
-      }
+      setSqlConnectionMode(initialConnectionMode(job.dataSource));
+      setBaseline(form.getFieldsValue(true));
     }
-  }, [job, form]);
+  }, [job, form, editing]);
 
   // Auto-build SQL connection string when fields are provided
   useEffect(() => {
@@ -798,25 +798,13 @@ const ScheduledJobFullForm = () => {
     form,
   ]);
 
-  useUnsavedChangesWarning(hasUnsavedChanges);
+  useUnsavedChangesWarning(() => isCreate ? form.isFieldsTouched() : dirty);
 
-  const handleCancel = () => {
-    if (!hasUnsavedChanges()) {
-      navigate('/scheduled-jobs');
-      return;
-    }
-    Modal.confirm({
-      title: 'Discard unsaved changes?',
-      content: 'Your edits to this scheduled job have not been saved. Leaving now discards them.',
-      okText: 'Discard changes',
-      okButtonProps: { danger: true },
-      cancelText: 'Keep editing',
-      onOk: () => navigate('/scheduled-jobs'),
-    });
-  };
+  const leave = () => isCreate ? navigate('/scheduled-jobs') : exitEdit();
+  const handleCancel = () => (dirty ? setDiscardOpen(true) : leave());
 
   const handleSubmit = (values: any) => {
-    saveMutation.mutate(values);
+    if (!readOnly && (isCreate || dirty)) saveMutation.mutate(values);
   };
 
   const canTestDataSource = () => {
@@ -859,7 +847,7 @@ const ScheduledJobFullForm = () => {
                   : draftVar?.state || (row.hasValue ? 'stored' : 'unset');
               return (
                 <div key={key} className="script-env-var-row">
-                  <div style={{ gridColumn: '1 / -1', marginBottom: 4 }}>
+                  <div className="job-var-state">
                     <StatusBadge
                       label={scriptVarStateLabel(varState)}
                       variant={varState === 'replaced' ? 'warning' : varState === 'stored' ? 'success' : 'neutral'}
@@ -877,7 +865,7 @@ const ScheduledJobFullForm = () => {
                       { required: true, message: 'Key is required' },
                       {
                         pattern: /^[A-Z_][A-Z0-9_]*$/,
-                        message: 'Use env-style keys, e.g. NOVA_DB_PASSWORD',
+                        message: 'Use env-style keys, e.g. DB_PASSWORD',
                       },
                     ]}
                     normalize={(value) =>
@@ -886,11 +874,11 @@ const ScheduledJobFullForm = () => {
                         .toUpperCase()
                     }
                   >
-                    <Input placeholder="NOVA_DB_PASSWORD" />
+                    <Input aria-label="Variable name" placeholder="DB_PASSWORD" />
                   </Form.Item>
                   <Form.Item {...restField} name={[name, 'value']}>
                     <Input.Password
-                      autoComplete="new-password"
+                      aria-label="Variable value" autoComplete="new-password"
                       placeholder={row.hasValue ? 'Saved, leave blank to keep' : 'Value'}
                       // Same eye icon does both jobs, so there's never a second,
                       // differently-styled icon next to it: for an unrevealed saved
@@ -912,7 +900,7 @@ const ScheduledJobFullForm = () => {
                         onVisibleChange: (visible) => {
                           if (visible && row.hasValue && !isFetched) {
                             if (!isSuperAdmin) {
-                              message.error('Only a Super Admin can reveal saved environment variable values');
+                              message.error('Only a super admin can reveal saved environment variable values');
                               return;
                             }
                             handleRevealEnvVar(name, row.key);
@@ -925,10 +913,7 @@ const ScheduledJobFullForm = () => {
                   </Form.Item>
                   <Button
                     aria-label="Remove environment variable"
-                    icon={<GatewayIcon name="DeleteOutlined" />}
-                    onClick={() => remove(name)}
-                    danger
-                  />
+                    onClick={() => remove(name)} danger>Remove</Button>
                 </div>
               );
             })}
@@ -955,7 +940,7 @@ const ScheduledJobFullForm = () => {
 
   const renderExecutionMode = () => (
     <Form.Item name="runtime" label="Execution Mode">
-      <Segmented
+      <Segmented aria-label="Execution mode"
         value={formRuntime}
         onChange={(value) => form.setFieldValue('runtime', value)}
         options={[
@@ -972,7 +957,7 @@ const ScheduledJobFullForm = () => {
   );
 
   const renderDependencies = () => {
-    const status = job ? depsStatusTag[(job as any).depsStatus] : null;
+    const status = liveJob ? depsStatusTag[liveJob.depsStatus] : null;
 
     return (
       <div>
@@ -985,7 +970,7 @@ const ScheduledJobFullForm = () => {
           </div>
           {!isCreate && (
             <Space>
-              {status && <StatusBadge status={(job as any).depsStatus} label={status.label} variant={status.variant} />}
+              {status && <StatusBadge status={liveJob.depsStatus} label={status.label} variant={status.variant} />}
               <Button
                 size="small"
                 onClick={() => void handleValidateScriptJob()}
@@ -998,13 +983,13 @@ const ScheduledJobFullForm = () => {
                 icon={
                   <GatewayIcon
                     name="SyncOutlined"
-                    spin={installDepsMutation.isPending || (job as any)?.depsStatus === 'installing'}
+                    spin={installDepsMutation.isPending || liveJob?.depsStatus === 'installing'}
                   />
                 }
                 onClick={() => installDepsMutation.mutate()}
                 loading={installDepsMutation.isPending}
               >
-                {(job as any)?.depsStatus === 'installed' ? 'Reinstall' : 'Install'}
+                {liveJob?.depsStatus === 'installed' ? 'Reinstall' : 'Install'}
               </Button>
             </Space>
           )}
@@ -1012,14 +997,14 @@ const ScheduledJobFullForm = () => {
 
         {isCreate && <InlineHint>Dependencies install automatically the first time you save this job.</InlineHint>}
 
-        {Array.isArray((job as any)?.depsValidation) && (job as any).depsValidation.length > 0 && (
+        {Array.isArray(liveJob?.depsValidation) && liveJob.depsValidation.length > 0 && (
           <div className="console-margin-bottom-2">
             <Text type="secondary" className="console-caption-block-margin-bottom-1">
               Checked against this server's Node.js runtime
-              {(job as any)?.depsNodeVersion ? ` (${(job as any).depsNodeVersion})` : ''}:
+              {liveJob?.depsNodeVersion ? ` (${liveJob.depsNodeVersion})` : ''}:
             </Text>
             <Space direction="vertical" size={2} className="console-width-full">
-              {(job as any).depsValidation.map((dep: { name: string; ok: boolean; error: string | null }) => (
+              {liveJob.depsValidation.map((dep: { name: string; ok: boolean; error: string | null }) => (
                 <Space key={dep.name} size={6} align="start">
                   {dep.ok ? (
                     <GatewayIcon name="CheckCircleOutlined" className="console-text-success" />
@@ -1040,10 +1025,10 @@ const ScheduledJobFullForm = () => {
           </div>
         )}
 
-        {(job as any)?.depsStatus === 'failed' && (job as any)?.depsInstallLog && (
+        {liveJob?.depsStatus === 'failed' && liveJob?.depsInstallLog && (
           <Collapse size="small" className="console-margin-bottom-2">
             <Collapse.Panel header={<Text type="danger">View install log</Text>} key="install-log">
-              <pre className="console-script-dependency-error-log">{(job as any).depsInstallLog}</pre>
+              <pre className="console-script-dependency-error-log">{liveJob.depsInstallLog}</pre>
             </Collapse.Panel>
           </Collapse>
         )}
@@ -1058,17 +1043,14 @@ const ScheduledJobFullForm = () => {
                     name={[name, 'name']}
                     rules={[{ required: true, message: 'Package name is required' }]}
                   >
-                    <Input placeholder="axios" />
+                    <Input aria-label="Package name" placeholder="axios" />
                   </Form.Item>
                   <Form.Item {...restField} name={[name, 'version']}>
-                    <Input placeholder="latest" />
+                    <Input aria-label="Package version" placeholder="latest" />
                   </Form.Item>
                   <Button
                     aria-label="Remove dependency"
-                    icon={<GatewayIcon name="DeleteOutlined" />}
-                    onClick={() => remove(name)}
-                    danger
-                  />
+                    onClick={() => remove(name)} danger>Remove</Button>
                 </div>
               ))}
 
@@ -1103,7 +1085,7 @@ const ScheduledJobFullForm = () => {
                 Connection Method
               </Text>
               <Radio.Group
-                value={sqlConnectionMode}
+                aria-label="Connection method" value={sqlConnectionMode}
                 onChange={(e) => setSqlConnectionMode(e.target.value)}
                 buttonStyle="solid"
               >
@@ -1118,13 +1100,13 @@ const ScheduledJobFullForm = () => {
                 name="sqlConnectionString"
                 extra="Leave blank to use the platform database."
               >
-                <Input size="middle" placeholder="mysql://user:password@host:3306/dbname" />
+                <Input size="middle" placeholder="SQL connection string" />
               </Form.Item>
             ) : (
               <>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: spacing[3] }}>
+                <div className="job-fields">
                   <Form.Item label="Host" name="sqlHost">
-                    <Input size="middle" placeholder="db.mycompany.com" />
+                    <Input size="middle" placeholder="Database host" />
                   </Form.Item>
                   <Form.Item label="Port" name="sqlPort">
                     <Input size="middle" placeholder="3306" type="number" />
@@ -1144,7 +1126,7 @@ const ScheduledJobFullForm = () => {
                 <Form.Item label="Generated Connection String">
                   <Input
                     size="middle"
-                    value={generatedConnectionString || ''}
+                    aria-label="Generated connection string" value={generatedConnectionString || ''}
                     placeholder="Fill Host and Database to generate"
                     readOnly
                   />
@@ -1154,7 +1136,7 @@ const ScheduledJobFullForm = () => {
 
             <Form.Item
               label="SQL Query"
-              name="sqlQuery"
+              className="job-wide" name="sqlQuery"
               rules={[{ required: true, message: 'SQL query is required' }]}
               extra="Use variables: {{config.tenantId}}, {{date.today()}}, {{date.yesterday()}}"
             >
@@ -1167,7 +1149,7 @@ const ScheduledJobFullForm = () => {
                   setSqlQuery(value || '');
                   form.setFieldValue('sqlQuery', value || '');
                 }}
-                options={{
+                options={{ ariaLabel: 'SQL query',
                   minimap: { enabled: false },
                   fontSize: editorFontSize('body'),
                   lineNumbers: 'on',
@@ -1187,9 +1169,9 @@ const ScheduledJobFullForm = () => {
               label="Connection String"
               name="mongoConnectionString"
               rules={[{ required: true, message: 'MongoDB connection string is required' }]}
-              extra="MongoDB connection string (e.g., mongodb://mongodb:27017/integration_gateway"
+              extra="Enter the MongoDB connection string."
             >
-              <Input size="middle" placeholder="mongodb://localhost:27017" />
+              <Input size="middle" placeholder="MongoDB connection string" />
             </Form.Item>
             <div className="console-grid-two-gap-3">
               <Form.Item
@@ -1209,7 +1191,7 @@ const ScheduledJobFullForm = () => {
             </div>
             <Form.Item
               label="Aggregation Pipeline (JSON)"
-              name="mongoPipeline"
+              className="job-wide" name="mongoPipeline"
               rules={[
                 { required: true, message: 'Pipeline is required' },
                 {
@@ -1234,7 +1216,7 @@ const ScheduledJobFullForm = () => {
                   setMongoPipeline(value || '');
                   form.setFieldValue('mongoPipeline', value || '');
                 }}
-                options={{
+                options={{ ariaLabel: 'Aggregation pipeline',
                   minimap: { enabled: false },
                   fontSize: editorFontSize('body'),
                   automaticLayout: true,
@@ -1248,7 +1230,7 @@ const ScheduledJobFullForm = () => {
         return (
           <>
             <Form.Item label="API URL" name="apiUrl" rules={[{ required: true, message: 'API URL is required' }]}>
-              <Input size="middle" placeholder="http://localhost:4000/api/v1/analytics" />
+              <Input size="middle" placeholder="Source URL" />
             </Form.Item>
             <div className="console-grid-two-gap-3">
               <Form.Item label="HTTP Method" name="apiMethod" initialValue="GET">
@@ -1261,7 +1243,7 @@ const ScheduledJobFullForm = () => {
             </div>
             <Form.Item
               label="Headers (JSON)"
-              name="apiHeaders"
+              className="job-wide" name="apiHeaders"
               rules={[
                 {
                   validator: (_, value) => {
@@ -1286,7 +1268,7 @@ const ScheduledJobFullForm = () => {
                   setApiHeaders(value || '');
                   form.setFieldValue('apiHeaders', value || '');
                 }}
-                options={{
+                options={{ ariaLabel: 'API headers',
                   minimap: { enabled: false },
                   fontSize: editorFontSize('body'),
                   automaticLayout: true,
@@ -1295,7 +1277,7 @@ const ScheduledJobFullForm = () => {
             </Form.Item>
             <Form.Item
               label="Body (JSON)"
-              name="apiBody"
+              className="job-wide" name="apiBody"
               rules={[
                 {
                   validator: (_, value) => {
@@ -1320,7 +1302,7 @@ const ScheduledJobFullForm = () => {
                   setApiBody(value || '');
                   form.setFieldValue('apiBody', value || '');
                 }}
-                options={{
+                options={{ ariaLabel: 'API body',
                   minimap: { enabled: false },
                   fontSize: editorFontSize('body'),
                   automaticLayout: true,
@@ -1335,28 +1317,36 @@ const ScheduledJobFullForm = () => {
   return (
     <PageTemplate
       className="scheduled-job-detail-template"
-      title={isCreate ? 'Create Scheduled Job' : job?.name || passedTitle || 'Scheduled Job'}
+      title={isCreate ? 'Create scheduled job' : job?.name || passedTitle || 'Scheduled job'}
       morphTitle={!isCreate}
       breadcrumb={[
         { label: 'Configuration', path: '/integrations' },
-        { label: 'Scheduled Jobs', path: `/scheduled-jobs?orgId=${orgId}` },
+        { label: 'Scheduled jobs', path: `/scheduled-jobs?orgId=${orgId}` },
         { label: isCreate ? 'New' : job?.name || 'Details' },
       ]}
       dense
-      actions={
-        <IntegrationHistoryButton
-          integrationId={isCreate ? undefined : id}
-          label="Change history"
-          onRestored={() => queryClient.invalidateQueries({ queryKey: ['scheduled-job', id] })}
-        />
-      }
+      titleSuffix={!isCreate && job && <>
+        <JobState active={job.isActive} />
+        <JobSwitch job={job} orgId={orgId} disabled={readOnly || editing} />
+      </>}
+      actions={!isCreate && job && !editing && (
+        <section className="integration-page-header-actions job-toolbar" aria-label="Scheduled job actions">
+          <IntegrationHistoryButton integrationId={id} label="Change history"
+            onRestored={() => queryClient.invalidateQueries({ queryKey: ['scheduled-job', id] })} />
+          {!readOnly && <JobActions job={job} orgId={orgId}
+            previewHint={job.direction === 'SCRIPT_JOB' ? TEST_LABELS.scriptNotExecuted : TEST_LABELS.previewQueryAndTransform}
+            onEdit={() => { setDetailView('form'); setEditRequested(true); }}
+            onDeleted={() => navigate(`/scheduled-jobs?orgId=${orgId}`)}
+            onSteps={() => setDetailView('steps')} />}
+        </section>
+      )}
     >
       {!isCreate && job && (
         <>
           <IntegrationDraftBanner
             liveRevision={draftState?.liveRevision ?? (job as any)?.liveRevision ?? 1}
             draft={draftState?.draft ?? null}
-            isEditMode
+            isEditMode={editing}
             isReadOnly={readOnly}
             isSimulating={simulateDraftMutation.isPending}
             isDiscarding={discardDraftMutation.isPending}
@@ -1364,17 +1354,17 @@ const ScheduledJobFullForm = () => {
             onReviewPublish={() => void handleOpenScheduledReview()}
             onDiscard={() => void handleDiscardScheduledDraft()}
           />
-          <div style={{ marginBottom: 'var(--spacing-3)' }}>
+          {(editing || detailView === 'steps' || readOnly) && <div className="job-toolbar">
             <SegmentedControl
               label="Scheduled job view"
               size="sm"
               value={detailView}
               onChange={(val) => setDetailView(val as 'form' | 'steps')}
             >
-              <SegmentedControlItem value="form" label="Form" />
+              <SegmentedControlItem value="form" label={editing ? "Form" : "Details"} />
               <SegmentedControlItem value="steps" label="Steps" />
             </SegmentedControl>
-          </div>
+          </div>}
           {detailView === 'steps' && (
             <EditorStepList
               ariaLabel={jobMode === 'SCRIPT_JOB' ? 'Script job steps' : 'Scheduled data job steps'}
@@ -1394,24 +1384,36 @@ const ScheduledJobFullForm = () => {
                     })
               }
               onStepAction={(stepId) => {
+                if (readOnly) return;
                 if (stepId === 'runtime' && !isCreate) {
                   installDepsMutation.mutate();
                 } else if (stepId === 'script' && !isCreate) {
                   void handleValidateScriptJob();
                 } else if (stepId === 'run-output' && !isCreate) {
-                  executeMutation.mutate({});
+                  if (!job.isActive) return message.info('Turn on the job before running it.');
+                  Modal.confirm({
+                    title: `Run ${job.name} now?`,
+                    content: 'This really runs the job and may send data or change records.',
+                    okText: 'Run now',
+                    onOk: async () => {
+                      await executeScheduledJob(job._id, orgId);
+                      message.success('Job started');
+                      void refetchExecutions();
+                    },
+                  });
                 } else {
                   const tabMap: Record<string, string> = {
-                    source: 'source',
-                    query: 'source',
-                    'sample-rows': 'source',
+                    source: 'datasource',
+                    query: 'datasource',
+                    'sample-rows': 'datasource',
                     shape: 'transformation',
-                    destination: 'destination',
+                    destination: 'target',
                     schedule: 'schedule',
                     'connections-variables': 'transformation',
                   };
                   const target = tabMap[stepId] || 'basic';
                   setDetailView('form');
+                  setEditRequested(true);
                   setActiveTabKey(target);
                   focusFirstFieldInPanel(`scheduled-job-panel-${target}`);
                 }
@@ -1420,8 +1422,12 @@ const ScheduledJobFullForm = () => {
           )}
         </>
       )}
+      <div className={isCreate ? undefined : 'integration-detail-layout'}>
+      <div className="integration-detail-main">
+      {isLoading && <Spin />}
       <Form
         form={form}
+        component={editing ? 'form' : false}
         layout="vertical"
         disabled={readOnly}
         onFinish={handleSubmit}
@@ -1447,6 +1453,7 @@ const ScheduledJobFullForm = () => {
           runtime: 'NODE_PROCESS',
         }}
       >
+        <div hidden={detailView === 'steps'}>
         <RetainedTabs
           key={id || 'new'}
           ariaLabel="Scheduled job configuration"
@@ -1457,7 +1464,7 @@ const ScheduledJobFullForm = () => {
           wrap
           items={(() => {
             // Check completion status for progressive disclosure
-            const values = form.getFieldsValue();
+            const values = fields;
             const isScriptJob = jobMode === 'SCRIPT_JOB';
             const basicComplete = !!values.name;
             const scheduleComplete = scheduleType === 'CRON' ? !!values.cronExpression : !!values.intervalMs;
@@ -1484,17 +1491,17 @@ const ScheduledJobFullForm = () => {
                     ? !!values.destCollection
                     : true; // INTERNAL_EVENT has no required fields
 
-            return [
+            const tabs = [
               {
                 key: 'basic',
-                label: 'Basic Info',
+                label: 'Basic info',
                 icon: <GatewayIcon name="ThunderboltOutlined" />,
                 disabled: false, // First tab always enabled
                 children: (
                   <Card className="console-margin-top-2" size="small">
-                    <Space direction="vertical" size="middle" className="console-width-full scheduled-job-form">
+                    <div className="job-fields">
                       <Form.Item
-                        label="Job Name"
+                        label="Job name"
                         name="name"
                         rules={[{ required: true, message: 'Job name is required' }]}
                       >
@@ -1527,7 +1534,7 @@ const ScheduledJobFullForm = () => {
                           buttonStyle="solid"
                         >
                           <Radio.Button value="SCHEDULED">Scheduled job</Radio.Button>
-                          <Radio.Button value="SCRIPT_JOB">Script Job</Radio.Button>
+                          <Radio.Button value="SCRIPT_JOB">Script job</Radio.Button>
                         </Radio.Group>
                       </Form.Item>
 
@@ -1535,13 +1542,13 @@ const ScheduledJobFullForm = () => {
                         <TextArea rows={3} placeholder="Export daily bills to finance system" />
                       </Form.Item>
 
-                      <Form.Item label="Status" name="isActive">
-                        <Radio.Group buttonStyle="solid">
+                      <Form.Item label="Status" name="isActive" hidden={!isCreate}>
+                        {isCreate && <Radio.Group buttonStyle="solid">
                           <Radio.Button value={true}>Active</Radio.Button>
-                          <Radio.Button value={false}>Paused</Radio.Button>
-                        </Radio.Group>
+                          <Radio.Button value={false}>Off</Radio.Button>
+                        </Radio.Group>}
                       </Form.Item>
-                    </Space>
+                    </div>
                   </Card>
                 ),
               },
@@ -1562,7 +1569,7 @@ const ScheduledJobFullForm = () => {
                           Schedule Type
                         </Text>
                         <Radio.Group
-                          value={scheduleType}
+                          aria-label="Schedule type" value={scheduleType}
                           onChange={(e) => setScheduleType(e.target.value)}
                           buttonStyle="solid"
                         >
@@ -1607,18 +1614,18 @@ const ScheduledJobFullForm = () => {
                 ? [
                     {
                       key: 'datasource',
-                      label: 'Data Source',
+                      label: 'Data source',
                       icon: <GatewayIcon name="DatabaseOutlined" />,
                       disabled: !basicComplete || !scheduleComplete,
                       children: (
                         <Card className="console-margin-top-2" size="small">
-                          <Space direction="vertical" size="middle" className="console-width-full">
+                          <div className="job-fields">
                             <div>
                               <Text strong className="console-block-margin-bottom-2">
                                 Data Source Type
                               </Text>
                               <Radio.Group
-                                value={dataSourceType}
+                                aria-label="Data source type" value={dataSourceType}
                                 onChange={(e) => setDataSourceType(e.target.value)}
                                 buttonStyle="solid"
                               >
@@ -1682,7 +1689,7 @@ const ScheduledJobFullForm = () => {
                                 </li>
                               </ul>
                             </div>
-                          </Space>
+                          </div>
                         </Card>
                       ),
                     },
@@ -1693,8 +1700,7 @@ const ScheduledJobFullForm = () => {
                 label: isScriptJob ? 'Script' : 'Transformation',
                 icon: <GatewayIcon name="CodeOutlined" />,
                 disabled: !basicComplete || !scheduleComplete || !datasourceComplete, // Requires Basic Info, Schedule, and Data Source to be complete
-                // Force this pane's transformScript Form.Item to mount immediately so Review & Submit's
-                // transformComplete check reflects loaded data right away instead of requiring a manual visit.
+                // Mount the script on entry so submission and tab gating see it.
                 forceRender: true,
                 children: (
                   <Card className="console-margin-top-2" size="small">
@@ -1727,7 +1733,7 @@ const ScheduledJobFullForm = () => {
                             setTransformScript(value || '');
                             form.setFieldValue('transformScript', value || '');
                           }}
-                          options={{
+                          options={{ ariaLabel: 'Script',
                             minimap: { enabled: false },
                             fontSize: editorFontSize('body'),
                             lineNumbers: 'on',
@@ -1795,14 +1801,14 @@ const ScheduledJobFullForm = () => {
                       disabled: !basicComplete || !scheduleComplete || !datasourceComplete || !transformComplete,
                       children: (
                         <Card className="console-margin-top-2" size="small">
-                          <Space direction="vertical" size="middle" className="console-width-full">
+                          <div className="job-fields">
                             {/* Destination type selector — matches Data Source Type pattern */}
                             <div>
                               <Text strong className="console-block-margin-bottom-2">
                                 Delivery Destination
                               </Text>
                               <Radio.Group
-                                value={destinationType}
+                                aria-label="Destination type" value={destinationType}
                                 onChange={(e) => setDestinationType(e.target.value as DestinationType)}
                                 buttonStyle="solid"
                               >
@@ -1836,7 +1842,7 @@ const ScheduledJobFullForm = () => {
                                     { type: 'url', message: 'Must be a valid URL' },
                                   ]}
                                 >
-                                  <Input size="middle" placeholder="https://api.finance.com/v1/import" />
+                                  <Input size="middle" placeholder="Target URL" />
                                 </Form.Item>
                                 <Form.Item label="HTTP Method" name="httpMethod">
                                   <Radio.Group buttonStyle="solid">
@@ -1873,7 +1879,7 @@ const ScheduledJobFullForm = () => {
                                 </InlineHint>
                                 <Form.Item
                                   label="Destination SQL Query"
-                                  name="destSqlQuery"
+                                  className="job-wide" name="destSqlQuery"
                                   rules={[{ required: true, message: 'Destination query is required for SQL_WRITE' }]}
                                   extra="e.g. INSERT INTO sync_log (org_id, payload) VALUES (?, ?)"
                                 >
@@ -1910,7 +1916,7 @@ const ScheduledJobFullForm = () => {
                                     form.getFieldValue('destOperation') === 'upsert' ? (
                                       <Form.Item
                                         label="Upsert Filter (JSON)"
-                                        name="destFilter"
+                                        className="job-wide" name="destFilter"
                                         rules={[
                                           { required: true, message: 'Filter is required for upsert' },
                                           {
@@ -1934,7 +1940,7 @@ const ScheduledJobFullForm = () => {
                                 </Form.Item>
                               </>
                             )}
-                          </Space>
+                          </div>
                         </Card>
                       ),
                     },
@@ -1974,7 +1980,7 @@ const ScheduledJobFullForm = () => {
                 : []),
               {
                 key: 'review',
-                label: 'Review & Submit',
+                label: 'Review & submit',
                 icon: <GatewayIcon name="EyeOutlined" />,
                 disabled:
                   !basicComplete || !scheduleComplete || !datasourceComplete || !transformComplete || !targetComplete, // Requires all previous tabs to be complete
@@ -1982,7 +1988,7 @@ const ScheduledJobFullForm = () => {
                   <Card className="console-margin-top-2" size="small">
                     <Space direction="vertical" size="middle" className="console-width-full">
                       <Text type="secondary">
-                        Please review all settings before {isCreate ? 'creating' : 'saving'} the scheduled job. You can
+                        Please review all settings before creating the scheduled job. You can
                         click on any tab above to make changes.
                       </Text>
 
@@ -2368,7 +2374,7 @@ const ScheduledJobFullForm = () => {
                 ? [
                     {
                       key: 'history',
-                      label: 'Execution History',
+                      label: 'Execution history',
                       icon: <GatewayIcon name="HistoryOutlined" />,
                       disabled: false, // History tab always enabled when viewing existing job
                       children: (
@@ -2399,7 +2405,7 @@ const ScheduledJobFullForm = () => {
                             emptyState={{
                               title: 'No executions yet',
                               description:
-                                'Runs appear here once the schedule fires, or immediately after you use Execute Now.',
+                                'Runs appear here once the schedule fires, or immediately after you use Run now.',
                             }}
                             columns={[
                               {
@@ -2481,92 +2487,40 @@ const ScheduledJobFullForm = () => {
                   ]
                 : []),
             ] as RetainedTabItem[];
+            return tabs.filter(tab => isCreate || tab.key !== 'review').map(tab => {
+              if (editing || tab.key === 'history') return tab;
+              return {
+                ...tab, disabled: false, forceRender: false,
+                children: <JobReadView job={job} tab={tab.key} />,
+              };
+            });
+
           })()}
         />
 
-        {/* Persistent sticky footer — always visible regardless of active tab */}
-        <div
-          style={{
-            position: 'sticky',
-            bottom: 0,
-            zIndex: 10,
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: spacing[2],
-            padding: `${spacing[3]} 0`,
-            marginTop: spacing[2],
-            borderTop: `1px solid ${cssVar.border.default}`,
-            background: cssVar.bg.base,
-            boxShadow: token.boxShadowSecondary,
-          }}
-        >
-          <Space direction="vertical" size={4}>
-            {!isCreate && !readOnly && (
-              <>
-                <Text type="secondary" className="console-type-caption">
-                  Testing tools
-                </Text>
-                <Space wrap>
-                  <Button
-                    size="middle"
-                    icon={<GatewayIcon name="PlayCircleOutlined" />}
-                    onClick={() => executeMutation.mutate(undefined)}
-                    loading={executeMutation.isPending}
-                    disabled={!job?.isActive}
-                  >
-                    Execute Now
-                  </Button>
-                  <Button
-                    size="middle"
-                    icon={<GatewayIcon name="ExperimentOutlined" />}
-                    onClick={() =>
-                      executeMutation.mutate({
-                        dryRun: true,
-                        reason: 'Manual dry-run from scheduled job detail',
-                      })
-                    }
-                    loading={executeMutation.isPending}
-                    disabled={!job?.isActive}
-                  >
-                    {jobMode === 'SCRIPT_JOB' ? 'Preview run' : TEST_LABELS.previewQueryAndTransform}
-                  </Button>
-                  {jobMode === 'SCRIPT_JOB' && (
-                    <Text type="secondary" className="console-type-caption">
-                      {TEST_LABELS.scriptNotExecuted}
-                    </Text>
-                  )}
-                </Space>
-              </>
-            )}
-          </Space>
-          <Space wrap>
-            <Button size="middle" onClick={handleCancel} disabled={saveMutation.isPending}>
-              Cancel
-            </Button>
-            {!readOnly && (
-              <Button
-                type="primary"
-                size="middle"
-                icon={<GatewayIcon name="SaveOutlined" />}
-                onClick={() => form.submit()}
-                loading={saveMutation.isPending}
-                disabled={
-                  !form.getFieldValue('name') ||
-                  !form.getFieldValue('transformScript') ||
-                  (jobMode !== 'SCRIPT_JOB' &&
-                    ((destinationType === 'HTTP_API' && !form.getFieldValue('targetUrl')) ||
-                      (destinationType === 'SQL_WRITE' && !form.getFieldValue('destSqlQuery')) ||
-                      (destinationType === 'MONGODB_WRITE' && !form.getFieldValue('destCollection'))))
-                }
-              >
-                {isCreate ? (jobMode === 'SCRIPT_JOB' ? 'Create Script Job' : 'Create Scheduled Job') : 'Save Changes'}
-              </Button>
-            )}
-          </Space>
         </div>
+        {editing && <div className="job-footer">
+          <AstryxButton variant="secondary" label="Cancel" onClick={handleCancel} isDisabled={saveMutation.isPending} />
+          {!readOnly && <AstryxButton variant="primary" label={isCreate ? 'Create' : 'Save changes'}
+            onClick={() => form.submit()} isLoading={saveMutation.isPending}
+            isDisabled={
+              (!isCreate && !dirty) ||
+              !form.getFieldValue('name') ||
+              !form.getFieldValue('transformScript') ||
+              (jobMode !== 'SCRIPT_JOB' &&
+                ((destinationType === 'HTTP_API' && !form.getFieldValue('targetUrl')) ||
+                  (destinationType === 'SQL_WRITE' && !form.getFieldValue('destSqlQuery')) ||
+                  (destinationType === 'MONGODB_WRITE' && !form.getFieldValue('destCollection'))))
+            } />}
+        </div>}
       </Form>
+      </div>
+      {!isCreate && job && <RecentRuns runs={executions || []} loading={executionsLoading}
+        onHistory={() => { setDetailView('form'); setActiveTabKey('history'); }} />}
+      </div>
+      {discardOpen && <AlertDialog isOpen title="Discard unsaved changes?"
+        description="Your edits to this scheduled job will be lost." actionLabel="Discard changes"
+        cancelLabel="Keep editing" onOpenChange={setDiscardOpen} onAction={leave} />}
 
       {/* Test Data Source Modal */}
       <Modal
@@ -2815,105 +2769,13 @@ const ScheduledJobFullForm = () => {
       </Modal>
       {!isCreate && id && (
         <>
-          <SaveChangeDialog
-            open={saveDialogOpen}
-            onClose={() => setSaveDialogOpen(false)}
-            onTestFirst={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
-              if (!pendingSavePayload) return { ok: false };
-              try {
-                onProgress('saving');
-                const saved = await saveDraftMutation.mutateAsync({
-                  ...pendingSavePayload,
-                  expectedDraftVersion: draftState?.draft?.version,
-                  expectedBaseRevision: draftState?.liveRevision,
-                });
-                if (saved.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                setPendingDraftVersion(saved.draft.version);
-                onProgress('testing');
-                const sim = await simulateDraftMutation.mutateAsync({});
-                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
-                return { ok: true };
-              } catch (err) {
-                return {
-                  ok: false,
-                  failure: {
-                    step: 'Test without sending',
-                    reason: err instanceof Error ? err.message : 'The test could not run.',
-                    fix: 'Check your changes and try again.',
-                  },
-                };
-              }
-            }}
-            onPublishTested={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
-              try {
-                onProgress('publishing');
-                const pub = await publishDraftMutation.mutateAsync({
-                  expectedRevision: draftState?.liveRevision,
-                  expectedDraftVersion: pendingDraftVersion ?? draftState?.draft?.version,
-                });
-                if (pub.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                message.success(`Published revision v${pub.revision}`);
-                setSaveDialogOpen(false);
-                setPendingSavePayload(null);
-                return { ok: true, revision: pub.revision };
-              } catch (err) {
-                return {
-                  ok: false,
-                  failure: {
-                    step: 'Publish',
-                    reason: err instanceof Error ? err.message : 'Publish failed.',
-                    fix: 'Review the draft and try again.',
-                  },
-                };
-              }
-            }}
-            onSaveAndPublish={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
-              if (!pendingSavePayload) return { ok: false };
-              try {
-                onProgress('saving');
-                const saved = await saveDraftMutation.mutateAsync({
-                  ...pendingSavePayload,
-                  expectedDraftVersion: draftState?.draft?.version,
-                  expectedBaseRevision: draftState?.liveRevision,
-                });
-                if (saved.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                onProgress('testing');
-                const sim = await simulateDraftMutation.mutateAsync({});
-                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
-                onProgress('publishing');
-                const pub = await publishDraftMutation.mutateAsync({
-                  expectedRevision: draftState?.liveRevision,
-                  expectedDraftVersion: saved.draft.version,
-                });
-                if (pub.conflict) {
-                  setReviewOpen(true);
-                  return { ok: false, conflict: true };
-                }
-                message.success(`Published revision v${pub.revision}`);
-                setSaveDialogOpen(false);
-                setPendingSavePayload(null);
-                return { ok: true, revision: pub.revision };
-              } catch (err) {
-                return {
-                  ok: false,
-                  failure: {
-                    step: 'Save and publish',
-                    reason: err instanceof Error ? err.message : 'Could not publish changes.',
-                    fix: 'Your change is saved as a draft. Review it and try again.',
-                  },
-                };
-              }
-            }}
-          />
+          {pendingSavePayload && <AlertDialog isOpen
+            title="Save changes?"
+            description={`You changed ${changedFields.map(key => key.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ')}. Changes apply from the next run.`}
+            actionLabel="Save" actionVariant="primary" cancelLabel="Keep editing"
+            isActionLoading={publishChanges.isPending}
+            onOpenChange={open => { if (!open && !publishChanges.isPending) setPendingSavePayload(null); }}
+            onAction={() => publishChanges.mutate()} />}
           <PublishReviewDrawer
             open={reviewOpen}
             onClose={() => setReviewOpen(false)}
@@ -2939,5 +2801,5 @@ export const ScheduledJobDetailRoute = () => {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   if (id === 'new' && searchParams.get('fullForm') !== '1') return <ScheduledGuidedCreateRoute />;
-  return <ScheduledJobFullForm />;
+  return <ScheduledJobFullForm key={id} />;
 };

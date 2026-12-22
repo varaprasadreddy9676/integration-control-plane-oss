@@ -34,7 +34,7 @@ const rowStyle = {
   alignItems: 'center',
   justifyContent: 'space-between',
   gap: 'var(--spacing-3)',
-  padding: 'var(--spacing-2-5) var(--spacing-3)',
+  padding: 'var(--spacing-2) var(--spacing-3)',
   border: `1px solid ${cssVar.border.subtle}`,
   borderRadius: 4,
 };

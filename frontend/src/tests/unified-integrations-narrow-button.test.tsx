@@ -59,7 +59,7 @@ describe('UnifiedIntegrationsRoute — New Integration button at narrow widths',
 
     await renderRoute();
 
-    const button = screen.getByRole('button', { name: 'New Integration' });
+    const button = screen.getByRole('button', { name: 'New integration' });
     expect(screen.getByTestId('header-actions')).toContainElement(button);
     expect(button.style.getPropertyValue('--x-width')).toBe('100%');
     expect(screen.getByRole('tablist', { name: 'Integration types' })).not.toContainElement(button);
@@ -83,8 +83,8 @@ describe('UnifiedIntegrationsRoute — New Integration button at narrow widths',
 
     await renderRoute();
 
-    expect(screen.getByText('New Integration')).toBeInTheDocument();
-    const button = screen.getByRole('button', { name: 'New Integration' });
+    expect(screen.getByText('New integration')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'New integration' });
     expect(button.style.getPropertyValue('--x-width')).not.toBe('100%');
     expect(screen.getByTestId('header-actions')).toContainElement(button);
   });

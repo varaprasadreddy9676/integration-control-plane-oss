@@ -14,6 +14,7 @@ import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetaTag } from '../../../components/common/MetaTag';
+import { ListPager } from '../../../components/common/ListPager';
 import { RowTable } from '../../../components/common/RowTable';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { useNotify } from '../../../hooks/useNotify';
@@ -447,6 +448,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     </DropdownMenu>
   );
 
+  const inheritedCount = outboundData.filter((row) => row.isInherited).length;
   const filterWidth = isNarrow ? '100%' : undefined;
 
   return (
@@ -473,20 +475,16 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       )}
 
       {/* Toolbar */}
-      <div style={{ padding: 'var(--spacing-2) var(--spacing-3)', borderBottom: 'var(--border-subtle)', marginBottom: 'var(--spacing-2)' }}>
-        <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
-          {/* Count Tags */}
+      <div style={{ paddingBlock: 'var(--spacing-2)', borderBottom: 'var(--border-subtle)', marginBottom: 'var(--spacing-2)' }}>
+        <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
           <Stack direction="horizontal" gap={2} align="center">
-            <MetaTag variant="neutral" size="small">
-              {`${outboundData.length} total`}
-            </MetaTag>
-            <Tooltip content="Rules inherited from a parent org unit, rather than created directly here">
-              <span>
-                <MetaTag variant="method" size="small">
-                  {outboundData.filter((w: any) => w.isInherited).length} inherited
-                </MetaTag>
-              </span>
-            </Tooltip>
+            {inheritedCount > 0 && (
+              <Tooltip content="Rules inherited from a parent org unit, rather than created directly here">
+                <span>
+                  <MetaTag variant="method" size="small">{`${inheritedCount} inherited`}</MetaTag>
+                </span>
+              </Tooltip>
+            )}
             {needsAttention.length > 0 && (
               <Tooltip
                 content={needsAttention
@@ -555,7 +553,6 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
             />
           </div>
 
-          <Text type="supporting" color="secondary">Problems first, then by name</Text>
           <ListActions
             onReset={resetFilters}
             onRefresh={() => {
@@ -620,11 +617,6 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
       {!isLoading && filtered.length > 0 && (
         <div onPointerEnter={keepOrder} onPointerDownCapture={keepOrder} onFocusCapture={keepOrder}>
           <Stack gap={2}>
-            {selectablePageRows.length > 0 && (
-              <div style={{ paddingInline: 'var(--spacing-3)' }}>
-                <CheckboxInput label="Select all shown" value={allShownSelected} onChange={toggleShown} />
-              </div>
-            )}
             <RowTable<IntegrationConfig>
               label="Integrations"
               rows={pageRows}
@@ -633,6 +625,9 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                 {
                   key: 'select',
                   header: '',
+                  headerContent: selectablePageRows.length > 0
+                    ? <CheckboxInput label="Select all shown" isLabelHidden value={allShownSelected} onChange={toggleShown} />
+                    : undefined,
                   width: '2.5rem',
                   render: (record) => (
                     <CheckboxInput
@@ -647,27 +642,22 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                 ...integrationColumns(healthById, healthQuery.isSuccess, healthQuery.dataUpdatedAt),
                 {
                   key: 'status',
-                  header: 'Status',
-                  width: '3.5rem',
+                  header: 'Sending',
+                  width: '4rem',
                   render: (record) => <PauseSwitch record={record} readOnly={isPortalSession} />,
                 },
                 { key: 'actions', header: '', width: '6rem', render: rowActions },
               ]}
             />
-            <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
-              <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${filtered.length} ${filtered.length === 1 ? 'integration' : 'integrations'}`}</Text>
-              <Stack direction="horizontal" gap={2} align="end">
-                <Selector
-                  label="Rows per page"
-                  value={String(pageSize)}
-                  hasClear={false}
-                  options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))}
-                  onChange={(value) => setPageSize(Number(value ?? 20))}
-                />
-                <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
-                <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
-              </Stack>
-            </Stack>
+            <ListPager
+              page={page}
+              lastPage={lastPage}
+              summary={`${filtered.length} ${filtered.length === 1 ? 'integration' : 'integrations'} · problems first`}
+              pageSize={pageSize}
+              pageSizes={PAGE_SIZES}
+              onPage={setPage}
+              onPageSize={setPageSize}
+            />
           </Stack>
         </div>
       )}

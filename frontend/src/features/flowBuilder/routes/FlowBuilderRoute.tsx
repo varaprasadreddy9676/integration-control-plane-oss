@@ -78,7 +78,7 @@ export const FlowBuilderRoute: React.FC = () => {
         maxRequests: 100,
         windowSeconds: 60,
       },
-      isActive: true,
+      isActive: false,
     };
   });
 

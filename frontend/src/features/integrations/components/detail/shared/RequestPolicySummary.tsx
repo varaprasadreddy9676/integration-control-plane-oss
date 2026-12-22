@@ -30,7 +30,7 @@ export const RequestPolicySummary = ({
     return compact ? (
       <Tooltip content="No IP/origin restrictions or rate limiting configured — accepts requests from any source">
         <span>
-          <StatusBadge label="Open access" variant="warning" size="small" />
+          <StatusBadge label="Any source" variant="warning" size="small" />
         </span>
       </Tooltip>
     ) : (

@@ -45,7 +45,7 @@ describe('MySQL shared pool permissions', () => {
   it('shows a neutral restricted state without requesting protected settings', async () => {
     await renderRoute();
 
-    expect(await screen.findByRole('heading', { name: 'MySQL Shared Pool' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'MySQL shared pool' })).toBeInTheDocument();
     expect(screen.getByText('Access restricted')).toBeInTheDocument();
     expect(api.getAdminMysqlPool).not.toHaveBeenCalled();
   });

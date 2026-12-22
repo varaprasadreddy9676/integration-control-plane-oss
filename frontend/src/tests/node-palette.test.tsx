@@ -15,7 +15,7 @@ describe('Flow Builder node palette', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByRole('heading', { name: 'Node Palette' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Steps' })).toBeInTheDocument();
     expect(screen.getByText('Inbound Auth')).toBeInTheDocument();
     expect(screen.getByText('Transform')).toBeInTheDocument();
 

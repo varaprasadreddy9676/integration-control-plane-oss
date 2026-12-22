@@ -7,10 +7,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import {
-  chartAnimationConfig,
-  useChartTheme,
-} from '../../design-system/theme/chart-theme';
+import { useChartTheme } from '../../design-system/theme/chart-theme';
 
 export interface PieChartProps {
   data: Array<{
@@ -79,8 +76,7 @@ export function PieChart({
           paddingAngle={paddingAngle}
           dataKey="value"
           nameKey="name"
-          animationDuration={chartAnimationConfig.duration}
-          animationEasing={chartAnimationConfig.easing}
+          isAnimationActive={false}
           onClick={onSliceClick ? (dataPoint: any, index: number) => onSliceClick(dataPoint, index) : undefined}
           cursor={onSliceClick ? 'pointer' : undefined}
         >
@@ -91,7 +87,7 @@ export function PieChart({
                 key={`cell-${index}`}
                 fill={pieColors[originalIndex % pieColors.length]}
                 strokeWidth={2}
-                stroke="#fff"
+                stroke="var(--color-background-surface)"
               />
             );
           })}
@@ -122,7 +118,7 @@ export function PieChart({
               const isHidden = hiddenLegends.has(value);
               return (
                 <span style={{
-                  color: isHidden ? '#999' : undefined,
+                  color: isHidden ? 'var(--color-text-secondary)' : 'var(--color-text-primary)',
                   textDecoration: isHidden ? 'line-through' : 'none',
                   opacity: isHidden ? 0.5 : 1
                 }}>

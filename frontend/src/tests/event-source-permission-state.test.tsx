@@ -17,7 +17,7 @@ vi.mock('../services/api', async (importOriginal) => ({
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 33 }) }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_USER' } }) }));
 
-describe('Event Source permissions', () => {
+describe('Event source permissions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -34,7 +34,7 @@ describe('Event Source permissions', () => {
       </ThemeProvider>
     );
 
-    expect(await screen.findByRole('heading', { name: 'Event Source' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Event source' })).toBeInTheDocument();
     expect(screen.getByText(/Your role does not have permission to view event source settings/)).toBeInTheDocument();
     expect(api.getEventSourceConfig).not.toHaveBeenCalled();
     expect(api.getEventTypes).not.toHaveBeenCalled();

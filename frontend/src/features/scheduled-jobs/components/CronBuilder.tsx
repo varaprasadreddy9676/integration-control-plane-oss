@@ -1,3 +1,4 @@
+import { DAYS, cronToEnglish, getNextExecutions } from './schedule';
 import { useState, useMemo, useEffect } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { Card, Radio, TimePicker, Space, Input, Select, Divider } from "@/components/common/LegacyAntdControls";
@@ -13,16 +14,6 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const { Text } = Typography;
-
-const DAYS = [
-  { id: '0', short: 'Sun', long: 'Sunday' },
-  { id: '1', short: 'Mon', long: 'Monday' },
-  { id: '2', short: 'Tue', long: 'Tuesday' },
-  { id: '3', short: 'Wed', long: 'Wednesday' },
-  { id: '4', short: 'Thu', long: 'Thursday' },
-  { id: '5', short: 'Fri', long: 'Friday' },
-  { id: '6', short: 'Sat', long: 'Saturday' },
-];
 
 const QUICK_PRESETS = [
   { label: 'Every hour', value: '0 * * * *', freq: 'hourly' },
@@ -44,103 +35,6 @@ const TIMEZONE_OPTIONS = [
   { value: 'Asia/Tokyo', label: 'Asia/Tokyo (JST)' },
 ];
 
-const cronToEnglish = (expression: string): string => {
-  const parts = expression.trim().split(/\s+/);
-  if (parts.length !== 5) return 'Invalid expression (requires 5 parts)';
-
-  const [min, hour, dom, month, dow] = parts;
-
-  // Common patterns
-  if (hour === '*' && dom === '*' && month === '*' && dow === '*' && !min.includes('/')) {
-    return `Every hour at :${min.padStart(2, '0')}`;
-  }
-  if (min === '0' && hour === '0' && dom === '*' && month === '*' && dow === '*') return 'Every day at midnight';
-  if (min === '*' && hour === '*' && dom === '*' && month === '*' && dow === '*') return 'Every minute';
-
-  // Build readable description
-  let description = '';
-
-  if (min !== '*' && hour !== '*' && !min.includes('/') && !hour.includes('/')) {
-    description = `At ${hour.padStart(2, '0')}:${min.padStart(2, '0')}`;
-  } else if (min === '0' && hour.includes('/')) {
-    description = `Every ${hour.split('/')[1]} hours`;
-  } else if (hour === '*' && min.includes('/')) {
-    description = `Every ${min.split('/')[1]} minutes`;
-  } else {
-    description = `At minute ${min} of hour ${hour}`;
-  }
-
-  // Add day/month context
-  if (dow !== '*' && dow.includes(',')) {
-    const dayNames = dow
-      .split(',')
-      .map((d) => DAYS.find((day) => day.id === d)?.long)
-      .filter(Boolean);
-    description += ` on ${dayNames.join(', ')}`;
-  } else if (dow !== '*' && dow.includes('-')) {
-    const [start, end] = dow.split('-');
-    const startDay = DAYS.find((d) => d.id === start)?.long;
-    const endDay = DAYS.find((d) => d.id === end)?.long;
-    description += ` on ${startDay} through ${endDay}`;
-  } else if (dow !== '*') {
-    const dayName = DAYS.find((d) => d.id === dow)?.long;
-    description += ` on ${dayName}`;
-  }
-
-  if (dom !== '*' && month === '*') {
-    description += ` on day ${dom} of every month`;
-  }
-
-  return description;
-};
-
-// Calculate next 5 execution times based on cron expression
-// Supports plain values, '*', and simple '*/N' step syntax for minute/hour fields.
-const matchesCronField = (field: string, value: number): boolean => {
-  if (field === '*') return true;
-  if (field.startsWith('*/')) {
-    const step = parseInt(field.slice(2), 10);
-    return step > 0 && value % step === 0;
-  }
-  return parseInt(field, 10) === value;
-};
-
-const getNextExecutions = (cronExpression: string, tz: string): dayjs.Dayjs[] => {
-  const executions: dayjs.Dayjs[] = [];
-  const parts = cronExpression.trim().split(/\s+/);
-  if (parts.length !== 5) return executions;
-
-  const [min, hour, dom, month, dow] = parts;
-
-  // Walk forward minute-by-minute from the top of the current minute (not hour —
-  // preserving the current minute would make a fixed-minute cron like "0 9 * * *"
-  // never match unless it happened to be run at exactly :00). 40 days ahead covers
-  // every supported pattern, including "1st of month" schedules, at negligible cost.
-  const start = dayjs().tz(tz).startOf('minute');
-  const maxMinutesAhead = 60 * 24 * 40;
-
-  for (let i = 0; i <= maxMinutesAhead && executions.length < 5; i++) {
-    const checkTime = start.add(i, 'minute');
-
-    const matchesMinute = matchesCronField(min, checkTime.minute());
-    const matchesHour = matchesCronField(hour, checkTime.hour());
-    const matchesDOM = dom === '*' || parseInt(dom, 10) === checkTime.date();
-    const matchesMonth = month === '*' || parseInt(month, 10) === checkTime.month() + 1;
-    const matchesDOW =
-      dow === '*' ||
-      dow.split(',').includes(String(checkTime.day())) ||
-      (dow.includes('-') &&
-        checkTime.day() >= parseInt(dow.split('-')[0], 10) &&
-        checkTime.day() <= parseInt(dow.split('-')[1], 10));
-
-    if (matchesMinute && matchesHour && matchesDOM && matchesMonth && matchesDOW) {
-      executions.push(checkTime);
-    }
-  }
-
-  return executions.slice(0, 5);
-};
-
 interface CronBuilderProps {
   value?: string;
   timezone?: string;
@@ -153,7 +47,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
   const [frequency, setFrequency] = useState<'hourly' | 'daily' | 'weekly' | 'monthly'>('daily');
   const [time, setTime] = useState(dayjs().hour(9).minute(0));
   const [selectedDays, setSelectedDays] = useState<string[]>(['1', '2', '3', '4', '5']); // Mon-Fri
-  const [isAdvanced, setIsAdvanced] = useState(false);
+  const [isAdvanced, setIsAdvanced] = useState(Boolean(value && value !== '0 9 * * *'));
   const [advancedCron, setAdvancedCron] = useState(value || '0 9 * * *');
   const [copied, setCopied] = useState(false);
 
@@ -280,7 +174,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
             >
               Frequency
             </Text>
-            <Radio.Group
+            <Radio.Group aria-label="Frequency"
               value={frequency}
               onChange={(e) => setFrequency(e.target.value)}
               buttonStyle="solid" className="console-width-full"
@@ -309,7 +203,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
               >
                 {frequency === 'hourly' ? 'Minute Past Hour' : 'Execution Time'}
               </Text>
-              <TimePicker
+              <TimePicker aria-label="Execution time"
                 value={time}
                 onChange={(t) => t && setTime(t)}
                 format={frequency === 'hourly' ? 'mm' : 'HH:mm'}
@@ -326,7 +220,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
               >
                 Timezone
               </Text>
-              <Select
+              <Select aria-label="Time zone"
                 value={timezone}
                 onChange={onTimezoneChange}
                 size="large" className="console-width-full"
@@ -363,7 +257,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
                   const isSelected = selectedDays.includes(day.id);
                   return (
                     <Button
-                      key={day.id}
+                      key={day.id} aria-pressed={isSelected}
                       type={isSelected ? 'primary' : 'default'}
                       onClick={() => {
                         setSelectedDays((prev) =>
@@ -388,7 +282,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
           >
             Cron Expression
           </Text>
-          <Input
+          <Input aria-label="Cron expression"
             value={advancedCron}
             onChange={(e) => {
               setAdvancedCron(e.target.value);

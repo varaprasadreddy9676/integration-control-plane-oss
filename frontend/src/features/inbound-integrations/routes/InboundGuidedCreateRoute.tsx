@@ -442,7 +442,7 @@ export function InboundGuidedCreateRoute() {
                   <Button label="Next" variant="primary" onClick={next} />
                 ) : (
                   <Button
-                    label="Create inactive"
+                    label="Create"
                     variant="primary"
                     isLoading={saving}
                     isDisabled={readonly}

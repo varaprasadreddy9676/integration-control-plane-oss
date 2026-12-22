@@ -35,7 +35,8 @@ import { createExportProgress } from '../../../utils/export-progress';
 import type { ScheduledIntegration } from '../../../mocks/types';
 import { formatDateTime } from '../../../utils/format';
 import { cssVar } from '../../../design-system/utils';
-import { useNavigateWithParams } from '../../../utils/navigation';
+import { Link } from 'react-router-dom';
+import { buildUrlWithOrgId, useNavigateWithParams } from '../../../utils/navigation';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 
@@ -370,8 +371,8 @@ export const ScheduledIntegrationsRoute = () => {
   return (
     <PageTemplate
       className="scheduled-deliveries-template"
-      title="Delayed Deliveries"
-      description={`Individual deliveries held until a specific future time by a real-time event (e.g. an appointment reminder). For recurring cron-based batch jobs, see Scheduled Jobs. ${filtered.length} shown${failureCount > 0 ? `, ${failureCount} need attention` : ''}. Select Details on a row to inspect it.`}
+      title="Delayed deliveries"
+      description={`Messages waiting for their send time. ${filtered.length} shown${failureCount > 0 ? `, ${failureCount} need attention` : ''}.`}
       compact
       actions={
         <Stack direction="horizontal" gap={2}>
@@ -403,9 +404,9 @@ export const ScheduledIntegrationsRoute = () => {
 
       <Card className="scheduled-panel scheduled-panel--spaced" padding={3}>
         <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
-          <Selector label="Filter scheduled deliveries by status" isLabelHidden placeholder="Filter by status" hasClear value={statusFilter ?? null} onChange={(value) => { setActiveTab('all'); setStatusFilter(value ?? undefined); reset(); }} options={[{ value: 'PENDING', label: 'Pending' }, { value: 'OVERDUE', label: 'Overdue' }, { value: 'SENT', label: 'Sent' }, { value: 'FAILED', label: 'Failed' }, { value: 'CANCELLED', label: 'Cancelled' }]} />
-          <Selector label="Filter scheduled deliveries by integration" isLabelHidden placeholder="Filter by integration" hasClear value={integrationFilter ?? null} onChange={(value) => { setIntegrationFilter(value ?? undefined); reset(); }} options={integrations.map((w) => ({ value: w.id, label: w.name }))} />
-          <Selector label="Filter scheduled deliveries by event type" isLabelHidden placeholder="Filter by event type" hasClear value={eventTypeFilter ?? null} onChange={(value) => { setEventTypeFilter(value ?? undefined); reset(); }} options={eventTypes.map((et) => ({ value: et, label: et }))} />
+          <Selector label="Filter scheduled deliveries by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} onChange={(value) => { setActiveTab('all'); setStatusFilter(value ?? undefined); reset(); }} options={[{ value: 'PENDING', label: 'Pending' }, { value: 'OVERDUE', label: 'Overdue' }, { value: 'SENT', label: 'Sent' }, { value: 'FAILED', label: 'Failed' }, { value: 'CANCELLED', label: 'Cancelled' }]} />
+          <Selector label="Filter scheduled deliveries by integration" isLabelHidden placeholder="Integration" hasClear value={integrationFilter ?? null} onChange={(value) => { setIntegrationFilter(value ?? undefined); reset(); }} options={integrations.map((w) => ({ value: w.id, label: w.name }))} />
+          <Selector label="Filter scheduled deliveries by event type" isLabelHidden placeholder="Event type" hasClear value={eventTypeFilter ?? null} onChange={(value) => { setEventTypeFilter(value ?? undefined); reset(); }} options={eventTypes.map((et) => ({ value: et, label: et }))} />
           <TextInput label="Search deliveries" isLabelHidden type="search" placeholder="Search name, event, URL, payload, error, ID…" hasClear value={search} onChange={(value) => { setSearch(value); reset(); }} />
         </Stack>
       </Card>
@@ -430,8 +431,8 @@ export const ScheduledIntegrationsRoute = () => {
         size="sm"
         hasDivider
       >
-        <Tab id="scheduled-deliveries-all-tab" value="all" label="All Deliveries" panelId="scheduled-delivery-results-panel" />
-        <Tab id="scheduled-deliveries-failures-tab" value="failures" label={failureCount > 0 ? `Failures & Overdue (${failureCount})` : 'Failures & Overdue'} panelId="scheduled-delivery-results-panel" />
+        <Tab id="scheduled-deliveries-all-tab" value="all" label="All deliveries" panelId="scheduled-delivery-results-panel" />
+        <Tab id="scheduled-deliveries-failures-tab" value="failures" label={failureCount > 0 ? `Failures and overdue (${failureCount})` : 'Failures and overdue'} panelId="scheduled-delivery-results-panel" />
       </TabList>
 
       <div id="scheduled-delivery-results-panel" role="tabpanel" aria-labelledby={activeTab === 'all' ? 'scheduled-deliveries-all-tab' : 'scheduled-deliveries-failures-tab'} tabIndex={0}>
@@ -443,17 +444,16 @@ export const ScheduledIntegrationsRoute = () => {
           )
         ) : (
           <Stack gap={2}>
-            <CheckboxInput label={`Select all ${shown.length} shown`} value={allShownSelected} onChange={(checked) => setSelectedIds((prev) => (checked ? Array.from(new Set([...prev, ...shown.map((row) => row.id)])) : prev.filter((id) => !shown.some((row) => row.id === id))))} />
             <RowTable<ScheduledIntegration>
               label="Scheduled deliveries"
               rows={shown}
               rowKey={(row) => row.id}
               columns={[
-                { key: 'select', header: 'Select', width: '4.5rem', render: (row) => <CheckboxInput label={`Select delivery ${row.id}`} isLabelHidden value={selectedIds.includes(row.id)} onChange={(checked) => toggle(row.id, checked)} /> },
+                { key: 'select', header: 'Select', headerContent: <CheckboxInput isLabelHidden label={`Select all ${shown.length} shown`} value={allShownSelected} onChange={(checked) => setSelectedIds((prev) => (checked ? Array.from(new Set([...prev, ...shown.map((row) => row.id)])) : prev.filter((id) => !shown.some((row) => row.id === id))))} />, width: '2.5rem', render: (row) => <CheckboxInput label={`Select delivery ${row.id}`} isLabelHidden value={selectedIds.includes(row.id)} onChange={(checked) => toggle(row.id, checked)} /> },
                 {
                   key: 'scheduledFor',
                   header: 'Scheduled for',
-                  width: 'minmax(0, 1.8fr)',
+                  width: '9rem',
                   render: (row) => {
                     if (editingRowId === row.id) {
                       const bad = editingText !== '' && !parseScheduleTime(editingText);
@@ -467,17 +467,15 @@ export const ScheduledIntegrationsRoute = () => {
                         </Stack>
                       );
                     }
-                    const canEdit = row.status === 'PENDING' || row.status === 'OVERDUE';
                     return (
                       <Stack gap={0}>
                         <Text>{formatDateTime(row.scheduledFor)}</Text>
                         <Text type="supporting" color="secondary">{dayjs(row.scheduledFor).fromNow()}</Text>
-                        {canEdit && <Button label="Reschedule" variant="ghost" size="sm" aria-label={`Reschedule ${row.integrationName}`} onClick={() => startEdit(row)} />}
                       </Stack>
                     );
                   },
                 },
-                { key: 'integration', header: 'Integration', render: (row) => <Button label={row.integrationName} variant="ghost" size="sm" onClick={() => navigate(`/integrations/${row.integrationConfigId}`)} /> },
+                { key: 'integration', header: 'Integration', width: 'minmax(0, 1.6fr)', render: (row) => <Link to={buildUrlWithOrgId(`/integrations/${row.integrationConfigId}`)}><Text as="span" color="accent" weight="semibold">{row.integrationName}</Text></Link> },
                 { key: 'eventType', header: 'Event type', render: (row) => <Text>{row.eventType}</Text> },
                 {
                   key: 'status',
@@ -492,21 +490,22 @@ export const ScheduledIntegrationsRoute = () => {
                 {
                   key: 'actions',
                   header: 'Actions',
-                  width: 'minmax(0, 1.4fr)',
+                  width: '16rem',
                   render: (row) => (
                     <Stack direction="horizontal" gap={1} wrap="wrap">
                       <Button label="Details" variant="secondary" size="sm" aria-label={`Details for ${row.integrationName}`} onClick={() => setDrawerRecord(row)} />
                       {row.status === 'FAILED' && <Button label="Retry" variant="secondary" size="sm" onClick={() => { setRetryTarget(row); setRetryReason(''); }} />}
-                      {(row.status === 'PENDING' || row.status === 'OVERDUE') && <Button label="Cancel" variant="destructive" size="sm" onClick={() => { setCancelTarget(row); setCancelReason(''); }} />}
+                      {(row.status === 'PENDING' || row.status === 'OVERDUE') && <Button label="Reschedule" variant="secondary" size="sm" aria-label={`Reschedule ${row.integrationName}`} onClick={() => startEdit(row)} />}
+                      {(row.status === 'PENDING' || row.status === 'OVERDUE') && <Button label="Cancel" variant="ghost" size="sm" onClick={() => { setCancelTarget(row); setCancelReason(''); }} />}
                     </Stack>
                   ),
                 },
               ]}
             />
-            <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
+            <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap" className="list-pager">
               <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${filtered.length} deliveries`}</Text>
               <Stack direction="horizontal" gap={2} align="end">
-                <Selector label="Rows per page" value={String(pageSize)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => { setPageSize(Number(value ?? 20)); reset(); }} />
+                <Selector label="Rows per page" isLabelHidden value={String(pageSize)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => { setPageSize(Number(value ?? 20)); reset(); }} />
                 <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
                 <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
               </Stack>

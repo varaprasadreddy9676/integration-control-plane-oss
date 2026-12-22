@@ -1,12 +1,13 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { ThemeProvider } from '../app/theme-provider';
 
-vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }) }));
+const user = { role: 'ORG_ADMIN' };
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user }) }));
 
 // Regression test: the Scheduled Jobs list's "Data Source" and "Target" columns rendered
 // `dataSource.type` and `<Tooltip title={url}>` directly with no null-check. A SCRIPT_JOB
@@ -17,13 +18,6 @@ vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADM
 vi.mock('../components/common/PageHeader', () => ({
   PageHeader: ({ title }: { title: string }) => <div>{title}</div>,
 }));
-
-vi.mock('../components/common/ModernTable', async () => {
-  const antd = await import('antd');
-  return {
-    ModernTable: (props: any) => <antd.Table {...props} pagination={false} />,
-  };
-});
 
 const mockApi = {
   getAllScheduledJobs: vi.fn(),
@@ -36,6 +30,7 @@ vi.mock('../services/api', () => mockApi);
 describe('Scheduled Jobs list — SCRIPT_JOB rows with no dataSource/targetUrl', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    user.role = 'ORG_ADMIN';
     mockApi.getAllScheduledJobs.mockResolvedValue([
       {
         _id: 'sched-1',
@@ -72,14 +67,35 @@ describe('Scheduled Jobs list — SCRIPT_JOB rows with no dataSource/targetUrl',
 
     expect(await screen.findByText('Nova Daily Sync Report')).toBeInTheDocument();
     expect(screen.getByText('Script job')).toBeInTheDocument();
-    expect(screen.getByText('User script')).toBeInTheDocument();
+    expect(screen.getByText('Every day at 6:00 AM, Asia/Kolkata')).toBeInTheDocument();
     expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 
-  it('shows an em-dash instead of an empty tooltip for the missing target URL', async () => {
+  it('shows an em-dash for an unknown last change', async () => {
     await renderRoute();
 
     await screen.findByText('Nova Daily Sync Report');
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
+  it('keeps a viewer on the read-only path', async () => {
+    user.role = 'VIEWER';
+    await renderRoute();
+    expect(await screen.findByRole('link', { name: /Daily Sync/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /More/ })).toBeNull();
+    fireEvent.click(screen.getByRole('switch'));
+    expect(screen.queryByText(/Missed runs/)).toBeNull();
+  });
+
+  it('list actions are in a More menu', async () => {
+    await renderRoute();
+    const more = await screen.findByRole('button', { name: /More/ });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText(/1 scheduled job$/)).toBeVisible();
+    fireEvent.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    for (const action of ['Edit', 'Run now', 'Preview', 'Delete']) {
+      expect(await screen.findByRole('menuitem', { name: action })).toBeVisible();
+    }
   });
 });

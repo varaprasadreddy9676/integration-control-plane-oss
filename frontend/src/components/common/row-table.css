@@ -1,0 +1,66 @@
+.row-table {
+  overflow-x: auto;
+}
+
+.row-table__line {
+  display: grid;
+  grid-template-columns: var(--row-table-columns);
+  gap: var(--spacing-3);
+  align-items: center;
+  padding: var(--spacing-2);
+  border-bottom: var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.row-table__row:hover {
+  background: var(--color-background-row-hover);
+}
+
+.row-table__empty {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 767px) {
+  .row-table__line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-2);
+    padding-block: var(--spacing-3);
+  }
+
+  /* Column names move beside each value; only a select-all control stays in the header. */
+  .row-table__head > [role='columnheader']:not(:has(input)) {
+    display: none;
+  }
+
+  .row-table__head:not(:has(input)) {
+    display: none;
+  }
+
+  .row-table__row > [data-label] {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: var(--spacing-2);
+    align-items: start;
+  }
+
+  .row-table__row > [data-label] > * {
+    grid-column: 2;
+  }
+
+  .row-table__row > [data-label]::before {
+    grid-area: 1 / 1;
+    content: attr(data-label);
+    color: var(--color-text-secondary);
+    font-size: var(--console-type-caption);
+  }
+
+  .row-table__row > [data-label='Select'],
+  .row-table__row > [data-label='Name'] {
+    display: block;
+  }
+
+  .row-table__row > [data-label='Select']::before,
+  .row-table__row > [data-label='Name']::before {
+    content: none;
+  }
+}

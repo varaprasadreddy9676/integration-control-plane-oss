@@ -887,6 +887,32 @@ function respond(pathname, searchParams) {
       isOrgView: false,
       generatedAt: now,
     };
+  if (pathname === '/examples')
+    return {
+      examples: [
+        {
+          id: 'order-to-crm', order: 1, title: 'New order to a CRM', goal: 'Send every new order to a customer system.',
+          audience: 'First integration', tags: ['Outbound', 'Webhook'],
+          sampleEvent: { event_type: 'ORDER_CREATED', payload: { orderId: 'A-1' } },
+          integration: { name: 'New order to a CRM', eventType: 'ORDER_CREATED' },
+          expectedOutcome: 'The CRM answers 200 and the delivery shows Delivered.',
+          whatToLookAt: ['The request body', 'The response'],
+        },
+      ],
+    };
+  if (pathname === '/admin/backups')
+    return {
+      settings: { enabled: true, timeOfDay: '02:00', destination: { type: 'folder', path: '/backups' }, keepStateCopies: 14, keepLogDays: 90, restoreCheck: true, logRetentionDays: 90 },
+      destinationTypes: ['folder'], running: false, nextRunAt: new Date(Date.now() + 7_200_000).toISOString(),
+      lastResult: { status: 'ok', at: now },
+      runs: [{ _id: 'run-1', startedAt: now, finishedAt: now, trigger: 'schedule', status: 'ok', items: [{ kind: 'state', name: 'state-1.gz', bytes: 5_200_000, check: { ok: true, message: 'Checked' } }] }],
+      restorePoints: [{ name: 'state-1.gz', bytes: 5_200_000, modifiedAt: now }], restores: [], cleanups: [], alertOrgId: null,
+    };
+  if (pathname === '/admin/instance-settings')
+    return { settings: [{ key: 'sending.paused', label: 'Pause all sending', type: 'boolean', applies: 'live', value: false, isSecret: false }] };
+  if (pathname === '/admin/instance-settings/providers') return { providers: [], callbackUrl: 'https://gateway.example.test/auth/callback' };
+  if (pathname === '/admin/instance-settings/meta/version')
+    return { version: '1.0.0', commit: 'review', latest: '1.0.0', updateAvailable: false, updateCheck: 'ok' };
   if (pathname === '/admin/roles') return { roles: roleDefinitions };
   if (pathname === '/admin/orgs/summary')
     return {

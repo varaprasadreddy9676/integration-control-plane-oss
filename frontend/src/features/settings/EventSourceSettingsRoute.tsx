@@ -659,7 +659,7 @@ export const EventSourceSettingsRoute = () => {
 
   if (isLoading) {
     return (
-      <PageTemplate as="main" title="Event Source" breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]} compact>
+      <PageTemplate as="main" title="Event source" breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event source' }]} compact>
         <StatePanel glyph="connecting" tone="busy" size="compact" title="Loading event source settings" />
       </PageTemplate>
     );
@@ -674,7 +674,7 @@ export const EventSourceSettingsRoute = () => {
       feature="event_source"
       operation="read"
       fallback={
-        <PageTemplate as="main" title="Event Source" description="Configure how this organization's events are ingested." breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]} compact>
+        <PageTemplate as="main" title="Event source" description="Configure how this organization's events are ingested." breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event source' }]} compact>
           <StatePanel
             glyph="searching"
             tone="neutral"
@@ -688,9 +688,9 @@ export const EventSourceSettingsRoute = () => {
         as="main"
         className="event-source-settings-template"
         contentClassName="event-source-settings-template__content"
-        title="Event Source"
+        title="Event source"
         description="Choose how this organization's events reach the gateway."
-        breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event Source' }]}
+        breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event source' }]}
         compact
         actions={statusBadge}
       >

@@ -131,9 +131,9 @@ export function integrationColumns(
       render: (record) => {
         const health = healthById.get(record.id);
         const summary = record.holdPaused ? holdingLabel(record.heldWaiting)
-          : !record.isActive ? 'Integration disabled'
+          : !record.isActive ? '—'
           : !available ? 'No health data available'
-          : !health || health.status === 'never' ? '0 attempts in 7 days' : undefined;
+          : !health || health.status === 'never' ? '—' : undefined;
         if (summary || !health) return <div style={twoLines} title={summary}>{summary}</div>;
         return <Evidence health={health} id={record.id} asOf={asOf} />;
       },

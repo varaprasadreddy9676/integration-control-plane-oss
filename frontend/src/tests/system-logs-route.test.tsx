@@ -65,7 +65,7 @@ describe('system logs screen', () => {
 
   it('asks before clearing the current log files', async () => {
     renderRoute();
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear All' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }));
     expect(await screen.findByText(/archives and truncates the current app\/access log files/)).toBeInTheDocument();
     expect(api.clearSystemLogs).not.toHaveBeenCalled();
     api.clearSystemLogs.mockResolvedValue({});

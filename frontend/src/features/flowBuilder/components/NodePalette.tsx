@@ -177,7 +177,7 @@ export const NodePalette: React.FC<NodePaletteProps> = ({ mode, onAddNode, exist
   return (
     <div className="flow-builder-node-palette">
       <Heading level={5} className="console-margin-bottom-4">
-        Node Palette
+        Steps
       </Heading>
 
       <Space direction="vertical" size="middle" className="console-width-full">
@@ -216,7 +216,7 @@ export const NodePalette: React.FC<NodePaletteProps> = ({ mode, onAddNode, exist
                         hoverable={!disabled}
                         styles={{
                           body: {
-                            padding: 'var(--spacing-2-5) var(--spacing-3)',
+                            padding: 'var(--spacing-2) var(--spacing-3)',
                           },
                         }}
                       >
@@ -227,7 +227,7 @@ export const NodePalette: React.FC<NodePaletteProps> = ({ mode, onAddNode, exist
                             <div className="flow-builder-palette-item-label console-type-body" data-disabled={disabled}>
                               {node.label}
                               {alreadyExists && node.type === 'trigger' && (
-                                <Badge count={1} className="flow-builder-palette-existing-badge" />
+                                <span className="flow-builder-palette-existing-badge">Added</span>
                               )}
                             </div>
                             <div className="flow-builder-palette-item-description console-type-caption">{node.description}</div>
@@ -246,7 +246,7 @@ export const NodePalette: React.FC<NodePaletteProps> = ({ mode, onAddNode, exist
       {/* Help text */}
       <div className="flow-builder-palette-help">
         <AstryxText type="supporting" className="console-type-caption">
-          Drag a node onto the canvas, or click it to append.
+          Drag a step onto the canvas, or click it to add it at the end.
         </AstryxText>
       </div>
     </div>

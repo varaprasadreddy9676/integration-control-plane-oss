@@ -418,11 +418,13 @@ describe('Delivery logs: Retry reports what happened', () => {
 
     const inspector = await screen.findByRole('complementary', { name: 'Delivery inspector' });
     expect(inspector).toHaveTextContent('Partner b');
-    expect(openerA.closest('tr')).toHaveClass('ant-table-row-selected');
-    expect(openerA.closest('tr')).toHaveAttribute('data-inspected', 'false');
-    expect(openerB.closest('tr')).not.toHaveClass('ant-table-row-selected');
-    expect(openerB.closest('tr')).toHaveAttribute('data-inspected', 'true');
-    expect(openerB).toHaveAttribute('aria-current', 'true');
+    // The rows switch to the narrow layout beside the inspector, so look them up again.
+    const rowOf = (name: string) => screen.getAllByRole('button', { name }).find((el) => el.closest('tr'))!;
+    expect(rowOf('Partner a').closest('tr')).toHaveClass('ant-table-row-selected');
+    expect(rowOf('Partner a').closest('tr')).toHaveAttribute('data-inspected', 'false');
+    expect(rowOf('Partner b').closest('tr')).not.toHaveClass('ant-table-row-selected');
+    expect(rowOf('Partner b').closest('tr')).toHaveAttribute('data-inspected', 'true');
+    expect(rowOf('Partner b')).toHaveAttribute('aria-current', 'true');
     expect(mockApi.retryLog).not.toHaveBeenCalled();
   });
 

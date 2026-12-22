@@ -69,7 +69,7 @@ export const UnifiedIntegrationsRoute = () => {
       breadcrumb={[{ label: 'Configuration' }, { label: 'Integrations' }]}
       actions={
         <Button
-          label="New Integration"
+          label="New integration"
           variant="primary"
           size="md"
           icon={<GatewayIcon name="PlusOutlined" aria-hidden="true" />}
@@ -79,12 +79,12 @@ export const UnifiedIntegrationsRoute = () => {
       }
       compact
     >
-      <div style={{ padding: `0 ${spacing[4]} ${spacing[4]}` }}>
+      <div style={{ paddingBottom: spacing[4] }}>
         <TabList
           value={activeTab}
           onChange={selectTab}
           size="md"
-          layout={isNarrow ? 'hug' : 'fill'}
+          layout="hug"
           role="tablist"
           aria-label="Integration types"
           hasDivider
