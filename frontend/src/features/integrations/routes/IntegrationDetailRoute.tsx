@@ -11,6 +11,7 @@ import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import {
   createIntegration,
+  enableIntegration,
   rotateIntegrationSecret,
   removeIntegrationSecret,
   getIntegrationCredentials,
@@ -88,11 +89,23 @@ import {
   normalizeLifecycleRulesForForm,
   normalizeLifecycleRulesForSave,
 } from './integrationDetail/utils/followUpRules';
+import { CreateChoices } from './newIntegration/CreateChoices';
 import { EasyCreateRoute } from './EasyCreateRoute';
 import type { MappingDefinition } from '../components/visual-mapper';
 
-// Helper component for action transformation preview
 export const IntegrationDetailRoute = () => {
+  const { id } = useParams();
+  const params = new URLSearchParams(useLocation().search);
+  const navigate = useNavigateWithParams();
+  const guided = params.get('guided') === '1' || params.has('example') || params.has('template') || params.has('draftId');
+  const picker = params.get('start') === 'template' || params.get('start') === 'duplicate';
+  if ((!id || id === 'new') && params.get('fullForm') !== '1' && (guided || picker)) {
+    return <EasyCreateRoute onOpenFullForm={() => navigate('/integrations/new?fullForm=1')} />;
+  }
+  return <IntegrationDetailForm key={id} />;
+};
+
+const IntegrationDetailForm = () => {
   const { spacing, token } = useDesignTokens();
   const { mode } = useThemeMode();
   const colors = cssVar.legacy;
@@ -103,6 +116,10 @@ export const IntegrationDetailRoute = () => {
   const location = useLocation();
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
+  const createParams = new URLSearchParams(location.search);
+  const [maskedCreate, setMaskedCreate] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [activationError, setActivationError] = useState('');
   const isCreate = !id || id === 'new';
   const [form] = Form.useForm();
   // The script is the transformation; empty means the event is sent as it is.
@@ -301,7 +318,10 @@ export const IntegrationDetailRoute = () => {
   });
 
   // Dynamic form initial values based on server config
-  const formInitialValues = useMemo(() => getFormInitialValues(uiConfig), [uiConfig]);
+  const formInitialValues = useMemo(() => ({
+    ...getFormInitialValues(uiConfig),
+    ...(isCreate ? { isActive: false } : {}),
+  }), [uiConfig, isCreate]);
 
   const tagTone = createTagTone(spacing);
 
@@ -498,6 +518,7 @@ const firstTime = addHours(now(), 1);
   };
 
   const handleSubmit = async (submittedValues: any) => {
+    if (isCreate && isPortalSession) return;
     setIsSaving(true);
     try {
       // Tabs may preserve fields that are not currently mounted. Read the
@@ -764,11 +785,15 @@ const firstTime = addHours(now(), 1);
         }
 
         if (isCreate) {
-          await createIntegration(payload);
+          const masked = hasMaskedValues(payload);
+          setMaskedCreate(masked);
+          if (masked) return;
+          const created = await createIntegration({ ...payload, isActive: false });
+          const createdId = created.id || (created as { _id?: string })._id;
           clearDraft(); // clears the legacy draft key left by older builds
           messageApi.success('Integration created');
           queryClient.invalidateQueries({ queryKey: ['integrations'] });
-          navigate('/integrations');
+          navigate(createdId ? `/integrations/${encodeURIComponent(createdId)}?created=1` : '/integrations');
         } else if (existingIntegration) {
           const delta = extractDraftChanges(existingIntegration as Record<string, any>, payload as Record<string, any>, {
             clearedSecrets,
@@ -884,8 +909,6 @@ const firstTime = addHours(now(), 1);
     setActivePanels([]);
   };
 
-  // One primary action: save the document as it stands. The header's Active
-  // switch is how a draft stays inactive; there is no separate review step.
   const handlePrimarySave = () => {
     form.submit();
   };
@@ -1226,6 +1249,52 @@ const firstTime = addHours(now(), 1);
     onCancelEdit: handleCancelEdit,
   });
 
+  const flowIssues = useMemo(
+    () => (effectiveIntegration ? detectUnconvertibleFields(effectiveIntegration as Record<string, any>) : []),
+    [effectiveIntegration]
+  );
+
+  const draft = draftState?.draft;
+  const guidedDraft = draft && !draft.staleBase && draft.version === Number(createParams.get('guidedDraft'));
+  const canActivate = existingIntegration?.isActive === false && !existingIntegration.holdPaused &&
+    !isPortalSession && !isEditMode && draftState && (!draft || guidedDraft);
+  const activateCreated = async () => {
+    if (!id || !canActivate || activating) return;
+    setActivating(true);
+    setActivationError('');
+    try {
+      const result = await simulateDraftMutation.mutateAsync(parseSampleForSim());
+      if (!result.passed) throw new Error(result.check?.summary || 'The test failed.');
+      // The simulation endpoint prefers a draft when one exists. Only enable the saved version we tested.
+      const revision = draftState.liveRevision;
+      const target = draft ? `draft:v${draft.baseRevision}` : `v${revision}`;
+      const { declaration } = result;
+      if (declaration.kind !== 'simulation' || declaration.networkEffects !== 'none' ||
+          declaration.target !== target || !existingIntegration.updatedAt) {
+        throw new Error('Review the latest saved version and test it again.');
+      }
+      let updatedAt = existingIntegration.updatedAt;
+      if (draft) {
+        const published = await publishDraftMutation.mutateAsync({
+          expectedRevision: revision,
+          expectedUpdatedAt: updatedAt,
+          expectedDraftVersion: draft.version,
+        });
+        if (published.conflict) throw new Error('The draft changed. Review the latest version.');
+        updatedAt = published.integration?.updatedAt;
+        if (!updatedAt) throw new Error('Reload the published version before activating.');
+      }
+      await enableIntegration(id, updatedAt);
+      await queryClient.invalidateQueries({ queryKey: ['integration', id] });
+      void queryClient.invalidateQueries({ queryKey: ['integrations'] });
+      messageApi.success('Integration activated');
+    } catch (error) {
+      setActivationError(error instanceof Error ? error.message : 'Try again.');
+    } finally {
+      setActivating(false);
+    }
+  };
+
   if (!isCreate && !integrationLoading && !existingIntegration) {
     const loadFailed = integrationLoadFailed;
     return (
@@ -1259,16 +1328,6 @@ const firstTime = addHours(now(), 1);
       </PageTemplate>
     );
   }
-
-  const createParams = new URLSearchParams(location.search);
-  if (isCreate && createParams.get('fullForm') !== '1') {
-    return <EasyCreateRoute onOpenFullForm={() => navigate('/integrations/new?fullForm=1')} />;
-  }
-
-  const flowIssues = useMemo(
-    () => (effectiveIntegration ? detectUnconvertibleFields(effectiveIntegration as Record<string, any>) : []),
-    [effectiveIntegration]
-  );
 
   const handleOpenFlowBuilder = () => {
     if (!id) return;
@@ -1353,28 +1412,43 @@ const firstTime = addHours(now(), 1);
                 ) : undefined
               }
           >
-          <div className="integration-detail-layout">
+          <div className={isCreate ? undefined : 'integration-detail-layout'}>
             <div className="integration-detail-main">
+              {isCreate && <CreateChoices onEvent={() => setActivePanels(['configuration'])} />}
+              {isCreate && maskedCreate && (
+                <Banner status="error" title="Replace masked credentials before creating this integration." />
+              )}
               {!isCreate && existingIntegration && !isDetailLoading && createParams.get('created') === '1' && (
                 <div style={{ marginBottom: 'var(--space-3)' }}>
                   <Banner
                     status="success"
                     title={
-                      createParams.get('duplicated') === '1'
+                      !existingIntegration.isActive && createParams.get('duplicated') === '1'
                         ? 'Duplicated as inactive'
-                        : createParams.get('activated') === '1'
+                        : existingIntegration.isActive
                           ? 'Integration is active'
                           : 'Integration created as inactive'
                     }
                     description={
-                      createParams.get('duplicated') === '1'
+                      !existingIntegration.isActive && createParams.get('duplicated') === '1'
                         ? 'Secrets, recipients, and active status were not copied, and fresh destination IDs were assigned.'
-                        : createParams.get('activated') === '1'
+                        : existingIntegration.isActive
                           ? 'Watching for matching events.'
-                          : 'Test the saved steps before activating.'
+                          : guidedDraft
+                            ? 'Activate tests this draft without sending, then publishes it and turns it on.'
+                            : 'Activate tests the saved version without sending before turning it on.'
                     }
                     endContent={
-                      id ? (
+                      canActivate ? (
+                        <AstryxButton
+                          size="sm"
+                          variant="primary"
+                          label="Activate"
+                          isLoading={activating}
+                          isDisabled={activating}
+                          onClick={activateCreated}
+                        />
+                      ) : id && existingIntegration.isActive ? (
                         <AstryxButton
                           size="sm"
                           variant="secondary"
@@ -1384,6 +1458,7 @@ const firstTime = addHours(now(), 1);
                       ) : undefined
                     }
                   />
+                  {activationError && <Banner status="error" title="Could not activate" description={activationError} />}
                 </div>
               )}
               {!isCreate && existingIntegration && !isDetailLoading && (
@@ -1469,7 +1544,7 @@ const firstTime = addHours(now(), 1);
                   isTesting={simulateDraftMutation.isPending}
                   isActiveValue={isActiveValue}
                   canTest={!isCreate}
-                  canSave={isMultiAction ? multiActionValidationErrors.length === 0 && hasActions : true}
+                  canSave={!(isCreate && isPortalSession) && (!isMultiAction || (multiActionValidationErrors.length === 0 && hasActions))}
                   spacing={spacing}
                   token={token}
                   colors={colors}
@@ -1515,13 +1590,13 @@ const firstTime = addHours(now(), 1);
                   testText="Test without sending"
                   formAlerts={
                     <FormAlerts
-                      isDisabled={isActiveValue === false}
+                      isDisabled={!isCreate && isActiveValue === false}
                       disabledReason="This integration is paused. Enable it to process events."
                       spacing={spacing}
                     />
                   }
                   validationErrors={multiActionValidationErrors}
-                  onActivate={() => {
+                  onActivate={createParams.get('created') === '1' ? undefined : () => {
                     form.setFieldsValue({ isActive: true });
                     form.submit();
                   }}
