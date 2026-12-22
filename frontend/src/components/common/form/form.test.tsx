@@ -257,3 +257,22 @@ describe('Form', () => {
     expect(screen.getByText('Name').closest('label')?.textContent).toContain('*');
   });
 });
+
+describe('Form.Item tooltip', () => {
+  it('shows help as an info icon with hover text, not printed beside the label', async () => {
+    render(
+      <Form>
+        <Form.Item name="provider" label="Provider" tooltip="Tag this integration with the service it talks to.">
+          <input />
+        </Form.Item>
+      </Form>
+    );
+    const icon = screen.getByRole('button', { name: 'More information about Provider' });
+    const label = icon.closest('.icp-form-item__label');
+    // Only the label and the icon sit in the label row; the text is in the tooltip.
+    expect(label?.querySelector('label')?.textContent).toBe('Provider');
+    fireEvent.focus(icon);
+    const help = await screen.findByText('Tag this integration with the service it talks to.');
+    expect(help.closest('[role="tooltip"]')).not.toBeNull();
+  });
+});

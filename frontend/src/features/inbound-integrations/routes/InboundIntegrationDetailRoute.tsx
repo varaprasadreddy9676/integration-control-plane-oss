@@ -45,6 +45,14 @@ import {
 import { useIntegrationDraft } from '../../integrations/routes/integrationDetail/hooks/useIntegrationDraft';
 import { IntegrationDraftBanner } from '../../integrations/routes/integrationDetail/components/IntegrationDraftBanner';
 import { PublishReviewDrawer } from '../../integrations/routes/integrationDetail/components/PublishReviewDrawer';
+import {
+  SaveChangeDialog,
+  extractFailureDetails,
+  isLabelOnlyChange,
+  type SaveFlowOutcome,
+  type SaveFlowProgress,
+} from '../../integrations/routes/integrationDetail/components/SaveChangeDialog';
+import { focusFirstFieldInPanel } from '../../integrations/routes/integrationDetail/utils/focusFirstField';
 import { extractDraftChanges } from '../../integrations/routes/integrationDetail/utils/draftDelta';
 import { EditorStepList } from '../../editors/EditorStepList';
 import { buildInboundSteps } from '../../editors/editorModels';
@@ -60,6 +68,7 @@ import { copyTextToClipboard } from '../../../utils/clipboard';
 import { Button } from '../../../components/common/LegacyButton';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Banner } from '@astryxdesign/core/Banner';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { getAuthUser } from '../../../utils/auth-storage';
 import { canReadUiConfig } from '../../../utils/permissions';
 import { InboundGuidedCreateRoute } from './InboundGuidedCreateRoute';
@@ -70,11 +79,28 @@ type InboundTabItem = {
   key: string;
   label: string;
   icon?: ReactNode;
+  completed?: boolean;
   disabled?: boolean;
   forceRender?: boolean;
   title?: string;
   children?: ReactNode;
 };
+
+function TabGreenCheck() {
+  return (
+    <span
+      role="img"
+      aria-label="Complete"
+      title="Complete"
+      style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--color-status-success-fg, #16a34a)', lineHeight: 0 }}
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="7" fill="currentColor" fillOpacity="0.14" />
+        <path d="M5 8.2L7.1 10.3L11.2 5.9" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
 
 function InboundIntegrationTabs({
   items,
@@ -122,6 +148,7 @@ function InboundIntegrationTabs({
               key={item.key}
               label={item.label}
               aria-label={item.label}
+              endContent={item.completed ? <TabGreenCheck /> : undefined}
               panelId={`inbound-panel-${item.key}`}
               value={item.key}
             />
@@ -242,6 +269,10 @@ const InboundIntegrationFullForm = () => {
   );
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [activeTab, setActiveTab] = useState('basic');
+  const [detailView, setDetailView] = useState<'form' | 'steps'>('form');
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [pendingSaveDelta, setPendingSaveDelta] = useState<ReturnType<typeof extractDraftChanges> | null>(null);
+  const [pendingDraftVersion, setPendingDraftVersion] = useState<number | undefined>(undefined);
   const splitPolicyLines = (value: unknown) =>
     String(value || '')
       .split(/\r?\n|,/)
@@ -1103,15 +1134,30 @@ return {
         queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
         navigate('/inbound-integrations');
       } else {
-        const { changes, clearedSecrets } = extractDraftChanges(integration || {}, payload);
-        const res = await saveDraftMutation.mutateAsync({
-          changes,
-          clearedSecrets,
-          expectedDraftVersion: draftState?.draft?.version,
-          expectedBaseRevision: draftState?.liveRevision,
-        });
-        if (!res.conflict) {
-          messageApi.success('Saved to draft. Live integration was not changed.');
+        const delta = extractDraftChanges(integration || {}, payload);
+        if (isLabelOnlyChange(delta)) {
+          const res = await saveDraftMutation.mutateAsync({
+            changes: delta.changes,
+            clearedSecrets: delta.clearedSecrets,
+            expectedDraftVersion: draftState?.draft?.version,
+            expectedBaseRevision: draftState?.liveRevision,
+          });
+          if (res.conflict) {
+            setReviewOpen(true);
+            return;
+          }
+          const pub = await publishDraftMutation.mutateAsync({
+            expectedRevision: draftState?.liveRevision,
+            expectedDraftVersion: res.draft.version,
+          });
+          if (pub.conflict) {
+            setReviewOpen(true);
+            return;
+          }
+          messageApi.success(`Saved (v${pub.revision})`);
+        } else {
+          setPendingSaveDelta(delta);
+          setSaveDialogOpen(true);
         }
       }
     } catch (error: any) {
@@ -1185,40 +1231,43 @@ return {
       transform: [section('request-transform', 'Request transformation')],
       send: [section('http', 'Provider')],
     };
-    return tabs.map((tab) =>
-      tab.key === 'delivery'
-        ? {
-            ...tab,
-            children: (
-              <div className="integration-tab-content">
-                <DeliveryTab
-                  form={form}
-                  integrationId={isCreate ? undefined : id}
-                  stepEditors={stepEditors}
-                  targets={[
-                    {
-                      key: 'action-0',
-                      label: null,
-                      namePath: [],
-                      protocol: protocolOf({
-                        kind: 'COMMUNICATION',
-                        communicationConfig: { channel: communicationChannel },
-                      }),
-                      actionIndex: 0,
-                    },
-                  ]}
-                  context={() => ({
-                    direction: 'INBOUND',
-                    actions: [
-                      { kind: 'COMMUNICATION', communicationConfig: form.getFieldValue('communicationConfig') },
-                    ],
-                  })}
-                />
-              </div>
-            ),
-          }
-        : tab
-    );
+    return tabs.map((tab) => {
+      const completed = isTabComplete(tab.key);
+      if (tab.key !== 'delivery') {
+        return { ...tab, completed };
+      }
+      return {
+        ...tab,
+        completed,
+        children: (
+          <div className="integration-tab-content">
+            <DeliveryTab
+              form={form}
+              integrationId={isCreate ? undefined : id}
+              stepEditors={stepEditors}
+              targets={[
+                {
+                  key: 'action-0',
+                  label: null,
+                  namePath: [],
+                  protocol: protocolOf({
+                    kind: 'COMMUNICATION',
+                    communicationConfig: { channel: communicationChannel },
+                  }),
+                  actionIndex: 0,
+                },
+              ]}
+              context={() => ({
+                direction: 'INBOUND',
+                actions: [
+                  { kind: 'COMMUNICATION', communicationConfig: form.getFieldValue('communicationConfig') },
+                ],
+              })}
+            />
+          </div>
+        ),
+      };
+    });
   };
 
   return (
@@ -1268,22 +1317,38 @@ return {
             onReviewPublish={() => void handleOpenInboundReview()}
             onDiscard={() => void handleDiscardInboundDraft()}
           />
-          <EditorStepList
-            ariaLabel="Inbound integration steps"
-            steps={buildInboundSteps(integration as Record<string, any>, {
-              resultSource: draftState?.draft?.lastCheck ? 'simulation' : 'none',
-            })}
-            onStepAction={(stepId) => {
-              const tabMap: Record<string, string> = {
-                endpoint: 'basic',
-                'caller-auth': 'inbound-auth',
-                'request-mapping': 'request-transform',
-                'target-call': 'http',
-                'response-to-caller': 'response-transform',
-              };
-              setActiveTab(tabMap[stepId] || 'basic');
-            }}
-          />
+          <div style={{ marginBottom: 'var(--spacing-3)' }}>
+            <SegmentedControl
+              label="Inbound integration view"
+              size="sm"
+              value={detailView}
+              onChange={(val) => setDetailView(val as 'form' | 'steps')}
+            >
+              <SegmentedControlItem value="form" label="Form" />
+              <SegmentedControlItem value="steps" label="Steps" />
+            </SegmentedControl>
+          </div>
+          {detailView === 'steps' && (
+            <EditorStepList
+              ariaLabel="Inbound integration steps"
+              steps={buildInboundSteps(integration as Record<string, any>, {
+                resultSource: draftState?.draft?.lastCheck ? 'simulation' : 'none',
+              })}
+              onStepAction={(stepId) => {
+                const tabMap: Record<string, string> = {
+                  endpoint: 'basic',
+                  'caller-auth': 'inbound-auth',
+                  'request-mapping': 'request-transform',
+                  'target-call': 'http',
+                  'response-to-caller': 'response-transform',
+                };
+                const target = tabMap[stepId] || 'basic';
+                setDetailView('form');
+                setActiveTab(target);
+                focusFirstFieldInPanel(`inbound-panel-${target}`);
+              }}
+            />
+          )}
         </>
       )}
       {/* Form */}
@@ -2579,21 +2644,124 @@ return {
         </Space>
       </Modal>
       {!isCreate && id && (
-        <PublishReviewDrawer
-          open={reviewOpen}
-          onClose={() => setReviewOpen(false)}
-          review={reviewData}
-          reviewLoading={reviewLoading}
-          reviewError={reviewError}
-          conflict={publishConflict}
-          isPublishing={publishDraftMutation.isPending}
-          isRebasing={rebaseDraftMutation.isPending}
-          isSimulating={simulateDraftMutation.isPending}
-          onPublish={() => void handlePublishInboundDraft()}
-          onRebase={() => void handleRebaseInboundDraft()}
-          onSimulate={() => void handleSimulateInboundDraft()}
-          onDiscard={() => void handleDiscardInboundDraft()}
-        />
+        <>
+          <SaveChangeDialog
+            open={saveDialogOpen}
+            onClose={() => setSaveDialogOpen(false)}
+            onTestFirst={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+              if (!pendingSaveDelta) return { ok: false };
+              try {
+                onProgress('saving');
+                const saved = await saveDraftMutation.mutateAsync({
+                  changes: pendingSaveDelta.changes,
+                  clearedSecrets: pendingSaveDelta.clearedSecrets,
+                  expectedDraftVersion: draftState?.draft?.version,
+                  expectedBaseRevision: draftState?.liveRevision,
+                });
+                if (saved.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                setPendingDraftVersion(saved.draft.version);
+                onProgress('testing');
+                const sim = await simulateDraftMutation.mutateAsync({});
+                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
+                return { ok: true };
+              } catch (err) {
+                return {
+                  ok: false,
+                  failure: {
+                    step: 'Test without sending',
+                    reason: err instanceof Error ? err.message : 'The test could not run.',
+                    fix: 'Check your changes and try again.',
+                  },
+                };
+              }
+            }}
+            onPublishTested={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+              try {
+                onProgress('publishing');
+                const pub = await publishDraftMutation.mutateAsync({
+                  expectedRevision: draftState?.liveRevision,
+                  expectedDraftVersion: pendingDraftVersion ?? draftState?.draft?.version,
+                });
+                if (pub.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                messageApi.success(`Published revision v${pub.revision}`);
+                setSaveDialogOpen(false);
+                setPendingSaveDelta(null);
+                return { ok: true, revision: pub.revision };
+              } catch (err) {
+                return {
+                  ok: false,
+                  failure: {
+                    step: 'Publish',
+                    reason: err instanceof Error ? err.message : 'Publish failed.',
+                    fix: 'Review the draft and try again.',
+                  },
+                };
+              }
+            }}
+            onSaveAndPublish={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+              if (!pendingSaveDelta) return { ok: false };
+              try {
+                onProgress('saving');
+                const saved = await saveDraftMutation.mutateAsync({
+                  changes: pendingSaveDelta.changes,
+                  clearedSecrets: pendingSaveDelta.clearedSecrets,
+                  expectedDraftVersion: draftState?.draft?.version,
+                  expectedBaseRevision: draftState?.liveRevision,
+                });
+                if (saved.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                onProgress('testing');
+                const sim = await simulateDraftMutation.mutateAsync({});
+                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
+                onProgress('publishing');
+                const pub = await publishDraftMutation.mutateAsync({
+                  expectedRevision: draftState?.liveRevision,
+                  expectedDraftVersion: saved.draft.version,
+                });
+                if (pub.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                messageApi.success(`Published revision v${pub.revision}`);
+                setSaveDialogOpen(false);
+                setPendingSaveDelta(null);
+                return { ok: true, revision: pub.revision };
+              } catch (err) {
+                return {
+                  ok: false,
+                  failure: {
+                    step: 'Save and publish',
+                    reason: err instanceof Error ? err.message : 'Could not publish changes.',
+                    fix: 'Your change is saved as a draft. Review it and try again.',
+                  },
+                };
+              }
+            }}
+          />
+          <PublishReviewDrawer
+            open={reviewOpen}
+            onClose={() => setReviewOpen(false)}
+            review={reviewData}
+            reviewLoading={reviewLoading}
+            reviewError={reviewError}
+            conflict={publishConflict}
+            isPublishing={publishDraftMutation.isPending}
+            isRebasing={rebaseDraftMutation.isPending}
+            isSimulating={simulateDraftMutation.isPending}
+            onPublish={() => void handlePublishInboundDraft()}
+            onRebase={() => void handleRebaseInboundDraft()}
+            onSimulate={() => void handleSimulateInboundDraft()}
+            onDiscard={() => void handleDiscardInboundDraft()}
+          />
+        </>
       )}
     </PageTemplate>
   );

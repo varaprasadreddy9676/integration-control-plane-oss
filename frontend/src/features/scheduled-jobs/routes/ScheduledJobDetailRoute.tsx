@@ -42,6 +42,14 @@ import {
 import { useIntegrationDraft } from '../../integrations/routes/integrationDetail/hooks/useIntegrationDraft';
 import { IntegrationDraftBanner } from '../../integrations/routes/integrationDetail/components/IntegrationDraftBanner';
 import { PublishReviewDrawer } from '../../integrations/routes/integrationDetail/components/PublishReviewDrawer';
+import {
+  SaveChangeDialog,
+  extractFailureDetails,
+  isLabelOnlyChange,
+  type SaveFlowOutcome,
+  type SaveFlowProgress,
+} from '../../integrations/routes/integrationDetail/components/SaveChangeDialog';
+import { focusFirstFieldInPanel } from '../../integrations/routes/integrationDetail/utils/focusFirstField';
 import { extractDraftChanges } from '../../integrations/routes/integrationDetail/utils/draftDelta';
 import { EditorStepList } from '../../editors/EditorStepList';
 import { buildScheduledDataSteps, buildScheduledScriptSteps } from '../../editors/editorModels';
@@ -54,6 +62,7 @@ import { ModernTable } from '../../../components/common/ModernTable';
 import { Button } from '../../../components/common/LegacyButton';
 import { StatusBadge, type StatusBadgeVariant } from '../../../components/common/StatusBadge';
 import { Banner } from '@astryxdesign/core/Banner';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { ScheduledGuidedCreateRoute } from './ScheduledGuidedCreateRoute';
 import { TEST_LABELS } from '../../testing/testLabels';
 
@@ -253,6 +262,15 @@ const ScheduledJobFullForm = () => {
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewError, setReviewError] = useState(false);
   const [isValidatingScriptJob, setIsValidatingScriptJob] = useState(false);
+  const [detailView, setDetailView] = useState<'form' | 'steps'>('form');
+  const [activeTabKey, setActiveTabKey] = useState<string>('basic');
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [pendingSavePayload, setPendingSavePayload] = useState<{
+    changes: Record<string, unknown>;
+    clearedSecrets: string[];
+    envVarChanges?: Array<{ key: string; action: 'replace' | 'remove' | 'keep'; value?: string }>;
+  } | null>(null);
+  const [pendingDraftVersion, setPendingDraftVersion] = useState<number | undefined>(undefined);
 
   const handleOpenScheduledReview = async () => {
     if (!id) return;
@@ -468,28 +486,48 @@ const ScheduledJobFullForm = () => {
         return createScheduledJob(payload, orgId!);
       } else {
         const { changes, clearedSecrets } = extractDraftChanges(job || {}, payload);
-        if (jobMode === 'SCRIPT_JOB') {
-          delete changes.environmentVariables;
-          const varRows = (values.environmentVariables || []).map((row: any) => ({
-            key: String(row?.key || '').trim().toUpperCase(),
-            state: row?.value && row.value !== '********' ? ('replaced' as const) : row?.hasValue ? ('stored' as const) : ('unset' as const),
-            pendingValue: row?.value && row.value !== '********' ? String(row.value) : undefined,
-          }));
-          const envVarChanges = buildEnvVarDraftPayload(varRows);
-          return saveDraftMutation.mutateAsync({
-            changes,
-            clearedSecrets,
-            envVarChanges,
+        const envVarChanges =
+          jobMode === 'SCRIPT_JOB'
+            ? (() => {
+                delete changes.environmentVariables;
+                const varRows = (values.environmentVariables || []).map((row: any) => ({
+                  key: String(row?.key || '').trim().toUpperCase(),
+                  state:
+                    row?.value && row.value !== '********'
+                      ? ('replaced' as const)
+                      : row?.hasValue
+                        ? ('stored' as const)
+                        : ('unset' as const),
+                  pendingValue: row?.value && row.value !== '********' ? String(row.value) : undefined,
+                }));
+                return buildEnvVarDraftPayload(varRows);
+              })()
+            : undefined;
+
+        const savePayload = { changes, clearedSecrets, ...(envVarChanges ? { envVarChanges } : {}) };
+        if (isLabelOnlyChange(savePayload)) {
+          const saved = await saveDraftMutation.mutateAsync({
+            ...savePayload,
             expectedDraftVersion: draftState?.draft?.version,
             expectedBaseRevision: draftState?.liveRevision,
           });
+          if (saved.conflict) {
+            setReviewOpen(true);
+            return saved;
+          }
+          const pub = await publishDraftMutation.mutateAsync({
+            expectedRevision: draftState?.liveRevision,
+            expectedDraftVersion: saved.draft.version,
+          });
+          if (pub.conflict) {
+            setReviewOpen(true);
+            return pub;
+          }
+          return { ...pub, labelOnlyPublished: true };
         }
-        return saveDraftMutation.mutateAsync({
-          changes,
-          clearedSecrets,
-          expectedDraftVersion: draftState?.draft?.version,
-          expectedBaseRevision: draftState?.liveRevision,
-        });
+        setPendingSavePayload(savePayload);
+        setSaveDialogOpen(true);
+        return { deferredToDialog: true };
       }
     },
     onSuccess: (res: any) => {
@@ -497,8 +535,8 @@ const ScheduledJobFullForm = () => {
         message.success('Scheduled job created successfully');
         queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] });
         navigate(`/scheduled-jobs?orgId=${orgId}`);
-      } else if (!res?.conflict) {
-        message.success('Saved to draft. Live job was not changed.');
+      } else if (res?.labelOnlyPublished) {
+        message.success(`Saved (v${res.revision})`);
       }
     },
     onError: (error: any) => {
@@ -1326,33 +1364,60 @@ const ScheduledJobFullForm = () => {
             onReviewPublish={() => void handleOpenScheduledReview()}
             onDiscard={() => void handleDiscardScheduledDraft()}
           />
-          <EditorStepList
-            ariaLabel={jobMode === 'SCRIPT_JOB' ? 'Script job steps' : 'Scheduled data job steps'}
-            steps={
-              jobMode === 'SCRIPT_JOB'
-                ? buildScheduledScriptSteps(
-                    job as Record<string, any>,
-                    buildScriptVarRows((job as any)?.environmentVariables || [], draftState?.draft?.envVarStates || []),
-                    Array.isArray(executions) && executions[0]
-                      ? { status: executions[0].status, elapsedMs: executions[0].durationMs ?? null }
-                      : null
-                  )
-                : buildScheduledDataSteps(job as Record<string, any>, {
-                    durationMs: testResult?.durationMs ?? null,
-                    rowsRead: testResult?.rowsRead ?? testResult?.recordsFetched ?? null,
-                    rowsPreviewed: testResult?.rowsPreviewed ?? null,
-                  })
-            }
-            onStepAction={(stepId) => {
-              if (stepId === 'runtime' && !isCreate) {
-                installDepsMutation.mutate();
-              } else if (stepId === 'script' && !isCreate) {
-                void handleValidateScriptJob();
-              } else if (stepId === 'run-output' && !isCreate) {
-                executeMutation.mutate({});
+          <div style={{ marginBottom: 'var(--spacing-3)' }}>
+            <SegmentedControl
+              label="Scheduled job view"
+              size="sm"
+              value={detailView}
+              onChange={(val) => setDetailView(val as 'form' | 'steps')}
+            >
+              <SegmentedControlItem value="form" label="Form" />
+              <SegmentedControlItem value="steps" label="Steps" />
+            </SegmentedControl>
+          </div>
+          {detailView === 'steps' && (
+            <EditorStepList
+              ariaLabel={jobMode === 'SCRIPT_JOB' ? 'Script job steps' : 'Scheduled data job steps'}
+              steps={
+                jobMode === 'SCRIPT_JOB'
+                  ? buildScheduledScriptSteps(
+                      job as Record<string, any>,
+                      buildScriptVarRows((job as any)?.environmentVariables || [], draftState?.draft?.envVarStates || []),
+                      Array.isArray(executions) && executions[0]
+                        ? { status: executions[0].status, elapsedMs: executions[0].durationMs ?? null }
+                        : null
+                    )
+                  : buildScheduledDataSteps(job as Record<string, any>, {
+                      durationMs: testResult?.durationMs ?? null,
+                      rowsRead: testResult?.rowsRead ?? testResult?.recordsFetched ?? null,
+                      rowsPreviewed: testResult?.rowsPreviewed ?? null,
+                    })
               }
-            }}
-          />
+              onStepAction={(stepId) => {
+                if (stepId === 'runtime' && !isCreate) {
+                  installDepsMutation.mutate();
+                } else if (stepId === 'script' && !isCreate) {
+                  void handleValidateScriptJob();
+                } else if (stepId === 'run-output' && !isCreate) {
+                  executeMutation.mutate({});
+                } else {
+                  const tabMap: Record<string, string> = {
+                    source: 'source',
+                    query: 'source',
+                    'sample-rows': 'source',
+                    shape: 'transformation',
+                    destination: 'destination',
+                    schedule: 'schedule',
+                    'connections-variables': 'transformation',
+                  };
+                  const target = tabMap[stepId] || 'basic';
+                  setDetailView('form');
+                  setActiveTabKey(target);
+                  focusFirstFieldInPanel(`scheduled-job-panel-${target}`);
+                }
+              }}
+            />
+          )}
         </>
       )}
       <Form
@@ -1387,6 +1452,8 @@ const ScheduledJobFullForm = () => {
           ariaLabel="Scheduled job configuration"
           idPrefix="scheduled-job"
           initialKey="basic"
+          value={activeTabKey}
+          onChange={setActiveTabKey}
           wrap
           items={(() => {
             // Check completion status for progressive disclosure
@@ -2747,21 +2814,122 @@ const ScheduledJobFullForm = () => {
         )}
       </Modal>
       {!isCreate && id && (
-        <PublishReviewDrawer
-          open={reviewOpen}
-          onClose={() => setReviewOpen(false)}
-          review={reviewData}
-          reviewLoading={reviewLoading}
-          reviewError={reviewError}
-          conflict={publishConflict}
-          isPublishing={publishDraftMutation.isPending}
-          isRebasing={rebaseDraftMutation.isPending}
-          isSimulating={simulateDraftMutation.isPending}
-          onPublish={() => void handlePublishScheduledDraft()}
-          onRebase={() => void handleRebaseScheduledDraft()}
-          onSimulate={() => void handleSimulateScheduledDraft()}
-          onDiscard={() => void handleDiscardScheduledDraft()}
-        />
+        <>
+          <SaveChangeDialog
+            open={saveDialogOpen}
+            onClose={() => setSaveDialogOpen(false)}
+            onTestFirst={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+              if (!pendingSavePayload) return { ok: false };
+              try {
+                onProgress('saving');
+                const saved = await saveDraftMutation.mutateAsync({
+                  ...pendingSavePayload,
+                  expectedDraftVersion: draftState?.draft?.version,
+                  expectedBaseRevision: draftState?.liveRevision,
+                });
+                if (saved.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                setPendingDraftVersion(saved.draft.version);
+                onProgress('testing');
+                const sim = await simulateDraftMutation.mutateAsync({});
+                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
+                return { ok: true };
+              } catch (err) {
+                return {
+                  ok: false,
+                  failure: {
+                    step: 'Test without sending',
+                    reason: err instanceof Error ? err.message : 'The test could not run.',
+                    fix: 'Check your changes and try again.',
+                  },
+                };
+              }
+            }}
+            onPublishTested={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+              try {
+                onProgress('publishing');
+                const pub = await publishDraftMutation.mutateAsync({
+                  expectedRevision: draftState?.liveRevision,
+                  expectedDraftVersion: pendingDraftVersion ?? draftState?.draft?.version,
+                });
+                if (pub.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                message.success(`Published revision v${pub.revision}`);
+                setSaveDialogOpen(false);
+                setPendingSavePayload(null);
+                return { ok: true, revision: pub.revision };
+              } catch (err) {
+                return {
+                  ok: false,
+                  failure: {
+                    step: 'Publish',
+                    reason: err instanceof Error ? err.message : 'Publish failed.',
+                    fix: 'Review the draft and try again.',
+                  },
+                };
+              }
+            }}
+            onSaveAndPublish={async (onProgress: (step: SaveFlowProgress) => void): Promise<SaveFlowOutcome> => {
+              if (!pendingSavePayload) return { ok: false };
+              try {
+                onProgress('saving');
+                const saved = await saveDraftMutation.mutateAsync({
+                  ...pendingSavePayload,
+                  expectedDraftVersion: draftState?.draft?.version,
+                  expectedBaseRevision: draftState?.liveRevision,
+                });
+                if (saved.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                onProgress('testing');
+                const sim = await simulateDraftMutation.mutateAsync({});
+                if (!sim.passed) return { ok: false, failure: extractFailureDetails(sim) };
+                onProgress('publishing');
+                const pub = await publishDraftMutation.mutateAsync({
+                  expectedRevision: draftState?.liveRevision,
+                  expectedDraftVersion: saved.draft.version,
+                });
+                if (pub.conflict) {
+                  setReviewOpen(true);
+                  return { ok: false, conflict: true };
+                }
+                message.success(`Published revision v${pub.revision}`);
+                setSaveDialogOpen(false);
+                setPendingSavePayload(null);
+                return { ok: true, revision: pub.revision };
+              } catch (err) {
+                return {
+                  ok: false,
+                  failure: {
+                    step: 'Save and publish',
+                    reason: err instanceof Error ? err.message : 'Could not publish changes.',
+                    fix: 'Your change is saved as a draft. Review it and try again.',
+                  },
+                };
+              }
+            }}
+          />
+          <PublishReviewDrawer
+            open={reviewOpen}
+            onClose={() => setReviewOpen(false)}
+            review={reviewData}
+            reviewLoading={reviewLoading}
+            reviewError={reviewError}
+            conflict={publishConflict}
+            isPublishing={publishDraftMutation.isPending}
+            isRebasing={rebaseDraftMutation.isPending}
+            isSimulating={simulateDraftMutation.isPending}
+            onPublish={() => void handlePublishScheduledDraft()}
+            onRebase={() => void handleRebaseScheduledDraft()}
+            onSimulate={() => void handleSimulateScheduledDraft()}
+            onDiscard={() => void handleDiscardScheduledDraft()}
+          />
+        </>
       )}
     </PageTemplate>
   );

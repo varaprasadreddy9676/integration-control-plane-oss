@@ -68,14 +68,14 @@ export const ConfigurationSection = ({
     <div>
       <Row gutter={[spacingToNumber(spacing[4]), 0]}>
         <Col xs={24} lg={12}>
-          <Form.Item name="name" label="Integration name" rules={[{ required: true, message: 'Name is required' }]}>
+          <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required' }]}>
             <Input placeholder="e.g., New order to CRM" size="middle" />
           </Form.Item>
         </Col>
         <Col xs={24} lg={12}>
           <Form.Item
             name="eventType"
-            label="Event Type"
+            label="Event"
             rules={[{ required: true, message: 'Event type is required' }]}
             extra={
               !eventTypesLoading && !eventTypes?.length ? (
@@ -99,12 +99,49 @@ export const ConfigurationSection = ({
             />
           </Form.Item>
         </Col>
-        <Col xs={24} sm={8}>
+        {!isMultiAction && (
+          <>
+            <Col xs={24} lg={16}>
+              <Form.Item
+                name="targetUrl"
+                label={
+                  <Space size={4}>
+                    URL
+                    <HelpPopover title="Target URL" content={<UrlRequirementsHelp />} />
+                  </Space>
+                }
+                rules={[
+                  { required: true, message: 'Enter a target URL' },
+                  { pattern: /^https?:\/\/.+/i, message: 'URL must start with http:// or https://' },
+                ]}
+              >
+                <Input placeholder="https://service.example.test/webhook" size="middle" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} lg={8}>
+              <Form.Item name="httpMethod" label="Method" initialValue="POST" rules={[{ required: true }]}>
+                <Select
+                  options={
+                    uiConfig?.httpMethods || [
+                      { value: 'POST', label: 'POST' },
+                      { value: 'PUT', label: 'PUT' },
+                      { value: 'PATCH', label: 'PATCH' },
+                      { value: 'GET', label: 'GET' },
+                      { value: 'DELETE', label: 'DELETE' },
+                    ]
+                  }
+                  size="middle"
+                />
+              </Form.Item>
+            </Col>
+          </>
+        )}
+        <Col xs={24} sm={12}>
           <Form.Item
             name="scope"
             label={
               <Space size={4}>
-                Send to
+                Organizations
                 {scopeValue === 'INCLUDE_CHILDREN' &&
                   tenant &&
                   tenant.childEntities &&
@@ -128,7 +165,7 @@ export const ConfigurationSection = ({
             />
           </Form.Item>
         </Col>
-        <Col xs={24} sm={8}>
+        <Col xs={24} sm={12}>
           <Form.Item
             name="provider"
             label="Provider"

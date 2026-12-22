@@ -162,7 +162,7 @@ export function buildOutboundSteps(
       value: c.deliveryMode && c.deliveryMode !== 'IMMEDIATE' ? `${c.deliveryMode} delivery` : 'Send immediately',
       resultSource: source,
       elapsedMs: elapsed['send'] ?? null,
-      actionLabel: 'Simulate',
+      actionLabel: 'Test without sending',
       trustBoundary: 'partner',
     },
     {

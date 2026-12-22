@@ -1,15 +1,13 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
-import { FormActions } from '../../../components/common';
 import { spacingToNumber, cssVar } from '../../../../../design-system/utils';
-import { useIsMobile } from '../../../../../hooks/use-mobile';
 
 interface FormActionFooterProps {
   visible: boolean;
   isCreate: boolean;
   isSaving: boolean;
+  isTesting?: boolean;
   isActiveValue?: boolean;
   canTest: boolean;
   canSave: boolean;
@@ -21,16 +19,18 @@ interface FormActionFooterProps {
   testDisabledTooltip: string;
   testEnabledTooltip: string;
   spacing: Record<string, string>;
-  // Activate action
   onActivate?: () => void;
   showActivate?: boolean;
 }
 
+/**
+ * Sticky edit-mode action bar: Cancel, Test without sending, Save (#82 item 6).
+ */
 export const FormActionFooter = ({
   visible,
   isCreate,
   isSaving,
-  isActiveValue,
+  isTesting = false,
   canTest,
   canSave,
   onSave,
@@ -44,9 +44,7 @@ export const FormActionFooter = ({
   onActivate,
   showActivate = false,
 }: FormActionFooterProps) => {
-  const isMobile = useIsMobile();
   if (!visible) return null;
-  const colors = cssVar.legacy;
 
   return (
     <div
@@ -67,22 +65,26 @@ export const FormActionFooter = ({
       }}
     >
       <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
-        <FormActions
-          mode={isCreate ? 'create' : 'edit'}
-          isSaving={isSaving}
-          isActive={isActiveValue}
-          canTest={canTest}
-          canSave={canSave}
-          onSave={onSave}
-          onTest={onTest}
-          onCancel={onCancel}
-          saveText={saveText}
-          testText={isMobile ? 'Test' : testText}
-          testDisabledTooltip={testDisabledTooltip}
-          testEnabledTooltip={testEnabledTooltip}
-          spacing={spacing}
-          colors={colors}
-          size="middle"
+        <Button label="Cancel" variant="ghost" onClick={onCancel} isDisabled={isSaving} />
+        {canTest && (
+          <Tooltip content={canSave ? testEnabledTooltip : testDisabledTooltip}>
+            <span>
+              <Button
+                label={testText}
+                variant="secondary"
+                onClick={onTest}
+                isLoading={isTesting}
+                isDisabled={isTesting || isSaving || !canSave}
+              />
+            </span>
+          </Tooltip>
+        )}
+        <Button
+          label={saveText}
+          variant="primary"
+          onClick={onSave}
+          isLoading={isSaving}
+          isDisabled={isSaving || !canSave}
         />
         {showActivate && onActivate && (
           <Tooltip
@@ -92,9 +94,8 @@ export const FormActionFooter = ({
           >
             <span>
               <Button
-                label={isCreate ? 'Create & Activate' : 'Activate'}
-                variant="primary"
-                icon={<GatewayIcon name="ThunderboltOutlined" aria-hidden="true" />}
+                label={isCreate ? 'Create and activate' : 'Activate'}
+                variant="secondary"
                 onClick={onActivate}
                 isLoading={isSaving}
                 isDisabled={isSaving || !canSave}

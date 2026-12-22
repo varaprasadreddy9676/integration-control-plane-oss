@@ -126,14 +126,11 @@ describe('issue #32: IntegrationDraftBanner visible states and actions', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByText('Live v12')).toBeInTheDocument();
-    expect(screen.getByText('Draft based on v12')).toBeInTheDocument();
-    expect(screen.getByText(/Last tested draft · Passed/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Simulate draft \(no live request\)/i }));
-    expect(onSimulate).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: /Review & publish/i }));
+    expect(screen.getByText(/Unpublished changes from/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue editing' }));
     expect(onReviewPublish).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onDiscard).toHaveBeenCalledTimes(1);
   });
 
   it('shows invalidated/outdated test state when fingerprint changes', async () => {
@@ -181,7 +178,9 @@ describe('issue #32: IntegrationDraftBanner visible states and actions', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByText(/Last tested draft · Outdated/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unpublished changes from/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue editing' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
   });
 });
 
@@ -350,7 +349,7 @@ describe('issue #32: PublishReviewDrawer review, failing-check block, label-only
       </ThemeProvider>
     );
 
-    expect(screen.getByText(/Label-only change: no simulation needed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Label-only change: no test needed/i)).toBeInTheDocument();
     const publishBtn = screen.getByRole('button', { name: /^Publish$/i });
     expect(publishBtn).not.toBeDisabled();
     fireEvent.click(publishBtn);

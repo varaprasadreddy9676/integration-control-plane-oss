@@ -215,7 +215,7 @@ export const buildIntegrationSectionItems = ({
   const renderBasicInfoSummary = () => (
     <ConfigSection
       icon={<GatewayIcon name="ApiOutlined" />}
-      title="Summary"
+      title="Basic Info"
       className="integration-basic-summary-card"
     >
       <div className="integration-basic-summary">
@@ -227,7 +227,7 @@ export const buildIntegrationSectionItems = ({
         </div>
         <div className="integration-basic-summary__row">
           <Text type="secondary" className="integration-basic-summary__label">
-            When this happens
+            Event
           </Text>
           <Text strong>
             <code>{values.eventType || <Text type="secondary">Not set</Text>}</code>
@@ -235,7 +235,7 @@ export const buildIntegrationSectionItems = ({
         </div>
         <div className="integration-basic-summary__row">
           <Text type="secondary" className="integration-basic-summary__label">
-            Sends to
+            URL
           </Text>
           <Text strong className="integration-basic-summary__url">
             {Array.isArray(values.actions) && values.actions.length > 1
@@ -254,9 +254,17 @@ export const buildIntegrationSectionItems = ({
         {values.scope && (
           <div className="integration-basic-summary__row">
             <Text type="secondary" className="integration-basic-summary__label">
-              Uses events from
+              Organizations
             </Text>
             <Text>{values.scope === 'INCLUDE_CHILDREN' ? 'This organization and its branches' : 'This organization'}</Text>
+          </div>
+        )}
+        {values.provider && (
+          <div className="integration-basic-summary__row">
+            <Text type="secondary" className="integration-basic-summary__label">
+              Provider
+            </Text>
+            <Text>{values.provider}</Text>
           </div>
         )}
       </div>
@@ -366,11 +374,28 @@ export const buildIntegrationSectionItems = ({
   const runsOnSteps = form.getFieldValue('stageMigration')?.state === 'SWITCHED';
   const classicSteps = classicFromSteps(form.getFieldValue('stages'));
 
+  const basicInfoComplete = Boolean(
+    values.name &&
+      values.eventType &&
+      (isMultiAction || values.targetUrl) &&
+      (isMultiAction || values.httpMethod || 'POST') &&
+      values.scope
+  );
+  const authComplete = Boolean(values.outgoingAuthType || selectedAuthType);
+  const timingComplete = Boolean(deliveryModeValue || values.deliveryMode);
+  const reliabilityComplete = Boolean(
+    (values.timeoutMs ?? uiConfig?.validationRules?.timeout?.default) !== undefined &&
+      (values.retryCount ?? uiConfig?.validationRules?.retry?.default) !== undefined
+  );
+  const transformationComplete = isMultiAction ? actionsCount > 0 && multiActionValidationErrors.length === 0 : true;
+  const responseTransformComplete = true;
+
   const items: IntegrationSectionItem[] = [
     {
       key: 'configuration',
       label: 'Basic Info',
-      disabled: false, // First tab always enabled
+      disabled: false,
+      completed: basicInfoComplete,
       children: wrapContent(
         isReadOnly ? (
           renderBasicInfoSummary()
@@ -498,7 +523,8 @@ export const buildIntegrationSectionItems = ({
     {
       key: 'authentication',
       label: 'Authentication',
-      disabled: !isMultiAction, // Single delivery authentication is edited on its destination card.
+      disabled: false,
+      completed: authComplete,
       children: wrapContent(
         isReadOnly ? (
           renderAuthSummary()
@@ -522,7 +548,8 @@ export const buildIntegrationSectionItems = ({
     {
       key: 'timingFollowUp',
       label: 'Timing & Follow-up',
-      disabled: false, // Requires Basic Info to be complete
+      disabled: false,
+      completed: timingComplete,
       children: wrapContent(
         isReadOnly ? (
           renderDeliveryModeSummary()
@@ -563,6 +590,7 @@ export const buildIntegrationSectionItems = ({
       key: 'reliability',
       label: 'Reliability',
       disabled: false,
+      completed: reliabilityComplete,
       children: wrapContent(
         isReadOnly ? (
           <DeliveryReliabilitySummary uiConfig={uiConfig} spacing={spacing} form={form} />
@@ -573,22 +601,24 @@ export const buildIntegrationSectionItems = ({
     }
   );
 
-  // The stages around each delivery (checks before sending, response checks,
-  // scheduled follow-ups, failure handling), each named by the user: the
-  // integration's own, or each action's.
+  // Multi-action integrations keep Destinations in the Form tabs; single-action uses Basic Info + Diagram view.
   const stageCount = stageCountOf(form.getFieldsValue(true));
-  items.push({
-    key: 'whatHappens',
-    label: 'What happens',
-    disabled: false,
-    children: null, // filled in once every section's content exists (below)
-  });
+  if (isMultiAction) {
+    items.push({
+      key: 'whatHappens',
+      label: 'Destinations',
+      disabled: false,
+      completed: actionsCount > 0 && multiActionValidationErrors.length === 0,
+      children: null,
+    });
+  }
 
   if (!isMultiAction) {
     items.push({
       key: 'transformation',
       label: 'Transformation',
-      disabled: true, // Message mapping is edited on the destination card.
+      disabled: false,
+      completed: transformationComplete,
       children: wrapContent(
         isReadOnly ? (
           renderTransformationSummary()
@@ -613,6 +643,7 @@ export const buildIntegrationSectionItems = ({
       key: 'responseTransform',
       label: 'Response Transform',
       disabled: false,
+      completed: responseTransformComplete,
       children: wrapContent(
         <Space direction="vertical" size="middle" className="console-width-full">
           <InlineHint>
@@ -683,42 +714,16 @@ export const buildIntegrationSectionItems = ({
     });
   }
 
-  // Add Review tab for create/edit mode
-  if ((isCreate || isEditMode) && onSave && onCancel) {
-    items.push({
-      key: 'review',
-      label: 'Review & Submit',
-      disabled: false, // Requires Basic Info to be complete
-      children: wrapContent(
-        <Space direction="vertical" size="middle" className="console-width-full">
-          {renderBasicInfoSummary()}
-
-          {isMultiAction && (
-            <>
-              <Divider className="console-margin-none" />
-              {renderMultiActionSummary()}
-            </>
-          )}
-
-          <Divider className="console-margin-none" />
-          {renderAuthSummary()}
-
-          <Divider className="console-margin-none" />
-          {renderDeliveryModeSummary()}
-
-          {!isMultiAction && (
-            <>
-              <Divider className="console-margin-none" />
-              {renderTransformationSummary()}
-            </>
-          )}
-        </Space>
-      ),
-    });
-  }
-
-  // The Delivery tab's diagram edits the fixed steps (the event, the transformation, the send, the retries)
-  // in place, with the very sections the other tabs show: no leaving the diagram and finding the way back.
+  // Keep Delivery follow-up visible when switched on or on steps.
+  const current = form.getFieldsValue(true);
+  const visible = visibleDeliveryTabs({
+    layout: 'classic' as DeliveryLayout,
+    isMultiAction,
+    stageCount,
+    migrationState: current.stageMigration?.state,
+    responseCheckOn: responseTransformEnabled,
+    followUpOn: current.deliveryFollowUp?.enabled === true,
+  });
   const sectionOf = (key: string) => items.find((item) => item.key === key)?.children;
   const section = (key: string, title: string) => ({ key, title, node: sectionOf(key) });
   const stepEditors: StepEditors = {
@@ -731,34 +736,22 @@ export const buildIntegrationSectionItems = ({
     ],
     retry: [section('reliability', 'Retries and limits')],
   };
-  const current = form.getFieldsValue(true);
-  const visible = visibleDeliveryTabs({
-    layout: 'steps' as DeliveryLayout,
-    isMultiAction,
-    stageCount,
-    migrationState: current.stageMigration?.state,
-    responseCheckOn: responseTransformEnabled,
-    followUpOn: current.deliveryFollowUp?.enabled === true,
-  });
-  // The steps come right after what triggers them: the document reads
-  // name → when → steps, and everything else is a detail of one of those.
+  // Issue #82 item 1: familiar tab order.
   const SECTION_ORDER = [
     'configuration',
-    'whatHappens',
     'authentication',
     'timingFollowUp',
     'reliability',
     'transformation',
     'responseTransform',
     'deliveryFollowUp',
-    'review',
+    'whatHappens',
   ];
   const shown = items
     .filter(
       (item) =>
-        (item.key !== 'whatHappens' || visible.steps || isMultiAction) &&
-        (item.key !== 'responseTransform' || visible.responseTransform) &&
-        (item.key !== 'deliveryFollowUp' || visible.followUp)
+        (item.key !== 'whatHappens' || isMultiAction) &&
+        (item.key !== 'deliveryFollowUp' || current.deliveryFollowUp?.enabled === true)
     )
     .sort((a, b) => SECTION_ORDER.indexOf(a.key) - SECTION_ORDER.indexOf(b.key));
   return shown.map((item) =>

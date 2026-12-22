@@ -1,4 +1,3 @@
-import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
@@ -12,24 +11,16 @@ interface EditorStepListProps {
   onStepAction: (stepId: string) => void;
 }
 
-const SOURCE_BADGE: Record<StepResultSource, { label: string; variant: 'success' | 'info' | 'neutral' }> = {
+const SOURCE_BADGE: Record<Exclude<StepResultSource, 'none'>, { label: string; variant: 'success' | 'info' | 'neutral' }> = {
   live: { label: 'Live', variant: 'success' },
-  simulation: { label: 'Simulation', variant: 'info' },
+  simulation: { label: 'Test result', variant: 'info' },
   history: { label: 'History', variant: 'neutral' },
-  none: { label: 'Not run', variant: 'neutral' },
 };
 
-const BOUNDARY_LABEL = {
-  caller: 'Caller boundary',
-  gateway: 'Gateway',
-  partner: 'Partner boundary',
-} as const;
-
 /**
- * Shared numbered pipeline step list for Outbound, Inbound, and Scheduled editors (#35).
- * Displays: name, one-line value, result source (live/simulation/history), elapsed,
- * one action. Destination policies (timing, retry, rate limit) render on the destination
- * step rather than as steps that did not run.
+ * Shared numbered pipeline step list for Outbound, Inbound, and Scheduled editors (#35, #82).
+ * Shows a status badge and elapsed time only when there is a real result (no "Not run",
+ * no "Not recorded", no "Partner boundary", and no "Destination policies" clutter).
  */
 export function EditorStepList({ ariaLabel, steps, selectedStepId, onStepAction }: EditorStepListProps) {
   return (
@@ -43,7 +34,7 @@ export function EditorStepList({ ariaLabel, steps, selectedStepId, onStepAction 
       }}
     >
       {steps.map((step, index) => {
-        const badge = SOURCE_BADGE[step.resultSource];
+        const badge = step.resultSource === 'none' ? null : SOURCE_BADGE[step.resultSource];
         const isSelected = selectedStepId === step.id;
         return (
           <div
@@ -61,27 +52,18 @@ export function EditorStepList({ ariaLabel, steps, selectedStepId, onStepAction 
                     {index + 1}.
                   </Text>
                   <Text weight="semibold">{step.name}</Text>
-                  {step.trustBoundary && (
-                    <Badge label={BOUNDARY_LABEL[step.trustBoundary]} variant="neutral" />
+                  {badge && (
+                    <StatusBadge label={badge.label} variant={badge.variant} size="small" showIcon={false} />
                   )}
-                  <StatusBadge label={badge.label} variant={badge.variant} size="small" showIcon={false} />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {step.elapsedMs == null ? 'Not recorded' : `${step.elapsedMs} ms`}
-                  </Text>
+                  {step.elapsedMs != null && (
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {`${step.elapsedMs} ms`}
+                    </Text>
+                  )}
                 </Stack>
                 <Text type="supporting" color="secondary">
                   {step.value}
                 </Text>
-                {step.policies && step.policies.length > 0 && (
-                  <Stack direction="horizontal" align="center" gap={1} wrap="wrap">
-                    <Text type="supporting" color="secondary">
-                      Destination policies:
-                    </Text>
-                    {step.policies.map((policy) => (
-                      <Badge key={policy} label={policy} variant="neutral" />
-                    ))}
-                  </Stack>
-                )}
                 {step.destinations && step.destinations.length > 1 && (
                   <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
                     {step.destinations.map((dest) => (

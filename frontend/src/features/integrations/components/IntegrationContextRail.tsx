@@ -1,6 +1,7 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
+import { LoadingState } from '../../../components/common/ConsoleStates';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ContextRail, Panel } from '../../../design-system/primitives';
 import type { IntegrationConfig } from '../../../mocks/types';
@@ -18,15 +19,6 @@ interface IntegrationContextRailProps {
   /** Optional click handler for opening logs when rendered outside a router. */
   onOpenLogs?: () => void;
 }
-
-const hostOf = (url?: string) => {
-  if (!url) return '—';
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-};
 
 function RailContent({
   integration,
@@ -46,68 +38,29 @@ function RailContent({
   const runs = data?.data ?? [];
 
   return (
-    <ContextRail label="Integration status">
-      <Panel title="Status">
-        <dl className="icr-rows">
-          <div className="icr-row">
-            <dt>State</dt>
-            <dd>
-              <StatusBadge
-                status={integration.isActive ? 'SUCCESS' : 'SKIPPED'}
-                label={integration.isActive ? 'Active' : 'Inactive'}
-              />
-            </dd>
-          </div>
-          <div className="icr-row">
-            <dt>Last updated</dt>
-            <dd className="icr-mono">{integration.updatedAt ? formatDateTime(integration.updatedAt) : '—'}</dd>
-          </div>
-          <div className="icr-row">
-            <dt>Event</dt>
-            <dd className="icr-mono">{integration.eventType || '—'}</dd>
-          </div>
-        </dl>
-      </Panel>
-
+    <ContextRail label="Recent runs">
       <Panel title="Recent runs" actions={allLogsAction}>
-        {isLoading ? (
-          <p className="icr-muted">Loading runs…</p>
-        ) : runs.length === 0 ? (
-          <p className="icr-muted">No deliveries yet. Runs appear here once the integration is active.</p>
-        ) : (
-          <ul className="icr-runs">
-            {runs.map((run) => (
-              <li key={run.id} className="icr-run">
-                {renderRunTime ? (
-                  renderRunTime(run)
-                ) : (
-                  <span className="icr-mono icr-run-time">{formatDateTime(run.createdAt)}</span>
-                )}
-                <StatusBadge status={run.status} />
-                <span className="icr-mono icr-run-latency">
-                  {run.responseTimeMs ? `${run.responseTimeMs} ms` : (run.responseStatus ?? '—')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-
-      <Panel title="Connection">
-        <dl className="icr-rows">
-          <div className="icr-row">
-            <dt>Host</dt>
-            <dd className="icr-mono">{hostOf(integration.targetUrl)}</dd>
-          </div>
-          <div className="icr-row">
-            <dt>Method</dt>
-            <dd className="icr-mono">{integration.httpMethod || '—'}</dd>
-          </div>
-          <div className="icr-row">
-            <dt>Auth</dt>
-            <dd>{String(integration.outgoingAuthType || 'none').replace(/_/g, ' ').toLowerCase()}</dd>
-          </div>
-        </dl>
+        <LoadingState pending={isLoading}>
+          {isLoading ? null : runs.length === 0 ? (
+            <p className="icr-muted">No deliveries yet. Runs appear here once the integration is active.</p>
+          ) : (
+            <ul className="icr-runs">
+              {runs.map((run) => (
+                <li key={run.id} className="icr-run">
+                  {renderRunTime ? (
+                    renderRunTime(run)
+                  ) : (
+                    <span className="icr-mono icr-run-time">{formatDateTime(run.createdAt)}</span>
+                  )}
+                  <StatusBadge status={run.status} />
+                  <span className="icr-mono icr-run-latency">
+                    {run.responseTimeMs ? `${run.responseTimeMs} ms` : (run.responseStatus ?? '—')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </LoadingState>
       </Panel>
     </ContextRail>
   );

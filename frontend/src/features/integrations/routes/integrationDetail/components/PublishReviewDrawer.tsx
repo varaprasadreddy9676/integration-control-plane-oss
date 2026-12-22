@@ -180,14 +180,14 @@ export const PublishReviewDrawer = ({
                     <StatusBadge label={`Draft based on v${review.draft.baseRevision}`} variant="info" size="small" />
                   )}
                   {review.changeKind === 'label_only' ? (
-                    <Badge label="Label-only change: no simulation needed" variant="neutral" />
+                    <Badge label="Label-only change: no test needed" variant="neutral" />
                   ) : review.checks.status === 'passed' ? (
-                    <StatusBadge label="Simulation passed for current draft" variant="success" size="small" />
+                    <StatusBadge label="Test passed for current draft" variant="success" size="small" />
                   ) : review.checks.status === 'failed' ? (
                     <StatusBadge label="Failing check blocks publish" variant="error" size="small" />
                   ) : (
                     <StatusBadge
-                      label={review.checks.status === 'stale' ? 'Simulation outdated' : 'Simulation required'}
+                      label={review.checks.status === 'stale' ? 'Test outdated' : 'Test required'}
                       variant="warning"
                       size="small"
                     />
@@ -212,7 +212,7 @@ export const PublishReviewDrawer = ({
                           <Button
                             size="sm"
                             variant="secondary"
-                            label="Simulate draft (no live request)"
+                            label="Test without sending"
                             isLoading={isSimulating}
                             onClick={onSimulate}
                           />

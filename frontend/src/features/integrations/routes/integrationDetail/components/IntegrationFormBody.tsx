@@ -10,6 +10,7 @@ interface IntegrationFormBodyProps {
   isEditMode: boolean;
   isMultiAction: boolean;
   isSaving: boolean;
+  isTesting?: boolean;
   isActiveValue?: boolean;
   canTest: boolean;
   canSave: boolean;
@@ -40,6 +41,7 @@ export const IntegrationFormBody = ({
   isEditMode,
   isMultiAction,
   isSaving,
+  isTesting = false,
   isActiveValue,
   canTest,
   canSave,
@@ -94,6 +96,7 @@ export const IntegrationFormBody = ({
         visible={isCreate || isEditMode}
         isCreate={isCreate}
         isSaving={isSaving}
+        isTesting={isTesting}
         isActiveValue={isActiveValue}
         canTest={canTest}
         canSave={canSave}
@@ -103,7 +106,7 @@ export const IntegrationFormBody = ({
         saveText={saveText}
         testText={testText}
         testDisabledTooltip="Fix validation errors before testing"
-        testEnabledTooltip="Send a test event to this integration"
+        testEnabledTooltip="Test this integration without sending a real message"
         spacing={spacing}
         onActivate={shouldShowActivate ? onActivate : undefined}
         showActivate={shouldShowActivate}
