@@ -9,3 +9,4 @@
 .icp-form--horizontal .icp-form-item__control { flex: 1; }
 .icp-form--inline { display: flex; flex-wrap: wrap; gap: var(--spacing-3, 12px); }
 .icp-form--inline .icp-form-item { margin-bottom: 0; }
+.icp-form-item__tip { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: var(--color-text-secondary, #6b7280); cursor: help; }

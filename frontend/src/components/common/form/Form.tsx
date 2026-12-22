@@ -1,3 +1,5 @@
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Info } from 'lucide-react';
 import {
   Children,
   cloneElement,
@@ -26,6 +28,17 @@ const PrefixContext = createContext<PathKey[]>([]);
 const StatusContext = createContext<{ status?: 'error'; errors: string[] }>({ errors: [] });
 
 const asStore = (form: FormInstance): FormStore => form as FormStore;
+
+/** antd showed a field's `tooltip` as an info icon with the text on hover; keep that, never print it beside the label. */
+function FieldHelp({ text, label }: { text: ReactNode; label: ReactNode }) {
+  return (
+    <Tooltip content={text}>
+      <button type="button" className="icp-form-item__tip" aria-label={`More information${typeof label === 'string' ? ` about ${label}` : ''}`}>
+        <Info size={14} aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+}
 
 export const useForm = <Values = any>(form?: FormInstance<Values>): [FormInstance<Values>] => {
   const ref = useRef<FormStore<Values> | null>(null);
@@ -321,7 +334,7 @@ const FormItem = ({
               </span>
             )}
           </label>
-          {tooltip}
+          {tooltip ? <FieldHelp text={tooltip} label={label} /> : null}
         </div>
       )}
       <div className="icp-form-item__control">
