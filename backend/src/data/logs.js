@@ -751,7 +751,8 @@ async function getLogsPageGroupedByMessage(orgId, filters = {}) {
                   correlationId: { $first: '$correlationId' },
                   followUp: { $first: '$followUp' },
                   stageSummary: { $first: '$stageSummary' },
-                  totalAttempts: { $sum: 1 },
+                  // Sends, not rows: one delivery retried five times is one row with attemptCount 5.
+                  totalAttempts: { $sum: { $max: [1, { $ifNull: ['$attemptCount', 1] }] } },
                 },
               },
               {
