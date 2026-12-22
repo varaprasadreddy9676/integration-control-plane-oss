@@ -286,12 +286,22 @@ class Updater:
             (self.cfg.app_dir / ".deployed-sha").write_text(target + "\n")
             self._self_update()
             self._prune_rollbacks()
+            self._prune_build_cache()
             self._publish_versions()
             self._finish("succeeded", "Update installed and healthy")
         except UpdateError as error:
             self._fail(str(error), rollback)
         except Exception as error:  # never leave the screen stuck on "applying"
             self._fail(f"Unexpected error: {error}", rollback)
+
+    def _prune_build_cache(self):
+        """Every build leaves gigabytes of Docker build cache. Left alone it fills the disk, the health check fails
+        and no update can be installed. Only the cache is removed: images, containers and volumes are not touched.
+        A failure here never fails an update that is already installed and healthy."""
+        try:
+            self.shell.run(["docker", "builder", "prune", "-f"], cwd=self.cfg.app_dir, timeout=900)
+        except Exception as error:
+            self._log(f"Build cache cleanup failed (the update is fine): {error}")
 
     def restart(self, request_id: str):
         """Restart the gateway and wait until it is healthy. Files and versions are not touched, so there is nothing to roll back."""

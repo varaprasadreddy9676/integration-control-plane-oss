@@ -190,6 +190,34 @@ class ApplyTests(UpdaterCase):
         self.assertEqual(len(list(roll.glob("code-*.tgz"))), up.KEEP_ROLLBACKS)
 
 
+    def test_successful_update_clears_the_docker_build_cache(self):
+        # Every build leaves gigabytes of cache; a full disk makes the health check fail and blocks updates.
+        self.request()
+        self.updater.run_pending()
+        self.assertEqual(self.status()["state"], "succeeded")
+        self.assertTrue(self.docker.ran("docker", "builder", "prune", "-f"))
+
+    def test_a_failed_cache_cleanup_does_not_fail_the_update(self):
+        real = self.docker.handle
+
+        def handle(args):
+            if args[:3] == ["docker", "builder", "prune"]:
+                raise up.UpdateError("docker builder prune failed")
+            return real(args)
+
+        self.docker.handle = handle
+        self.request()
+        self.updater.run_pending()
+        self.assertEqual(self.status()["state"], "succeeded", self.status())
+        self.assertEqual(self.app_text(), "v2")
+
+    def test_a_rolled_back_update_keeps_the_cache(self):
+        self.commit("broken", "bad change")
+        self.request()
+        self.updater.run_pending()
+        self.assertEqual(self.status()["state"], "rolled_back")
+        self.assertFalse(self.docker.ran("docker", "builder", "prune"))
+
 class RestartTests(UpdaterCase):
     def test_restart_restarts_only_the_listed_services_and_waits_for_health(self):
         self.cfg.restart_services = ["backend", "stage-runner"]
