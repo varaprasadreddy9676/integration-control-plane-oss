@@ -59,7 +59,7 @@ describe('guided inbound and scheduled creation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add all fields' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Create inactive' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create' }));
     await waitFor(() => expect(api.createInboundIntegration).toHaveBeenCalledTimes(1));
     expect(api.createInboundIntegration.mock.calls[0][0]).toEqual(
       expect.objectContaining({
@@ -91,7 +91,7 @@ describe('guided inbound and scheduled creation', () => {
     fireEvent.change(screen.getByLabelText('From email'), { target: { value: 'sender@example.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Create inactive' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create' }));
     await waitFor(() => expect(api.createInboundIntegration).toHaveBeenCalledTimes(1));
     expect(api.createInboundIntegration.mock.calls[0][0].actions[0]).toEqual(
       expect.objectContaining({
@@ -130,7 +130,7 @@ describe('guided inbound and scheduled creation', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add all fields' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Create inactive' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create' }));
     await waitFor(() => expect(api.createScheduledJob).toHaveBeenCalledTimes(1));
     expect(api.createScheduledJob.mock.calls[0][0]).toEqual(
       expect.objectContaining({

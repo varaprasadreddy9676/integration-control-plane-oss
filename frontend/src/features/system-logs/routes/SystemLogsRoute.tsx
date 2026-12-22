@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -514,10 +515,12 @@ export default function SystemLogsRoute() {
       actions={
         activeTab === 'process' ? null : (
           <Stack direction="horizontal" gap={2} wrap="wrap">
-            {exportButtons.map((item) => (
-              <Button key={item.label} label={item.label} variant="secondary" size="sm" isDisabled={item.disabled} onClick={() => void item.onClick()} />
-            ))}
-            <Button label="Clear All" variant="destructive" size="sm" isDisabled={exportLoading || loading} onClick={() => setClearOpen(true)} />
+            <DropdownMenu button={{ label: 'Export', size: 'sm', variant: 'secondary' }}>
+              {exportButtons.map((item) => (
+                <DropdownMenuItem key={item.label} label={item.label} isDisabled={item.disabled} onClick={() => void item.onClick()} />
+              ))}
+            </DropdownMenu>
+            <Button label="Clear all" variant="destructive" size="sm" isDisabled={exportLoading || loading} onClick={() => setClearOpen(true)} />
           </Stack>
         )
       }

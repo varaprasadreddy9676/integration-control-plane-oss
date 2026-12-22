@@ -61,7 +61,7 @@ export const DashboardHeader = ({
             boxShadow: 'none',
           }}
         >
-          View Logs
+          View deliveries
         </Button>
         <div className="dashboard-icon-actions">
           <Tooltip title="Refresh now">

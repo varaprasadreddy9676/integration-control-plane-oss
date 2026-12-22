@@ -234,7 +234,7 @@ export const FlowTopBar: React.FC<FlowTopBarProps> = ({
           icon={<GatewayIcon name="AppstoreOutlined" />}
           onClick={onOpenNodePalette}
         >
-          Nodes
+          Steps
         </Button>
 
         {/* Settings dropdown */}

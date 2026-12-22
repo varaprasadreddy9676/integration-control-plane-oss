@@ -1,5 +1,5 @@
 import { Button as Action } from '@astryxdesign/core/Button';
-import { MonitoringRow } from '../../../components/common/ConsoleRows';
+import { MonitoringHeader, MonitoringRow } from '../../../components/common/ConsoleRows';
 import { LoadingState, PartialState, UnknownOutcomeState } from '../../../components/common/ConsoleStates';
 import { DeliveryRecord } from '../components/DeliveryRecord';
 import { ReplayVerdict } from '../components/ReplayVerdict';
@@ -2347,6 +2347,7 @@ const DeliveryWorkspace = () => {
   );
 
   const monitoring = !showColumns || isNarrow || (splitInspector && Boolean(detailRecord));
+  const alignedRows = monitoring && !isNarrow && !(splitInspector && Boolean(detailRecord));
   const renderMonitoringRow = (record: DeliveryLog) => {
     const subject = record.integrationName || record.eventType || 'Delivery';
     const count = record.attemptCount ?? 0;
@@ -2361,6 +2362,7 @@ const DeliveryWorkspace = () => {
           ? 'error'
           : 'neutral';
     return <MonitoringRow
+      aligned={alignedRows}
       time={formatDateTimeWithSeconds(record.createdAt)}
       subject={subject}
       subjectContent={<>
@@ -2368,7 +2370,7 @@ const DeliveryWorkspace = () => {
           aria-current={record.id === detailRecord?.id ? 'true' : undefined}
           onClick={() => void openDeliveryDetail(record)} />
         {record.eventType && record.eventType !== subject && workspacePrefs.columns.visibility?.eventType !== false &&
-          <Text as="div" type="supporting">{record.eventType}</Text>}
+          <Text as="div" display="block" type="supporting" color="secondary">{record.eventType}</Text>}
         {record.triggerType === 'TEST' && <Text>Test</Text>}
       </>}
       destination={record.actionName || 'Default destination'}
@@ -2628,7 +2630,7 @@ const DeliveryWorkspace = () => {
         </Button>
         {!isNarrow && !(splitInspector && detailRecord) && (
           <>
-          <Action size="sm" variant="ghost" label={showColumns ? 'Monitoring rows' : 'Detailed table'}
+          <Action size="sm" variant="ghost" label={showColumns ? 'Fewer columns' : 'More columns'}
             onClick={() => setShowColumns(value => !value)} />
           <ColumnPreferencesButton
             columns={LOG_COLUMN_OPTIONS}
@@ -2833,7 +2835,8 @@ const DeliveryWorkspace = () => {
             <ModernTable<DeliveryLog>
               dataSource={filtered}
               renderSummary={monitoring ? renderMonitoringRow : undefined}
-              showHeader={!monitoring || (!isNarrow && !isPortalSession)}
+              summaryHeader={alignedRows ? <MonitoringHeader /> : undefined}
+              showHeader={!monitoring || alignedRows}
               rowKey="id"
               rowSelection={user?.role === 'VIEWER' ? undefined : rowSelection}
               size="small"

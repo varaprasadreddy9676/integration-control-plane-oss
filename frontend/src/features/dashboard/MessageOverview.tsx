@@ -142,7 +142,7 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
             >
               <span className="overview-value">
                 <span>{label}</span>
-                <strong>{count.toLocaleString()}</strong>
+                <strong data-failed={status === 'FAILED' && count > 0}>{count.toLocaleString()}</strong>
               </span>
             </Button>
           ))}

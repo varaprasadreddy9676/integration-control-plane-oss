@@ -124,7 +124,7 @@ export const AuditLogsRoute = () => {
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Administration' }]}
-      title="Audit Logs"
+      title="Audit logs"
       description="Track all system activities and user actions"
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">

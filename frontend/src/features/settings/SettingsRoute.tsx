@@ -312,7 +312,7 @@ export const SettingsRoute = () => {
                     min={0} max={600000} value={multiActionDelayMs} onChange={setMultiActionDelayMs}
                   />
                   <Button
-                    label="Save wait"
+                    label="Save wait" style={{ flexShrink: 0 }}
                     variant="primary"
                     isLoading={savingDelay}
                     onClick={async () => {
@@ -435,7 +435,7 @@ export const SettingsRoute = () => {
           <Panel title="Related settings">
             <Stack gap={2}>
               {related.filter((item) => item.show).map((item) => (
-                <Button key={item.path} label={item.label} variant="secondary" onClick={() => navigate(item.path)} />
+                <div key={item.path}><Button label={item.label} variant="ghost" size="sm" endContent={<span aria-hidden="true">→</span>} onClick={() => navigate(item.path)} /></div>
               ))}
             </Stack>
           </Panel>
@@ -484,7 +484,7 @@ export const SettingsRoute = () => {
                 </Stack>
               </Panel>
 
-              <Panel title="Global UI config">
+              <Panel title="Global display settings">
                 <Stack gap={3}>
                   <Text color="secondary">Changes apply to all organizations. Must be valid JSON.</Text>
                   <TextArea label="Global UI configuration JSON" value={adminUiConfigText} onChange={setAdminUiConfigText} isDisabled={!adminUiConfigEditable} />

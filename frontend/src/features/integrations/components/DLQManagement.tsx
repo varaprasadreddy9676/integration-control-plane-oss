@@ -3,6 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from '@astryxdesign/core/Dialog';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Drawer } from '@astryxdesign/core/Drawer';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -255,7 +256,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
       <div className="dlq-table-section">
         <div className="dlq-table-heading">
           <Text weight="semibold">Delivery failures</Text>
-          <Text type="supporting" color="secondary">{total.toLocaleString()} entries</Text>
+          <Text type="supporting" color="secondary">{total.toLocaleString()} {total === 1 ? 'entry' : 'entries'}</Text>
         </div>
         {entries.length === 0 && !loading ? (
           <StatePanel
@@ -267,16 +268,13 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
           />
         ) : (
           <Stack gap={2}>
-            {canAct && selectable.length > 0 && (
-              <CheckboxInput label={`Select all ${selectable.length} open entries`} value={allSelected} onChange={(checked) => setSelectedIds(checked ? selectable.map((entry) => entry.dlqId) : [])} />
-            )}
             <RowTable<DLQEntry>
               label="Dead letter entries"
               rows={entries}
               rowKey={(entry) => entry.dlqId}
               columns={[
-                ...(canAct ? [{ key: 'select', header: 'Select', width: '4.5rem', render: (entry: DLQEntry) => <CheckboxInput label={`Select ${entry.dlqId}`} isLabelHidden value={selectedIds.includes(entry.dlqId)} isDisabled={isTerminal(entry)} onChange={(checked) => toggle(entry.dlqId, checked)} /> }] : []),
-                { key: 'dlqId', header: 'DLQ ID', render: (entry) => <Text type="code" maxLines={1} hasTruncateTooltip>{`${entry.dlqId.substring(0, 16)}...`}</Text> },
+                ...(canAct ? [{ key: 'select', header: 'Select', headerContent: selectable.length > 0 ? <CheckboxInput isLabelHidden label={`Select all ${selectable.length} open entries`} value={allSelected} onChange={(checked) => setSelectedIds(checked ? selectable.map((entry) => entry.dlqId) : [])} /> : undefined, width: '2.5rem', render: (entry: DLQEntry) => <CheckboxInput label={`Select ${entry.dlqId}`} isLabelHidden value={selectedIds.includes(entry.dlqId)} isDisabled={isTerminal(entry)} onChange={(checked) => toggle(entry.dlqId, checked)} /> }] : []),
+                { key: 'dlqId', header: 'DLQ ID', render: (entry) => <Text type="code" maxLines={1} hasTruncateTooltip>{entry.dlqId}</Text> },
                 { key: 'status', header: 'Status', render: (entry) => statusBadge(entry.status) },
                 { key: 'direction', header: 'Direction', render: (entry) => <Text color="secondary">{entry.direction === 'OUTBOUND' ? 'Outbound' : entry.direction === 'INBOUND' ? 'Inbound' : 'Scheduled'}</Text> },
                 { key: 'category', header: 'Error category', render: (entry) => <Text type="code">{pretty(entry.error.category)}</Text> },
@@ -295,22 +293,26 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
                 {
                   key: 'actions',
                   header: 'Actions',
-                  width: 'minmax(0, 2fr)',
+                  width: '14rem',
                   render: (entry) => (
                     <Stack direction="horizontal" gap={1} wrap="wrap" className="dlq-row-actions">
                       <Button label="Details" variant="secondary" size="sm" aria-label={`View details for ${entry.dlqId}`} onClick={() => void viewDetails(entry.dlqId)} />
                       {retryDLQ() && <Button label="Retry" variant="secondary" size="sm" aria-label={`Retry ${entry.dlqId}`} isDisabled={isTerminal(entry)} onClick={() => setRetryAsk(entry.dlqId)} />}
-                      {deleteDLQ() && <Button label="Abandon" variant="destructive" size="sm" aria-label={`Abandon ${entry.dlqId}`} isDisabled={isTerminal(entry)} onClick={() => setAbandonId(entry.dlqId)} />}
-                      {deleteDLQ() && <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${entry.dlqId}`} onClick={() => setDeleteEntryId(entry.dlqId)} />}
+                      {deleteDLQ() && (
+                        <DropdownMenu button={{ label: 'More', 'aria-label': `More actions for ${entry.dlqId}`, size: 'sm', variant: 'ghost' }}>
+                          <DropdownMenuItem label="Abandon" isDisabled={isTerminal(entry)} onClick={() => setAbandonId(entry.dlqId)} />
+                          <DropdownMenuItem label="Delete" variant="destructive" onClick={() => setDeleteEntryId(entry.dlqId)} />
+                        </DropdownMenu>
+                      )}
                     </Stack>
                   ),
                 },
               ]}
             />
-            <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
+            <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap" className="list-pager">
               <Text color="secondary">{`Showing ${entries.length} of ${total} entries · page ${page} of ${lastPage}`}</Text>
               <Stack direction="horizontal" gap={2} align="end">
-                <Selector label="Rows per page" value={String(filters.limit)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => setFilters({ ...filters, limit: Number(value ?? 50), offset: 0 })} />
+                <Selector label="Rows per page" isLabelHidden value={String(filters.limit)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => setFilters({ ...filters, limit: Number(value ?? 50), offset: 0 })} />
                 <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setFilters({ ...filters, offset: (page - 2) * filters.limit })} />
                 <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setFilters({ ...filters, offset: page * filters.limit })} />
               </Stack>

@@ -21,25 +21,25 @@
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(min(100%, 11em),1fr));
   margin-bottom:var(--spacing-2);
+  border:thin solid var(--color-border-subtle);
+  border-radius:var(--radius-surface);
   background:var(--color-bg-surface);
 }
-.overview-metrics button, .overview-bucket > button { height:auto; padding:var(--spacing-3); }
-.overview-value, .overview-bar {
-  display:flex;
-  flex-direction:column;
-  gap:var(--spacing-1);
-  align-items:center;
-}
-.overview-value strong { font-size:var(--console-type-title); color:var(--color-accent-text); }
-.overview-timeline {
-  display:flex;
-  overflow-x:auto;
-  gap:var(--spacing-1);
-}
-.overview-bucket { display:grid; grid-template-rows: 3em auto; justify-items:center; flex:1; }
-.overview-bucket > div button { color:var(--color-error-text); }
-.overview-bar { height:10em; justify-content:flex-end; font-size:var(--console-type-caption); }
-.overview-bar i, .overview-rank i { display:block; background:var(--color-accent-text); }
+.overview-metrics button { height:auto; padding:var(--spacing-3) var(--spacing-4); justify-content:flex-start; }
+.overview-value { display:flex; flex-direction:column; gap:var(--spacing-1); align-items:flex-start; color:var(--color-text-secondary); }
+.overview-value strong { font-size:var(--console-type-title); color:var(--color-text-primary); }
+.overview-value strong[data-failed="true"] { color:var(--color-error-text); }
+.overview-timeline { display:flex; overflow-x:auto; gap:var(--spacing-1); }
+/* Buckets share the width, but a short period stays at the start instead of one bar floating in the middle. */
+.overview-bucket { display:grid; grid-template-rows: 2.25em auto; justify-items:center; flex:1 1 0; min-width:2.375rem; max-width:5rem; }
+.overview-bucket button { width:100%; min-width:0; height:auto; padding-inline:0; }
+.overview-bucket > div { width:100%; }
+.overview-bucket > div button { color:var(--color-error-text); font-size:var(--console-type-caption); }
+.overview-bar { display:flex; flex-direction:column; gap:var(--spacing-1); align-items:center; height:10em; justify-content:flex-end; font-size:var(--console-type-caption); font-weight:400; }
+.overview-bar i, .overview-rank i { display:block; background:var(--color-accent-text); border-radius:var(--radius-control); }
 .overview-bar i { width:var(--spacing-4); min-height:var(--spacing-1); }
-.overview-rank > div { flex:1; min-width:var(--spacing-4); background:var(--color-bg-subtle); }
+/* Names in one column, so every bar starts at the same place. */
+.overview-rank { display:grid; grid-template-columns:minmax(0, 18rem) minmax(var(--spacing-4), 1fr); }
+.overview-rank button { justify-content:flex-start; padding-inline:0; text-align:start; }
+.overview-rank > div { background:var(--color-bg-subtle); border-radius:var(--radius-control); }
 .overview-rank i { height:var(--spacing-2); }

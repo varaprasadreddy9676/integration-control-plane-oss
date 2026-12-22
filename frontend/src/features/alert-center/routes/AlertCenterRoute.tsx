@@ -317,7 +317,7 @@ export const AlertCenterRoute = () => {
 
   return (
     <PageTemplate
-      title="Alert Center"
+      title="Alerts"
       description="Monitor outbound alerting activity across channels."
       compact
       actions={
@@ -325,7 +325,7 @@ export const AlertCenterRoute = () => {
           <Button label="Export CSV" variant="secondary" size="sm" isDisabled={exportLoading} onClick={() => void handleExport('csv')} />
           <Button label="Export JSON" variant="secondary" size="sm" isDisabled={exportLoading} onClick={() => void handleExport('json')} />
           <Button label="Refresh" variant="secondary" size="sm" isLoading={isFetching} onClick={() => void handleRefresh()} />
-          <Button label="Clear Filters" variant="secondary" size="sm" onClick={handleClearFilters} />
+          <Button label="Clear filters" variant="secondary" size="sm" onClick={handleClearFilters} />
         </Stack>
       }
     >
@@ -357,21 +357,21 @@ export const AlertCenterRoute = () => {
       </section>
 
       <FilterBar>
-        <SearchInput value={search} onChange={setSearch} isNarrow={false} label="Search alert logs" placeholder="Search subject, recipient, or error" width={280} />
+        <SearchInput value={search} onChange={setSearch} isNarrow={false} label="Search alert logs" placeholder="Search alerts" width={200} />
         <Selector label="Filter by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} onChange={(value) => setStatusFilter(value || undefined)} options={STATUS_OPTIONS} />
         <Selector label="Filter by channel" isLabelHidden placeholder="Channel" hasClear value={channelFilter ?? null} onChange={(value) => setChannelFilter(value || undefined)} options={CHANNEL_OPTIONS} />
         <Selector label="Filter by type" isLabelHidden placeholder="Type" hasClear value={typeFilter ?? null} onChange={(value) => setTypeFilter(value || undefined)} options={typeOptions} />
-        <TextInput label="From day" placeholder="YYYY-MM-DD" value={fromDay} status={badDay(fromDay)} onChange={(value) => typeDay(value, toDay)} />
-        <TextInput label="To day" placeholder="YYYY-MM-DD" value={toDay} status={badDay(toDay)} onChange={(value) => typeDay(fromDay, value)} />
-        <Button label="Last 24h" variant="secondary" size="sm" onClick={() => chooseRange(lastDays(1))} />
-        <Button label="Last 7d" variant="secondary" size="sm" onClick={() => chooseRange(lastDays(7))} />
-        <Button label="Last 30d" variant="secondary" size="sm" onClick={() => chooseRange(lastDays(30))} />
+        <TextInput label="From day" isLabelHidden placeholder="From YYYY-MM-DD" value={fromDay} status={badDay(fromDay)} onChange={(value) => typeDay(value, toDay)} />
+        <TextInput label="To day" isLabelHidden placeholder="To YYYY-MM-DD" value={toDay} status={badDay(toDay)} onChange={(value) => typeDay(fromDay, value)} />
+        <Button label="Last 24h" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(1))} />
+        <Button label="Last 7d" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(7))} />
+        <Button label="Last 30d" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(30))} />
       </FilterBar>
 
       <div className="full-bleed-table">
         <Card padding={3}>
           {logs.length === 0 && !isFetching ? (
-            // The toolbar already carries Clear Filters; the empty state only explains.
+            // The toolbar already carries Clear filters; the empty state only explains.
             <StatePanel
               size="compact"
               glyph="searching"

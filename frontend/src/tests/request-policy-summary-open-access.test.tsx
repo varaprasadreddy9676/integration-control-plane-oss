@@ -13,7 +13,7 @@ describe('RequestPolicySummary — policy presentation', () => {
   it('renders a warning status badge for unrestricted access instead of a colored Tag', () => {
     const { container } = render(<RequestPolicySummary policy={null} compact />);
 
-    expect(screen.getByText('Open access')).toBeInTheDocument();
+    expect(screen.getByText('Any source')).toBeInTheDocument();
     expect(screen.queryByText('Open')).not.toBeInTheDocument();
 
     expect(container.querySelector('.status-badge--tone-warning')).toBeInTheDocument();
@@ -23,7 +23,7 @@ describe('RequestPolicySummary — policy presentation', () => {
   it('shows an explanatory security tooltip on hover', async () => {
     render(<RequestPolicySummary policy={null} compact />);
 
-    await userEvent.hover(screen.getByText('Open access'));
+    await userEvent.hover(screen.getByText('Any source'));
 
     expect(
       await screen.findByText(
@@ -36,7 +36,7 @@ describe('RequestPolicySummary — policy presentation', () => {
     render(<RequestPolicySummary policy={null} compact={false} emptyLabel="No request policy" />);
 
     expect(screen.getByText('No request policy')).toBeInTheDocument();
-    expect(screen.queryByText('Open access')).not.toBeInTheDocument();
+    expect(screen.queryByText('Any source')).not.toBeInTheDocument();
   });
 
   it('renders configured policy counts as neutral text instead of colored Tags', () => {
@@ -54,7 +54,7 @@ describe('RequestPolicySummary — policy presentation', () => {
     expect(screen.getByText('1 IP rule')).toBeInTheDocument();
     expect(screen.getByText('1 origin')).toBeInTheDocument();
     expect(screen.getByText('20/60s')).toBeInTheDocument();
-    expect(screen.queryByText('Open access')).not.toBeInTheDocument();
+    expect(screen.queryByText('Any source')).not.toBeInTheDocument();
     expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 });

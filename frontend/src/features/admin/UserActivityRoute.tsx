@@ -115,7 +115,7 @@ export function UserActivityRoute() {
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Administration' }]}
-      title="User Activity"
+      title="User activity"
       description="Audit user actions across the integration gateway"
       actions={<Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />}
     >

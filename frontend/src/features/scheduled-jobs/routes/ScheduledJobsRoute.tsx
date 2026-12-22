@@ -1,21 +1,26 @@
 import { useState, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { useObjectLink } from '../../../utils/object-links';
-import { Card, Space, Tooltip, message, Modal, Select, Divider, Grid } from '@/components/common/LegacyAntdControls';
-import { Text } from '../../../components/common/LegacyTypography';
-import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { Select, Grid } from '@/components/common/LegacyAntdControls';
+import { Text } from '@astryxdesign/core/Text';
+import { Button } from '@astryxdesign/core/Button';
+import { JobActions, JobState, JobSwitch, type Job } from '../components/JobControls';
+import { scheduleText } from '../components/schedule';
+import '../scheduled-jobs.css';
+
+import { ListPager } from '../../../components/common/ListPager';
+import { RowTable, type RowTableColumn } from '../../../components/common/RowTable';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { StatusBadge } from '../../../components/common/StatusBadge';
-import { cssVar, useDesignTokens, withAlpha } from '../../../design-system/utils';
-import { getAllScheduledJobs, deleteScheduledJob, executeScheduledJob } from '../../../services/api';
-import { formatDateTime, formatDuration } from '../../../utils/format';
+
+import { getAllScheduledJobs } from '../../../services/api';
+import { formatDateTime } from '../../../utils/format';
 import { markMorphSource } from '../../../design-system/view-transition';
 import { prefetchDetailRoute } from '../../../app/route-prefetch';
-import { Button } from '../../../components/common/LegacyButton';
+
 import { useAuth } from '../../../app/auth-context';
 
 interface ScheduledJobsRouteProps {
@@ -27,30 +32,27 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
   const navigate = useNavigateWithParams();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { spacing, token } = useDesignTokens();
+
   const { user } = useAuth();
   const readOnly = user?.role === 'VIEWER';
-  const colors = cssVar.legacy;
+
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
   const orgId = searchParams.get('orgId');
   const objectLink = useObjectLink(orgId ? Number(orgId) : undefined);
 
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [sort, setSort] = useState('default');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'active' | 'paused' | undefined>();
 
   // Fetch scheduled jobs
-  const {
-    data: jobs = [],
-    isLoading,
-    refetch,
-  } = useQuery({
+  const { data: jobs = [], isLoading } = useQuery({
     queryKey: ['scheduled-jobs', orgId],
     queryFn: () => getAllScheduledJobs(orgId!),
     enabled: isActive,
     staleTime: 30_000, // backend batch-fetches last execution per job — avoid redundant N+1 round trips
-    placeholderData: (prev: any) => prev,
   });
 
   // Filter jobs
@@ -75,340 +77,183 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
       );
     }
 
-    return filtered;
-  }, [jobs, searchQuery, statusFilter]);
+    if (sort === 'default') return filtered;
+    const order = sort.endsWith('desc') ? -1 : 1;
+    const time = (row: Job) => (row.lastExecution?.startedAt ? Date.parse(row.lastExecution.startedAt) : 0);
+    return [...filtered].sort(
+      (a, b) => order * (sort.startsWith('name') ? a.name.localeCompare(b.name) : time(a) - time(b))
+    );
+  }, [jobs, searchQuery, statusFilter, sort]);
 
-  // Delete mutation
-  const deleteMutation = useMutation({
-    mutationFn: (jobId: string) => deleteScheduledJob(jobId, orgId!),
-    onSuccess: () => {
-      message.success('Scheduled job deleted successfully');
-      queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] });
-      setSelectedJobId(null);
-    },
-    onError: () => {
-      message.error('Failed to delete scheduled job');
-    },
-  });
-
-  // Execute mutation
-  const executeMutation = useMutation({
-    mutationFn: (jobId: string) => executeScheduledJob(jobId, orgId!),
-    onSuccess: () => {
-      message.success('Job execution triggered');
-      queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] });
-    },
-    onError: () => {
-      message.error('Failed to trigger job execution');
-    },
-  });
-
-  const handleDelete = (jobId: string) => {
-    Modal.confirm({
-      title: 'Delete Scheduled Job',
-      content: 'Are you sure you want to delete this scheduled job? This action cannot be undone.',
-      okText: 'Delete',
-      okType: 'danger',
-      onOk: () => deleteMutation.mutate(jobId),
-    });
-  };
-
-  const handleExecute = (jobId: string) => {
-    setSelectedJobId(jobId);
-    executeMutation.mutate(jobId);
-  };
-
-  const columns = [
+  const lastPage = Math.max(1, Math.ceil(filteredJobs.length / size));
+  const current = Math.min(page, lastPage);
+  const columns: RowTableColumn<Job>[] = [
     {
-      title: 'Job Name',
-      dataIndex: 'name',
       key: 'name',
-      sorter: (a: any, b: any) => a.name.localeCompare(b.name),
-      render: (name: string, record: any) => (
-        <Space direction="vertical" size="small">
+      header: 'Name',
+      width: 'minmax(10rem, 1.6fr)',
+      render: (record) => (
+        <>
           <Link
             to={objectLink({ type: 'job', id: record._id })}
-            state={{ title: name }}
+            state={{ title: record.name }}
             onClick={(event) => markMorphSource(event.currentTarget)}
             onMouseEnter={() => prefetchDetailRoute('scheduledJob')}
             onFocus={() => prefetchDetailRoute('scheduledJob')}
             className="console-text-accent console-type-control console-font-weight-semibold"
           >
-            {name}
+            {record.name}
           </Link>
-          {record.type && <Text type="secondary">{record.type === 'SCRIPT_JOB' ? 'Script job' : record.type}</Text>}
-        </Space>
-      ),
-    },
-    {
-      title: 'Schedule',
-      dataIndex: 'schedule',
-      key: 'schedule',
-      render: (schedule: any) => (
-        <Space direction="vertical" size="small">
-          <div style={{ display: 'flex', alignItems: 'center', gap: spacing[1] }}>
-            <GatewayIcon name="ClockCircleOutlined" className="console-text-accent" />
-            <Text className="ui-extracted-021192a8dd">
-              {schedule.type === 'CRON' ? schedule.expression : `Every ${schedule.intervalMs / 1000}s`}
+          <div>
+            <Text type="supporting" color="secondary">
+              {record.type === 'SCRIPT_JOB' || (!record.type && record.direction === 'SCRIPT_JOB')
+                ? 'Script job'
+                : record.type?.replace(/_/g, ' ')}
             </Text>
           </div>
-          {schedule.timezone && (
-            <Text type="secondary" className="console-type-caption">
-              {schedule.timezone}
-            </Text>
-          )}
-        </Space>
+        </>
       ),
     },
     {
-      title: 'Data Source',
-      dataIndex: 'dataSource',
-      key: 'dataSource',
-      render: (dataSource: any, record: any) => {
-        if (record.direction === 'SCRIPT_JOB' || !dataSource) {
-          return <Text type="secondary">User script</Text>;
-        }
-        return <Text type="secondary">{dataSource.type === 'MONGODB' ? 'MongoDB' : dataSource.type}</Text>;
-      },
-    },
-    {
-      title: 'Target',
-      dataIndex: 'targetUrl',
-      key: 'targetUrl',
-      ellipsis: true,
-      render: (url: string, record: any) => {
-        if (record.direction === 'SCRIPT_JOB' || !url) {
-          return (
-            <Text type="secondary" className="console-type-caption">
-              —
-            </Text>
-          );
-        }
-        return (
-          <Tooltip title={url}>
-            <Text type="secondary" className="console-type-caption">
-              {url}
-            </Text>
-          </Tooltip>
-        );
-      },
-    },
-    {
-      title: 'Last Execution',
-      dataIndex: 'lastExecution',
-      key: 'lastExecution',
-      sorter: (a: any, b: any) => {
-        const aTime = a.lastExecution?.startedAt ? new Date(a.lastExecution.startedAt).getTime() : 0;
-        const bTime = b.lastExecution?.startedAt ? new Date(b.lastExecution.startedAt).getTime() : 0;
-        return aTime - bTime;
-      },
-      render: (lastExecution: any) => {
-        if (!lastExecution) {
-          return (
-            <Text type="secondary" className="console-type-caption">
-              Never executed
-            </Text>
-          );
-        }
-
-        const statusIcon =
-          lastExecution.status === 'SUCCESS' ? (
-            <GatewayIcon name="CheckCircleOutlined" className="console-text-success" />
-          ) : lastExecution.status === 'FAILED' ? (
-            <GatewayIcon name="CloseCircleOutlined" className="console-text-error" />
-          ) : (
-            <GatewayIcon name="SyncOutlined" spin className="console-text-accent" />
-          );
-
-        return (
-          <Space direction="vertical" size="small">
-            <div style={{ display: 'flex', alignItems: 'center', gap: spacing[1] }}>
-              {statusIcon}
-              <StatusBadge
-                label={
-                  lastExecution.status === 'SUCCESS'
-                    ? 'Succeeded'
-                    : lastExecution.status === 'FAILED'
-                      ? 'Failed'
-                      : 'Running'
-                }
-                variant={
-                  lastExecution.status === 'SUCCESS' ? 'success' : lastExecution.status === 'FAILED' ? 'error' : 'info'
-                }
-                size="small"
-              />
-              <Text type="secondary" className="console-type-caption">
-                {formatDateTime(lastExecution.startedAt)}
-              </Text>
+      key: 'schedule',
+      header: 'What it does',
+      width: 'minmax(12rem, 2fr)',
+      render: ({ schedule }) => (
+        <>
+          <Text>{scheduleText(schedule)}</Text>
+          {schedule?.expression && (
+            <div>
+              <code>{schedule.expression}</code>
             </div>
-            {lastExecution.recordsFetched !== undefined && (
-              <Text type="secondary" className="console-type-caption">
-                {lastExecution.recordsFetched} records • {formatDuration(lastExecution.durationMs)}
-              </Text>
-            )}
-          </Space>
-        );
-      },
-    },
-    {
-      title: 'Status',
-      dataIndex: 'isActive',
-      key: 'isActive',
-      filters: [
-        { text: 'Active', value: true },
-        { text: 'Paused', value: false },
-      ],
-      onFilter: (value: any, record: any) => record.isActive === value,
-      render: (isActive: boolean) => (
-        <StatusBadge label={isActive ? 'Active' : 'Paused'} variant={isActive ? 'success' : 'neutral'} size="small" />
+          )}
+        </>
       ),
     },
+    { key: 'state', header: 'State', width: '6rem', render: (job) => <JobState active={job.isActive} /> },
     {
-      title: 'Actions',
+      key: 'run',
+      header: 'Last run',
+      width: 'minmax(9rem, 1fr)',
+      render: ({ lastExecution: run }) =>
+        run ? (
+          <>
+            <StatusBadge
+              status={run.status}
+              label={run.status === 'SUCCESS' ? 'Succeeded' : run.status === 'RUNNING' ? 'Running' : undefined}
+              size="small"
+            />
+            <div>{formatDateTime(run.startedAt)}</div>
+          </>
+        ) : (
+          'Never run'
+        ),
+    },
+    {
+      key: 'change',
+      header: 'Last change',
+      width: 'minmax(8rem, 1fr)',
+      render: (job) => (job.updatedAt ? formatDateTime(job.updatedAt) : '—'),
+    },
+    {
+      key: 'switch',
+      header: 'On/off',
+      width: '4rem',
+      render: (job) => <JobSwitch job={job} orgId={orgId} disabled={readOnly} />,
+    },
+    {
       key: 'actions',
-      width: 180,
-      render: (_: any, record: any) => (
-        <Space size="small">
-          <Tooltip title="View/Edit">
-            <Button
-              type="text"
-              size="small"
-              aria-label={`Edit ${record.name}`}
-              icon={<GatewayIcon name="EditOutlined" />}
-              onClick={() => navigate(`/scheduled-jobs/${record._id}`)}
-            />
-          </Tooltip>
-          {!readOnly && <Tooltip title="Execute Now">
-            <Button
-              type="text"
-              size="small"
-              aria-label={`Execute ${record.name} now`}
-              icon={<GatewayIcon name="PlayCircleOutlined" />}
-              onClick={() => handleExecute(record._id)}
-              loading={executeMutation.isPending && selectedJobId === record._id}
-              disabled={!record.isActive}
-            />
-          </Tooltip>}
-          {!readOnly && <Tooltip title="Delete">
-            <Button
-              type="text"
-              size="small"
-              danger
-              aria-label={`Delete ${record.name}`}
-              icon={<GatewayIcon name="DeleteOutlined" />}
-              onClick={() => {
-                setSelectedJobId(record._id);
-                handleDelete(record._id);
-              }}
-              loading={deleteMutation.isPending && selectedJobId === record._id}
-            />
-          </Tooltip>}
-        </Space>
-      ),
+      header: '',
+      width: '6rem',
+      render: (job) =>
+        readOnly ? null : (
+          <JobActions job={job} orgId={orgId} onEdit={() => navigate(`/scheduled-jobs/${job._id}?edit=1`)} />
+        ),
     },
   ];
-
+  const create = !readOnly && (
+    <Button label="Create scheduled job" variant="primary" onClick={() => navigate('/scheduled-jobs/new')} />
+  );
   return (
     <PageTemplate
       className="scheduled-jobs-template"
-      {...(hideHeader ? { as: 'div' as const } : { title: 'Scheduled Jobs' })}
-      description="Time-driven batch integrations that run on cron schedules or intervals"
-      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Scheduled Jobs' }]}
+      {...(hideHeader ? { as: 'div' as const } : { title: 'Scheduled jobs' })}
+      description="Jobs that run on a schedule or at fixed intervals"
+      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Scheduled jobs' }]}
       compact
-      actions={
-        readOnly ? undefined :
-        <Button
-          type="primary"
-          size="middle"
-          icon={<GatewayIcon name="PlusOutlined" />}
-          onClick={() => navigate('/scheduled-jobs/new')}
-        >
-          Create Scheduled Job
-        </Button>
-      }
+      actions={create}
     >
-      <Card size="small">
-        {/* Compact Toolbar */}
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: spacing[2],
-            padding: spacing[2],
-            borderBottom: `1px solid ${cssVar.border.default}`,
-            background: withAlpha(cssVar.bg.subtle, 0.4),
-            alignItems: 'center',
+      <div className="job-toolbar">
+        <Text color="secondary">
+          {jobs.length} total · {jobs.filter((job) => job.isActive).length} active
+        </Text>
+        <SearchInput
+          value={searchQuery}
+          onChange={(value) => {
+            setSearchQuery(value);
+            setPage(1);
           }}
-        >
-          {/* Scope counts are metadata, not status indicators. */}
-          <Space size="small">
-            <Text type="secondary">{jobs.length} total</Text>
-            <Text type="secondary">{jobs.filter((j: any) => j.isActive).length} active</Text>
-          </Space>
-
-          <Divider type="vertical" className="console-divider-6-reset" />
-
-          <SearchInput
-            value={searchQuery}
-            onChange={setSearchQuery}
-            isNarrow={isNarrow}
-            label="Search scheduled jobs"
-          />
-
-          {/* Status Filter */}
-          <Select
-            aria-label="Filter scheduled jobs by status"
-            placeholder="Status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            className="ui-extracted-77a50c14cf"
-            size="small"
-            allowClear
-            options={[
-              { label: 'Active', value: 'active' },
-              { label: 'Paused', value: 'paused' },
-            ]}
-          />
-
-          <ListActions
-            onReset={() => {
-              setSearchQuery('');
-              setStatusFilter(undefined);
-            }}
-            onRefresh={() => queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] })}
-            refreshLabel="Refresh scheduled jobs"
-          />
-        </div>
-
-        <ModernTable
-          columns={columns}
-          dataSource={filteredJobs}
-          loading={isLoading}
-          rowKey="_id"
-          pagination={{
-            pageSize: 20,
-            showSizeChanger: true,
-            showTotal: (total) => `${total} scheduled jobs`,
-            pageSizeOptions: ['10', '20', '50', '100'],
-          }}
-          emptyState={{
-            icon: (
-              <GatewayIcon name="ClockCircleOutlined" style={{ width: 64, height: 64, color: cssVar.text.muted }} />
-            ),
-            title: 'No scheduled jobs yet',
-            description: 'Create your first scheduled job to start running batch integrations on a schedule',
-            action: (
-              <Button
-                type="primary"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => navigate('/scheduled-jobs/new')}
-              >
-                Create Scheduled Job
-              </Button>
-            ),
-          }}
+          isNarrow={isNarrow}
+          label="Search scheduled jobs"
         />
-      </Card>
+        <Select
+          aria-label="Filter scheduled jobs by status"
+          placeholder="State"
+          allowClear
+          value={statusFilter}
+          onChange={(value) => {
+            setStatusFilter(value);
+            setPage(1);
+          }}
+          options={[
+            { label: 'Active', value: 'active' },
+            { label: 'Off', value: 'paused' },
+          ]}
+        />
+        <Select
+          aria-label="Sort scheduled jobs"
+          value={sort}
+          onChange={(value) => {
+            setSort(value);
+            setPage(1);
+          }}
+          options={[
+            { label: 'Default order', value: 'default' },
+            { label: 'Name A–Z', value: 'name' },
+            { label: 'Name Z–A', value: 'name-desc' },
+            { label: 'Last run, newest first', value: 'run-desc' },
+            { label: 'Last run, oldest first', value: 'run' },
+          ]}
+        />
+        <ListActions
+          onReset={() => {
+            setSearchQuery('');
+            setStatusFilter(undefined);
+            setSort('default');
+            setPage(1);
+          }}
+          onRefresh={() => queryClient.invalidateQueries({ queryKey: ['scheduled-jobs'] })}
+          refreshLabel="Refresh scheduled jobs"
+        />
+      </div>
+      <RowTable
+        label="Scheduled jobs"
+        columns={columns}
+        rowKey={(job) => job._id}
+        rows={filteredJobs.slice((current - 1) * size, current * size)}
+        emptyText={isLoading ? 'Loading jobs…' : jobs.length ? 'No matching jobs' : 'No scheduled jobs yet'}
+      />
+      <ListPager
+        page={current}
+        lastPage={lastPage}
+        summary={`${filteredJobs.length} scheduled ${filteredJobs.length === 1 ? 'job' : 'jobs'}`}
+        pageSize={size}
+        pageSizes={[10, 20, 50, 100]}
+        onPage={setPage}
+        onPageSize={(value) => {
+          setSize(value);
+          setPage(1);
+        }}
+      />
     </PageTemplate>
   );
 };

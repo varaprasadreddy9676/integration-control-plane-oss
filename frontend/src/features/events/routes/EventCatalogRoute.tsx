@@ -192,7 +192,7 @@ export const EventCatalogRoute = () => {
           </Text>
           <Stack direction="horizontal" gap={1} wrap="wrap">
             <MetaTag size="small" variant="neutral">{event.eventType}</MetaTag>
-            <MetaTag size="small" variant="category">{event.fields?.length || 0} fields</MetaTag>
+            <MetaTag size="small" variant="neutral">{`${event.fields?.length || 0} ${event.fields?.length === 1 ? 'field' : 'fields'}`}</MetaTag>
             {event.samplePayload && <MetaTag size="small" variant="neutral">Sample available</MetaTag>}
           </Stack>
         </div>
@@ -208,7 +208,7 @@ export const EventCatalogRoute = () => {
           </PermissionGuard>
 
           {!isMobile && (
-            <Button label="Create integration" variant="primary" size="sm" onClick={() => handleCreateIntegration(event.eventType)} />
+            <Button label="Create integration" variant="secondary" size="sm" onClick={() => handleCreateIntegration(event.eventType)} />
           )}
         </div>
       </div>

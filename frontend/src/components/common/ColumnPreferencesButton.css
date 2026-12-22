@@ -23,7 +23,7 @@
 }
 
 .column-prefs-row:hover {
-  background: var(--color-background-hover, var(--color-bg-hover));
+  background: var(--color-background-hover, var(--color-background-row-hover));
 }
 
 .column-prefs-order-actions {

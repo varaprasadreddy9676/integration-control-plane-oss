@@ -1,30 +1,26 @@
 import { useState, useMemo } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigateWithParams } from '../../../utils/navigation';
+import { buildUrlWithOrgId, useNavigateWithParams } from '../../../utils/navigation';
 import { usePaginatedTable } from '../../../hooks/usePaginatedTable';
-import {
-  Card,
-  Space,
-  Tooltip,
-  Modal,
-  message,
-  Input,
-  Switch,
-  App,
-  Divider,
-  Select,
-  Grid,
-} from '@/components/common/LegacyAntdControls';
+import { Card, Space, Tooltip, Modal, Input, App, Divider, Select, Grid } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import { ModernTable } from '../../../components/common/ModernTable';
+import { ListPager } from '../../../components/common/ListPager';
+import { RowTable, type RowTableColumn } from '../../../components/common/RowTable';
+import { Button as Action } from '@astryxdesign/core/Button';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Stack } from '@astryxdesign/core/Stack';
+import { Link } from 'react-router-dom';
+import { getAuthUser } from '../../../utils/auth-storage';
+import { InboundState, InboundSwitch } from '../components/InboundSwitch';
+import { duplicateDefaults, inboundPurpose } from '../components/InboundSummary';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { cssVar, useDesignTokens, withAlpha } from '../../../design-system/utils';
 import {
   getInboundIntegrations,
   deleteInboundIntegration,
-  updateInboundIntegration,
   testInboundIntegration,
   listSenderProfiles,
   getApiBaseUrl,
@@ -33,7 +29,6 @@ import { formatDateTime } from '../../../utils/format';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { RequestPolicySummary } from '../../integrations/components/detail/shared/RequestPolicySummary';
 import { markMorphSource } from '../../../design-system/view-transition';
-import { celebrateActivation } from '../../../design-system/delight';
 import { prefetchDetailRoute } from '../../../app/route-prefetch';
 import { Button } from '../../../components/common/LegacyButton';
 
@@ -50,9 +45,10 @@ export const InboundIntegrationsRoute = ({
 }: InboundIntegrationsRouteProps = {}) => {
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
-  const { spacing, token } = useDesignTokens();
-  const colors = cssVar.legacy;
-  const { message: messageApi, modal } = App.useApp();
+  const { spacing } = useDesignTokens();
+  const user = getAuthUser();
+  const readOnly = user?.isPortalSession || user?.role === 'VIEWER';
+  const { message: messageApi } = App.useApp();
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
 
@@ -79,7 +75,7 @@ export const InboundIntegrationsRoute = ({
   const [isSendingTest, setIsSendingTest] = useState(false);
 
   // Pagination with auto-reset on filter changes
-  const { getPaginationConfig } = usePaginatedTable({
+  const { currentPage, pageSize, setCurrentPage, setPageSize } = usePaginatedTable({
     defaultPageSize: 20,
     resetDeps: [searchQuery, statusFilter],
   });
@@ -155,9 +151,7 @@ export const InboundIntegrationsRoute = ({
     paramNames.delete('orgId');
 
     const defaultSampleValue = (name: string) => {
-      if (name === 'entityId') return String(orgId ?? 84);
-      if (name === 'entityName') return 'PAPPAMPATTI';
-      if (name === 'identifier') return 'SEHPAP-3045';
+      if (name === 'entityId') return String(orgId ?? '<orgId>');
       return `sample_${name}`;
     };
 
@@ -190,7 +184,7 @@ export const InboundIntegrationsRoute = ({
     const usesPublicRuntime =
       !integration.inboundAuthType || integration.inboundAuthType === 'NONE' || integration.inboundAuthType === 'HMAC';
 
-    const queryEntries: Array<[string, string]> = [['orgId', String(orgId ?? 84)]];
+    const queryEntries: Array<[string, string]> = [['orgId', String(orgId ?? '<orgId>')]];
     if (httpMethod === 'GET') {
       inferredParams.forEach((param) => {
         const customValue = options?.queryParams?.[param.name];
@@ -363,38 +357,6 @@ export const InboundIntegrationsRoute = ({
     });
   };
 
-  // Quick toggle enable/disable
-  const handleToggle = async (integration: any, checked: boolean) => {
-    if (!checked) {
-      modal.confirm({
-        title: `Disable "${integration.name}"?`,
-        content: 'API calls to this integration will fail when disabled. You can re-enable it anytime.',
-        okText: 'Yes, Disable',
-        okButtonProps: { danger: true },
-        onOk: async () => {
-          try {
-            await updateInboundIntegration(integration.id, { ...integration, isActive: false });
-            messageApi.success('Inbound integration disabled');
-            queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
-          } catch (error: any) {
-            messageApi.error(error.message || 'Failed to update inbound integration');
-          }
-        },
-      });
-      return;
-    }
-
-    // Enable - no confirmation needed
-    try {
-      await updateInboundIntegration(integration.id, { ...integration, isActive: checked });
-      celebrateActivation();
-      messageApi.success('Inbound integration enabled');
-      queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
-    } catch (error: any) {
-      messageApi.error(error.message || 'Failed to update inbound integration');
-    }
-  };
-
   // Test integration (HTTP only)
   const handleTest = async (integration: any) => {
     const hide = messageApi.loading('Testing inbound integration...', 0);
@@ -459,72 +421,39 @@ export const InboundIntegrationsRoute = ({
     }
   };
 
-  const columns = [
+  const lastPage = Math.max(1, Math.ceil(filteredIntegrations.length / pageSize));
+  const page = Math.min(currentPage, lastPage);
+  const columns: RowTableColumn<any>[] = [
     {
-      title: 'Integration Name',
-      dataIndex: 'name',
       key: 'name',
-      sorter: (a: any, b: any) => a.name.localeCompare(b.name),
-      render: (name: string, record: any) => (
-        <Space direction="vertical" size="small">
-          <Typography.Link
-            onClick={(event) => {
-              markMorphSource(event.currentTarget);
-              navigate(`/inbound-integrations/${record.id}`, { state: { title: name } });
-            }}
+      header: 'Name',
+      width: 'minmax(12rem, 2fr)',
+      render: (record) => (
+        <div style={{ textAlign: 'left' }}>
+          <Link
+            to={buildUrlWithOrgId(`/inbound-integrations/${record.id}`)}
+            state={{ title: record.name }}
+            onClick={(event) => markMorphSource(event.currentTarget)}
             onMouseEnter={() => prefetchDetailRoute('inbound')}
             onFocus={() => prefetchDetailRoute('inbound')}
-            className="ui-extracted-bc9c05987f"
           >
-            {name}
-          </Typography.Link>
-          <Space size={6} wrap>
+            {record.name}
+          </Link>
+          <div>
             <Text type="supporting" color="secondary">
               {record.type}
             </Text>
-            <RequestPolicySummary policy={record.requestPolicy || null} compact />
-          </Space>
-        </Space>
+          </div>
+          <RequestPolicySummary policy={record.requestPolicy || null} compact />
+        </div>
       ),
     },
     {
-      title: 'Target / Provider',
-      dataIndex: 'targetUrl',
-      key: 'targetUrl',
-      ellipsis: true,
-      render: (url: string, record: any) => {
-        const isCommunication = record.actions && record.actions.length > 0;
-
-        if (isCommunication) {
-          const config = record.actions[0]?.communicationConfig;
-          const channel = config?.channel || 'EMAIL';
-          const provider = config?.provider || 'SMTP';
-          return (
-            <Space size={4}>
-              <Text type="supporting" color="secondary">
-                {channel}
-              </Text>
-              <Text type="secondary" className="console-type-caption">
-                via {provider}
-              </Text>
-            </Space>
-          );
-        }
-
-        return (
-          <Tooltip title={url}>
-            <Text type="secondary" className="console-type-caption">
-              {url}
-            </Text>
-          </Tooltip>
-        );
-      },
-    },
-    {
-      title: 'Authentication',
-      dataIndex: 'inboundAuthType',
-      key: 'inboundAuthType',
-      render: (authType: string) => {
+      key: 'purpose',
+      header: 'What it does',
+      width: 'minmax(11rem, 2fr)',
+      render: (record) => {
+        const authType = record.inboundAuthType;
         const labels: Record<string, string> = {
           NONE: 'No Auth',
           API_KEY: 'API Key',
@@ -541,157 +470,113 @@ export const InboundIntegrationsRoute = ({
             {label}
           </Text>
         );
-        return authType === 'NONE' ? (
-          <Tooltip title="No authentication required — anyone with the URL can call this endpoint" mouseEnterDelay={0}>
-            <span>{value}</span>
-          </Tooltip>
-        ) : (
-          value
-        );
-      },
-    },
-    {
-      title: 'Status',
-      dataIndex: 'isActive',
-      key: 'isActive',
-      filters: [
-        { text: 'Active', value: true },
-        { text: 'Disabled', value: false },
-      ],
-      onFilter: (value: any, record: any) => record.isActive === value,
-      render: (isActive: boolean, record: any) => (
-        <Switch
-          aria-label={`Enable ${record.name}`}
-          checked={isActive}
-          onChange={(checked) => handleToggle(record, checked)}
-          checkedChildren={<GatewayIcon name="CheckCircleOutlined" />}
-          unCheckedChildren={<GatewayIcon name="CloseCircleOutlined" />}
-        />
-      ),
-    },
-    {
-      title: 'Last Updated',
-      dataIndex: 'updatedAt',
-      key: 'updatedAt',
-      sorter: (a: any, b: any) => new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime(),
-      render: (date: string) => (
-        <Text type="secondary" className="console-type-caption">
-          {formatDateTime(date)}
-        </Text>
-      ),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      width: 180,
-      render: (_: any, record: any) => {
-        const isCommunication = record.actions && record.actions.length > 0;
-
         return (
-          <Space size="small">
-            {/* Copy curl for runtime endpoint - works for both HTTP and COMMUNICATION */}
-            <Tooltip title="Copy curl">
-              <Button
-                type="text"
-                size="small"
-                aria-label={`Copy curl for ${record.name}`}
-                icon={<GatewayIcon name="CopyOutlined" />}
-                onClick={() => handleCopyCurl(record)}
-              />
-            </Tooltip>
-            <Tooltip title="Edit">
-              <Button
-                type="text"
-                size="small"
-                aria-label={`Edit ${record.name}`}
-                icon={<GatewayIcon name="EditOutlined" />}
-                onClick={() => navigate(`/inbound-integrations/${record.id}`)}
-              />
-            </Tooltip>
-            {/* Show different test buttons based on integration type */}
-            {isCommunication ? (
-              <Tooltip title="Send Test Email">
-                <Button
-                  type="text"
-                  size="small"
-                  aria-label={`Send test email for ${record.name}`}
-                  icon={<GatewayIcon name="MailOutlined" />}
-                  onClick={() => handleOpenTestEmailModal(record)}
-                  disabled={!record.isActive}
-                />
+          <>
+            <div>{inboundPurpose(record)}</div>
+            {authType === 'NONE' ? (
+              <Tooltip
+                title="No authentication required — anyone with the URL can call this endpoint"
+                mouseEnterDelay={0}
+              >
+                <span>{value}</span>
               </Tooltip>
             ) : (
-              <Tooltip title="Test">
-                <Button
-                  type="text"
-                  size="small"
-                  aria-label={`Test ${record.name}`}
-                  icon={<GatewayIcon name="ThunderboltOutlined" />}
-                  onClick={() => handleTest(record)}
-                  disabled={!record.isActive}
-                />
-              </Tooltip>
+              value
             )}
-            <Tooltip title="Delete">
-              <Button
-                type="text"
-                size="small"
-                danger
-                aria-label={`Delete ${record.name}`}
-                icon={<GatewayIcon name="DeleteOutlined" />}
-                onClick={() => handleDelete(record)}
-              />
-            </Tooltip>
-          </Space>
+          </>
         );
       },
+    },
+    { key: 'state', header: 'State', width: '6rem', render: (record) => <InboundState active={record.isActive} /> },
+    {
+      key: 'changed',
+      header: 'Last change',
+      width: '7rem',
+      render: (record) => <Text type="supporting">{formatDateTime(record.updatedAt)}</Text>,
+    },
+    {
+      key: 'switch',
+      header: 'On/off',
+      width: '4rem',
+      render: (record) => (
+        <InboundSwitch id={record.id} record={record} disabled={readOnly || record.isInherited} message={messageApi} />
+      ),
+    },
+    {
+      key: 'actions',
+      header: '',
+      width: '6rem',
+      render: (record) => (
+        <DropdownMenu
+          button={{ label: 'More', 'aria-label': `Open actions for ${record.name}`, size: 'sm', variant: 'ghost' }}
+        >
+          {!readOnly && (
+            <DropdownMenuItem
+              label="Duplicate"
+              isDisabled={record.isInherited}
+              onClick={() =>
+                navigate('/inbound-integrations/new?fullForm=1', { state: { duplicate: duplicateDefaults(record) } })
+              }
+            />
+          )}
+          {!readOnly && (
+            <DropdownMenuItem
+              label="Edit"
+              isDisabled={record.isInherited}
+              onClick={() => navigate(`/inbound-integrations/${record.id}`, { state: { edit: true } })}
+            />
+          )}
+          <DropdownMenuItem
+            label="Test"
+            isDisabled={!record.isActive}
+            onClick={() => (record.actions?.length ? handleOpenTestEmailModal(record) : void handleTest(record))}
+          />
+          <DropdownMenuItem label="Copy curl" onClick={() => handleCopyCurl(record)} />
+          {!readOnly && (
+            <DropdownMenuItem
+              label="Delete"
+              variant="destructive"
+              isDisabled={record.isInherited}
+              onClick={() => handleDelete(record)}
+            />
+          )}
+        </DropdownMenu>
+      ),
     },
   ];
 
   return (
     <PageTemplate
-      {...(hideHeader ? { as: 'div' as const } : { title: 'Inbound Integrations' })}
-      description="Real-time API proxy integrations that transform and forward requests from the client app to external systems"
-      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Inbound Integrations' }]}
+      {...(hideHeader ? { as: 'div' as const } : { title: 'Inbound integrations' })}
+      description="Forward incoming requests to a service or send a message."
+      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Inbound integrations' }]}
       compact
       actions={
-        <Button
-          type="primary"
-          size="middle"
-          icon={<GatewayIcon name="PlusOutlined" />}
-          onClick={() => navigate('/inbound-integrations/new')}
-        >
-          Create API Integration
-        </Button>
+        !readOnly && (
+          <Button
+            type="primary"
+            size="middle"
+            icon={<GatewayIcon name="PlusOutlined" />}
+            onClick={() => navigate('/inbound-integrations/new')}
+          >
+            Create
+          </Button>
+        )
       }
     >
-
       {/* Table with Compact Toolbar */}
-      <Card style={{ marginTop: hideHeader ? 0 : spacing[2] }} size="small">
+      <section aria-label="Inbound integrations">
         {/* Compact Toolbar */}
         <div
           style={{
             display: 'flex',
             flexWrap: 'wrap',
             gap: spacing[2],
-            padding: spacing[2],
-            borderBottom: `1px solid ${cssVar.border.default}`,
-            background: withAlpha(cssVar.bg.subtle, 0.4),
+            paddingBlock: spacing[2],
+            borderBottom: 'var(--border-subtle)',
             alignItems: 'center',
           }}
         >
-          {/* Summary counts */}
-          <Space size="small">
-            <Text type="supporting" color="secondary">
-              {integrations.filter((i: any) => i.direction === 'INBOUND').length} total
-            </Text>
-            <Text type="supporting" color="secondary">
-              {integrations.filter((i: any) => i.direction === 'INBOUND' && i.isActive).length} active
-            </Text>
-          </Space>
-
-          <Divider type="vertical" className="console-divider-6-reset" />
-
           <SearchInput
             value={searchQuery}
             onChange={setSearchQuery}
@@ -724,31 +609,25 @@ export const InboundIntegrationsRoute = ({
           />
         </div>
 
-        <ModernTable
+        <RowTable
+          label="Inbound integrations"
           columns={columns}
-          dataSource={filteredIntegrations}
-          loading={isLoading}
-          rowKey="id"
-          pagination={{
-            ...getPaginationConfig(filteredIntegrations.length),
-            showTotal: (total) => `${total} inbound integrations`,
-          }}
-          emptyState={{
-            icon: <GatewayIcon name="ApiOutlined" style={{ width: 64, height: 64, color: cssVar.text.muted }} />,
-            title: 'No inbound integrations yet',
-            description: 'Create your first inbound integration to enable real-time API proxy functionality',
-            action: (
-              <Button
-                type="primary"
-                icon={<GatewayIcon name="PlusOutlined" />}
-                onClick={() => navigate('/inbound-integrations/new')}
-              >
-                Create Inbound Integration
-              </Button>
-            ),
-          }}
+          rows={filteredIntegrations.slice((page - 1) * pageSize, page * pageSize)}
+          rowKey={(record) => record.id}
+          emptyText={
+            isLoading ? 'Loading integrations' : integrations.length ? 'No matching integrations' : 'No inbound integrations yet'
+          }
         />
-      </Card>
+        <ListPager
+          page={page}
+          lastPage={lastPage}
+          summary={`${filteredIntegrations.length} inbound ${filteredIntegrations.length === 1 ? 'integration' : 'integrations'}`}
+          pageSize={pageSize}
+          pageSizes={[10, 20, 25, 50, 100]}
+          onPage={setCurrentPage}
+          onPageSize={setPageSize}
+        />
+      </section>
 
       <Modal
         title="Copy curl command"
@@ -769,6 +648,7 @@ export const InboundIntegrationsRoute = ({
             curlIntegration?.inboundAuthType !== 'NONE' &&
             curlIntegration?.inboundAuthType !== 'HMAC' && (
               <Input.Password
+                aria-label="Gateway API key"
                 placeholder="Gateway API Key (X-API-Key)"
                 value={curlApiKey}
                 onChange={(e) => setCurlApiKey(e.target.value)}
@@ -776,6 +656,7 @@ export const InboundIntegrationsRoute = ({
             )}
           {curlIntegration?.inboundAuthType === 'API_KEY' && (
             <Input.Password
+              aria-label="Inbound API key"
               placeholder="Inbound API Key (if required by integration)"
               value={curlInboundKey}
               onChange={(e) => setCurlInboundKey(e.target.value)}
@@ -788,6 +669,7 @@ export const InboundIntegrationsRoute = ({
               {curlQueryParams.map((param) => (
                 <Input
                   key={param.name}
+                  aria-label={param.name}
                   addonBefore={param.name}
                   value={param.value}
                   onChange={(e) => {
@@ -805,11 +687,11 @@ export const InboundIntegrationsRoute = ({
 
       {/* Test Email Modal */}
       <Modal
-        title="Send Test Email"
+        title="Send test email"
         open={testEmailModalOpen}
         onOk={handleSendTestEmail}
         onCancel={() => setTestEmailModalOpen(false)}
-        okText={isSendingTest ? 'Sending...' : 'Send Email'}
+        okText={isSendingTest ? 'Sending...' : 'Send email'}
         confirmLoading={isSendingTest}
         width={600}
       >
@@ -820,6 +702,7 @@ export const InboundIntegrationsRoute = ({
                 From Email (Sender Profile)
               </Text>
               <Select
+                aria-label="Sender profile"
                 placeholder="Select sender profile (uses default if not specified)"
                 value={testFromEmail || undefined}
                 onChange={(val) => setTestFromEmail(val)}
@@ -840,6 +723,7 @@ export const InboundIntegrationsRoute = ({
             </Text>
             <Input
               type="email"
+              aria-label="Recipient email"
               placeholder="recipient@example.com"
               value={testEmailAddress}
               onChange={(e) => setTestEmailAddress(e.target.value)}
@@ -853,6 +737,7 @@ export const InboundIntegrationsRoute = ({
               Subject *
             </Text>
             <Input
+              aria-label="Subject"
               placeholder="Email subject"
               value={testEmailSubject}
               onChange={(e) => setTestEmailSubject(e.target.value)}
@@ -866,6 +751,7 @@ export const InboundIntegrationsRoute = ({
               Email Body (HTML) *
             </Text>
             <Input.TextArea
+              aria-label="Email body"
               placeholder="<h1>Hello!</h1><p>This is a test email.</p>"
               value={testEmailBody}
               onChange={(e) => setTestEmailBody(e.target.value)}

@@ -415,7 +415,7 @@ export function ScheduledGuidedCreateRoute() {
                 {step < STEPS.length - 1 ? (
                   <Button label="Next" variant="primary" onClick={() => setStep((current) => Math.min(STEPS.length - 1, current + 1))} />
                 ) : (
-                  <Button label="Create inactive" variant="primary" isDisabled={readonly} isLoading={saving} onClick={create} />
+                  <Button label="Create" variant="primary" isDisabled={readonly} isLoading={saving} onClick={create} />
                 )}
               </HStack>
             </HStack>

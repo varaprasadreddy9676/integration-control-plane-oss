@@ -85,6 +85,8 @@ const ResizableTitle = (props: any) => {
 interface ModernTableProps<T> extends TableProps<T> {
   columns: ResizableColumnType<T>[];
   renderSummary?: (record: T) => ReactNode;
+  /** Column names shown once above summary rows. */
+  summaryHeader?: ReactNode;
   enableResize?: boolean;
   onColumnResize?: (columnKey: string, width: number) => void;
   stickyHeader?: boolean;
@@ -99,6 +101,7 @@ interface ModernTableProps<T> extends TableProps<T> {
 export function ModernTable<T extends object>({
   columns: initialColumns,
   renderSummary,
+  summaryHeader,
   enableResize = true,
   onColumnResize,
   stickyHeader = true,
@@ -528,7 +531,7 @@ export function ModernTable<T extends object>({
           pagination={accessiblePagination}
           loading={isLoading ? false : tableProps.loading}
           columns={renderSummary && !isLoading
-            ? [{ key: 'summary', title: '', render: (_, record) => renderSummary(record) }]
+            ? [{ key: 'summary', title: summaryHeader ?? '', render: (_, record) => renderSummary(record) }]
             : mergedColumns as ColumnType<T>[]}
           dataSource={isLoading ? (skeletonRows as T[]) : tableProps.dataSource}
           rowKey={effectiveRowKey as any}

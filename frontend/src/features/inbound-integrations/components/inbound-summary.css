@@ -1,0 +1,28 @@
+.inbound-summary {
+  overflow-wrap: anywhere;
+}
+
+.inbound-summary > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--spacing-3);
+  padding-block: var(--spacing-3);
+  border-bottom: var(--border-subtle);
+}
+
+.inbound-summary dd {
+  margin: var(--spacing-0);
+}
+
+.inbound-summary code {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.inbound-caller-url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}

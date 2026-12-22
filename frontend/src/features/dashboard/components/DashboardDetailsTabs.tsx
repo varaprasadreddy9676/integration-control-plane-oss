@@ -32,7 +32,6 @@ export const DashboardDetailsTabs = ({
         className="dashboard-details-tabs-main ui-extracted-c5d0a8e036"
 
       >
-        <span className="dashboard-section-title">Details</span>
         <TabList
           aria-label="Dashboard details"
           className="dashboard-details-tab-list"

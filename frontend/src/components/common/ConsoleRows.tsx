@@ -73,7 +73,32 @@ export function ConfigurationRow({ name, nameContent, description, volume, evide
   );
 }
 
+const MONITORING_COLUMNS = '11rem minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 5rem 6rem 7rem';
+
+const monitoringGrid = {
+  display: 'grid',
+  gridTemplateColumns: MONITORING_COLUMNS,
+  alignItems: 'center',
+  gap: 'var(--spacing-3)',
+  overflowWrap: 'anywhere' as const,
+};
+
+/** The one header above aligned monitoring rows. */
+export function MonitoringHeader() {
+  return (
+    <div style={monitoringGrid}>
+      {['Time', 'Name', 'Destination', 'Result', 'Attempts', 'Elapsed', ''].map((name, index) => (
+        <Text key={name || index} as="div" type="supporting" color="secondary">
+          {name}
+        </Text>
+      ))}
+    </div>
+  );
+}
+
 type MonitoringProps = State & {
+  /** Values only, lined up under MonitoringHeader. Without it every value carries its own label (narrow screens). */
+  aligned?: boolean;
   time: string;
   subject: string;
   subjectContent?: ReactNode;
@@ -97,7 +122,24 @@ export function MonitoringRow({
   elapsedMs,
   state,
   tone,
+  aligned = false,
 }: MonitoringProps) {
+  if (aligned) {
+    return (
+      <article className="monitoring-row-aligned" aria-label={subject} style={monitoringGrid}>
+        <Text hasTabularNumbers>{time}</Text>
+        <div style={{ display: 'flex', flexDirection: 'column' }}>{subjectContent ?? <Text>{subject}</Text>}</div>
+        <Text>{destination}</Text>
+        <div>
+          <RowState state={state} tone={tone} />
+          {layer !== 'Partner' && <Text as="div" type="supporting" color="secondary">{layer}</Text>}
+        </div>
+        <Text as="div" hasTabularNumbers>{attemptsContent ?? attempts}</Text>
+        <Text hasTabularNumbers>{elapsedMs == null ? '—' : `${elapsedMs.toLocaleString()} ms`}</Text>
+        <div>{actions}</div>
+      </article>
+    );
+  }
   return (
     <Row
       label={subject}

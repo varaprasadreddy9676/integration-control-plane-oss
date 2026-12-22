@@ -304,7 +304,7 @@ export const AdminRateLimitsRoute = () => {
   const current = ask?.steps[step];
 
   return (
-    <PageTemplate breadcrumb={[{ label: 'Administration' }]} title="Rate Limits" description="Monitor and manage per-integration rate limits across all orgs.">
+    <PageTemplate breadcrumb={[{ label: 'Administration' }]} title="Rate limits" description="Monitor and manage per-integration rate limits across all orgs.">
       {!isAdmin ? (
         <StatePanel title="Admin access required" description="You need an admin account to manage rate limits." size="compact" />
       ) : (

@@ -287,12 +287,12 @@ export const EventAuditRoute = () => {
 
   return (
     <PageTemplate
-      title="Event Audit"
+      title="Event audit"
       description="Track every event received, skipped, delivered, or failed."
       compact
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">
-          <Button label="Bulk import" variant="primary" size="sm" onClick={() => setImportModalOpen(true)} />
+          <Button label="Bulk import" variant="secondary" size="sm" onClick={() => setImportModalOpen(true)} />
           <Button label={TEST_LABELS.insertLiveTestEvents} variant="secondary" size="sm" onClick={() => { setTestForm(emptyTestForm(orgId)); setTestErrors({}); setTestModalOpen(true); }} />
           <Button label="Export CSV" variant="secondary" size="sm" isDisabled={exportLoading} isLoading={exportLoading} onClick={() => void handleExportCsv()} />
           <Button label="Refresh" variant="secondary" size="sm" isLoading={eventsFetching || statsFetching} onClick={() => { refetchEvents(); refetchStats(); }} />
@@ -320,11 +320,11 @@ export const EventAuditRoute = () => {
         <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
           <Selector label="Filter by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} options={statusOptions.map((status) => ({ value: status, label: statusLabel(status) }))} onChange={(value) => { setStatusFilter(value ?? undefined); resetPage(); }} />
           <Selector label="Filter by source" isLabelHidden placeholder="Source" hasClear value={sourceFilter ?? null} options={sourceOptions.map((source) => ({ value: source, label: source.toUpperCase() }))} onChange={(value) => { setSourceFilter(value ?? undefined); resetPage(); }} />
-          <Selector label="Filter by event type" isLabelHidden placeholder="Event Type" hasClear value={eventTypeFilter ?? null} options={eventTypeOptions} onChange={(value) => { setEventTypeFilter(value ?? undefined); resetPage(); }} />
-          <Selector label="Filter by skip category" isLabelHidden placeholder="Skip Category" hasClear value={skipCategoryFilter ?? null} options={skipCategoryOptions.map((category) => ({ value: category, label: category }))} onChange={(value) => { setSkipCategoryFilter(value ?? undefined); resetPage(); }} />
-          <TextInput label="From day" placeholder="YYYY-MM-DD" value={fromDay} status={dayStatus(fromDay)} onChange={(value) => { setFromDay(value); resetPage(); }} />
-          <TextInput label="To day" placeholder="YYYY-MM-DD" value={toDay} status={dayStatus(toDay)} onChange={(value) => { setToDay(value); resetPage(); }} />
-          <TextInput label="Search events" type="search" placeholder="Search event ID, source ID, or summary" hasClear value={search} onChange={(value) => { setSearch(value.trim()); resetPage(); }} />
+          <Selector label="Filter by event type" isLabelHidden placeholder="Event type" hasClear value={eventTypeFilter ?? null} options={eventTypeOptions} onChange={(value) => { setEventTypeFilter(value ?? undefined); resetPage(); }} />
+          <Selector label="Filter by skip category" isLabelHidden placeholder="Skip reason" hasClear value={skipCategoryFilter ?? null} options={skipCategoryOptions.map((category) => ({ value: category, label: category }))} onChange={(value) => { setSkipCategoryFilter(value ?? undefined); resetPage(); }} />
+          <TextInput label="From day" isLabelHidden placeholder="From YYYY-MM-DD" value={fromDay} status={dayStatus(fromDay)} onChange={(value) => { setFromDay(value); resetPage(); }} />
+          <TextInput label="To day" isLabelHidden placeholder="To YYYY-MM-DD" value={toDay} status={dayStatus(toDay)} onChange={(value) => { setToDay(value); resetPage(); }} />
+          <TextInput label="Search events" isLabelHidden type="search" placeholder="Search event ID, source ID, or summary" hasClear value={search} onChange={(value) => { setSearch(value.trim()); resetPage(); }} />
         </Stack>
       </Card>
 
@@ -424,10 +424,10 @@ export const EventAuditRoute = () => {
                   },
                 ]}
               />
-              <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
+              <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap" className="list-pager">
                 <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${total.toLocaleString()} events`}</Text>
                 <Stack direction="horizontal" gap={2} align="end">
-                  <Selector label="Rows per page" value={String(pageSize)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => { setPageSize(Number(value ?? 20)); resetPage(); }} />
+                  <Selector label="Rows per page" isLabelHidden value={String(pageSize)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => { setPageSize(Number(value ?? 20)); resetPage(); }} />
                   <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
                   <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
                 </Stack>

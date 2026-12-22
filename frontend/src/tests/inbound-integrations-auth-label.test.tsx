@@ -13,22 +13,13 @@ import { App } from 'antd';
 // signal already used for the outbound "Open access" request-policy tag.
 
 vi.mock('../utils/navigation', () => ({
+  buildUrlWithOrgId: (path: string) => path,
   useNavigateWithParams: () => vi.fn(),
 }));
 
 vi.mock('../components/common/PageHeader', () => ({
   PageHeader: ({ title }: { title: string }) => <div>{title}</div>,
 }));
-
-// ModernTable adds resizable columns / skeleton rows on top of antd's Table and needs a full
-// theme-token setup we don't otherwise care about here — render the real antd Table directly
-// so each column's `render(...)` still runs against our fixture data.
-vi.mock('../components/common/ModernTable', async () => {
-  const antd = await import('antd');
-  return {
-    ModernTable: (props: any) => <antd.Table {...props} pagination={false} />,
-  };
-});
 
 vi.mock('../design-system/utils', () => ({
   editorFontSize: () => 14,
@@ -102,6 +93,16 @@ describe('Inbound Integrations list — Authentication column', () => {
       </QueryClientProvider>
     );
   };
+
+  it('list actions are in a More menu', async () => {
+    await renderRoute();
+    const more = await screen.findByRole('button', { name: /Open actions for/ });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(more);
+    for (const label of ['Duplicate', 'Edit', 'Test', 'Delete', 'Copy curl']) {
+      expect(await screen.findByText(label)).toBeVisible();
+    }
+  });
 
   it('shows "No Auth" instead of the raw "NONE" enum value', async () => {
     await renderRoute();

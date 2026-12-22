@@ -7,7 +7,7 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
 import type { NodeProps } from 'reactflow';
-import { Badge, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Tooltip } from '@/components/common/LegacyAntdControls';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import type { FlowNodeData, FlowNodeType } from '../../state/flowTypes';
 
@@ -64,9 +64,10 @@ export const BaseNode: React.FC<BaseNodeProps> = ({ id, data, selected = false }
                 role="img"
                 aria-label={`${data.errors!.length} validation ${data.errors!.length === 1 ? 'error' : 'errors'}: ${data.errors!.join('. ')}`}
               >
-                <Badge count={data.errors!.length} className="flow-builder-node-error-count" offset={[0, 0]}>
-                  <GatewayIcon size="xsm" name="ExclamationCircleOutlined" className="console-text-error" />
-                </Badge>
+                <span className="flow-builder-node-error-count">
+                  <GatewayIcon size="xsm" name="ExclamationCircleOutlined" />
+                  {data.errors!.length === 1 ? '1 thing to fix' : `${data.errors!.length} things to fix`}
+                </span>
               </span>
             </Tooltip>
           )}

@@ -200,7 +200,7 @@ export const ConfigurationSection = ({
               <Space size="small" className="console-margin-bottom-4">
                 <GatewayIcon name="CheckCircleFilled" className="console-text-success" />
                 <Text weight="semibold" style={{ color: colors.success[700] }}>
-                  Processing events from {tenant.childEntities.length + 1 - (excludedOrgUnits?.length || 0)} entities
+                  Sends for {tenant.childEntities.length + 1 - (excludedOrgUnits?.length || 0)} of {tenant.childEntities.length + 1} organizations
                 </Text>
                 {excludedOrgUnits && excludedOrgUnits.length > 0 && (
                   <Text type="supporting" size="base" color="secondary">
@@ -215,7 +215,7 @@ export const ConfigurationSection = ({
               name="excludedOrgUnits"
               label={
                 <Space>
-                  <span>Excluded Child Entities (Optional)</span>
+                  <span>Branches to leave out (optional)</span>
                   <Text type="supporting" color="secondary">
                     {tenant.childEntities.length} available
                   </Text>
@@ -225,7 +225,7 @@ export const ConfigurationSection = ({
             >
               <Select
                 mode="multiple"
-                placeholder="All child entities included by default - select to exclude"
+                placeholder="None. All branches are included."
                 size="middle"
                 allowClear
                 showSearch
@@ -255,10 +255,10 @@ export const ConfigurationSection = ({
                   label: (
                     <Space>
                       <Text size="base" weight="semibold">
-                        View all entities ({tenant.childEntities.length + 1})
+                        See all organizations ({tenant.childEntities.length + 1})
                       </Text>
                       <Text type="supporting" size="sm" color="secondary">
-                        Click to see which entities will receive this integration
+                        Which ones this sends for
                       </Text>
                     </Space>
                   ),

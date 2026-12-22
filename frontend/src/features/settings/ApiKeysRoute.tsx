@@ -149,7 +149,7 @@ export const ApiKeysRoute = () => {
       as="main"
       className="api-key-workspace"
       contentClassName="api-key-workspace__content"
-      title="API Keys"
+      title="API keys"
       description="Personal access tokens for scripts, CI pipelines, or MCP clients. A key authenticates as you, with the same role and org access, and can be revoked at any time."
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">

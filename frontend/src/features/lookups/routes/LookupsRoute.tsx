@@ -237,7 +237,14 @@ export const LookupsRoute = () => {
     {
       key: 'select',
       header: 'Select',
-      width: '4.5rem',
+      headerContent: readOnly ? undefined : (
+        <CheckboxInput isLabelHidden
+                label={`Select all ${pageRows.length} shown`}
+                value={allShownSelected}
+                onChange={(checked) => setSelectedRowKeys(checked ? Array.from(new Set([...selectedRowKeys, ...pageRows.map((row) => row.id)])) : selectedRowKeys.filter((key) => !pageRows.some((row) => row.id === key)))}
+              />
+      ),
+      width: '2.5rem',
       render: (row: Lookup) => (
         <CheckboxInput label={`Select mapping ${row.source.id}`} isLabelHidden value={selectedRowKeys.includes(row.id)} isDisabled={readOnly} onChange={(checked) => toggleRow(row.id, checked)} />
       ),
@@ -277,7 +284,7 @@ export const LookupsRoute = () => {
         readOnly ? null : (
           <Stack direction="horizontal" gap={1}>
             <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit mapping ${row.source.id}`} onClick={() => navigate(`/lookups/${row.id}`)} />
-            <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete mapping ${row.source.id}`} onClick={() => setPending({ kind: 'delete', record: row })} />
+            <Button label="Delete" variant="ghost" size="sm" aria-label={`Delete mapping ${row.source.id}`} onClick={() => setPending({ kind: 'delete', record: row })} />
           </Stack>
         ),
     },
@@ -382,13 +389,6 @@ export const LookupsRoute = () => {
           )
         ) : (
           <Stack gap={2}>
-            {!readOnly && (
-              <CheckboxInput
-                label={`Select all ${pageRows.length} shown`}
-                value={allShownSelected}
-                onChange={(checked) => setSelectedRowKeys(checked ? Array.from(new Set([...selectedRowKeys, ...pageRows.map((row) => row.id)])) : selectedRowKeys.filter((key) => !pageRows.some((row) => row.id === key)))}
-              />
-            )}
             <RowTable<Lookup> label="Lookup mappings" columns={columns} rows={pageRows} rowKey={(row) => row.id} />
             <Stack direction="horizontal" justify="between" align="center" wrap="wrap" gap={2}>
               <Text type="supporting" color="secondary">

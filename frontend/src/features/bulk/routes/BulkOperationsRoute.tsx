@@ -210,7 +210,7 @@ export const BulkOperationsRoute = () => {
   return (
     <PageTemplate
       className="bulk-operations-template"
-      title="Bulk Operations"
+      title="Bulk operations"
       description="Apply controlled changes to multiple outbound integrations or move configurations between environments."
       actions={
         <Space wrap>

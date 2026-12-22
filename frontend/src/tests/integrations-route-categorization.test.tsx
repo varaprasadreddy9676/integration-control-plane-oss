@@ -116,7 +116,7 @@ describe('Outbound Integrations tab — categorization', () => {
     await renderRoute();
     const table = within(await screen.findByRole('table', { name: 'Integrations' }));
     expect(table.getAllByRole('columnheader').map(cell => cell.textContent).filter(Boolean))
-      .toEqual(['Name', 'What it does', 'State', 'Last 24 h', 'Last change', 'Status']);
+      .toEqual(['Select all shown', 'Name', 'What it does', 'State', 'Last 24 h', 'Last change', 'Sending']);
     expect(table.getAllByRole('row')).toHaveLength(records.length + 1);
     const row = within(await findRow('Atlas'));
     expect(row.getByText('VISIT_CLOSED')).toBeVisible();
@@ -159,7 +159,7 @@ describe('Outbound Integrations tab — categorization', () => {
     mockApi.getIntegrationHealth.mockResolvedValue(health);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await renderRoute(client);
-    await screen.findByText('Problems first, then by name');
+    await screen.findByText(/problems first/);
     await screen.findByText('Working');
     const expected = ['Clover', 'Elm', 'Frost', 'Atlas', 'Birch', 'Dawn'];
     expect(order()).toEqual(expected);
@@ -247,13 +247,12 @@ describe('Outbound Integrations tab — categorization', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('counts only real outbound records in the "total" chip, not scheduled jobs', async () => {
+  it('counts only real outbound records in the total, not scheduled jobs', async () => {
     await renderRoute();
 
     await screen.findByText('CleverTap - Advance Created');
     // 2 OUTBOUND fixtures + 1 SCHEDULED fixture that must not be counted.
-    expect(screen.getByText('2 total')).toBeInTheDocument();
-    expect(screen.queryByText('3 total')).not.toBeInTheDocument();
+    expect(screen.getByText(/· 2 integrations/)).toBeInTheDocument();
   });
 
   it('shows a retryable shared error state and recovers after a failed load', async () => {
