@@ -49,3 +49,7 @@ The installer also adds a daily check at 06:00 so the screen can show "N new cha
 - **"The updater stopped reporting"**: no heartbeat for 3 minutes. Look at `sudo systemctl status icp-updater` and `<state-dir>/update.log`.
 - **Check fails with "git fetch failed"**: the deploy key is not added to the repository, or the server cannot reach GitHub.
 - Run by hand: `python3 <state-dir>/bin/icp_updater.py check --config <state-dir>/updater.conf`.
+
+## Disk space
+
+After a successful update the updater clears the Docker build cache (`docker builder prune -f`), because each build leaves several gigabytes behind and a disk over 90% full makes the health check fail, which blocks further updates. Only the cache is removed: images, containers and volumes are not touched. On a host that shares Docker with other projects, their next build starts without a cache.
