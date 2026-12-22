@@ -40,6 +40,9 @@ export function rowHealth(active: boolean, health: IntegrationHealth | undefined
 
 const singleLine = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } as const;
 
+/** Names and descriptions may take two lines, so they stay readable without the table scrolling sideways. */
+const twoLines = { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } as const;
+
 function Evidence({ health, id, asOf }: { health: IntegrationHealth; id: string; asOf: number }) {
   const { attempts24h, failures24h, lastAttemptAt, silenceHours } = health;
   const params = new URLSearchParams({
@@ -76,11 +79,11 @@ export function integrationColumns(
     {
       key: 'name',
       header: 'Name',
-      width: 'minmax(10rem, 1.2fr)',
+      width: 'minmax(10rem, 1.6fr)',
       render: (record) => (
         <>
           <Link
-            style={{ ...singleLine, display: 'block' }}
+            style={twoLines}
             title={record.name}
             to={buildUrlWithOrgId(`/integrations/${record.id}`)}
             state={{ title: record.name }}
@@ -104,16 +107,16 @@ export function integrationColumns(
     {
       key: 'purpose',
       header: 'What it does',
-      width: 'minmax(10rem, 1.6fr)',
+      width: 'minmax(10rem, 2fr)',
       render: (record) => {
         const purpose = integrationPurpose(record);
-        return <div style={singleLine} title={purpose}><Text>{purpose}</Text></div>;
+        return <div style={twoLines} title={purpose}><Text>{purpose}</Text></div>;
       },
     },
     {
       key: 'state',
       header: 'State',
-      width: '11rem',
+      width: '9rem',
       render: (record) => {
         const { state, tone } = record.isActive && record.holdPaused
           ? { state: 'Paused', tone: 'warning' as const }
@@ -124,24 +127,24 @@ export function integrationColumns(
     {
       key: 'evidence',
       header: 'Last 24 h',
-      width: 'minmax(15rem, 1.2fr)',
+      width: 'minmax(8rem, 1fr)',
       render: (record) => {
         const health = healthById.get(record.id);
         const summary = record.holdPaused ? holdingLabel(record.heldWaiting)
           : !record.isActive ? 'Integration disabled'
           : !available ? 'No health data available'
           : !health || health.status === 'never' ? '0 attempts in 7 days' : undefined;
-        if (summary || !health) return <div style={singleLine} title={summary}>{summary}</div>;
+        if (summary || !health) return <div style={twoLines} title={summary}>{summary}</div>;
         return <Evidence health={health} id={record.id} asOf={asOf} />;
       },
     },
     {
       key: 'changed',
       header: 'Last change',
-      width: '9.5rem',
+      width: '6.5rem',
       render: (record) => {
         const changed = formatDateTime(record.updatedAt);
-        return <div style={singleLine} title={changed}><Text type="supporting">{changed}</Text></div>;
+        return <div title={changed}><Text type="supporting">{changed}</Text></div>;
       },
     },
   ];

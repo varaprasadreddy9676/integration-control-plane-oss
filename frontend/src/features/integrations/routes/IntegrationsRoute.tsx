@@ -651,7 +651,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                   width: '3.5rem',
                   render: (record) => <PauseSwitch record={record} readOnly={isPortalSession} />,
                 },
-                { key: 'actions', header: '', width: '6.5rem', render: rowActions },
+                { key: 'actions', header: '', width: '6rem', render: rowActions },
               ]}
             />
             <Stack direction="horizontal" gap={3} align="end" justify="between" wrap="wrap">
