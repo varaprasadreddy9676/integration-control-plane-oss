@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 ### Fixed
+- **Rejected requests show as failed.** When an integration's reply script calls `skip(reason)` on a 2xx answer, the delivery is now FAILED with that reason and parked for review. Before, it was only logged as a warning and the delivery showed as successful. It is never resent automatically, even with `shouldRetry: true`.
 - Script jobs no longer fail after a move or a rebuilt container because their npm packages are missing: a run installs missing packages first, active jobs are checked at startup, and the packages live on a persistent volume.
 - Settings, Appearance and Backups open without choosing an organization first.
 

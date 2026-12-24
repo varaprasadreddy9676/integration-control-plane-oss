@@ -1039,7 +1039,7 @@ async function deliverSingleActionUnguarded(
 
     // RESPONSE TRANSFORMATION: run after 2xx to normalize body and detect business-level failures.
     // Works for any API regardless of how it signals errors (body field, envelope, etc.).
-    // Script can call skip(reason, { shouldRetry: true/false }) to signal failure.
+    // Script can call skip(reason) to mark the delivery failed. It is not resent automatically.
     let responseTransformSkip = null;
     if (statusOk && integration.responseTransformation) {
       try {
@@ -1061,7 +1061,7 @@ async function deliverSingleActionUnguarded(
         if (isTransformationSkipped(transformedResponse)) {
           const skipReason = getTransformationSkipReason(transformedResponse);
           responseTransformSkip = { message: skipReason, shouldRetry: false };
-          log('warn', `${prefix}Response transformation reported a business condition after acceptance`, {
+          log('warn', `${prefix}Reply script says the receiver rejected the request`, {
             correlationId: traceId,
             integrationId: integration.id,
             actionName,
@@ -1146,9 +1146,11 @@ async function deliverSingleActionUnguarded(
         });
       }
     } else if (responseTransformSkip) {
-      // A 2xx has already been accepted. Keep classifier output diagnostic only.
+      // The receiver answered 2xx, but its reply says it rejected the request. Never
+      // resend by itself: the request did arrive, so a person decides.
+      statusOk = false;
       shouldRetry = false;
-      errorMessage = null;
+      errorMessage = `${prefix}${responseTransformSkip.message}`;
     } else if (!statusOk) {
       if (resp.status >= 500) {
         shouldRetry = true;
@@ -1185,12 +1187,13 @@ async function deliverSingleActionUnguarded(
     }
     // Response rules (optional, per action or integration) decide when the
     // status alone is not the truth, e.g. a 200 whose body says it failed.
-    let responseRuleVerdict = null;
+    let responseRuleVerdict = responseTransformSkip && !statusOk ? { outcome: 'PERMANENT', reason: responseTransformSkip.message } : null;
     const responseRules = (action && action.responseRules) || integration.responseRules;
     if (Array.isArray(responseRules) && responseRules.length > 0) {
       const ruleBody = await resp.clone().text().catch(() => '');
-      responseRuleVerdict = evaluateResponseRules(responseRules, { status: resp.status, bodyText: ruleBody });
-      if (responseRuleVerdict) {
+      const matchedRule = evaluateResponseRules(responseRules, { status: resp.status, bodyText: ruleBody });
+      if (matchedRule) {
+        responseRuleVerdict = matchedRule;
         statusOk = responseRuleVerdict.outcome === 'SUCCESS';
         shouldRetry = responseRuleVerdict.outcome === 'RETRY';
         errorMessage = statusOk ? null : `${prefix}${responseRuleVerdict.reason} (HTTP ${resp.status})`;
@@ -2155,7 +2158,7 @@ async function deliverToIntegrationUnguarded(
 
     // RESPONSE TRANSFORMATION: run after 2xx to normalize body and detect business-level failures.
     // Works for any API regardless of how it signals errors (body field, envelope, etc.).
-    // Script can call skip(reason, { shouldRetry: true/false }) to signal failure.
+    // Script can call skip(reason) to mark the delivery failed. It is not resent automatically.
     let responseTransformSkip = null;
     if (statusOk && integration.responseTransformation) {
       try {
@@ -2177,7 +2180,7 @@ async function deliverToIntegrationUnguarded(
         if (isTransformationSkipped(transformedResponse)) {
           const skipReason = getTransformationSkipReason(transformedResponse);
           responseTransformSkip = { message: skipReason, shouldRetry: false };
-          log('warn', `${prefix}Response transformation reported a business condition after acceptance`, {
+          log('warn', `${prefix}Reply script says the receiver rejected the request`, {
             correlationId: traceId,
             integrationId: integration.id,
             reason: skipReason,
@@ -2280,9 +2283,11 @@ async function deliverToIntegrationUnguarded(
         });
       }
     } else if (responseTransformSkip) {
-      // A 2xx has already been accepted. Keep classifier output diagnostic only.
+      // The receiver answered 2xx, but its reply says it rejected the request. Never
+      // resend by itself: the request did arrive, so a person decides.
+      statusOk = false;
       shouldRetry = false;
-      errorMessage = null;
+      errorMessage = `${prefix}${responseTransformSkip.message}`;
     } else if (!statusOk) {
       if (resp.status >= 500) {
         shouldRetry = true; // Server errors - retry
@@ -2318,12 +2323,13 @@ async function deliverToIntegrationUnguarded(
     }
     // Response rules (optional, per action or integration) decide when the
     // status alone is not the truth, e.g. a 200 whose body says it failed.
-    let responseRuleVerdict = null;
+    let responseRuleVerdict = responseTransformSkip && !statusOk ? { outcome: 'PERMANENT', reason: responseTransformSkip.message } : null;
     const responseRules = integration.responseRules;
     if (Array.isArray(responseRules) && responseRules.length > 0) {
       const ruleBody = await resp.clone().text().catch(() => '');
-      responseRuleVerdict = evaluateResponseRules(responseRules, { status: resp.status, bodyText: ruleBody });
-      if (responseRuleVerdict) {
+      const matchedRule = evaluateResponseRules(responseRules, { status: resp.status, bodyText: ruleBody });
+      if (matchedRule) {
+        responseRuleVerdict = matchedRule;
         statusOk = responseRuleVerdict.outcome === 'SUCCESS';
         shouldRetry = responseRuleVerdict.outcome === 'RETRY';
         errorMessage = statusOk ? null : `${prefix}${responseRuleVerdict.reason} (HTTP ${resp.status})`;
