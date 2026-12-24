@@ -111,7 +111,7 @@ export function ExamplesRoute() {
             <VStack gap={3} minHeight="100%">
               <VStack gap={1}>
                 <Text type="label" color="accent">{example.tags.join(' · ')}</Text>
-                <Heading level={3}>{example.title}</Heading>
+                <Heading level={3} accessibilityLevel={2}>{example.title}</Heading>
                 <Text color="secondary">{example.goal}</Text>
               </VStack>
               <Text type="supporting" color="secondary">For: {example.audience}</Text>

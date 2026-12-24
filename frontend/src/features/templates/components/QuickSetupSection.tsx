@@ -168,7 +168,7 @@ export const QuickSetupSection = () => {
 
   return (
     <section aria-labelledby="quick-setup-heading" className="ui-extracted-1a0543ca12">
-      <Heading level={5} id="quick-setup-heading" className="console-margin-bottom-1">
+      <Heading level={5} accessibilityLevel={2} id="quick-setup-heading" className="console-margin-bottom-1">
         Quick setup
       </Heading>
       <Text as="p" display="block" type="supporting" color="secondary" className="console-margin-bottom-3">

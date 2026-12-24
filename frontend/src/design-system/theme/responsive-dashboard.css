@@ -195,12 +195,12 @@
 
   /* Hide chart labels on mobile */
   .recharts-text {
-    font-size: 10px;
+    font-size: var(--console-type-caption);
   }
 
   /* Legends - Compact */
   .recharts-legend-item-text {
-    font-size: 11px !important;
+    font-size: var(--console-type-caption) !important;
   }
 }
 

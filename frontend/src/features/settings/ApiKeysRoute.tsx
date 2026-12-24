@@ -146,7 +146,6 @@ export const ApiKeysRoute = () => {
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Administration' }]}
-      as="main"
       className="api-key-workspace"
       contentClassName="api-key-workspace__content"
       title="API keys"

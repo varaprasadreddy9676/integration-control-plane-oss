@@ -29,7 +29,10 @@
 
 .integration-sections__panel {
   min-width: 0;
-  outline: none;
+}
+
+.integration-sections__panel:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (max-width: 640px) {

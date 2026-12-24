@@ -22,7 +22,6 @@ describe('PageTemplate', () => {
     );
 
     expect(screen.getByTestId('page-template')).toHaveClass('page-template');
-    expect(screen.getByRole('main')).toBe(screen.getByTestId('page-template'));
     expect(screen.getByRole('heading', { name: 'Lookup statistics' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Lookup statistics' })).toHaveClass('page-header-title');
     expect(screen.getByText('Usage and recent activity.')).toBeInTheDocument();
@@ -37,7 +36,7 @@ describe('PageTemplate', () => {
     render(
       <MemoryRouter>
         <ThemeProvider>
-          <PageTemplate as="div" contentClassName="dashboard-template-content">
+          <PageTemplate contentClassName="dashboard-template-content">
             <header>Live dashboard controls</header>
             <div>Dashboard content</div>
           </PageTemplate>
@@ -53,11 +52,11 @@ describe('PageTemplate', () => {
     );
   });
 
-  it('uses a div when embedded inside another route instead of nesting main landmarks', () => {
+  it('never adds a second main landmark; the app shell owns it', () => {
     render(
       <MemoryRouter>
         <ThemeProvider>
-          <PageTemplate as="div" className="embedded-page-template">
+          <PageTemplate className="embedded-page-template">
             <div>Embedded content</div>
           </PageTemplate>
         </ThemeProvider>

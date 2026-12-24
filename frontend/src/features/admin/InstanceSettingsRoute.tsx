@@ -161,13 +161,13 @@ export const InstanceSettingsRoute = () => {
   };
 
   return (
-    <PageTemplate as="div" title="Instance settings" breadcrumb={[{ label: 'Administration' }]}
+    <PageTemplate title="Instance settings" breadcrumb={[{ label: 'Administration' }]}
       description="Runtime configuration for this gateway instance.">
     <Layout
       height="fill"
       contentWidth={1440}
       start={isMobile ? undefined : <LayoutPanel hasDivider={false} width={240} padding={2}><VStack gap={1}>{pages.map((page) => <Button key={page.id} className="instance-settings-nav-item" label={page.label} variant={page.id === current.id ? 'primary' : 'ghost'} onClick={() => navigate(`/admin/instance/${page.id}`)} />)}</VStack></LayoutPanel>}
-      content={<LayoutContent role="main" padding={isMobile ? 2 : 4}><VStack gap={4}>
+      content={<LayoutContent padding={isMobile ? 2 : 4}><VStack gap={4}>
         {/* Phones: a section picker instead of a side menu that would leave the settings a few letters wide. */}
         {isMobile && <Selector label="Section" options={pages.map((page) => ({ value: page.id, label: page.label }))} value={current.id} onChange={(next) => next && navigate(`/admin/instance/${next}`)} />}
         <Heading level={2}>{current.label}</Heading>

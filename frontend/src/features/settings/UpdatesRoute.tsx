@@ -94,7 +94,7 @@ export const UpdatesRoute = () => {
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can update the gateway." />
       </PageTemplate>
     );
@@ -102,7 +102,7 @@ export const UpdatesRoute = () => {
 
   if (isError && !data) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel
           glyph="disrupted"
           tone="critical"
@@ -116,7 +116,7 @@ export const UpdatesRoute = () => {
 
   if (data && !data.installed) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel
           glyph="searching"
           tone="neutral"
@@ -158,7 +158,7 @@ export const UpdatesRoute = () => {
   const unreachable = isError && Boolean(data);
 
   return (
-    <PageTemplate as="main" {...header}>
+    <PageTemplate {...header}>
       {data?.stalled && (
         <Banner
           status="error"

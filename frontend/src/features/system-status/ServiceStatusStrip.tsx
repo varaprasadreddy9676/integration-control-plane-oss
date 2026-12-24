@@ -27,7 +27,7 @@ export function ServiceStatusStrip({ placement = 'dashboard', role }: { placemen
   return (
     <Card padding={3} variant="default" className={`service-status service-status--${placement}`}>
       <Stack gap={2}>
-        <Stack as="header" direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}>
+        <Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}>
           <Stack direction="horizontal" vAlign="center" gap={1.5}>
             <Text as="h2" type="label" weight="semibold">Services</Text>
             <span className="service-status__overall" aria-live="polite" aria-atomic="true">

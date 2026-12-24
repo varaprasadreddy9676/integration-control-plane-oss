@@ -48,7 +48,6 @@ export const DashboardHeader = ({
         <Button
           icon={<GatewayIcon size="xsm" name="ArrowRightOutlined" />}
           onClick={onViewLogs}
-          aria-label="View delivery logs"
           style={{
             height: 34,
             fontWeight: 600,

@@ -59,7 +59,7 @@ export const LookupConfigSection = ({ value = [], onChange }: LookupConfigSectio
       <div style={{ marginBottom: spacing[4], display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div className="console-flex-center-gap-2">
           <GatewayIcon size="md" name="DatabaseOutlined" className="console-text-accent" />
-          <Heading level={5} className="console-margin-none">
+          <Heading level={5} accessibilityLevel={3} className="console-margin-none">
             Code Mappings (Lookups)
           </Heading>
           <Tooltip title="Apply code translation after transformation completes">

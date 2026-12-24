@@ -233,7 +233,6 @@ export const SettingsRoute = () => {
 
   return (
     <PageTemplate
-      as="main"
       className="organization-settings-workspace"
       contentClassName="organization-settings-workspace__content"
       title="Organization settings"

@@ -120,7 +120,7 @@ const InspectorPanelEditor: React.FC<InspectorPanelEditorProps> = ({
       }}
     >
       <div className="console-margin-bottom-4">
-        <Heading level={5} className="console-margin-bottom-2">
+        <Heading level={5} accessibilityLevel={2} className="console-margin-bottom-2">
           {selectedNode.data.label || 'Node Properties'}
         </Heading>
         <Text type="supporting" size="sm" color="secondary" display="block">

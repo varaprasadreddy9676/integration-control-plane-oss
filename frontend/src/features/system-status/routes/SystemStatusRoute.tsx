@@ -1145,7 +1145,6 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   return (
     <div style={{ padding: isStandalone ? spacing[4] : spacing[6] }}>
       <PageTemplate
-        as="div"
         breadcrumb={[{ label: isStandalone ? 'Status' : 'Administration' }]}
         title="System diagnostics"
         description={`${viewingLabel} · ${dataUpdatedAt ? `Updated ${lastUpdatedAge}s ago` : 'Live diagnostics'}`}

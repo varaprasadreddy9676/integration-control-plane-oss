@@ -1299,7 +1299,6 @@ const firstTime = addHours(now(), 1);
     const loadFailed = integrationLoadFailed;
     return (
       <PageTemplate
-        as="main"
         className="integration-detail-template"
         contentClassName="integration-detail-template__content"
         title={loadFailed ? 'Integration unavailable' : 'Integration not found'}

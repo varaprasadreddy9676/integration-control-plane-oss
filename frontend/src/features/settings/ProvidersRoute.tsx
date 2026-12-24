@@ -114,7 +114,6 @@ export const ProvidersRoute = () => {
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Settings', path: '/settings' }]}
-      as="main"
       className="provider-workspace"
       title="Providers"
       description="Manage the list of provider names used to tag and filter integrations."

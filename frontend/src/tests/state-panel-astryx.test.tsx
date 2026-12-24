@@ -18,7 +18,7 @@ describe('StatePanel Astryx typography', () => {
     );
 
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 5, name: 'No deliveries found' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'No deliveries found' })).toBeInTheDocument();
     expect(screen.getByText('Try a different time range.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
   });

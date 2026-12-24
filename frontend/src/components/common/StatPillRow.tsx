@@ -43,7 +43,7 @@ export const StatPillRow = ({ items, activeFilter, onFilterChange }: StatPillRow
             type="button"
             className="stat-filters__item"
             onClick={() => toggle(item.filterValue)}
-            aria-label={`Filter by ${item.title}: ${item.value?.toLocaleString() ?? 0}${isActive ? ', currently selected' : ', click to filter'}`}
+            aria-label={`${item.title} ${item.value?.toLocaleString() ?? 0}, filter`}
             aria-pressed={isActive}
           >
             {item.filterValue !== null && (
@@ -53,7 +53,7 @@ export const StatPillRow = ({ items, activeFilter, onFilterChange }: StatPillRow
                 style={{ background: item.tone }}
               />
             )}
-            <span className="stat-filters__label">{item.title}</span>
+            <span className="stat-filters__label">{item.title}</span>{' '}
             <span className="stat-filters__value">
               <AnimatedNumber value={item.value ?? 0} />
             </span>

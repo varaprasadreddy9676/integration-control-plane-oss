@@ -35,7 +35,7 @@ const renderRoute = () =>
 
 /** Opens one row's actions menu and clicks an item in that menu (every row renders its own menu). */
 async function openMenuItem(name: string, item: string) {
-  const trigger = screen.getByRole('button', { name: `Open actions for ${name}` });
+  const trigger = screen.getByRole('button', { name: `More actions for ${name}` });
   fireEvent.click(trigger);
   const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '') as HTMLElement;
   fireEvent.click(await within(menu).findByRole('menuitem', { name: item }));

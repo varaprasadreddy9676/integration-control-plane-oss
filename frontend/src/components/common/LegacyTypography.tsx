@@ -145,9 +145,9 @@ function LegacyParagraph(props: LegacyTextProps) {
   return <LegacyText {...props} as="p" />;
 }
 
-function LegacyTitle({ level = 4, children, ...props }: LegacyTextProps & { level?: 1 | 2 | 3 | 4 | 5 | 6 }) {
+function LegacyTitle({ level = 4, accessibilityLevel, children, ...props }: LegacyTextProps & { level?: 1 | 2 | 3 | 4 | 5 | 6; accessibilityLevel?: 1 | 2 | 3 | 4 | 5 | 6 }) {
   return (
-    <Heading level={level} className={props.className} style={props.style}>
+    <Heading level={level} accessibilityLevel={accessibilityLevel} className={props.className} style={props.style}>
       {children}
     </Heading>
   );

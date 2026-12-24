@@ -504,11 +504,11 @@ export const InboundIntegrationsRoute = ({
     },
     {
       key: 'actions',
-      header: '',
+      header: 'Actions',
       width: '6rem',
       render: (record) => (
         <DropdownMenu
-          button={{ label: 'More', 'aria-label': `Open actions for ${record.name}`, size: 'sm', variant: 'ghost' }}
+          button={{ label: 'More', 'aria-label': `More actions for ${record.name}`, size: 'sm', variant: 'ghost' }}
         >
           {!readOnly && (
             <DropdownMenuItem
@@ -547,7 +547,7 @@ export const InboundIntegrationsRoute = ({
 
   return (
     <PageTemplate
-      {...(hideHeader ? { as: 'div' as const } : { title: 'Inbound integrations' })}
+      {...(hideHeader ? {} : { title: 'Inbound integrations' })}
       description="Forward incoming requests to a service or send a message."
       breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Inbound integrations' }]}
       compact

@@ -92,7 +92,7 @@ const JavascriptTab = ({
       <Space direction="vertical" size={spacingToNumber(spacing[2])} className="console-width-full">
         <Flex justify="space-between" align="center">
           <div>
-            <Heading level={5} className="console-margin-none">
+            <Heading level={5} accessibilityLevel={3} className="console-margin-none">
               JavaScript Transform
             </Heading>
             <Text type="supporting" size="sm" color="secondary">
@@ -293,7 +293,7 @@ const TestTransformationPanel = ({
     <Card className="panel transformation-test-panel">
       <Flex align="center" justify="space-between" className="console-margin-bottom-3">
         <Space align="center">
-          <Heading level={5} className="console-margin-none">
+          <Heading level={5} accessibilityLevel={3} className="console-margin-none">
             Test Preview
           </Heading>
           {lastRunMeta?.durationMs && (

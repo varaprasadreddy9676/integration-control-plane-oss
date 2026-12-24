@@ -122,7 +122,7 @@ export const BackupsRoute = () => {
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel
           glyph="searching"
           tone="neutral"
@@ -135,7 +135,7 @@ export const BackupsRoute = () => {
 
   if (isError) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel
           glyph="disrupted"
           tone="critical"
@@ -238,7 +238,7 @@ export const BackupsRoute = () => {
   const nextRun = data?.nextRunAt ? new Date(data.nextRunAt).toLocaleString() : null;
 
   return (
-    <PageTemplate as="main" {...header}>
+    <PageTemplate {...header}>
       {settings && !settings.enabled && (
         <Banner
           status="warning"

@@ -34,7 +34,7 @@ export function SentencePreviewCard({
     <aside aria-label="Live summary" className="easy-create__summary">
       <Card padding={4}>
         <VStack gap={3}>
-          <Heading level={3}>What this will do</Heading>
+          <Heading level={3} accessibilityLevel={2}>What this will do</Heading>
           <Text>{sentence}</Text>
           <Divider />
           <VStack gap={2}>

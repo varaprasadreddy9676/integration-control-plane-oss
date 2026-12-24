@@ -19,7 +19,7 @@ describe('StatPillRow', () => {
       </ThemeProvider>
     );
 
-    const failed = screen.getByRole('button', { name: /Filter by Failed/ });
+    const failed = screen.getByRole('button', { name: /^Failed/ });
     expect(failed).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(failed);
     expect(onFilterChange).toHaveBeenCalledWith('FAILED');

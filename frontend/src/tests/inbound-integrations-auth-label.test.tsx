@@ -96,7 +96,7 @@ describe('Inbound Integrations list — Authentication column', () => {
 
   it('list actions are in a More menu', async () => {
     await renderRoute();
-    const more = await screen.findByRole('button', { name: /Open actions for/ });
+    const more = await screen.findByRole('button', { name: /More actions for/ });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(more);
     for (const label of ['Duplicate', 'Edit', 'Test', 'Delete', 'Copy curl']) {

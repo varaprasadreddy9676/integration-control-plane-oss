@@ -228,7 +228,7 @@ export function UserActivityRoute() {
                 // Page views are stored without a flag; only an explicit false is a failure.
                 { key: 'status', header: 'Status', width: '6rem', render: (row) => <StatusBadge status={row.success === false ? 'FAILED' : 'SUCCESS'} label={row.success === false ? 'Failed' : 'Success'} size="small" /> },
                 { key: 'duration', header: 'Duration', width: '6rem', render: (row) => (row.duration ? <Text>{row.duration}ms</Text> : <Text color="secondary">-</Text>) },
-                { key: 'details', header: '', width: '6rem', render: (row) => <Button label="Details" variant="ghost" size="sm" aria-label={`Details for ${row.userEmail || row.event || 'this activity'}`} onClick={() => setSelectedActivity(row)} /> },
+                { key: 'details', header: 'Details', width: '6rem', render: (row) => <Button label="Details" variant="ghost" size="sm" aria-label={`Details for ${row.userEmail || row.event || 'this activity'}`} onClick={() => setSelectedActivity(row)} /> },
               ]}
             />
           )}
