@@ -59,7 +59,7 @@ export const HealthCheckRoute = () => {
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can run the health check." />
       </PageTemplate>
     );
@@ -67,7 +67,7 @@ export const HealthCheckRoute = () => {
 
   if (isError && !data) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel
           glyph="disrupted"
           tone="critical"
@@ -100,7 +100,7 @@ export const HealthCheckRoute = () => {
   const busy = running || Boolean(data?.running);
 
   return (
-    <PageTemplate as="main" {...header}>
+    <PageTemplate {...header}>
       {stillRunning && <Banner status="info" title="The check is still running" description="Press Refresh in a moment to see the result." />}
       {latest && !busy && (
         <Banner

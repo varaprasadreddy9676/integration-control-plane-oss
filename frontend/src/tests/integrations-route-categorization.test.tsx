@@ -116,7 +116,7 @@ describe('Outbound Integrations tab — categorization', () => {
     await renderRoute();
     const table = within(await screen.findByRole('table', { name: 'Integrations' }));
     expect(table.getAllByRole('columnheader').map(cell => cell.textContent).filter(Boolean))
-      .toEqual(['Select all shown', 'Name', 'What it does', 'State', 'Last 24 h', 'Last change', 'Sending']);
+      .toEqual(['Select all shown', 'Name', 'What it does', 'State', 'Last 24 h', 'Last change', 'Sending', 'Actions']);
     expect(table.getAllByRole('row')).toHaveLength(records.length + 1);
     const row = within(await findRow('Atlas'));
     expect(row.getByText('VISIT_CLOSED')).toBeVisible();
@@ -215,7 +215,7 @@ describe('Outbound Integrations tab — categorization', () => {
     expect(screen.getByText(/Partner returned 401/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review authentication' })).toHaveAttribute('href', '/integrations/frost');
     expect(row.getByRole('switch', { name: 'Pause Atlas' })).toBeChecked();
-    const trigger = screen.getByRole('button', { name: 'Open actions for Atlas' });
+    const trigger = screen.getByRole('button', { name: 'More actions for Atlas' });
     fireEvent.click(trigger);
     const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '') as HTMLElement;
     expect(await within(menu).findByRole('menuitem', { name: 'Stop and discard new events' })).toBeInTheDocument();

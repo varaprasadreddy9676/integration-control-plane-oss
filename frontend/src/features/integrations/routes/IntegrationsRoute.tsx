@@ -433,7 +433,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     });
 
   const rowActions = (record: IntegrationConfig) => (
-    <DropdownMenu button={{ label: 'More', 'aria-label': `Open actions for ${record.name}`, size: 'sm', variant: 'ghost' }}>
+    <DropdownMenu button={{ label: 'More', 'aria-label': `More actions for ${record.name}`, size: 'sm', variant: 'ghost' }}>
       {!isPortalSession && <DropdownMenuItem label="Edit" onClick={() => navigate(`/integrations/${record.id}`)} />}
       {!isPortalSession && <DropdownMenuItem label="Duplicate" isDisabled={record.isInherited} onClick={() => void onDuplicate(record)} />}
       {!isPortalSession && !record.isInherited && record.isActive && (
@@ -646,7 +646,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                   width: '4rem',
                   render: (record) => <PauseSwitch record={record} readOnly={isPortalSession} />,
                 },
-                { key: 'actions', header: '', width: '6rem', render: rowActions },
+                { key: 'actions', header: 'Actions', width: '6rem', render: rowActions },
               ]}
             />
             <ListPager

@@ -38,7 +38,7 @@ export const ConfigSection = ({ icon, title, description, actions, children, cla
               {icon}
             </span>
           )}
-          <Heading level={5} className="console-section-heading-inline">
+          <Heading level={5} accessibilityLevel={2} className="console-section-heading-inline">
             {title}
           </Heading>
         </div>

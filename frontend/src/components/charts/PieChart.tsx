@@ -62,9 +62,16 @@ export function PieChart({
     return '';
   };
 
+  const total = filteredData.reduce((sum, item) => sum + item.value, 0);
+  const summary = filteredData
+    .map((item) => `${item.name} ${total ? Math.round((item.value / total) * 100) : 0}%`)
+    .join(', ');
+
   return (
+    <div role={onSliceClick ? undefined : 'img'} aria-label={onSliceClick ? undefined : summary}>
+    <div aria-hidden={onSliceClick ? undefined : true}>
     <ResponsiveContainer width="100%" height={height}>
-      <RechartsPieChart>
+      <RechartsPieChart accessibilityLayer={Boolean(onSliceClick)}>
         <Pie
           data={filteredData}
           cx="50%"
@@ -77,6 +84,7 @@ export function PieChart({
           dataKey="value"
           nameKey="name"
           isAnimationActive={false}
+          rootTabIndex={onSliceClick ? 0 : -1}
           onClick={onSliceClick ? (dataPoint: any, index: number) => onSliceClick(dataPoint, index) : undefined}
           cursor={onSliceClick ? 'pointer' : undefined}
         >
@@ -130,5 +138,7 @@ export function PieChart({
         )}
       </RechartsPieChart>
     </ResponsiveContainer>
+    </div>
+    </div>
   );
 }

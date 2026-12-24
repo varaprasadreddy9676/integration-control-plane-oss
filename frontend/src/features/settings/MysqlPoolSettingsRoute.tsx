@@ -191,7 +191,6 @@ export const MysqlPoolSettingsRoute = () => {
   if (!isAdmin) {
     return (
       <PageTemplate
-        as="main"
         title="MySQL shared pool"
         breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL shared pool' }]}
         compact
@@ -209,7 +208,6 @@ export const MysqlPoolSettingsRoute = () => {
   if (loadError) {
     return (
       <PageTemplate
-        as="main"
         className="mysql-pool-settings-template"
         contentClassName="mysql-pool-settings-template__content"
         title="MySQL shared pool"
@@ -229,7 +227,6 @@ export const MysqlPoolSettingsRoute = () => {
 
   return (
     <PageTemplate
-      as="main"
       className="mysql-pool-settings-template"
       contentClassName="mysql-pool-settings-template__content"
       title="MySQL shared pool"
@@ -280,7 +277,7 @@ export const MysqlPoolSettingsRoute = () => {
             <Text color="secondary" role="status">Loading settings…</Text>
           ) : (
             <Stack gap={4}>
-              <Heading level={3}>Connection credentials</Heading>
+              <Heading level={3} accessibilityLevel={2}>Connection credentials</Heading>
               <FieldGrid minWidth={260}>
                 <TextInput label="Host" value={form.host} placeholder="mysql.example.com" isRequired
                   status={errors.host ? { type: 'error', message: errors.host } : undefined}

@@ -40,7 +40,7 @@ export const LookupGuideRoute = () => {
                 <div>
                   {/* How It Works */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>
+                    <Heading level={4} accessibilityLevel={2}>
                       <GatewayIcon name="ThunderboltOutlined" className="console-text-info console-margin-right-2" />
                       How It Works
                     </Heading>
@@ -82,7 +82,7 @@ export const LookupGuideRoute = () => {
 
                   {/* Key Concepts */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>
+                    <Heading level={4} accessibilityLevel={2}>
                       <GatewayIcon name="BulbOutlined" className="console-text-warning console-margin-right-2" />
                       Key Concepts
                     </Heading>
@@ -160,7 +160,7 @@ export const LookupGuideRoute = () => {
 
                   {/* Use Cases */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>
+                    <Heading level={4} accessibilityLevel={2}>
                       <GatewayIcon name="CheckCircleOutlined" className="console-text-success console-margin-right-2" />
                       Common Use Cases
                     </Heading>
@@ -208,7 +208,7 @@ export const LookupGuideRoute = () => {
                 <div>
                   {/* Configuring in Integrations */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>Adding Lookups to a Integration</Heading>
+                    <Heading level={4} accessibilityLevel={2}>Adding Lookups to a Integration</Heading>
                     <AstryxText as="p" display="block">
                       When creating or editing a integration, scroll to the <strong>"Code Mappings (Lookups)"</strong>{' '}
                       section and click "Add Mapping" to configure automatic code translation.
@@ -218,7 +218,7 @@ export const LookupGuideRoute = () => {
                       Lookups run after transformations. Make sure your script outputs the fields you want to map.
                     </InlineHint>
 
-                    <Heading level={5}>Example Configuration</Heading>
+                    <Heading level={5} accessibilityLevel={3}>Example Configuration</Heading>
                     <AstryxText as="p" display="block">
                       Let's say you want to map service codes in an appointment event:
                     </AstryxText>
@@ -258,7 +258,7 @@ export const LookupGuideRoute = () => {
 
                   {/* Array Fields */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>Mapping Array Fields</Heading>
+                    <Heading level={4} accessibilityLevel={2}>Mapping Array Fields</Heading>
                     <AstryxText as="p" display="block">
                       Lookups support array notation using <code>[]</code> to map codes within arrays:
                     </AstryxText>
@@ -306,7 +306,7 @@ export const LookupGuideRoute = () => {
                 <div>
                   {/* lookup() Function */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>
+                    <Heading level={4} accessibilityLevel={2}>
                       The <code>lookup()</code> Function
                     </Heading>
                     <AstryxText as="p" display="block">
@@ -318,7 +318,7 @@ export const LookupGuideRoute = () => {
                       Function signature: <code>lookup(sourceCode: string, mappingType: string): string | null</code>
                     </InlineHint>
 
-                    <Heading level={5}>Basic Usage</Heading>
+                    <Heading level={5} accessibilityLevel={3}>Basic Usage</Heading>
                     <pre className="lookup-guide-code">{`// Simple lookup
 const externalServiceCode = lookup(payload.serviceCode, 'SERVICE_CODE');
 
@@ -327,7 +327,7 @@ return {
   externalServiceCode: externalServiceCode
 };`}</pre>
 
-                    <Heading level={5}>With Fallback</Heading>
+                    <Heading level={5} accessibilityLevel={3}>With Fallback</Heading>
                     <pre className="lookup-guide-code">{`// Provide a default if lookup fails
 const externalCode = lookup(payload.diagnosisCode, 'DIAGNOSIS_CODE') || 'UNKNOWN';
 
@@ -336,7 +336,7 @@ return {
   externalDiagnosisCode: externalCode
 };`}</pre>
 
-                    <Heading level={5}>Conditional Logic</Heading>
+                    <Heading level={5} accessibilityLevel={3}>Conditional Logic</Heading>
                     <pre className="lookup-guide-code">{`const externalCode = lookup(payload.serviceCode, 'SERVICE_CODE');
 
 if (!externalCode) {
@@ -350,7 +350,7 @@ return {
   serviceCode: externalCode
 };`}</pre>
 
-                    <Heading level={5}>Mapping Arrays</Heading>
+                    <Heading level={5} accessibilityLevel={3}>Mapping Arrays</Heading>
                     <pre className="lookup-guide-code">{`// Map codes in an array using .map()
 return {
   ...payload,
@@ -361,7 +361,7 @@ return {
   }))
 };`}</pre>
 
-                    <Heading level={5}>Complex Transformation</Heading>
+                    <Heading level={5} accessibilityLevel={3}>Complex Transformation</Heading>
                     <pre className="lookup-guide-code">{`// Combine multiple lookups with logic
 const providerCode = lookup(payload.doctorId, 'PROVIDER_ID');
 const locationCode = lookup(payload.clinicId, 'LOCATION_ID');
@@ -392,7 +392,7 @@ return {
 
                   {/* Best Practices */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>
+                    <Heading level={4} accessibilityLevel={2}>
                       <GatewayIcon name="BulbOutlined" className="console-text-warning console-margin-right-2" />
                       Best Practices
                     </Heading>
@@ -456,7 +456,7 @@ return {
                 <div>
                   {/* CleverTap Integration */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>Example 1: CleverTap CRM Integration</Heading>
+                    <Heading level={4} accessibilityLevel={2}>Example 1: CleverTap CRM Integration</Heading>
                     <AstryxText as="p" display="block">
                       Mapping appointment types to CleverTap event categories:
                     </AstryxText>
@@ -500,7 +500,7 @@ return {
 
                   {/* Billing Integration */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>Example 2: Insurance Billing Integration</Heading>
+                    <Heading level={4} accessibilityLevel={2}>Example 2: Insurance Billing Integration</Heading>
                     <AstryxText as="p" display="block">
                       Converting internal service codes to CPT codes for insurance claims:
                     </AstryxText>
@@ -549,7 +549,7 @@ return {
 
                   {/* Multi-Location Scenario */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4}>Example 3: Multi-Location Provider Network</Heading>
+                    <Heading level={4} accessibilityLevel={2}>Example 3: Multi-Location Provider Network</Heading>
                     <AstryxText as="p" display="block">
                       Different clinics may use different external system IDs. Use entity-specific overrides:
                     </AstryxText>
@@ -630,7 +630,7 @@ return {
 
         {/* Footer Help */}
         <div>
-          <Heading level={4}>Need help?</Heading>
+          <Heading level={4} accessibilityLevel={2}>Need help?</Heading>
           <AstryxText as="p" display="block">
             If you need assistance with lookup setup or code mappings:
           </AstryxText>

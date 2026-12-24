@@ -178,7 +178,6 @@ export const UserManagementRoute = () => {
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Administration' }]}
-      as="main"
       className="user-management-page"
       contentClassName="user-management-page__content"
       title="Team"

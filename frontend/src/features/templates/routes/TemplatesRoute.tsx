@@ -237,7 +237,7 @@ export const TemplatesRoute = () => {
               }}
             />
           </span>
-          <Button label="Use template" variant="secondary" size="sm" aria-label={`Use ${template.name}`} onClick={() => handleCreateFromTemplate(template)} />
+          <Button label="Use template" variant="secondary" size="sm" aria-label={`Use template ${template.name}`} onClick={() => handleCreateFromTemplate(template)} />
         </Stack>
       ),
     },

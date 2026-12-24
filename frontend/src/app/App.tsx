@@ -683,7 +683,7 @@ export const App = () => {
                         aria-label={searchLabel}
                       >
                         <span>{searchLabel}</span>
-                        {!isMobile && <kbd>⌘K</kbd>}
+                        {!isMobile && <kbd aria-hidden="true">⌘K</kbd>}
                       </Button>
                     </Tooltip>
 
@@ -729,8 +729,9 @@ export const App = () => {
 
                     {/* User profile dropdown */}
                     <Dropdown menu={{ items: userMenuItems }} placement="bottomRight" trigger={['click']}>
-                      <Button type="text" className="global-user-menu-trigger" aria-label="Account">
+                      <Button type="text" className="global-user-menu-trigger" aria-label={`Account ${user?.email?.split('@')[0] ?? ''}`.trim()}>
                         <Avatar
+                          aria-hidden="true"
                           size={28}
                           style={{
                             background: 'var(--color-accent)',

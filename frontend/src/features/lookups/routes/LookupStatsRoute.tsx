@@ -38,7 +38,6 @@ export const LookupStatsRoute = () => {
 
   return (
     <PageTemplate
-        as="main"
         className="lookup-stats-workspace"
         contentClassName="lookup-stats-template-content"
         title="Lookup statistics"

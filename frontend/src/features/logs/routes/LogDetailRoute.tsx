@@ -1129,7 +1129,7 @@ export const LogDetailRoute = () => {
             {hasHl7Details && (
               <Panel
                 header={
-                  <Title level={5} className="console-margin-none">
+                  <Title level={5} accessibilityLevel={2} className="console-margin-none">
                     HL7 Message Details
                   </Title>
                 }
@@ -1154,15 +1154,17 @@ export const LogDetailRoute = () => {
             )}
 
             <Panel
+              collapsible="header"
               header={
-                <div className="console-flex-between-center">
-                  <Title level={5} className="console-margin-none">
+                  <Title level={5} accessibilityLevel={2} className="console-margin-none">
                     Request Details
                   </Title>
+              }
+              extra={
                   <Button
                     size="small"
                     icon={<GatewayIcon name="CopyOutlined" />}
-                    aria-label="Copy request payload JSON"
+                    aria-label="Copy JSON of the request"
                     onClick={(e) => {
                       e.stopPropagation();
                       copyToClipboard(JSON.stringify(data.requestPayload, null, 2));
@@ -1170,13 +1172,12 @@ export const LogDetailRoute = () => {
                   >
                     Copy JSON
                   </Button>
-                </div>
               }
               key="request"
             >
               <Space direction="vertical" className="console-width-full" size="middle">
                 <div>
-                  <Title level={5}>Request Payload</Title>
+                  <Title level={5} accessibilityLevel={3}>Request Payload</Title>
                   <div className="console-position-relative">
                     <Button
                       size="small"
@@ -1193,7 +1194,7 @@ export const LogDetailRoute = () => {
 
                 {integration && data.direction === 'COMMUNICATION' ? (
                   <div>
-                    <Title level={5}>Email Test cURL</Title>
+                    <Title level={5} accessibilityLevel={3}>Email Test cURL</Title>
                     <div className="console-position-relative">
                       <Button
                         size="small"
@@ -1276,7 +1277,7 @@ export const LogDetailRoute = () => {
                 ) : (
                   integration && (
                     <div>
-                      <Title level={5}>cURL Command</Title>
+                      <Title level={5} accessibilityLevel={3}>cURL Command</Title>
                       <div className="console-position-relative">
                         <Button
                           size="small"
@@ -1313,12 +1314,14 @@ export const LogDetailRoute = () => {
             </Panel>
 
             <Panel
+              collapsible="header"
               header={
-                <div className="console-flex-between-center">
-                  <Title level={5} className="console-margin-none">
+                  <Title level={5} accessibilityLevel={2} className="console-margin-none">
                     Response Details
                   </Title>
-                  {data.responseBody && (
+              }
+              extra={
+                data.responseBody && (
                     <Button
                       size="small"
                       icon={<GatewayIcon name="CopyOutlined" />}
@@ -1330,8 +1333,7 @@ export const LogDetailRoute = () => {
                     >
                       Copy Response
                     </Button>
-                  )}
-                </div>
+                  )
               }
               key="response"
             >
@@ -1353,7 +1355,7 @@ export const LogDetailRoute = () => {
                 </Descriptions>
 
                 <div>
-                  <Title level={5}>Response Body</Title>
+                  <Title level={5} accessibilityLevel={3}>Response Body</Title>
                   <div className="console-position-relative">
                     {data.responseBody && (
                       <Button
@@ -1380,7 +1382,7 @@ export const LogDetailRoute = () => {
               <Panel
                 header={
                   <div className="console-flex-center-gap-2">
-                    <Title level={5} className="console-margin-none">
+                    <Title level={5} accessibilityLevel={2} className="console-margin-none">
                       Delivery Attempts Timeline
                     </Title>
                     <Text type="secondary">
@@ -1433,7 +1435,7 @@ export const LogDetailRoute = () => {
               <Panel
                 header={
                   <div className="console-flex-center-gap-2">
-                    <Title level={5} className="console-margin-none">
+                    <Title level={5} accessibilityLevel={2} className="console-margin-none">
                       Retry Information
                     </Title>
                     <Text type="secondary">{data.attemptCount} total attempts</Text>

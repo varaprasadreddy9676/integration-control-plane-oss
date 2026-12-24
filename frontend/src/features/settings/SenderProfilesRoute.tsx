@@ -182,7 +182,6 @@ export const SenderProfilesRoute = () => {
   return (
     <PageTemplate
       breadcrumb={[{ label: 'Settings', path: '/settings' }]}
-      as="main"
       className="sender-profile-workspace"
       contentClassName="sender-profile-workspace__content"
       title="Sender profiles"

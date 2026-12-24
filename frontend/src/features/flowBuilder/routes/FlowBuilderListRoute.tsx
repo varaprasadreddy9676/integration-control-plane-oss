@@ -285,7 +285,6 @@ export const FlowBuilderListRoute: React.FC = () => {
 
   return (
     <PageTemplate
-      as="main"
       className="flow-builder-list-workspace"
       contentClassName="flow-builder-list-workspace__content"
       title="Flows"

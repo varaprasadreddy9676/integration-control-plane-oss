@@ -399,7 +399,6 @@ export const VersionsRoute = () => {
   if (versionsError && versions.length === 0) {
     return (
       <PageTemplate
-        as="main"
         className="version-management-workspace"
         contentClassName="version-management-workspace__content"
         title={`Versions: ${integrationName}`}
@@ -419,7 +418,6 @@ export const VersionsRoute = () => {
 
   return (
     <PageTemplate
-      as="main"
       className="version-management-workspace"
       contentClassName="version-management-workspace__content"
       breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}

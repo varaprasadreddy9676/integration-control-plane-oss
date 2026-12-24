@@ -259,7 +259,7 @@ describe('Inbound Integration edit — tab gating on an already-complete record'
     click('Edit');
     expect(container.querySelectorAll('[role="tab"][aria-disabled="true"]')).toHaveLength(0);
     expect(screen.queryByRole('tab', { name: /Review/ })).toBeNull();
-    const bar = screen.getByRole('button', { name: 'Save changes' }).closest('footer.configuration-action-bar');
+    const bar = screen.getByRole('button', { name: 'Save changes' }).closest('.configuration-action-bar');
     expect(bar).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
     expect(container.querySelector('.integration-tab-content')?.parentElement).not.toHaveClass('ant-card');
   });

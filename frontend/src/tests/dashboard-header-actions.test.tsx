@@ -30,6 +30,6 @@ describe('DashboardHeader actions', () => {
     expect(
       within(iconActions as HTMLElement).getByRole('button', { name: 'Export dashboard data' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View delivery logs' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View deliveries' })).toBeInTheDocument();
   });
 });

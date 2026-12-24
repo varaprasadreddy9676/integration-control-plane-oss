@@ -301,7 +301,6 @@ export const LookupsRoute = () => {
 
   return (
     <PageTemplate
-      as="main"
       className="lookup-workspace"
       contentClassName="lookup-workspace__content"
       title="Lookup tables"

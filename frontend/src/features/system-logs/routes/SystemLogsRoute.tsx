@@ -588,7 +588,7 @@ export default function SystemLogsRoute() {
                   detail={item.detail}
                   tone={'tone' in item ? item.tone : 'neutral'}
                   onClick={item.filter ? () => handleQuickStatusFilter(item.filter) : undefined}
-                  ariaLabel={item.filter ? `Filter logs by ${item.label}: ${item.value}` : undefined}
+                  ariaLabel={item.filter ? `${item.label} ${item.value}, filter` : undefined}
                 />
               ))}
             </MetricStrip>

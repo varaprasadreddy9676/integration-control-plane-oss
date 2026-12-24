@@ -2995,8 +2995,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
 
 .flow-builder-palette-item[data-disabled="true"] {
   cursor: not-allowed;
-  /* Disabled, but still readable: 0.5 opacity made the label 1.68:1. */
-  opacity: 0.72;
 }
 
 .flow-builder-palette-item[data-disabled="false"] {
@@ -3025,7 +3023,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .flow-builder-palette-item-label[data-disabled="true"] {
-  color: var(--color-text-disabled);
+  color: var(--color-text-secondary);
 }
 
 .flow-builder-palette-item-description {
@@ -5021,7 +5019,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
   height: auto;
   min-height: 18px;
   padding-inline: 6px;
-  font-size: 11px;
+  font-size: var(--console-type-caption);
 }
 
 .status-badge.status-badge--large {
@@ -5041,7 +5039,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
   height: auto;
   min-height: 18px;
   padding-inline: 6px;
-  font-size: 11px;
+  font-size: var(--console-type-caption);
 }
 
 .integration-section-card {
@@ -5510,7 +5508,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 
 .event-catalog-summary span {
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--console-type-caption);
 }
 
 .event-catalog-summary strong {
@@ -6020,7 +6018,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
   background: var(--color-error);
   color: var(--color-bg-base);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--console-type-caption);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -6252,5 +6250,46 @@ body .ant-switch-inner-unchecked {
   .mobile-card-mode .ant-table-tbody > tr.ant-table-row {
     height: auto;
     overflow: visible;
+  }
+}
+
+/* The menu scrolls and clips, so its focus ring sits inside the item. */
+:root :is(.app-sidebar, .product-mobile-nav) .astryx-side-nav-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* A step on the canvas shows the ring around its own box. */
+.react-flow__node:focus-visible {
+  outline: none;
+}
+
+.react-flow__node:focus-visible .flow-builder-node {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--color-focus-ring);
+  stroke-width: 3;
+}
+
+/* Small links and clear buttons keep a target of at least 24px. */
+.page-header-breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+
+button[aria-label^="Clear "] {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+
+/* Touch screens: controls are tall enough for a finger. */
+@media (max-width: 767px) {
+  [data-astryx-theme] {
+    --console-control-height: 2.75rem;
+    --size-element-sm: 2.75rem;
+    --size-element-md: 2.75rem;
   }
 }

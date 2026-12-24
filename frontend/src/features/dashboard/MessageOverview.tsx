@@ -137,11 +137,11 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
             <Button
               key={label}
               variant="ghost"
-              label={label + ' ' + count}
+              label={label + ' ' + count.toLocaleString()}
               onClick={() => open(status ? { status } : {})}
             >
               <span className="overview-value">
-                <span>{label}</span>
+                <span>{label}</span>{' '}
                 <strong data-failed={status === 'FAILED' && count > 0}>{count.toLocaleString()}</strong>
               </span>
             </Button>
@@ -190,7 +190,7 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
                     )}
                   </div>
                   <Button variant="ghost" label={label + ' ' + plural(total, 'message')} onClick={() => open(bucket)}>
-                    <span className="overview-bar">
+                    <span className="overview-bar" aria-hidden="true">
                       <span>{total.toLocaleString()}</span>
                       <i style={{ height: (total / peak) * 75 + '%' }} />
                       <span>{label}</span>

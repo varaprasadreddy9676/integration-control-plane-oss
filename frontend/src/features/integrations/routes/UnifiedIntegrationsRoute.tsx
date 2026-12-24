@@ -61,7 +61,6 @@ export const UnifiedIntegrationsRoute = () => {
 
   return (
     <PageTemplate
-      as="main"
       className="unified-integrations-template"
       contentClassName="unified-integrations-template__content"
       title="Integrations"

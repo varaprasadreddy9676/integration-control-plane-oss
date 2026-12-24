@@ -162,7 +162,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
     },
     {
       key: 'actions',
-      header: '',
+      header: 'Actions',
       width: '6rem',
       render: (job) =>
         readOnly ? null : (
@@ -176,7 +176,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
   return (
     <PageTemplate
       className="scheduled-jobs-template"
-      {...(hideHeader ? { as: 'div' as const } : { title: 'Scheduled jobs' })}
+      {...(hideHeader ? {} : { title: 'Scheduled jobs' })}
       description="Jobs that run on a schedule or at fixed intervals"
       breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Scheduled jobs' }]}
       compact

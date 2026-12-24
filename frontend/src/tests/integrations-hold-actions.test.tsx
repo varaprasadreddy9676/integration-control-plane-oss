@@ -70,7 +70,7 @@ describe('hold, send held and cancel held on the integrations list', () => {
     mockApi.getIntegrations.mockResolvedValue([row({})]);
     await renderRoute();
     expect(mockApi.disableIntegration).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: 'Open actions for Orders feed' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Orders feed' }));
     fireEvent.click(await screen.findByText('Stop and discard new events'));
     expect(await screen.findByText(/dropped, not held/)).toBeInTheDocument();
     expect(mockApi.disableIntegration).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ describe('hold, send held and cancel held on the integrations list', () => {
       waiting: 18, cap: 10000, ttlHours: 168, nearCap: false, full: false, byEventType: [{ eventType: 'ORDER_CREATED', count: 18 }],
     });
     await renderRoute();
-    fireEvent.click(await screen.findByRole('button', { name: 'Open actions for Orders feed' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Orders feed' }));
     fireEvent.click(await screen.findByText('Cancel held'));
     expect(await screen.findByText(/This discards 18 held events \(18 ORDER_CREATED\)/)).toBeInTheDocument();
     expect(mockApi.cancelHeld).not.toHaveBeenCalled();

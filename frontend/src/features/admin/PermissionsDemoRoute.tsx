@@ -123,19 +123,19 @@ export const PermissionsDemoRoute = () => {
         <TitledCard title="About role-based access">
           <Stack gap={3}>
             <Stack gap={1}>
-              <Heading level={5}>Feature-based permissions</Heading>
+              <Heading level={5} accessibilityLevel={2}>Feature-based permissions</Heading>
               <Text>
                 Each feature has standard operations (read, write, delete, execute, configure, export), and roles are mapped to these features.
               </Text>
             </Stack>
             <Stack gap={1}>
-              <Heading level={5}>Available roles</Heading>
+              <Heading level={5} accessibilityLevel={2}>Available roles</Heading>
               {ROLES.map(([name, meaning]) => (
                 <Text key={name}>{`${name} - ${meaning}`}</Text>
               ))}
             </Stack>
             <Stack gap={1}>
-              <Heading level={5}>Standard operations</Heading>
+              <Heading level={5} accessibilityLevel={2}>Standard operations</Heading>
               {OPERATION_HELP.map(([name, meaning]) => (
                 <Stack key={name} direction="horizontal" gap={1}>
                   <Text weight="semibold">{`${name}:`}</Text>

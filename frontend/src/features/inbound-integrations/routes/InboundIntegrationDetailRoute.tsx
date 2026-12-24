@@ -1398,7 +1398,6 @@ return {
 
   return (
     <PageTemplate
-      as="main"
       className="inbound-integration-detail-template configuration-workspace"
       contentClassName="inbound-integration-detail-template__content"
       title={
@@ -2625,14 +2624,14 @@ return {
         />}
         </div>
 
-        {editing && <footer className="configuration-action-bar">
+        {editing && <div className="configuration-action-bar">
           <Space className="configuration-save-actions" size="small" wrap>
             <Action label="Cancel" variant="secondary" isDisabled={isSaving} onClick={handleCancel} />
             <Action label={isCreate ? 'Create' : 'Save changes'} variant="primary"
               onClick={() => form.submit()} isLoading={isSaving}
               isDisabled={isCreate ? !basicComplete || !httpComplete : !dirty} />
           </Space>
-        </footer>}
+        </div>}
       </Form>
       </div>
       {showRuns && <IntegrationContextRail integration={{ ...integration, id }} />}

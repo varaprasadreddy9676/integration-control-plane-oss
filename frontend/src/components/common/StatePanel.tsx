@@ -107,6 +107,7 @@ export const StatePanel = ({
 
       <Heading
         level={5}
+        accessibilityLevel={2}
         style={{
           fontSize: 'var(--console-type-control)',
           fontWeight: 600,

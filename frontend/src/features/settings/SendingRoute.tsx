@@ -63,7 +63,7 @@ export const SendingRoute = () => {
 
   if (!isSuperAdmin) {
     return (
-      <PageTemplate as="main" {...header}>
+      <PageTemplate {...header}>
         <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can pause or resume sending." />
       </PageTemplate>
     );
@@ -127,7 +127,7 @@ export const SendingRoute = () => {
   };
 
   return (
-    <PageTemplate as="main" {...header}>
+    <PageTemplate {...header}>
       {restarting && (
         <Banner status="info" title="The gateway is restarting" description="Press Refresh in a moment to see the result." />
       )}

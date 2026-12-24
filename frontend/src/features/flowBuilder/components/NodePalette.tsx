@@ -176,7 +176,7 @@ export const NodePalette: React.FC<NodePaletteProps> = ({ mode, onAddNode, exist
 
   return (
     <div className="flow-builder-node-palette">
-      <Heading level={5} className="console-margin-bottom-4">
+      <Heading level={5} accessibilityLevel={2} className="console-margin-bottom-4">
         Steps
       </Heading>
 
