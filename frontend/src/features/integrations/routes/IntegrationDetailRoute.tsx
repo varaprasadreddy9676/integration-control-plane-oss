@@ -129,13 +129,13 @@ const IntegrationDetailForm = () => {
   const classicOnLoad = useRef<ClassicSteps | null>(null);
   const [responseTransformEnabled, setResponseTransformEnabled] = useState(false);
   const [responseTransformScript, setResponseTransformScript] = useState(`// Inspect the remote API's response body.
-// Call skip(reason) to signal a business-level failure.
-// Call skip(reason, { shouldRetry: true }) to also schedule a retry.
+// Call skip(reason) when the reply says the request was rejected.
+// The delivery is marked failed with that reason and is not resent automatically.
 // Return undefined (or any value) to let the delivery succeed.
 //
 // Example — Example Diagnostics-style { statusCode: "0" } success envelope:
 // if (responseBody?.statusCode !== '0') {
-//   return skip(responseBody?.message || 'Remote API returned failure', { shouldRetry: true });
+//   return skip(responseBody?.message || 'Remote API returned failure');
 // }
 `);
   const { message: messageApi, modal } = App.useApp();

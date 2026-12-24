@@ -169,14 +169,39 @@ describe('before_send', () => {
 });
 
 describe('accepted responses', () => {
-  it('keeps a 2xx delivery successful when response classification signals failure', async () => {
+  const rejecting = (extra = {}) => {
     const transformer = require('../../../src/services/transformer');
-    transformer.applyResponseTransform.mockResolvedValue({ __skip: true, reason: 'business response classifier' });
+    transformer.applyResponseTransform.mockResolvedValue({ __skip: true, reason: 'Mobile number is required' });
     transformer.isTransformationSkipped.mockImplementation((value) => value?.__skip === true);
-    transformer.getTransformationSkipReason.mockReturnValue('business response classifier');
-    const result = await deliver(base([], { responseTransformation: { mode: 'SCRIPT', script: 'return skip("business response classifier", { shouldRetry: true });' } }));
+    transformer.getTransformationSkipReason.mockReturnValue('Mobile number is required');
+    return base([], { retryCount: 3, responseTransformation: { mode: 'SCRIPT', script: 'return skip("Mobile number is required", { shouldRetry: true });' }, ...extra });
+  };
+
+  it('marks a 2xx as failed, and never resends it, when the reply script says it was rejected', async () => {
+    const result = await deliver(rejecting());
+    expect(result.status).toBe('FAILED');
+    expect(lastLog()).toMatchObject({ status: 'FAILED', responseStatus: 202, shouldRetry: false, errorMessage: expect.stringContaining('Mobile number is required') });
+    expect(mockLogger.fail).toHaveBeenCalledWith(expect.objectContaining({ code: 'RESPONSE_RULE_PERMANENT' }), expect.anything());
+    expect(mockLogger.success).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does the same for one destination of a multi-destination integration', async () => {
+    const result = await deliver(rejecting({ actions: [{ name: 'Lab', targetUrl: 'https://partner.test/orders', httpMethod: 'POST' }] }));
+    expect(result.status).toBe('FAILED');
+    expect(lastLog()).toMatchObject({ status: 'FAILED', shouldRetry: false, errorMessage: expect.stringContaining('Mobile number is required') });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets an explicit response rule overrule the reply script', async () => {
+    const result = await deliver(rejecting({ responseRules: [{ status: [202], outcome: 'SUCCESS' }] }));
     expect(result.status).toBe('SUCCESS');
-    expect(lastLog()).toMatchObject({ status: 'SUCCESS', shouldRetry: false });
+  });
+
+  it('a reply script that breaks does not fail an accepted delivery', async () => {
+    const integration = rejecting();
+    require('../../../src/services/transformer').applyResponseTransform.mockRejectedValue(new Error('script error'));
+    expect((await deliver(integration)).status).toBe('SUCCESS');
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
