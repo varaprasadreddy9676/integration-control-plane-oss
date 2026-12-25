@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { useObjectLink } from '../../../utils/object-links';
-import { Select, Grid } from '@/components/common/LegacyAntdControls';
+import { Select, Grid } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { JobActions, JobState, JobSwitch, type Job } from '../components/JobControls';

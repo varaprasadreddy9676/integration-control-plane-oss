@@ -7,7 +7,7 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
 import type { NodeProps } from 'reactflow';
-import { Tooltip } from '@/components/common/LegacyAntdControls';
+import { Tooltip } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import type { FlowNodeData, FlowNodeType } from '../../state/flowTypes';
 

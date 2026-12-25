@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Drawer, Space, Divider, Checkbox, Input, Row, Col } from '@/components/common/LegacyAntdControls';
+import { Drawer, Space, Divider, Checkbox, Input, Row, Col } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { cssVar, useDesignTokens, spacingToNumber } from '../../../../../design-system/utils';
 import { getDeliveryModeLabel, getDeliveryModeSummaryText } from '../utils/deliveryMode';
@@ -143,6 +143,7 @@ export const ReviewConfirmDrawer = ({
       open={open}
       onClose={onClose}
       title={null}
+      aria-label={isCreating ? 'Create integration' : 'Review changes'}
       width={640}
       closable={false}
       styles={{

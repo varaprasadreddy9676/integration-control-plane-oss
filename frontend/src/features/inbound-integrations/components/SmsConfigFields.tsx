@@ -21,7 +21,7 @@
  * Config is stored at communicationConfig.msg91.*, communicationConfig.twilio.*, etc.
  * (same flat pattern as .meta.*, .fcm.*) so the delivery engine normalizes it automatically.
  */
-import { Divider, Form, Input, Select, Space } from '@/components/common/LegacyAntdControls';
+import { Divider, Form, Input, Select, Space } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { Button } from '../../../components/common/LegacyButton';

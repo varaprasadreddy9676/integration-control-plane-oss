@@ -1,0 +1,86 @@
+/* :where keeps this reset weaker than a caller's margin class. */
+:where(.ui-timeline) {
+  margin: 0;
+}
+
+.ui-timeline {
+  padding: 0;
+  color: var(--color-text-primary);
+  font-size: var(--console-type-control);
+  line-height: var(--console-leading-control);
+  list-style: none;
+}
+
+.ui-timeline-item {
+  position: relative;
+  margin: 0;
+  padding-bottom: var(--spacing-5);
+  list-style: none;
+  animation: ui-timeline-item-in 400ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.ui-timeline-item:nth-child(1) { animation-delay: 50ms; }
+.ui-timeline-item:nth-child(2) { animation-delay: 100ms; }
+.ui-timeline-item:nth-child(3) { animation-delay: 150ms; }
+.ui-timeline-item:nth-child(4) { animation-delay: 200ms; }
+.ui-timeline-item:nth-child(5) { animation-delay: 250ms; }
+
+.ui-timeline-item-tail {
+  position: absolute;
+  inset-block: 10px 0;
+  inset-inline-start: 4px;
+  border-inline-start: 2px solid var(--color-border);
+}
+
+.ui-timeline-item:last-child > .ui-timeline-item-tail {
+  display: none;
+}
+
+.ui-timeline-item-head {
+  position: absolute;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 3px solid currentColor;
+  border-radius: var(--radius-full);
+  background: var(--color-background-surface);
+}
+
+.ui-timeline-item-head--custom {
+  inset-block-start: 5px;
+  inset-inline-start: 5px;
+  width: auto;
+  height: auto;
+  padding-block: var(--spacing-1);
+  border: 0;
+  border-radius: 0;
+  line-height: 1;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.ui-timeline-item-head[data-tone="blue"] { color: var(--color-accent); }
+.ui-timeline-item-head[data-tone="green"] { color: var(--color-success); }
+.ui-timeline-item-head[data-tone="red"] { color: var(--color-error); }
+.ui-timeline-item-head[data-tone="gray"] { color: var(--color-text-disabled); }
+.ui-timeline-item-head[data-tone="orange"] { color: var(--color-warning); }
+
+/* Lifted so the first line of text sits level with the dot. */
+.ui-timeline-item-content {
+  position: relative;
+  inset-block-start: -5px;
+  min-width: 0;
+  margin-inline-start: 26px;
+  overflow-wrap: anywhere;
+}
+
+.ui-timeline-item:last-child > .ui-timeline-item-content {
+  min-height: var(--spacing-12);
+}
+
+@keyframes ui-timeline-item-in {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+}

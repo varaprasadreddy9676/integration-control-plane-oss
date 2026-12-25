@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Drawer, Grid, Select, Space } from '@/components/common/LegacyAntdControls';
+import { App, Drawer, Grid, Select, Space } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

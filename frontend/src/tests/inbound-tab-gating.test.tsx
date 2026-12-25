@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 
 vi.mock('../design-system/delight', () => ({ celebrateActivation: vi.fn() }));
 vi.mock('../app/theme-provider', () => ({ useThemeMode: () => ({ mode: 'light' }) }));
@@ -261,7 +261,7 @@ describe('Inbound Integration edit — tab gating on an already-complete record'
     expect(screen.queryByRole('tab', { name: /Review/ })).toBeNull();
     const bar = screen.getByRole('button', { name: 'Save changes' }).closest('.configuration-action-bar');
     expect(bar).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
-    expect(container.querySelector('.integration-tab-content')?.parentElement).not.toHaveClass('ant-card');
+    expect(container.querySelector('.integration-tab-content')?.parentElement).not.toHaveClass('ui-card');
   });
 
   it('keeps visited configuration panels mounted and exposes tab-panel relationships', async () => {

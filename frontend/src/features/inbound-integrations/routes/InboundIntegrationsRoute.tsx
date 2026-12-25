@@ -3,7 +3,7 @@ import { Typography } from '@/components/common/LegacyTypography';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { buildUrlWithOrgId, useNavigateWithParams } from '../../../utils/navigation';
 import { usePaginatedTable } from '../../../hooks/usePaginatedTable';
-import { Card, Space, Tooltip, Modal, Input, App, Divider, Select, Grid } from '@/components/common/LegacyAntdControls';
+import { Card, Space, Tooltip, Modal, Input, App, Divider, Select, Grid } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { ListPager } from '../../../components/common/ListPager';
 import { RowTable, type RowTableColumn } from '../../../components/common/RowTable';

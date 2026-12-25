@@ -1,4 +1,4 @@
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import type { FormInstance } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { ConfigurationSection } from '../../../components/detail/ConfigurationSection';
 import { SectionHeader } from './SectionHeader';

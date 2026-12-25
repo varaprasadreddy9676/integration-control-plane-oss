@@ -1,4 +1,4 @@
-import { Tooltip } from "@/components/common/LegacyAntdControls";
+import { Tooltip } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../common/Icon';
 import { SideNav, SideNavHeading, SideNavItem } from '@astryxdesign/core/SideNav';
 import { Fragment, useEffect, useId, useMemo, useState } from 'react';

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { App } from '@/components/common/LegacyAntdControls';
+import { App } from '@/components/common/controls';
 import { Typography } from '@/components/common/LegacyTypography';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import type { IconName } from '../../../components/common/Icon';

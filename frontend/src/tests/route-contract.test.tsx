@@ -58,7 +58,7 @@ it.each([...routes, ...creationRoutes])('$path renders one page header with the 
   const header = headers[0];
   expect(header.querySelectorAll('h1')).toHaveLength(1);
   expect(header.querySelector('h1')?.textContent?.trim()).toBeTruthy();
-  expect(header.querySelectorAll('[data-variant="primary"], .ant-btn-primary').length).toBeLessThanOrEqual(1);
+  expect(header.querySelectorAll('[data-variant="primary"]').length).toBeLessThanOrEqual(1);
   if (route.path.split('/').length > 2)
     expect(header.querySelector('.page-header-breadcrumb')?.textContent?.trim()).toBeTruthy();
   if (['/settings', '/integrations/:id'].includes(route.path)) {

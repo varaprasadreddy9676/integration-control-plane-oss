@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Descriptions, Input, Space, message } from "@/components/common/LegacyAntdControls";
+import { Descriptions, Input, Space, message } from "@/components/common/controls";
 import { Tab, TabList } from '@astryxdesign/core';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';

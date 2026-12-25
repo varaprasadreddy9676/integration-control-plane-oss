@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Dropdown, Form, Popconfirm, Space, Switch } from '@/components/common/LegacyAntdControls';
+import { Dropdown, Form, Popconfirm, Space, Switch } from '@/components/common/controls';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import type { SendBindings, StageConfig, StageHook } from '../../../../services/stages-api';

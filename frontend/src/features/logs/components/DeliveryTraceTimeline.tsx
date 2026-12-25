@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { App, Timeline, Tooltip } from "@/components/common/LegacyAntdControls";
+import { App, Timeline, Tooltip } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { getExecutionLogTimeline } from '../../../services/api';
 import { useDesignTokens } from '../../../design-system/utils';

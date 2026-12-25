@@ -68,7 +68,6 @@ describe('dashboard inbound typography', () => {
 
     const table = container.querySelector('.modern-table-wrapper');
     expect(table).toBeInTheDocument();
-    expect(table?.querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(within(table as HTMLElement).getByText('96.7%')).toBeInTheDocument();
     expect(within(table as HTMLElement).getByText('84 ms')).toBeInTheDocument();
     expect(within(table as HTMLElement).getByText('160 ms')).toBeInTheDocument();

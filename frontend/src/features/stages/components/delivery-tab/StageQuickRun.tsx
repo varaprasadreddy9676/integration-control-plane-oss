@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { App, Popover } from '@/components/common/LegacyAntdControls';
+import { App, Popover } from '@/components/common/controls';
 import { Button } from '../../../../components/common/LegacyButton';
 import { StatePanel } from '../../../../components/common/StatePanel';
 import { StatusBadge } from '../../../../components/common/StatusBadge';

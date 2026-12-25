@@ -1,4 +1,4 @@
-import { Space, Tooltip } from "@/components/common/LegacyAntdControls";
+import { Space, Tooltip } from "@/components/common/controls";
 import { Typography } from '@/components/common/LegacyTypography';
 import { Banner } from '@astryxdesign/core/Banner';
 import type { DeliveryFollowUp } from '../../../mocks/types';

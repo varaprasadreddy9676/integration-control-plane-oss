@@ -1,5 +1,5 @@
 import React from 'react';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -49,8 +49,6 @@ describe('delivery trace timeline', () => {
     expect(screen.getByText('3 steps')).toBeInTheDocument();
     expect(await screen.findAllByText('Completed')).toHaveLength(2);
     expect(screen.getByText('Failed')).toBeInTheDocument();
-    expect(document.querySelector('.ant-tag')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy trace ID' })).toBeInTheDocument();
   });
 

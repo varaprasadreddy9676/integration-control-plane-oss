@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Card, List, Segmented, Space } from '@/components/common/LegacyAntdControls';
+import { Card, List, Segmented, Space } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { BarChart, FunnelChart, FunnelData } from '../../../components/charts';
@@ -347,6 +347,7 @@ export const DashboardDeliveriesTab = ({
           extra={
             <Space size={spacingToNumber(spacing[1])}>
               <Segmented
+                aria-label="Chart values"
                 size="small"
                 value={performanceChartMetric}
                 onChange={(value) => setPerformanceChartMetric(value as 'percent' | 'count')}
@@ -356,12 +357,13 @@ export const DashboardDeliveriesTab = ({
                 ]}
               />
               <Segmented
+                aria-label="Chart direction"
                 size="small"
                 value={performanceChartLayout}
                 onChange={(value) => setPerformanceChartLayout(value as 'horizontal' | 'vertical')}
                 options={[
-                  { label: <GatewayIcon name="BarChartOutlined" />, value: 'horizontal' },
-                  { label: <GatewayIcon name="LineChartOutlined" />, value: 'vertical' },
+                  { label: 'Vertical bars', icon: <GatewayIcon name="BarChartOutlined" />, value: 'horizontal' },
+                  { label: 'Horizontal bars', icon: <GatewayIcon name="LineChartOutlined" />, value: 'vertical' },
                 ]}
               />
             </Space>

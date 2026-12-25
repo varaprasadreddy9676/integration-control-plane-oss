@@ -1,4 +1,4 @@
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import type { FormInstance } from "@/components/common/controls";
 
 export interface LifecyclePanelSurfaceProps {
   token: any;

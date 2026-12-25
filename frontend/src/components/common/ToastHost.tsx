@@ -1,19 +1,9 @@
-import { App as AntdApp, message as globalMessage, notification as globalNotification } from "@/components/common/LegacyAntdControls";
 import { useEffect } from 'react';
+import { message } from '@/components/common/controls';
 
 export const ToastHost = () => {
-  const { message, notification } = AntdApp.useApp();
-
   useEffect(() => {
-    globalMessage.config({
-      duration: 3,
-      maxCount: 3
-    });
-    globalNotification.config({
-      placement: 'topRight',
-      duration: 3.5,
-      maxCount: 4
-    });
+    message.config({ duration: 3, maxCount: 3 });
   }, []);
 
   return null;

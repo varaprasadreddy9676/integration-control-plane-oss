@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal } from '@/components/common/LegacyAntdControls';
+import { Modal } from '@/components/common/controls';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Stack } from '@astryxdesign/core/Stack';

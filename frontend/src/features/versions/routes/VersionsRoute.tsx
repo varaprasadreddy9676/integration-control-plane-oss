@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Space, Select, Input, Modal, Progress, Timeline, Badge } from "@/components/common/LegacyAntdControls";
+import { App, Space, Select, Input, Modal, Timeline, Badge } from "@/components/common/controls";
 import { Panel } from '../../../design-system/primitives';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';

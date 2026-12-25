@@ -1,0 +1,253 @@
+.ui-table-wrapper {
+  clear: both;
+  max-width: 100%;
+}
+
+.ui-table {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-control);
+  background: var(--color-bg-surface);
+}
+
+.ui-table-content {
+  overflow: auto hidden;
+}
+
+/* One table scrolls under its own sticky header, so columns always line up. */
+.ui-table-content.ui-table-scroll-y {
+  overflow: auto;
+}
+
+.ui-table-scroll-y .ui-table-thead > tr > th {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+}
+
+.ui-table table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: start;
+}
+
+.ui-table-wrapper .ui-table-thead > tr > th {
+  position: relative;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: break-word;
+  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.ui-table-wrapper .ui-table-tbody > tr > td {
+  overflow-wrap: break-word;
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+/* Both sizes share the compact padding; this outranks the app-wide cell padding rules. */
+.ui-table-wrapper .ui-table:is(.ui-table-small, .ui-table-middle) .ui-table-thead > tr > th,
+.ui-table-wrapper .ui-table:is(.ui-table-small, .ui-table-middle) .ui-table-tbody > tr > td {
+  padding: var(--spacing-2);
+}
+
+.ui-table-bordered .ui-table-container {
+  border: 1px solid var(--color-border-default);
+  border-bottom: 0;
+}
+
+.ui-table-bordered .ui-table-cell:not(:last-child) {
+  border-inline-end: 1px solid var(--color-border-default);
+}
+
+.ui-table-wrapper .ui-table-tbody > tr.ui-table-row:hover > td {
+  background: var(--color-row-hover);
+}
+
+.ui-table-wrapper .ui-table-tbody > tr.ui-table-row-selected > td {
+  background: var(--color-row-selected);
+}
+
+.ui-table-cell-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: keep-all;
+}
+
+.ui-table-wrapper .ui-table .ui-table-cell.ui-table-cell-fix-left,
+.ui-table-wrapper .ui-table .ui-table-cell.ui-table-cell-fix-right {
+  position: sticky;
+  z-index: 2;
+}
+
+.ui-table-tbody .ui-table-cell-fix-left,
+.ui-table-tbody .ui-table-cell-fix-right {
+  background: var(--color-bg-surface);
+}
+
+/* Above both the sticky header and the fixed body cells. */
+.ui-table-wrapper .ui-table .ui-table-thead .ui-table-cell.ui-table-cell-fix-left,
+.ui-table-wrapper .ui-table .ui-table-thead .ui-table-cell.ui-table-cell-fix-right {
+  z-index: 11;
+}
+
+.ui-table-wrapper .ui-table .ui-table-cell.ui-table-selection-column,
+.ui-table-wrapper .ui-table .ui-table-cell.ui-table-row-expand-icon-cell {
+  text-align: center;
+}
+
+/* Header controls */
+.ui-table-column-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.ui-table-column-controls > .ui-table-column-title,
+.ui-table-sort-button {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-table-sort-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-1);
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ui-table-sort-button > .ui-table-column-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-table-sort-button:focus-visible,
+.ui-table-filter-trigger:focus-visible,
+.ui-table-row-expand-icon:focus-visible {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+}
+
+.ui-table-column-sorter {
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text-muted);
+}
+
+.ui-table-column-sorter-up,
+.ui-table-column-sorter-down {
+  width: 0;
+  height: 0;
+  border-inline: 4px solid transparent;
+}
+
+.ui-table-column-sorter-up {
+  border-bottom: 5px solid currentColor;
+}
+
+.ui-table-column-sorter-down {
+  border-top: 5px solid currentColor;
+}
+
+.ui-table-column-sorter .active,
+.ui-table-filter-trigger.active {
+  color: var(--color-primary-600);
+}
+
+.ui-table-filter-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  /* A 24px target without making the header row taller. */
+  margin-block: -3px;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.ui-table-filter-trigger:hover {
+  background: var(--color-row-hover);
+}
+
+.ui-table-filter-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+}
+
+/* Expandable rows */
+.ui-table-expanded-row > td {
+  background: var(--color-bg-subtle);
+}
+
+.ui-table-row-expand-icon {
+  position: relative;
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.ui-table-row-expand-icon:hover {
+  color: var(--color-primary-600);
+  border-color: var(--color-primary-600);
+}
+
+.ui-table-row-expand-icon::before,
+.ui-table-row-expand-icon::after {
+  position: absolute;
+  inset: 0;
+  width: 10px;
+  height: 2px;
+  margin: auto;
+  background: currentColor;
+  transition: transform 0.2s ease;
+  content: '';
+}
+
+.ui-table-row-expand-icon-collapsed::after {
+  transform: rotate(90deg);
+}
+
+.ui-table-pagination {
+  display: flex;
+  margin: var(--spacing-4) 0;
+}
+
+.ui-table-pagination-center {
+  justify-content: center;
+}
+
+.ui-table-pagination-right {
+  justify-content: flex-end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-table-row-expand-icon::after {
+    transition: none;
+  }
+}

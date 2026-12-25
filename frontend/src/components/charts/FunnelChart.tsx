@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Tooltip } from "@/components/common/LegacyAntdControls";
+import { Tooltip } from "@/components/common/controls";
 import { cssVar, useDesignTokens } from '../../design-system/utils';
 import { formatNumber } from '../../utils/format';
 

@@ -8,11 +8,11 @@ import {
   Space,
   Divider,
   Collapse,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusBadge } from '../../../../components/common/StatusBadge';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
-import type { FormInstance } from '@/components/common/LegacyAntdControls';
+import type { FormInstance } from '@/components/common/controls';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { cssVar, spacingToNumber, withAlpha } from '../../../../design-system/utils';
@@ -238,7 +238,7 @@ export const ConfigurationSection = ({
                   label: `${child.name} (RID: ${child.rid})`,
                   value: child.rid,
                 }))}
-                maxTagCount="responsive"
+                maxTagCount={3}
               />
             </Form.Item>
 

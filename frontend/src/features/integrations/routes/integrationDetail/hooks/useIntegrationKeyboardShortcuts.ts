@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import type { FormInstance } from "@/components/common/controls";
 
 interface KeyboardShortcutsOptions {
   isCreate: boolean;
@@ -21,8 +21,8 @@ export const useIntegrationKeyboardShortcuts = ({
       const isContentEditable = target.isContentEditable;
       const isMonacoEditor = target.closest('.monaco-editor') !== null;
 
-      // Check if a modal is open (Ant Design modals have .ant-modal-wrap)
-      const isModalOpen = document.querySelector('.ant-modal-wrap') !== null;
+      // Check if a modal is open
+      const isModalOpen = document.querySelector('.ui-modal[open]') !== null;
 
       // Cmd/Ctrl+S to save (works everywhere except when modal is open)
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {

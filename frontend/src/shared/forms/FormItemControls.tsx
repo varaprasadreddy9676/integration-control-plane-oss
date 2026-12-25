@@ -1,4 +1,4 @@
-import { Radio, Select } from '@/components/common/LegacyAntdControls';
+import { Radio, Select } from '@/components/common/controls';
 import type { ComponentProps } from 'react';
 
 type FormItemSelectProps = ComponentProps<typeof Select> & { 'aria-required'?: boolean };

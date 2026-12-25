@@ -1,5 +1,5 @@
 import React from 'react';
-import { Result, Collapse } from '@/components/common/LegacyAntdControls';
+import { Result, Collapse } from '@/components/common/controls';
 import { logError } from '../../utils/error-logger';
 import { Button } from './LegacyButton';
 import { Typography } from './LegacyTypography';

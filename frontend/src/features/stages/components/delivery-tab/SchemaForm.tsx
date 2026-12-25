@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Checkbox, Input, InputNumber, Popover, Select, Space } from "@/components/common/LegacyAntdControls";
+import { Checkbox, Input, InputNumber, Popover, Select, Space } from "@/components/common/controls";
 import { Typography } from '@/components/common/LegacyTypography';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import type { SchemaField } from '../../../../services/stages-api';

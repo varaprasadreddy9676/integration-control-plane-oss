@@ -1,4 +1,4 @@
-import { Space, Tooltip } from "@/components/common/LegacyAntdControls";
+import { Space, Tooltip } from "@/components/common/controls";
 import { Icon as GatewayIcon } from "../../../../components/common/Icon";
 import { spacingToNumber } from '../../../../design-system/utils';
 import { Button } from '../../../../components/common/LegacyButton';

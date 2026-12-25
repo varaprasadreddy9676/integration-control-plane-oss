@@ -1,0 +1,63 @@
+.ui-row {
+  display: flex;
+  flex-flow: row wrap;
+  min-width: 0;
+  margin-inline: calc(var(--ui-row-gutter) / -2);
+}
+
+.ui-row-top {
+  align-items: flex-start;
+}
+
+.ui-row-middle {
+  align-items: center;
+}
+
+.ui-row-bottom {
+  align-items: flex-end;
+}
+
+.ui-row-stretch {
+  align-items: stretch;
+}
+
+.ui-col {
+  --ui-col-width: var(--ui-col-xs);
+
+  position: relative;
+  flex: 0 0 var(--ui-col-width);
+  max-width: min(100%, var(--ui-col-width));
+  min-height: 1px;
+  padding-inline: calc(var(--ui-row-gutter) / 2);
+}
+
+/* Media queries cannot read variables; these widths match QUERIES in Grid.tsx. */
+@media (min-width: 576px) {
+  .ui-col {
+    --ui-col-width: var(--ui-col-sm);
+  }
+}
+
+@media (min-width: 768px) {
+  .ui-col {
+    --ui-col-width: var(--ui-col-md);
+  }
+}
+
+@media (min-width: 992px) {
+  .ui-col {
+    --ui-col-width: var(--ui-col-lg);
+  }
+}
+
+@media (min-width: 1200px) {
+  .ui-col {
+    --ui-col-width: var(--ui-col-xl);
+  }
+}
+
+@media (min-width: 1600px) {
+  .ui-col {
+    --ui-col-width: var(--ui-col-xxl);
+  }
+}

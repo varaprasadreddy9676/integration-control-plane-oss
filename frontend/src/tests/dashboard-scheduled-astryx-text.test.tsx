@@ -93,7 +93,6 @@ describe('dashboard scheduled typography', () => {
 
     const tables = container.querySelectorAll('.modern-table-wrapper');
     expect(tables.length).toBeGreaterThan(0);
-    expect(tables[0].querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(within(tables[0] as HTMLElement).getByText('0 9 * * *')).toBeInTheDocument();
     expect(within(tables[0] as HTMLElement).getByText('96.7%')).toBeInTheDocument();
     expect(screen.getByText('Top Failure Reasons')).toBeInTheDocument();

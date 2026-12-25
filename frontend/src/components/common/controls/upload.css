@@ -1,0 +1,52 @@
+.ui-upload {
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-surface);
+  background: color-mix(in srgb, var(--color-text-primary) 2%, transparent);
+  transition: border-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-upload:hover,
+.ui-upload[data-drag-over="true"] {
+  border-color: var(--color-accent);
+}
+
+.ui-upload-trigger {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: var(--spacing-4);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ui-upload-icon,
+.ui-upload-text,
+.ui-upload-hint {
+  display: block;
+}
+
+.ui-upload-icon {
+  margin-bottom: var(--spacing-4);
+  color: var(--color-accent);
+}
+
+.ui-upload-icon svg {
+  margin-inline: auto;
+  width: 3rem;
+  height: 3rem;
+}
+
+.ui-upload-text {
+  margin-bottom: var(--spacing-1);
+  font-size: 1rem;
+}
+
+.ui-upload-hint {
+  color: var(--color-text-secondary);
+  font-size: var(--console-type-control);
+}

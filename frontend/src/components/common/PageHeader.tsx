@@ -1,4 +1,4 @@
-import { Breadcrumb, Grid } from '@/components/common/LegacyAntdControls';
+import { Breadcrumb, Grid } from '@/components/common/controls';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';

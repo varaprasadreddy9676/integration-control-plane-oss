@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { Drawer, Timeline, Space, Card, Collapse } from '@/components/common/LegacyAntdControls';
+import { Drawer, Timeline, Space, Card, Collapse } from '@/components/common/controls';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Banner } from '@astryxdesign/core/Banner';

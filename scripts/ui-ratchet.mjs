@@ -46,9 +46,6 @@ for (const file of walk(srcRoot)) {
   for (const statement of file.ast.statements) {
     const isTestFile = /(^|\/)tests?\//.test(path) || /\.(?:test|spec)\./.test(path);
     const approvedAntdBoundaries = new Set([
-      'components/common/LegacyAntdControls.ts',
-      'components/common/LegacySpace.tsx',
-      'design-system/theme/antd-theme.ts',
     ]);
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
       const moduleName = statement.moduleSpecifier.text;

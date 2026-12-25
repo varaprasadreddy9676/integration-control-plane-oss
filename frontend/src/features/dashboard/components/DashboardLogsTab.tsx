@@ -1,4 +1,4 @@
-import { Card, List, Space } from '@/components/common/LegacyAntdControls';
+import { Card, List, Space } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { formatDateTime } from '../../../utils/format';
 import { cssVar, spacingToNumber, useDesignTokens } from '../../../design-system/utils';

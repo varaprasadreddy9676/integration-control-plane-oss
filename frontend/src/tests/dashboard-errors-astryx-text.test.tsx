@@ -24,7 +24,6 @@ describe('dashboard errors typography', () => {
       </ThemeProvider>
     );
 
-    expect(container.querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(screen.getByText('Partner returned 503')).toBeInTheDocument();
     expect(screen.getByText('4 occurrences')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'View All Failures' }));

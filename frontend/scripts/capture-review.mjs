@@ -82,13 +82,13 @@ const tabChecks = [];
 async function checkLookupRowHover(page, theme, width) {
   await page.setViewportSize({ width, height: 844 });
   await page.goto(`${baseUrl}/lookups${orgQuery}`, { waitUntil: 'domcontentloaded' });
-  const row = page.locator('.modern-table-wrapper .ant-table-tbody > tr.ant-table-row').first();
+  const row = page.locator('.modern-table-wrapper .ui-table-tbody > tr.ui-table-row').first();
   await row.waitFor({ state: 'visible' });
   await row.hover();
   await page.waitForTimeout(180);
   const result = await row.evaluate((rowElement, theme) => {
     const cells = [...rowElement.querySelectorAll('td')];
-    const cell = cells.find((candidate) => !candidate.classList.contains('ant-table-selection-column'));
+    const cell = cells.find((candidate) => !candidate.classList.contains('ui-table-selection-column'));
     const resolveColor = (value) => {
       const probe = document.createElement('span');
       probe.style.position = 'fixed';
@@ -118,13 +118,13 @@ async function checkLookupRowHover(page, theme, width) {
     const expectedFallbackBackground = resolveColor('var(--color-background-surface)');
     const expectedFallbackColor = resolveColor('var(--color-text-primary)');
     const visibleTextSamples = cells
-      .filter((candidate) => !candidate.classList.contains('ant-table-selection-column'))
+      .filter((candidate) => !candidate.classList.contains('ui-table-selection-column'))
       .flatMap((candidate) => [...candidate.querySelectorAll('*')])
       .filter(
         (element) =>
           element.children.length === 0 &&
           element.textContent?.trim() &&
-          !element.closest('.status-badge, .ant-switch, button')
+          !element.closest('.status-badge, .ui-switch, button')
       )
       .map((element) => {
         let surface = element;
@@ -158,13 +158,13 @@ async function checkLookupRowHover(page, theme, width) {
     const fallbackRowBackground = getComputedStyle(rowElement).backgroundColor;
     const fallbackColor = getComputedStyle(cell).color;
     const fallbackTextSamples = cells
-      .filter((candidate) => !candidate.classList.contains('ant-table-selection-column'))
+      .filter((candidate) => !candidate.classList.contains('ui-table-selection-column'))
       .flatMap((candidate) => [...candidate.querySelectorAll('*')])
       .filter(
         (element) =>
           element.children.length === 0 &&
           element.textContent?.trim() &&
-          !element.closest('.status-badge, .ant-switch, button')
+          !element.closest('.status-badge, .ui-switch, button')
       )
       .map((element) => {
         let surface = element;
@@ -275,7 +275,7 @@ async function checkLookupRowHover(page, theme, width) {
 }
 
 async function checkSystemLogTabs(page) {
-  const appRows = await page.locator('.modern-table-wrapper .ant-table-tbody > tr.ant-table-row').count();
+  const appRows = await page.locator('.modern-table-wrapper .ui-table-tbody > tr.ui-table-row').count();
   const appTags = await page.locator('.modern-table-wrapper .ant-tag').count();
   const appBadges = await page.locator('.modern-table-wrapper .status-badge').allTextContents();
   const appText = await page.locator('.modern-table-wrapper').innerText();
@@ -417,7 +417,7 @@ async function checkBulkImportTabs(page, outputDir) {
 
 async function checkEventDetailTabs(page, outputDir, width) {
   await page.locator('.event-catalog-view-button').first().click();
-  const drawer = page.locator('.ant-drawer').last();
+  const drawer = page.locator('.ui-drawer').last();
   const eventTags = await drawer.locator('.ant-tag').count();
   const categoryVisible = await drawer.getByText('Category', { exact: true }).isVisible();
   const eventTypeVisible = await drawer.getByText('Event Type', { exact: true }).isVisible();
@@ -621,7 +621,7 @@ async function checkHl7DetailTabs(page, outputDir, width) {
   await requestFieldsPanel.waitFor({ state: 'visible' });
   const fieldsPass =
     (await requestFieldsTab.getAttribute('aria-selected')) === 'true' &&
-    (await requestFieldsPanel.locator('.ant-table-tbody > tr').count()) > 0;
+    (await requestFieldsPanel.locator('.ui-table-tbody > tr').count()) > 0;
 
   const ackFieldsTab = tabList.getByRole('tab', { name: /ACK Fields/ });
   await ackFieldsTab.click();
@@ -629,7 +629,7 @@ async function checkHl7DetailTabs(page, outputDir, width) {
   await ackFieldsPanel.waitFor({ state: 'visible' });
   const ackPass =
     (await ackFieldsTab.getAttribute('aria-selected')) === 'true' &&
-    (await ackFieldsPanel.locator('.ant-table-tbody > tr').count()) > 0;
+    (await ackFieldsPanel.locator('.ui-table-tbody > tr').count()) > 0;
 
   tabChecks.push({ route: '14-log-detail', width, sectionPass, requestPass, fieldsPass, ackPass, screenshots: 1 });
   if (!sectionPass || !requestPass || !fieldsPass || !ackPass) {
@@ -690,7 +690,7 @@ async function checkLogDetailSemantics(page, width) {
 
 async function checkDeliveryLogSemantics(page, width) {
   const table = page.locator('.logs-table-wrapper');
-  const rowCount = await table.locator('.ant-table-tbody > tr.ant-table-row').count();
+  const rowCount = await table.locator('.ui-table-tbody > tr.ui-table-row').count();
   const tagCount = await page.locator('.ant-tag').count();
   const deliveredStatus = await table.locator('.status-badge[data-status="SUCCESS"]').getByText('Delivered').count();
   const httpCode = table.locator('tbody code').filter({ hasText: /^202$/ });
@@ -740,11 +740,11 @@ async function checkDeliveryLogSemantics(page, width) {
   }
 
   const reviewRow = page
-    .locator('.ant-table-tbody > tr.ant-table-row')
+    .locator('.ui-table-tbody > tr.ui-table-row')
     .filter({ hasText: 'Visit Completed to Analytics' });
   const failedFilter = page.getByRole('button', { name: 'Filter by Failed: 1' });
   await failedFilter.click();
-  await table.locator('tr.ant-table-row').first().waitFor();
+  await table.locator('tr.ui-table-row').first().waitFor();
   const openFailure = reviewRow.getByRole('button', { name: 'Visit Completed to Analytics', exact: true });
   await openFailure.click();
   const drawer = page.locator(width >= 1200 ? '.logs-inspector' : '.logs-detail-drawer').last();
@@ -756,12 +756,12 @@ async function checkDeliveryLogSemantics(page, width) {
   await timelinePanel.getByRole('button', { name: 'Copy trace ID' }).waitFor({ state: 'visible' });
   const drawerGeometry = await page.evaluate(() => {
     const header = document.querySelector('.product-top-nav');
-    const panel = document.querySelector('.logs-inspector, .ant-drawer-content-wrapper');
+    const panel = document.querySelector('.logs-inspector, .ui-drawer__panel');
     if (!header || !panel) return null;
     const headerRect = header.getBoundingClientRect();
     const panelRect = panel.getBoundingClientRect();
-    const drawerHeader = panel.querySelector('.logs-inspector-header, .ant-drawer-header');
-    const extra = drawerHeader?.querySelector('.logs-inspector-actions, .ant-drawer-extra');
+    const drawerHeader = panel.querySelector('.logs-inspector-header, .ui-drawer__header');
+    const extra = drawerHeader?.querySelector('.logs-inspector-actions, .ui-drawer__extra');
     const extraRect = extra?.getBoundingClientRect();
     return {
       headerBottom: headerRect.bottom,
@@ -894,9 +894,9 @@ async function checkDeliveryLogSemantics(page, width) {
     await page.waitForTimeout(100);
     const compactGeometry = await page.evaluate(() => {
       const header = document.querySelector('.product-top-nav');
-      const panel = document.querySelector('.ant-drawer-content-wrapper');
-      const drawerHeader = panel?.querySelector('.ant-drawer-header');
-      const extra = drawerHeader?.querySelector('.ant-drawer-extra');
+      const panel = document.querySelector('.ui-drawer__panel');
+      const drawerHeader = panel?.querySelector('.ui-drawer__header');
+      const extra = drawerHeader?.querySelector('.ui-drawer__extra');
       const logout = header?.querySelector('.global-logout-trigger--mobile');
       const logoutLabel = logout?.querySelector('.global-logout-label');
       if (!header || !panel || !drawerHeader || !extra || !logout || !logoutLabel) return null;
@@ -1077,7 +1077,7 @@ async function checkEventSourceMetadata(page) {
 async function checkSettingsMetadata(page, outputDir) {
   const workspace = page.locator('.organization-settings-workspace');
   const eventProcessingHeader = workspace
-    .locator('.ant-collapse-header')
+    .locator('.ui-collapse-header')
     .filter({ hasText: 'Event Processing' })
     .first();
   await eventProcessingHeader.waitFor({ state: 'visible' });
@@ -1086,8 +1086,8 @@ async function checkSettingsMetadata(page, outputDir) {
   if ((await eventProcessingHeader.getAttribute('aria-expanded')) !== 'true') {
     await eventProcessingHeader.click();
   }
-  const eventProcessing = workspace.locator('.ant-collapse-item').filter({ hasText: 'Event Processing' }).first();
-  const panel = eventProcessing.locator('.ant-collapse-content');
+  const eventProcessing = workspace.locator('.ui-collapse-item').filter({ hasText: 'Event Processing' }).first();
+  const panel = eventProcessing.locator('.ui-collapse-content');
   await panel.waitFor({ state: 'visible' });
   await page.waitForTimeout(300);
   const panelExpanded = (await eventProcessingHeader.getAttribute('aria-expanded')) === 'true';
@@ -1114,7 +1114,7 @@ async function checkSettingsMetadata(page, outputDir) {
 
 async function checkBulkOperations(page, outputDir) {
   const workspace = page.locator('.bulk-operations-template');
-  const rows = workspace.locator('.ant-table-tbody > tr.ant-table-row');
+  const rows = workspace.locator('.ui-table-tbody > tr.ui-table-row');
   await rows.first().waitFor({ state: 'visible' });
   const operationTags = await workspace.locator('.ant-tag').count();
   const operationAlerts = await workspace.locator('.ant-alert').count();
@@ -1153,7 +1153,7 @@ async function checkBulkOperations(page, outputDir) {
   await page.screenshot({ path: join(outputDir, '24-bulk-import-light-1440.png'), animations: 'disabled' });
 
   await page.getByRole('tab', { name: 'Bulk changes' }).click();
-  await rows.first().locator('.ant-checkbox').click();
+  await rows.first().locator('input[type="checkbox"]').click();
   await workspace.getByRole('button', { name: 'Delete', exact: true }).click();
   const dialog = page.getByRole('dialog');
   const deleteWarning = await dialog.getByText('Deletion cannot be undone', { exact: true }).isVisible();
@@ -1184,7 +1184,7 @@ async function checkBulkOperations(page, outputDir) {
 async function checkDeliverySteps(page, outputDir) {
   const editButton = page.getByRole('button', { name: 'Edit Integration' });
   if (await editButton.count()) await editButton.click();
-  const stepsLayout = page.locator('.ant-radio-button-wrapper').filter({ hasText: 'Steps' });
+  const stepsLayout = page.locator('.ui-radio-button').filter({ hasText: 'Steps' });
   await stepsLayout.click();
   const deliveryTab = page.getByRole('tab', { name: 'Delivery (1 step)', exact: true });
   await deliveryTab.waitFor({ state: 'visible' });
@@ -1222,7 +1222,7 @@ async function checkFollowUpTestResult(page, outputDir) {
   await page.getByRole('tab', { name: 'Delivery follow-up', exact: true }).click();
   await page.getByText('Test the script', { exact: true }).click();
   await page.getByRole('button', { name: /Run test/ }).click();
-  const result = page.locator('.ant-collapse-content-active').filter({ hasText: 'The script answered' });
+  const result = page.locator('.ui-collapse-content').filter({ hasText: 'The script answered' });
   await result.waitFor({ state: 'visible' });
   const statusVisible = await result.getByText('Delivered', { exact: true }).isVisible();
   const statusBadges = await result.locator('.status-badge').count();
@@ -1253,7 +1253,7 @@ async function checkFollowUpTestResult(page, outputDir) {
 
 async function checkTemplateMetadata(page, width) {
   // Templates render as rows: the list is a table, not a grid of cards.
-  const cards = page.locator('.modern-table-wrapper tbody tr.ant-table-row');
+  const cards = page.locator('.modern-table-wrapper tbody tr.ui-table-row');
   const quickSetup = page.locator('section[aria-labelledby="quick-setup-heading"]');
   const cardCount = await cards.count();
   const tagCount = await cards.locator('.ant-tag').count();
@@ -1554,12 +1554,12 @@ async function checkSystemStatusTabs(page, outputDir, width) {
   await tabList.waitFor({ state: 'visible' });
   const tabs = tabList.getByRole('tab');
   const overviewPanel = page.locator('#system-status-overview-panel');
-  const overviewMetricCount = await overviewPanel.locator('.ant-statistic').count();
+  const overviewMetricCount = await overviewPanel.locator('.ui-statistic').count();
   const headerChipCount = await page.locator('.page-header .ant-tag').count();
   const metricRects = await overviewPanel
-    .locator('.ant-row')
+    .locator('.ui-row')
     .first()
-    .locator('.ant-col')
+    .locator('.ui-col')
     .evaluateAll((columns) =>
       columns.map((column) => {
         const rect = column.getBoundingClientRect();
@@ -1729,7 +1729,7 @@ async function checkDashboardTrend(page, width) {
   // Direction is a filter now: pick it from the segmented control, then the
   // contextual performance view. The panel id stays `performance`.
   const selectDirection = async (label) => {
-    const item = page.locator('.ant-segmented-item', { hasText: new RegExp(`^${label}$`) }).first();
+    const item = page.locator('.ui-segmented [role="radio"]', { hasText: new RegExp(`^${label}$`) }).first();
     await item.click();
     await page.waitForTimeout(250);
   };
@@ -1822,9 +1822,9 @@ async function checkDashboardTrend(page, width) {
           const rect = element.getBoundingClientRect();
           return { left: rect.left, right: rect.right };
         });
-        const headers = await tableWrapper.locator('.ant-table-thead th').evaluateAll((cells) =>
+        const headers = await tableWrapper.locator('.ui-table-thead th').evaluateAll((cells) =>
           cells
-            .filter((cell) => !cell.classList.contains('ant-table-selection-column'))
+            .filter((cell) => !cell.classList.contains('ui-table-selection-column'))
             .map((cell) => {
               const rect = cell.getBoundingClientRect();
               return { x: rect.x, right: rect.right };
@@ -1869,7 +1869,7 @@ async function checkDashboardTrend(page, width) {
   await page.waitForTimeout(750);
   const deliveriesTags = await deliveriesPanel.locator('.ant-tag').count();
   const deliveriesHasPerformance = await deliveriesPanel.getByText('Total Requests', { exact: true }).count();
-  const performanceHeader = await deliveriesPanel.locator('.ant-card-head-title').first().boundingBox();
+  const performanceHeader = await deliveriesPanel.locator('.ui-card-head-title').first().boundingBox();
   const deliveryHeaderFits =
     width > 720 || Boolean(performanceHeader && performanceHeader.width > 200 && performanceHeader.height < 80);
   const deliveriesPasses = deliveriesTags === 0 && deliveriesHasPerformance > 0 && deliveryHeaderFits;
@@ -1899,13 +1899,13 @@ async function checkDashboardTrend(page, width) {
 }
 
 async function checkTraceViewerTabs(page, outputDir, width) {
-  const dlqRow = page.locator('.dlq-table-section .ant-table-tbody > tr.ant-table-row').first();
+  const dlqRow = page.locator('.dlq-table-section .ui-table-tbody > tr.ui-table-row').first();
   await dlqRow.waitFor({ state: 'visible' });
   const noLegacyChips =
     (await page.locator('.dlq-table-section .ant-tag, .dlq-table-section .ant-alert').count()) === 0;
   const confirmationPage = await page.context().newPage();
   await confirmationPage.goto(page.url(), { waitUntil: 'domcontentloaded' });
-  const confirmationRow = confirmationPage.locator('.dlq-table-section .ant-table-tbody > tr.ant-table-row').first();
+  const confirmationRow = confirmationPage.locator('.dlq-table-section .ui-table-tbody > tr.ui-table-row').first();
   await confirmationRow.waitFor({ state: 'visible' });
   await confirmationRow.getByRole('button', { name: /More actions for/ }).waitFor({ state: 'visible' });
   const actionButtons = confirmationRow.locator('.dlq-row-actions button');
@@ -1918,7 +1918,7 @@ async function checkTraceViewerTabs(page, outputDir, width) {
   const menuText = await actionMenu.innerText();
   const menuActionsVisible = menuActions.every((label) => menuText.includes(label));
   await actionMenu.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-  const deleteConfirmation = confirmationPage.locator('.ant-modal').filter({ hasText: 'Delete this entry?' });
+  const deleteConfirmation = confirmationPage.locator('.ui-modal').filter({ hasText: 'Delete this entry?' });
   await deleteConfirmation.waitFor({ state: 'visible' });
   await confirmationPage.waitForTimeout(350);
   const deleteConfirmationVisible = await deleteConfirmation
@@ -1956,10 +1956,10 @@ async function checkTraceViewerTabs(page, outputDir, width) {
     });
   }
   await dlqRow.getByRole('button', { name: /View details for/ }).click();
-  const detailsDrawer = page.locator('.ant-drawer').filter({ hasText: 'DLQ Entry Details' });
+  const detailsDrawer = page.locator('.ui-drawer').filter({ hasText: 'DLQ Entry Details' });
   await detailsDrawer.waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'View Trace' }).click();
-  const traceDialog = page.locator('.ant-modal').filter({ hasText: 'Execution Trace Viewer' });
+  const traceDialog = page.locator('.ui-modal').filter({ hasText: 'Execution Trace Viewer' });
   await traceDialog.waitFor({ state: 'visible' });
   const tabList = traceDialog.getByRole('tablist', { name: 'Trace request and response details' });
   const neutralDiagnostics =
@@ -2326,7 +2326,7 @@ async function checkSidebarControls(page, outputDir, width) {
   const drawerFits = !!drawerBounds && drawerBounds.x >= 0 && drawerBounds.x + drawerBounds.width <= width + 1;
   const closeFits = !!closeBounds && closeBounds.x >= 0 && closeBounds.x + closeBounds.width <= width + 1;
   const navVisible = await dialog.getByRole('navigation').getByText('Lookup Tables').isVisible();
-  const noDuplicateActions = (await dialog.locator('.ant-select').count()) === 0;
+  const noDuplicateActions = (await dialog.locator('.ui-select').count()) === 0;
   const noDesktopToggle =
     (await dialog.getByRole('button', { name: /collapse sidebar|expand sidebar/i }).count()) === 0;
   const openStateWorks =
@@ -2486,13 +2486,13 @@ async function checkTableGutter(page, route, selector) {
     } else {
       await forceMenuItem.click();
       const confirmationVisible = await page
-        .locator('.ant-modal-confirm-title')
+        .locator('.ui-modal__confirm-title')
         .getByText('Force retry delivery?', { exact: true })
         .waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false);
       if (!confirmationVisible) {
         issues.push({ route, kind: 'force-retry-confirmation', detail: 'Force retry did not open its confirmation' });
       } else {
-        await page.locator('.ant-modal-confirm').getByRole('button', { name: 'Cancel' }).click();
+        await page.locator('.ui-modal--confirm').getByRole('button', { name: 'Cancel' }).click();
       }
     }
     tabChecks.push({
@@ -2557,7 +2557,7 @@ async function visit(page, name, path, width, height, screenshotPath) {
     .waitForFunction(() => document.body.innerText.trim().length >= 20, undefined, { timeout: 10000 })
     .catch(() => undefined);
   await page.waitForTimeout(150);
-  const activeSpinners = page.locator('.ant-spin-spinning:visible');
+  const activeSpinners = page.locator('.ui-spin:visible');
   if (await activeSpinners.count()) {
     await activeSpinners
       .last()

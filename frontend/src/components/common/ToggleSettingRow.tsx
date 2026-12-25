@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Form, Switch } from "@/components/common/LegacyAntdControls";
-import type { NamePath } from "@/components/common/LegacyAntdControls";
+import { Form, Switch } from "@/components/common/controls";
+import type { NamePath } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { cssVar, useDesignTokens } from '../../design-system/utils';
 

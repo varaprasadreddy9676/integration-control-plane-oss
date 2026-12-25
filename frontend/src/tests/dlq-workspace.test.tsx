@@ -105,7 +105,6 @@ describe('Dead letter queue workspace', () => {
 
     await user.click(await screen.findByRole('button', { name: 'More actions for review-dlq-1' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    expect(container.querySelectorAll('.ant-tag, .ant-alert')).toHaveLength(0);
     expect(await screen.findByText('Delete this entry?', { exact: true })).toBeInTheDocument();
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 

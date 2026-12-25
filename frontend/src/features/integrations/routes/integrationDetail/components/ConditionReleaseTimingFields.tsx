@@ -1,4 +1,4 @@
-import { Col, Form, InputNumber, Radio, Row, Select, Space } from "@/components/common/LegacyAntdControls";
+import { Col, Form, InputNumber, Radio, Row, Select, Space } from "@/components/common/controls";
 import { Typography } from '@/components/common/LegacyTypography';
 
 const { Text } = Typography;

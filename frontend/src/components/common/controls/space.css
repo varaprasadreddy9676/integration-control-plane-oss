@@ -1,0 +1,35 @@
+.ui-space {
+  display: inline-flex;
+}
+
+.ui-space-vertical {
+  flex-direction: column;
+}
+
+.ui-space-wrap {
+  flex-wrap: wrap;
+}
+
+.ui-space-align-start {
+  align-items: flex-start;
+}
+
+.ui-space-align-end {
+  align-items: flex-end;
+}
+
+.ui-space-align-center {
+  align-items: center;
+}
+
+.ui-space-align-baseline {
+  align-items: baseline;
+}
+
+.ui-space-item:empty {
+  display: none;
+}
+
+.ui-space-item > .ui-badge:only-child {
+  display: block;
+}

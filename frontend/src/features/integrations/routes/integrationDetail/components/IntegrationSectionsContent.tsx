@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { editorFontSize } from '../../../../../design-system/utils';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Form, Input, InputNumber, Select, Space, Divider, Switch } from '@/components/common/LegacyAntdControls';
+import { Form, Input, InputNumber, Select, Space, Divider, Switch } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { Stack } from '@astryxdesign/core/Stack';
 import Editor from '@monaco-editor/react';

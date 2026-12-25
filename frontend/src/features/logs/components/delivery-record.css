@@ -56,7 +56,7 @@
   max-width: 100%;
 }
 
-.delivery-logs-workspace .logs-monitoring .ant-table-row > td:last-child {
+.delivery-logs-workspace .logs-monitoring .ui-table-row > td:last-child {
   grid-column: 1 / -1;
   min-width: 0;
   white-space: normal;

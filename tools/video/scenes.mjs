@@ -78,8 +78,8 @@ export const scenes = [
     caption: 'Switch into the new organization. Its dashboard shows what to set up first.',
     run: async (stage) => {
       const { page } = stage;
-      await stage.click(page.locator('header .ant-select').first());
-      await stage.click(page.locator('.ant-select-item-option', { hasText: 'Acme Retail' }).first());
+      await stage.click(page.locator('header .ui-select').first());
+      await stage.click(page.locator('.ui-select-item-option', { hasText: 'Acme Retail' }).first());
       // Older consoles asked to confirm even when no organization was open yet.
       const confirm = page.getByRole('button', { name: 'Switch', exact: true });
       if (await confirm.isVisible().catch(() => false)) await stage.click(confirm);
@@ -100,8 +100,8 @@ export const scenes = [
       await stage.click(page.getByRole('button', { name: 'Set up event source' }));
       await page.getByText('Configure Event Source').waitFor({ timeout: 15000 });
       await stage.pause(700);
-      await stage.click(page.locator('.ant-select').filter({ hasText: /None \(no event source\)/ }).first());
-      await stage.click(page.locator('.ant-select-item-option', { hasText: 'HTTP Push' }).first());
+      await stage.click(page.locator('.ui-select').filter({ hasText: /None \(no event source\)/ }).first());
+      await stage.click(page.locator('.ui-select-item-option', { hasText: 'HTTP Push' }).first());
       await stage.pause(900);
       await stage.click(page.getByRole('button', { name: /Save Configuration/ }));
       await stage.pause(1800);
@@ -135,7 +135,7 @@ export const scenes = [
       await stage.pause(600);
       await stage.type(page.getByPlaceholder('e.g., New order to CRM', { exact: true }), 'Orders to partner CRM');
       await stage.click(page.getByRole('combobox', { name: 'Event Type' }));
-      await stage.click(page.locator('.ant-select-item-option', { hasText: 'ORDER_PLACED' }).first());
+      await stage.click(page.locator('.ui-select-item-option', { hasText: 'ORDER_PLACED' }).first());
       await stage.type(
         page.getByPlaceholder('https://api.example.com/integrations/receive', { exact: true }),
         'https://httpbin.org/anything/orders',
@@ -144,7 +144,7 @@ export const scenes = [
       await stage.pause(700);
       await stage.click(page.getByRole('button', { name: /Review & Create/ }));
       await stage.pause(2200);
-      await stage.click(page.locator('.ant-drawer').getByRole('button', { name: /Create Draft/ }));
+      await stage.click(page.locator('.ui-drawer').getByRole('button', { name: /Create Draft/ }));
       await page.waitForURL(/\/integrations(\?|$)/, { timeout: 15000 });
       await stage.pause(1200);
     },
@@ -155,9 +155,9 @@ export const scenes = [
     teaser: 'outbound',
     run: async (stage) => {
       const { page } = stage;
-      const row = page.locator('.ant-table-row', { hasText: 'Orders to partner CRM' });
+      const row = page.locator('.ui-table-row', { hasText: 'Orders to partner CRM' });
       await row.waitFor({ timeout: 15000 });
-      await stage.click(row.locator('.ant-switch'), { pauseAfter: 2200 });
+      await stage.click(row.locator('.ui-switch'), { pauseAfter: 2200 });
     },
   },
   {
@@ -167,7 +167,7 @@ export const scenes = [
       const { page } = stage;
       await page.goto(`${config.base}/admin/api-keys`);
       await stage.click(page.getByRole('button', { name: /Create API key/i }).first());
-      const dialog = page.locator('.ant-modal', { hasText: 'Create API Key' });
+      const dialog = page.locator('.ui-modal', { hasText: 'Create API Key' });
       await stage.type(dialog.getByPlaceholder('e.g. CI pipeline, MCP server, laptop script', { exact: true }), 'Order system');
       await stage.click(dialog.locator('.ant-radio-wrapper', { hasText: 'Run integrations only' }));
       await stage.click(dialog.getByRole('button', { name: 'Create', exact: true }));
@@ -207,11 +207,11 @@ export const scenes = [
     run: async (stage, { config }) => {
       const { page } = stage;
       await page.goto(`${config.base}/logs`);
-      const row = page.locator('.ant-table-row', { hasText: 'Orders to partner CRM' }).first();
+      const row = page.locator('.ui-table-row', { hasText: 'Orders to partner CRM' }).first();
       await row.waitFor({ timeout: 20000 });
       await stage.pause(900);
       await stage.click(row, { pauseAfter: 2200 });
-      const drawer = page.locator('.ant-drawer-content').last();
+      const drawer = page.locator('.ui-drawer-content').last();
       await stage.click(drawer.getByRole('tab', { name: 'Response' }), { pauseAfter: 2400 });
       await stage.click(drawer.getByRole('tab', { name: 'Timeline' }), { pauseAfter: 2200 });
       await page.keyboard.press('Escape');
@@ -233,12 +233,12 @@ export const scenes = [
       await stage.type(page.getByPlaceholder('e.g., clevertap', { exact: true }), 'customer-lookup');
       await stage.click(page.getByRole('button', { name: 'Continue to Target API' }));
       await stage.type(page.getByPlaceholder('https://api.example.com/integration', { exact: true }), config.inboundTarget, { paste: true });
-      await stage.click(page.locator('.ant-tabs-tabpane-active .ant-form-item', { hasText: 'Authentication Type' }).locator('.ant-select').first());
-      await stage.click(page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'None' }).first());
+      await stage.click(page.locator('.ant-tabs-tabpane-active .ant-form-item', { hasText: 'Authentication Type' }).locator('.ui-select').first());
+      await stage.click(page.locator('.ui-select-dropdown:visible .ui-select-item-option', { hasText: 'None' }).first());
       await stage.caption('Callers must present a key: protect the endpoint with API key auth.');
       await stage.click(page.getByRole('tab', { name: 'Authentication' }));
-      await stage.click(page.locator('.ant-tabs-tabpane-active .ant-select').first());
-      await stage.click(page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'API Key' }).first());
+      await stage.click(page.locator('.ant-tabs-tabpane-active .ui-select').first());
+      await stage.click(page.locator('.ui-select-dropdown:visible .ui-select-item-option', { hasText: 'API Key' }).first());
       await stage.type(page.getByPlaceholder('e.g., X-API-Key', { exact: true }), 'X-API-Key');
       await stage.type(page.getByPlaceholder('Enter your API key', { exact: true }), config.inboundKey);
       await stage.caption('Review and create. The endpoint is live straight away.');
@@ -281,11 +281,11 @@ export const scenes = [
     run: async (stage, { config }) => {
       const { page } = stage;
       await page.goto(`${config.base}/logs`);
-      const row = page.locator('.ant-table-row', { hasText: 'Customer lookup API' }).first();
+      const row = page.locator('.ui-table-row', { hasText: 'Customer lookup API' }).first();
       await row.waitFor({ timeout: 20000 });
       await stage.pause(800);
       await stage.click(row, { pauseAfter: 1200 });
-      const drawer = page.locator('.ant-drawer-content').last();
+      const drawer = page.locator('.ui-drawer-content').last();
       await stage.click(drawer.getByRole('tab', { name: 'Trace' }), { pauseAfter: 2400 });
       await stage.click(drawer.getByRole('tab', { name: 'Response' }), { pauseAfter: 2200 });
       await page.keyboard.press('Escape');
@@ -309,13 +309,13 @@ export const scenes = [
       await stage.click(page.getByText('Every day at 9 AM', { exact: true }), { pauseAfter: 1600 });
       await stage.caption('Where the data comes from: a REST API. Test it to preview real records.');
       await stage.click(page.getByRole('tab', { name: 'Data Source' }));
-      await stage.click(page.locator('.ant-tabs-tabpane-active .ant-radio-button-wrapper', { hasText: 'Internal API' }));
+      await stage.click(page.locator('.ant-tabs-tabpane-active .ui-radio-button', { hasText: 'Internal API' }));
       await stage.type(page.getByPlaceholder('http://localhost:4000/api/v1/analytics', { exact: true }), config.scheduledSource, { paste: true });
       await stage.click(page.getByRole('button', { name: /Test Data Source/ }));
-      const preview = page.locator('.ant-modal', { hasText: 'Data Source Test Result' });
+      const preview = page.locator('.ui-modal', { hasText: 'Data Source Test Result' });
       await preview.getByText('Records Fetched').waitFor({ timeout: 30000 });
       await stage.pause(2600);
-      await stage.click(preview.locator('.ant-modal-footer button.ant-btn-primary'), { pauseAfter: 600 });
+      await stage.click(preview.locator('.ui-modal__footer button.ant-btn-primary'), { pauseAfter: 600 });
       await stage.caption('Reshape the records with a little JavaScript before delivery.');
       await stage.click(page.getByRole('tab', { name: 'Transformation' }), { pauseAfter: 600 });
       // Monaco auto-closes brackets and auto-indents; turn that off so typed code lands verbatim.
@@ -354,17 +354,17 @@ export const scenes = [
     teaser: 'scheduled',
     run: async (stage, { config }) => {
       const { page } = stage;
-      const row = page.locator('.ant-table-row', { hasText: 'Nightly customer sync' }).first();
+      const row = page.locator('.ui-table-row', { hasText: 'Nightly customer sync' }).first();
       await row.waitFor({ timeout: 15000 });
       await stage.click(row.getByRole('button', { name: 'Execute Nightly customer sync now' }), { pauseAfter: 4500 });
       await stage.click(row.getByText('Nightly customer sync', { exact: true }));
       await stage.click(page.getByRole('tab', { name: 'Execution History' }), { pauseAfter: 2600 });
       await stage.caption('The partner received the reshaped payload: just id, name and email.');
       await page.goto(`${config.base}/logs`);
-      const log = page.locator('.ant-table-row', { hasText: 'Nightly customer sync' }).first();
+      const log = page.locator('.ui-table-row', { hasText: 'Nightly customer sync' }).first();
       await log.waitFor({ timeout: 20000 });
       await stage.click(log, { pauseAfter: 900 });
-      await stage.click(page.locator('.ant-drawer-content').last().getByRole('tab', { name: 'Response' }), { pauseAfter: 3000 });
+      await stage.click(page.locator('.ui-drawer-content').last().getByRole('tab', { name: 'Response' }), { pauseAfter: 3000 });
       await page.keyboard.press('Escape');
       await stage.pause(400);
     },
@@ -377,8 +377,8 @@ export const scenes = [
       const { page } = stage;
       await page.goto(`${config.base}/dashboard`);
       await stage.pause(1200);
-      await stage.click(page.locator('.dashboard-filters .ant-select').first());
-      await stage.click(page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: '7 days' }).first());
+      await stage.click(page.locator('.dashboard-filters .ui-select').first());
+      await stage.click(page.locator('.ui-select-dropdown:visible .ui-select-item-option', { hasText: '7 days' }).first());
       await stage.pause(4000);
     },
   },

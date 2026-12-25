@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import type { FormInstance } from "@/components/common/controls";
 
 interface UseMultiActionValidationParams {
   form: FormInstance;

@@ -1,5 +1,5 @@
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
-import { Col, Form, Row, Select, Space, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Col, Form, Row, Select, Space, Tooltip } from '@/components/common/controls';
 import { useEffect, useMemo } from 'react';
 import { flattenFields } from '../utils/fieldMapping';
 import { getPrimaryEventType } from '../utils/followUpRule';

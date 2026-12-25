@@ -19,7 +19,7 @@ import {
   Skeleton,
   Tooltip,
   Drawer,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -2599,7 +2599,6 @@ const DeliveryWorkspace = () => {
         <RangePicker
           className="logs-date-range"
           size="small"
-          format="YYYY-MM-DD"
           allowClear
           presets={DATE_RANGE_PRESETS}
           value={dateRange ? [dayjs(dateRange[0]), dayjs(dateRange[1])] : null}
@@ -2856,7 +2855,7 @@ const DeliveryWorkspace = () => {
                 onClick: (event) => {
                   // Leave the checkbox, links and action buttons alone.
                   const target = event.target as HTMLElement;
-                  if (target.closest('button, a, input, label, .ant-checkbox-wrapper, .ant-dropdown-trigger')) return;
+                  if (target.closest('button, a, input, label')) return;
                   void openDeliveryDetail(record);
                 },
                 style: { cursor: 'pointer' },

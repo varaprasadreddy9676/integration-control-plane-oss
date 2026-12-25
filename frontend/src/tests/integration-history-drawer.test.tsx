@@ -102,9 +102,6 @@ describe('IntegrationHistoryDrawer', () => {
     expect(await screen.findByRole('button', { name: /Revision 3/ })).toBeInTheDocument();
     expect(screen.getByText('dana@example.com')).toBeInTheDocument();
     expect(screen.getByText('Current')).toBeInTheDocument();
-    expect(document.querySelector('.ant-alert')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-typography')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 
   it('shows what changed between a revision and the current configuration, hiding secrets', async () => {

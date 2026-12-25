@@ -1,4 +1,4 @@
-import { Row, Col, Form, Input, Select, Space } from "@/components/common/LegacyAntdControls";
+import { Row, Col, Form, Input, Select, Space } from "@/components/common/controls";
 import { HelpPopover } from './OAuth2Help';
 import type { AuthenticationFieldsProps } from '../types';
 import { Button } from '../../../components/common/LegacyButton';

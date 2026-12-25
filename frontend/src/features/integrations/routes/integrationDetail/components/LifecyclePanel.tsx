@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Form, Space } from "@/components/common/LegacyAntdControls";
+import { Form, Space } from "@/components/common/controls";
 import { ConditionRulesSection } from './ConditionRulesSection';
 import { LifecycleRulesSection } from './LifecycleRulesSection';
 import { LifecycleSubjectSection } from './LifecycleSubjectSection';

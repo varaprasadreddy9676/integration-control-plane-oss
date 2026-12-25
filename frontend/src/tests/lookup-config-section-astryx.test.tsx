@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -29,7 +29,6 @@ describe('LookupConfigSection typography', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Code Mappings (Lookups)' })).toBeInTheDocument();
-    expect(container.querySelectorAll('.ant-typography')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Add Mapping' }));
     expect(onChange).toHaveBeenCalledWith([
       {

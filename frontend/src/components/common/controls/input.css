@@ -1,0 +1,23 @@
+:where(.ui-input, .ui-input-group) { width: 100%; }
+
+.ui-textarea {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--size-element-md);
+  margin: 0;
+  padding: var(--spacing-1) var(--spacing-3);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-element);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  resize: vertical;
+}
+:where(.ui-textarea) { width: 100%; font-family: inherit; }
+.ui-textarea--error, .ui-textarea--error:hover, .ui-textarea--error:focus { border-color: var(--color-error); }
+.ui-textarea:disabled, .ui-textarea:disabled:hover {
+  border-color: var(--color-border);
+  background: var(--color-background-muted);
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}

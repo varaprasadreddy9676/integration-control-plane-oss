@@ -1,5 +1,5 @@
 import { Children } from 'react';
-import type { CollapseProps } from "@/components/common/LegacyAntdControls";
+import type { CollapseProps } from "@/components/common/controls";
 
 export const buildSectionItems = (children: React.ReactNode) => {
   return Children.map(children as any, (child: any) =>

@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 
 // Regression test: the Authentication column on the Inbound Integrations list used to render
 // raw enum strings (NONE, API_KEY, ...) with NONE styled as a neutral "default" grey tag —

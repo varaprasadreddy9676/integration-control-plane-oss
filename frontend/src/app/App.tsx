@@ -8,7 +8,7 @@ import {
   Avatar,
   Tooltip,
   Spin,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../components/common/Icon';
 import { useLocation, Routes, Route, Navigate } from 'react-router-dom';
 import { ErrorBoundary } from '../components/common/ErrorBoundary';
@@ -732,7 +732,7 @@ export const App = () => {
                       <Button type="text" className="global-user-menu-trigger" aria-label={`Account ${user?.email?.split('@')[0] ?? ''}`.trim()}>
                         <Avatar
                           aria-hidden="true"
-                          size={28}
+                          size={20}
                           style={{
                             background: 'var(--color-accent)',
                             color: 'var(--color-on-accent)',

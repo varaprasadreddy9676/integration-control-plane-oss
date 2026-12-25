@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { App, Modal, Space, Upload, message as staticMessage } from '@/components/common/LegacyAntdControls';
+import { App, Modal, Space, Upload, message as staticMessage } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { Banner } from '@astryxdesign/core/Banner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TableColumnsType } from '@/components/common/LegacyAntdControls';
+import type { TableColumnsType } from '@/components/common/controls';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ModernTable } from '../../../components/common/ModernTable';
@@ -302,13 +302,13 @@ export const BulkOperationsRoute = () => {
                 <div>
                   <Title level={4}>Import configurations</Title>
                   <Dragger accept=".json,application/json" beforeUpload={handleFileUpload} showUploadList={false}>
-                    <p className="ant-upload-drag-icon">
+                    <span className="ui-upload-icon">
                       <GatewayIcon name="UploadOutlined" />
-                    </p>
-                    <p className="ant-upload-text">Select or drop an Integration Gateway JSON export</p>
-                    <p className="ant-upload-hint">
+                    </span>
+                    <span className="ui-upload-text">Select or drop an Integration Gateway JSON export</span>
+                    <span className="ui-upload-hint">
                       Credentials and other sensitive values are never included in exports.
-                    </p>
+                    </span>
                   </Dragger>
                   {validationErrors.length > 0 && (
                     <Banner
@@ -390,9 +390,7 @@ export const BulkOperationsRoute = () => {
       >
         <Space direction="vertical" size="middle" className="console-width-full">
           <Text>
-            This action affects {selectedIntegrationIds.length} integration
-            {selectedIntegrationIds.length === 1 ? '' : 's'}
-            in organization {orgId}.
+            {`This action affects ${selectedIntegrationIds.length} integration${selectedIntegrationIds.length === 1 ? '' : 's'} in organization ${orgId}.`}
           </Text>
           {selectedIntegrations.length > 0 && (
             <Text type="secondary">{selectedIntegrations.map((integration) => integration.name).join(', ')}</Text>

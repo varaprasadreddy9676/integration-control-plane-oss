@@ -40,7 +40,7 @@ Last updated: 2026-03-17
 - Vite
 - React Router
 - TanStack Query
-- Ant Design
+- Astryx
 
 ## How To Run
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import type { ReactNode } from 'react';
 import { Tab, TabList } from '@astryxdesign/core';
-import { Modal, Timeline, Spin, Descriptions, Card, Space, Statistic } from '@/components/common/LegacyAntdControls';
+import { Modal, Timeline, Spin, Descriptions, Card, Space, Statistic } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { getExecutionLogTimeline, ExecutionLogTimeline } from '../../../services/api';
 import { useDesignTokens, spacingToNumber } from '../../../design-system/utils';

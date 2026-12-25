@@ -1,0 +1,94 @@
+.ui-modal {
+  color: var(--color-text-primary);
+  background: var(--color-background-surface);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.ui-modal__header {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4) var(--spacing-4) var(--spacing-3) var(--spacing-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ui-modal__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-block: var(--spacing-1);
+  font-size: var(--font-size-section);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Focus lands on the title so it is read out; it is not a control, so it shows no ring. */
+.ui-modal__title:focus {
+  outline: none;
+}
+
+.ui-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--spacing-5) var(--spacing-6);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.ui-modal__footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--spacing-2);
+  padding: var(--spacing-4) var(--spacing-6);
+  border-top: 1px solid var(--color-border);
+}
+
+.ui-modal--confirm .ui-modal__header,
+.ui-modal--confirm .ui-modal__footer {
+  border: 0;
+}
+
+.ui-modal--confirm .ui-modal__header {
+  padding: var(--spacing-5) var(--spacing-6) 0;
+}
+
+.ui-modal--confirm .ui-modal__body {
+  padding: var(--spacing-2) var(--spacing-6);
+}
+
+.ui-modal__confirm-title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-3);
+}
+
+.ui-modal__confirm-icon {
+  display: inline-flex;
+  flex: none;
+  padding-top: var(--spacing-1);
+  color: var(--color-warning);
+}
+
+.ui-modal__confirm-icon--info {
+  color: var(--color-info);
+}
+
+@media (max-width: 767px) {
+  .ui-modal__header {
+    padding-inline: var(--spacing-4) var(--spacing-2);
+  }
+
+  .ui-modal__body {
+    padding: var(--spacing-4);
+  }
+
+  .ui-modal__footer {
+    padding: var(--spacing-3) var(--spacing-4);
+  }
+}

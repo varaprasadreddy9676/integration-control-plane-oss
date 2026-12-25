@@ -1,5 +1,5 @@
-import { Dropdown, Tooltip } from '@/components/common/LegacyAntdControls';
-import type { MenuProps } from '@/components/common/LegacyAntdControls';
+import { Dropdown, Tooltip } from '@/components/common/controls';
+import type { MenuProps } from '@/components/common/controls';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import type { ReactNode } from 'react';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';

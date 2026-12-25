@@ -108,8 +108,8 @@ const READY = {
     const tile = document.querySelector('[aria-label^="View details for Deliveries"]');
     return Boolean(tile && /:\\s*[0-9]/.test(tile.getAttribute('aria-label') || ''));
   })()`,
-  integrations: `document.querySelectorAll('.ant-table-tbody tr.ant-table-row').length >= 10`,
-  logs: `document.querySelectorAll('.ant-table-tbody tr.ant-table-row').length >= 10`,
+  integrations: `document.querySelectorAll('.ui-table-tbody tr.ui-table-row').length >= 10`,
+  logs: `document.querySelectorAll('.ui-table-tbody tr.ui-table-row').length >= 10`,
 };
 const ROUTES = {
   dashboard: `/dashboard${ORG}`,
@@ -349,7 +349,7 @@ async function typingInLogs(browser, baseUrl, state) {
 async function openRowInLogs(browser, baseUrl, state) {
   const session = await loadWarm(browser, baseUrl, state, 'logs');
   const { page } = session;
-  const rows = page.locator('.ant-table-tbody tr.ant-table-row');
+  const rows = page.locator('.ui-table-tbody tr.ui-table-row');
   await rows.first().waitFor({ state: 'visible' });
   await page.evaluate(() => {
     window.__perf.events = [];
@@ -364,7 +364,7 @@ async function openRowInLogs(browser, baseUrl, state) {
     await page.waitForFunction(
       () => {
         const panel = document.querySelector('.logs-inspector, .logs-detail-drawer');
-        return Boolean(panel && panel.getBoundingClientRect().width > 0 && !panel.querySelector('.ant-spin-spinning'));
+        return Boolean(panel && panel.getBoundingClientRect().width > 0 && !panel.querySelector('.ui-spin'));
       },
       undefined,
       { timeout: 30000, polling: 'raf' }
@@ -403,7 +403,7 @@ async function dashboardUpdate(browser, baseUrl, state) {
 async function memory(browser, baseUrl, state) {
   const session = await loadWarm(browser, baseUrl, state, 'logs');
   const { page } = session;
-  const rows = page.locator('.ant-table-tbody tr.ant-table-row');
+  const rows = page.locator('.ui-table-tbody tr.ui-table-row');
   await rows.first().waitFor({ state: 'visible' });
   const start = await heap(session);
 

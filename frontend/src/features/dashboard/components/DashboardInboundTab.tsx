@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Card } from '@/components/common/LegacyAntdControls';
+import { Card } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { LineChart, BarChart, ComposedChart, HeatmapChart, HeatmapData } from '../../../components/charts';

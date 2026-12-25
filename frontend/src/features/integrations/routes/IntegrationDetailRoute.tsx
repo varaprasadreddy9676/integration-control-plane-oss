@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useParams, useLocation } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
-import { App, Form, Space, Collapse } from '@/components/common/LegacyAntdControls';
+import { App, Form, Space, Collapse } from '@/components/common/controls';
 import { InlineNotice as Notice } from '../../../components/common';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';

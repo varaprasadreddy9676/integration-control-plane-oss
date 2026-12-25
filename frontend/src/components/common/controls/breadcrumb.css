@@ -1,0 +1,46 @@
+/* :where keeps these weaker than a caller's class, which may set its own size and colour. */
+:where(.ui-breadcrumb) {
+  color: var(--color-text-secondary);
+  font-size: var(--console-type-control);
+}
+
+.ui-breadcrumb {
+  line-height: var(--console-leading-control);
+}
+
+.ui-breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-breadcrumb li {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ui-breadcrumb li:last-child > .ui-breadcrumb-link {
+  color: var(--color-text-primary);
+}
+
+.ui-breadcrumb-separator {
+  margin-inline: var(--spacing-2);
+}
+
+.ui-breadcrumb-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-breadcrumb-link a {
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+}
+
+.ui-breadcrumb-link a:hover {
+  background: var(--color-background-row-hover);
+  color: var(--color-text-primary);
+}

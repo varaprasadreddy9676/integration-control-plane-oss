@@ -1,5 +1,5 @@
 import React from 'react';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

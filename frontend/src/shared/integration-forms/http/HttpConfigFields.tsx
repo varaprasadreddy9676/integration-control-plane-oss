@@ -1,4 +1,4 @@
-import { Form, Input, Select, Row, Col, Space, Switch } from "@/components/common/LegacyAntdControls";
+import { Form, Input, Select, Row, Col, Space, Switch } from "@/components/common/controls";
 import { InlineNotice as Notice } from '../../../components/common';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import type { HttpConfigFieldsProps } from '../types';

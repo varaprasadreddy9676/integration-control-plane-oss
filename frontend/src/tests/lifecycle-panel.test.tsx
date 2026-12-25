@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { Form } from '../components/common/form';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

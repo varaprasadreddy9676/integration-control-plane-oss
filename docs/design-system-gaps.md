@@ -1,29 +1,26 @@
-# Design System Gaps
+# Design system: shared controls
 
-This document is the local inventory of Ant Design controls that remain because Astryx does not yet provide equivalent behavior or accessibility. Do not use `npx astryx gap-report`; this inventory is maintained in-repository.
+Ant Design was removed from the console in December 2026 (issue #40). `frontend/src/tests/antd.guard.test.ts` fails if it, or any `.ant-*` style, comes back.
 
-## Current status
+## Where controls live
 
-The inventory was rechecked against the final application-source import scan on 2026-11-25. Feature and route code does not import Ant Design directly. Runtime compatibility is confined to `LegacyAntdControls`, `LegacySpace`, and the derived theme mapping in `design-system/theme/antd-theme.ts`. The wrappers preserve behavior where Astryx parity has not been proven; the rationale and known fallback behaviors are listed below.
+- **Astryx first.** Use `@astryxdesign/core` directly in new screens.
+- **`frontend/src/components/common/controls`** holds the app's own versions of the controls older screens use (`Select`, `Table`, `Modal`, `Collapse` and others). They keep the props those screens pass, are built on Astryx where it covers the behaviour, and use plain accessible HTML with our tokens otherwise. Their class names start with `ui-`.
+- **`frontend/src/components/common/form`** holds the form state and validation.
+- **`ModernTable`** is the table for screens that need column resizing, saved widths, filters or selection.
 
-The AST scan confirms there are no direct Ant Design component imports in application features; the remaining runtime dependency is behind the shared compatibility adapters and the single derived theme mapping. This is boundary centralization, not a claim that every AntD control has native Astryx parity. Consumer counts are intentionally omitted because they change as call sites migrate; `node scripts/ui-metrics.mjs` is the current count source.
+## Rules
 
-| Component | Wrapper | Gap / reason | Status |
-|---|---|---|---|
-| Tabs | Native `TabList` via `RetainedTabs` for multi-panel forms and dynamic delivery details | Logs and Scheduled Job Detail use controlled Astryx tabs with stable panel IDs, retained visited panels, dynamic-tab fallback, disabled-step guards, and mobile wrapping where needed. | Migrated; 0 route/feature AntD imports |
-| Typography | `LegacyTypography` | Remaining shared compatibility use is backed by Astryx `Text`, `Heading`, and `Button`; it preserves expandable paragraphs, copy actions, and status colors. | 0 route/feature AntD imports; adapter tests pass |
-| Form | `LegacyAntdControls` | AntD form state, validation, and field composition are preserved behind the common boundary; no feature imports AntD Form directly. | Centralized compatibility; deeper field-by-field parity is not claimed |
-| Input | `LegacyAntdControls` | Text, numeric, textarea, password, and addon behavior remain AntD-backed where caller parity is not established. | Centralized compatibility |
-| Select | `LegacyAntdControls` | Searchable, async, multi-select, and keyboard behavior remain AntD-backed where caller parity is not established. | Centralized compatibility |
-| Modal | `LegacyAntdControls` | Focus trap, escape handling, and unsaved-change guard behavior remain unchanged behind the boundary. | Centralized compatibility |
-| Drawer | `LegacyAntdControls` | Responsive sizing, focus management, and nested overlays remain unchanged behind the boundary. | Centralized compatibility |
-| Table | `ModernTable` / `LegacyAntdControls` | `ModernTable` is the app-facing table wrapper; advanced table behavior remains behind the common boundary. | Centralized compatibility |
-| DatePicker | `LegacyAntdControls` | Timezone, range, and keyboard behavior remain AntD-backed where caller parity is not established. | Centralized compatibility |
-| Tooltip / Popover | `LegacyAntdControls` | Accessible naming, focus/hover behavior, and dismissal remain AntD-backed behind the common boundary. | Centralized compatibility |
-| Switch / Checkbox / Radio | `LegacyAntdControls` | Existing form-state integration and accessible labels are preserved behind the common boundary. | Centralized compatibility |
-| Space | `LegacySpace` | Explicitly sized common horizontal/vertical stacks, alignment, and wrapping render through Astryx `Stack`; provider-default sizing, split layouts, two-axis gap arrays, baseline alignment, and AntD-specific item styling retain the AntD fallback. | Partially migrated; fallback retained for compatibility |
-| Card / Row / Col / Collapse | `LegacyAntdControls` | Layout and container behavior is centralized; use Astryx `Section` for page sections and discrete `Card` items where appropriate. | Centralized compatibility; no direct route AntD imports |
+- Add a prop to a control only when a screen needs it, with a test.
+- Style with tokens. Light, dark and phone widths must all work.
+- Dates are read strictly only where `dayjs/plugin/customParseFormat` is loaded: load it in any file that parses a typed date.
 
-## Exit criterion
+## Size of the built console
 
-Do not claim native Astryx parity for a control while its compatibility implementation remains. Any new AntD use must go through these shared adapters, have a documented reason, and pass the ratchet and wrapper tests.
+| | Before | After |
+|---|---|---|
+| JavaScript | 6,549 kB (2,085 kB compressed) | 5,484 kB (1,750 kB compressed) |
+| Styles | 651 kB (126 kB compressed) | 675 kB (131 kB compressed) |
+| Files the first page asks for, compressed | 719 kB | 656 kB |
+
+Measured on production builds of the commit before the removal and the removal itself. The timed baseline in `docs/perf` was not repeated for this change.

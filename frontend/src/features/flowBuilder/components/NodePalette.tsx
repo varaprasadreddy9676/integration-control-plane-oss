@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { Card, Space, Tooltip, Badge } from '@/components/common/LegacyAntdControls';
+import { Card, Space, Tooltip, Badge } from '@/components/common/controls';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';

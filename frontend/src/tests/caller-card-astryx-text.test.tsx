@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CallerCard } from '../features/logs/components/CallerCard';
@@ -34,7 +34,6 @@ describe('CallerCard Astryx text', () => {
 
     expect(screen.getByText('203.0.113.12')).toBeInTheDocument();
     expect(screen.getByText('curl 8.7.1')).toBeInTheDocument();
-    expect(container.querySelectorAll('.ant-typography')).toHaveLength(0);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy load balancer trace' }));
       await Promise.resolve();

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { getAntdTheme } from '../design-system/theme/antd-theme';
 import { integrationTheme } from '../design-system/theme/integration-theme';
 import { resolveThemeToken } from '../design-system/theme/resolve-theme-token';
 
@@ -13,6 +12,5 @@ describe('console theme hover tokens', () => {
     expect(tokens['--color-hover']).toBe('var(--color-background-row-hover)');
     expect(tokens['--color-row-hover']).toBe('var(--color-background-row-hover)');
     expect(tokens['--color-neutral-0']).toBe('var(--color-on-accent)');
-    expect(getAntdTheme(mode).components?.Table?.rowHoverBg).toBe(expectedHover);
   });
 });

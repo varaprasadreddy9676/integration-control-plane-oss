@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Collapse, Input } from "@/components/common/LegacyAntdControls";
+import { Collapse, Input } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import type { FormInstance } from "@/components/common/controls";
 import { cssVar } from '../../../../design-system/utils';
 import { Button } from '../../../../components/common/LegacyButton';
 

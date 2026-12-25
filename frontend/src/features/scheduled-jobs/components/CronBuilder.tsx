@@ -1,7 +1,7 @@
 import { DAYS, cronToEnglish, getNextExecutions } from './schedule';
 import { useState, useMemo, useEffect } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Card, Radio, TimePicker, Space, Input, Select, Divider } from "@/components/common/LegacyAntdControls";
+import { Card, Radio, TimePicker, Space, Input, Select, Divider } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
@@ -208,8 +208,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
                 onChange={(t) => t && setTime(t)}
                 format={frequency === 'hourly' ? 'mm' : 'HH:mm'}
                 size="large"
-                showNow={false} className="console-width-full"
-                suffixIcon={<GatewayIcon name="ClockCircleOutlined" />}
+                className="console-width-full"
                 placeholder={frequency === 'hourly' ? 'Select minute (0-59)' : 'Select time'}
               />
             </div>

@@ -1,4 +1,4 @@
-import { Skeleton, Card, Space } from '@/components/common/LegacyAntdControls';
+import { Skeleton, Card, Space } from '@/components/common/controls';
 
 interface SkeletonLoaderProps {
   variant?: 'card' | 'table' | 'metric' | 'list' | 'chart' | 'form';

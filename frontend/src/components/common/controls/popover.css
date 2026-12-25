@@ -1,0 +1,39 @@
+.ui-popover {
+  max-width: min(32rem, calc(100vw - 2 * var(--spacing-3)));
+  color: var(--color-text-primary);
+  background: var(--color-background-popover);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-md);
+  font-size: var(--font-size-control);
+}
+
+.ui-popover__title {
+  margin-bottom: var(--spacing-2);
+  font-weight: 600;
+}
+
+.ui-popover__content {
+  overflow-wrap: anywhere;
+}
+
+.ui-popover__hover-trigger {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+}
+
+.ui-popover__hover-trigger:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.ui-popconfirm {
+  max-width: min(20rem, calc(100vw - 2 * var(--spacing-3)));
+}
+
+.ui-popconfirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-3);
+}

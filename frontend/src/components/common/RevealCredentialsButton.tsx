@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { App, Tooltip } from "@/components/common/LegacyAntdControls";
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import { App, Tooltip } from "@/components/common/controls";
+import type { FormInstance } from "@/components/common/controls";
 import { Icon as GatewayIcon } from "./Icon";
 import { useAuth } from '../../app/auth-context';
 import { fillMaskedValues, hasMaskedValues } from '../../utils/credentials';

@@ -1,5 +1,5 @@
 import React from 'react';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -33,7 +33,7 @@ async function renderRoute() {
 }
 
 async function waitForFormReady() {
-  await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).not.toBeInTheDocument());
+  await waitFor(() => expect(document.querySelector('.ui-spin')).not.toBeInTheDocument());
 }
 
 describe('MySQL shared pool permissions', () => {
@@ -66,8 +66,6 @@ describe('MySQL shared pool permissions', () => {
 
     expect(await screen.findByText('Connection successful')).toBeInTheDocument();
     expect(screen.getByText('Connected to MySQL.')).toBeInTheDocument();
-    expect(document.querySelector('.ant-alert')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 
   it('shows actionable error details when the connection test fails', async () => {
@@ -93,8 +91,6 @@ describe('MySQL shared pool permissions', () => {
     expect(screen.getByText('ACCESS_DENIED')).toBeInTheDocument();
     expect(screen.getByText('Access denied for configured user.')).toBeInTheDocument();
     expect(screen.getByText('Check the database username and grants.')).toBeInTheDocument();
-    expect(document.querySelector('.ant-alert')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-tag')).not.toBeInTheDocument();
     await waitFor(() => expect(api.testAdminMysqlPool).toHaveBeenCalledTimes(1));
   });
 });

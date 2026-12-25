@@ -117,6 +117,8 @@ export function useViewport(stageRef: RefObject<HTMLDivElement | null>, content:
   useEffect(() => {
     if (!element) return undefined;
     const onWheel = (event: WheelEvent) => {
+      // The add-a-step menu opens inside the canvas and scrolls itself.
+      if ((event.target as Element).closest('[popover]')) return;
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
         const bounds = element.getBoundingClientRect();

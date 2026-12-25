@@ -40,6 +40,5 @@ describe('IntegrationPageHeader mobile actions', () => {
       expect(within(actions).getByRole('button', { name })).toBeInTheDocument();
     }
     expect(within(actions).queryByRole('button', { name: 'Duplicate' })).not.toBeInTheDocument();
-    expect(container.querySelector('.ant-typography')).toBeNull();
   });
 });

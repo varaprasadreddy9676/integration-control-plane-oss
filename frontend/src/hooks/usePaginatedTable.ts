@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { TablePaginationConfig } from "@/components/common/LegacyAntdControls";
+import type { TablePaginationConfig } from "@/components/common/controls/Table";
 
 export interface UsePaginatedTableOptions {
   /**
@@ -69,7 +69,7 @@ export interface UsePaginatedTableReturn {
   setPageSize: (size: number) => void;
 
   /**
-   * Get pagination config for ModernTable/Ant Table
+   * Get pagination config for ModernTable
    * Pass total count from your API response
    */
   getPaginationConfig: (totalCount: number) => TablePaginationConfig;
@@ -172,7 +172,7 @@ export const usePaginatedTable = (options: UsePaginatedTableOptions = {}): UsePa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, resetDeps);
 
-  // Generate pagination config for Ant Table
+  // Generate pagination config for the table
   const getPaginationConfig = useMemo(() => {
     return (totalCount: number): TablePaginationConfig => ({
       current: currentPage,

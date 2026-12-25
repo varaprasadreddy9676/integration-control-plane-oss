@@ -28,8 +28,6 @@ describe('FlowRunPanel status presentation', () => {
     expect(screen.getByText('Invalid output')).toBeInTheDocument();
     expect(document.body.querySelectorAll('.status-badge')).toHaveLength(4);
     expect(document.body.querySelector('.astryx-banner')).toHaveTextContent('Execution Error');
-    expect(document.body.querySelector('.ant-tag')).not.toBeInTheDocument();
-    expect(document.body.querySelector('.ant-alert')).not.toBeInTheDocument();
   });
 
   it('uses a neutral empty state before a test has run', () => {

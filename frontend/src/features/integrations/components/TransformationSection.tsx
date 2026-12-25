@@ -12,7 +12,7 @@ import {
   Switch,
   Collapse,
   Tooltip,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';

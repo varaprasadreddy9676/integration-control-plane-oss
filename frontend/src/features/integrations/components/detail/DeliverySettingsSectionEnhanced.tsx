@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Row, Col, Form, InputNumber, Radio, Space } from "@/components/common/LegacyAntdControls";
+import { Row, Col, Form, InputNumber, Radio, Space } from "@/components/common/controls";
 import { spacingToNumber, cssVar } from '../../../../design-system/utils';
 
 const { Text } = Typography;

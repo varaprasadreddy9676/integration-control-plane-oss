@@ -1,6 +1,5 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import '@ant-design/v5-patch-for-react-19';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './app/App';
@@ -30,7 +29,7 @@ import { setRemovalEffect } from './services/api';
 setupGlobalErrorHandlers();
 // Every delete looks the same: the removed record's row dissolves before the list refreshes.
 setRemovalEffect((recordId) =>
-  dissolve(document.querySelector(`.ant-table-row[data-row-key="${CSS.escape(recordId)}"], [data-record-id="${CSS.escape(recordId)}"]`))
+  dissolve(document.querySelector(`.ui-table-row[data-row-key="${CSS.escape(recordId)}"], [data-record-id="${CSS.escape(recordId)}"]`))
 );
 
 const queryClient = createAppQueryClient();

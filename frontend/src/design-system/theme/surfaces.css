@@ -1,17 +1,4 @@
 /* Quiet shared surface treatments for operational screens. */
-.ant-tag {
-  border-radius: 4px !important;
-  padding: 1px 7px;
-  font-size: 12px;
-  line-height: 20px;
-  font-weight: 500;
-}
-
-.ant-tag:not([class*='ant-tag-']),
-.ant-tag.ant-tag-default {
-  background: var(--color-bg-subtle);
-  color: var(--color-text-secondary);
-}
 
 /* Astryx's SideNav assumes a dark rail and carries a hard-coded white base
    foreground. A theme pack may ship a light rail, so the rail's text follows

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 // Regression test: QUEUED is a real, commonly-emitted backend delivery status (see
@@ -11,8 +11,8 @@ import { ThemeProvider } from '../app/theme-provider';
 // was missing from the Delivery Logs status filter.
 
 const { useBreakpoint } = vi.hoisted(() => ({ useBreakpoint: vi.fn() }));
-vi.mock('../components/common/LegacyAntdControls', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../components/common/LegacyAntdControls')>();
+vi.mock('../components/common/controls', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/common/controls')>();
   return { ...actual, Grid: { ...actual.Grid, useBreakpoint } };
 });
 
@@ -34,7 +34,7 @@ vi.mock('../components/common/PageHeader', () => ({
 }));
 
 vi.mock('../components/common/ModernTable', async () => {
-  const antd = await import('antd');
+  const antd = await import('@/components/common/controls');
   return {
     ModernTable: (props: any) => (
       <div
@@ -114,7 +114,7 @@ describe('Delivery Logs list — QUEUED status filter', () => {
 
     expect(await screen.findByText('Filters')).toBeVisible();
     expect(screen.getByText('Status')).toBeVisible();
-    expect(screen.getByPlaceholderText('Start date')).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /select date range/i })[0]).toBeVisible();
   });
 
   it('clears an applied filter through a labeled keyboard-accessible button', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { App } from '@/components/common/LegacyAntdControls';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 import { SavedViewsMenu } from '../features/logs/components/SavedViewsMenu';
 import { filtersFromView, filtersToSave, rangeSummary, rangeToSave, resolveViewRange } from '../features/logs/utils/savedViews';

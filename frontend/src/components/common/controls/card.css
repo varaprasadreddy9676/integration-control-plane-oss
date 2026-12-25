@@ -1,0 +1,64 @@
+/* Header and body rules are two classes deep on purpose: the single-class card rules in the
+   theme files must not override them, while screen rules such as `.panel .ui-card-body` can. */
+.ui-card {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  background: var(--color-background-surface);
+  border-radius: var(--radius-surface);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-control);
+  line-height: 1.4286;
+}
+
+.ui-card-bordered {
+  border: 1px solid var(--color-border);
+}
+
+.ui-card-hoverable {
+  cursor: pointer;
+}
+
+.ui-card .ui-card-head {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 2.75rem;
+  margin-bottom: -1px;
+  padding: 0 var(--spacing-6);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--font-size-control);
+  font-weight: 600;
+}
+
+.ui-card .ui-card-head-wrapper {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.ui-card .ui-card-head-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-card .ui-card-extra {
+  margin-inline-start: auto;
+  font-weight: 400;
+}
+
+.ui-card .ui-card-body {
+  padding: var(--spacing-4);
+}
+
+.ui-card-small > .ui-card-head {
+  min-height: 2.25rem;
+  padding: 0 var(--spacing-3);
+}
+
+.ui-card-small > .ui-card-body {
+  padding: var(--spacing-3);
+}

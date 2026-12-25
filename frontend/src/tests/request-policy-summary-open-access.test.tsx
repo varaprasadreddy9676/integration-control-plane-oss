@@ -17,7 +17,6 @@ describe('RequestPolicySummary — policy presentation', () => {
     expect(screen.queryByText('Open')).not.toBeInTheDocument();
 
     expect(container.querySelector('.status-badge--tone-warning')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 
   it('shows an explanatory security tooltip on hover', async () => {
@@ -55,6 +54,5 @@ describe('RequestPolicySummary — policy presentation', () => {
     expect(screen.getByText('1 origin')).toBeInTheDocument();
     expect(screen.getByText('20/60s')).toBeInTheDocument();
     expect(screen.queryByText('Any source')).not.toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 });

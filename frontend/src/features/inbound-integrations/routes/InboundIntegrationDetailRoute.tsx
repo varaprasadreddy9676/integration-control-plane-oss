@@ -26,7 +26,7 @@ import {
   Tooltip,
   Select,
   Radio,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Editor from '@monaco-editor/react';

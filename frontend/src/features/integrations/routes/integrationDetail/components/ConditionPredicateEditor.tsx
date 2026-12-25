@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Col, Form, Input, Row, Select, Space, Spin } from "@/components/common/LegacyAntdControls";
+import { Col, Form, Input, Row, Select, Space, Spin } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import type { ConditionPredicateValueType } from '../../../../../mocks/types';
 import { ConditionValueInput } from './ConditionValueInput';

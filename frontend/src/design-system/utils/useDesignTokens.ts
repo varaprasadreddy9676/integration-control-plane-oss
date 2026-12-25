@@ -1,4 +1,3 @@
-import { theme } from "@/components/common/LegacyAntdControls";
 import { borderRadius, container, spacing } from '../tokens/spacing';
 import { borderWidth, borders } from '../tokens/borders';
 import { breakpoints } from '../tokens/breakpoints';
@@ -8,10 +7,11 @@ import { motion } from '../tokens/animations';
 import { duration, easing, transitions, createTransition, combineTransitions } from '../tokens/transitions';
 import { fontStacks, typography } from '../tokens/typography';
 import { zIndex } from '../tokens/zIndex';
+import { useControlTokens } from './useControlTokens';
 import { useThemeColors } from './useThemeColors';
 
 export const useDesignTokens = () => {
-  const { token } = theme.useToken();
+  const token = useControlTokens();
   const themeColors = useThemeColors();
 
   return {

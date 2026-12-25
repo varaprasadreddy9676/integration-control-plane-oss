@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Modal } from 'antd';
+import { Modal } from '@/components/common/controls';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ComponentsRoute } from '../features/admin/ComponentsRoute';
 

@@ -1,5 +1,5 @@
-import { Form, Input } from "@/components/common/LegacyAntdControls";
-import { Card } from "@/components/common/LegacyAntdControls";
+import { Form, Input } from "@/components/common/controls";
+import { Card } from "@/components/common/controls";
 import { MonacoEditorInput } from '../../../components/MonacoEditorInput';
 import type { LifecyclePanelSurfaceProps } from './LifecyclePanel.types';
 import { Button } from '../../../../../components/common/LegacyButton';

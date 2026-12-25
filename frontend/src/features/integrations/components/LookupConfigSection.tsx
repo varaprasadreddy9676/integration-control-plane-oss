@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Card, Form, Select, Input, Space, Collapse, Tooltip, Divider } from '@/components/common/LegacyAntdControls';
+import { Card, Form, Select, Input, Space, Collapse, Tooltip, Divider } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';

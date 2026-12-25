@@ -54,7 +54,6 @@ describe('Admin storage workspace', () => {
     expect(screen.getByText('Compression ratio')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
     expect(screen.getByText('Collections')).toBeInTheDocument();
-    expect(document.querySelector('.ant-typography')).toBeNull();
   });
 
   it('uses plain text for collection metadata and compact scope guidance', async () => {
@@ -87,8 +86,6 @@ describe('Admin storage workspace', () => {
 
     expect(await screen.findByText('Dominant')).toBeInTheDocument();
     expect(screen.getByText(/Organization scope: document counts are specific/)).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).toBeNull();
-    expect(container.querySelector('.ant-alert')).toBeNull();
   });
 
   it('shows one retryable state when the initial storage request fails', async () => {

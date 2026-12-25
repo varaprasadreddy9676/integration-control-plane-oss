@@ -42,8 +42,6 @@ describe('FlowTopBar validation state', () => {
     });
 
     expect(screen.getByText('Inbound')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).toBeNull();
-    expect(container.querySelector('.ant-typography')).toBeNull();
     expect(screen.getByText('2 errors')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });

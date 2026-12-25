@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Input, Modal, Space, Switch, message } from "@/components/common/LegacyAntdControls";
+import { Input, Modal, Space, Switch, message } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '../../../components/common/LegacyButton';

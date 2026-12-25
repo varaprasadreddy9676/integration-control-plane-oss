@@ -2,8 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Hl7LogPanel } from '../features/logs/components/Hl7LogPanel';
 
-vi.mock('antd', async (importOriginal) => {
-  const antd = await importOriginal<typeof import('antd')>();
+vi.mock('@/components/common/controls', async (importOriginal) => {
+  const antd = await importOriginal<typeof import('@/components/common/controls')>();
   return { ...antd, message: { success: vi.fn(), error: vi.fn() } };
 });
 

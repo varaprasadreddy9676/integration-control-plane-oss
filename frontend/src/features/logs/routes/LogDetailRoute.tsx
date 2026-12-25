@@ -9,7 +9,7 @@ import {
   message,
   Timeline,
   Divider,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Banner } from '@astryxdesign/core/Banner';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -469,21 +469,16 @@ export const LogDetailRoute = () => {
             : {})}
         >
           <Panel
-            header={
-              <div className="console-flex-between-center">
-                <Text strong>Request Details</Text>
-                <Button
-                  size="small"
-                  icon={<GatewayIcon name="CopyOutlined" />}
-                  aria-label={`Copy attempt ${attempt.attemptNumber} cURL`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig));
-                  }}
-                >
-                  Copy cURL
-                </Button>
-              </div>
+            header={<Text strong>Request Details</Text>}
+            extra={
+              <Button
+                size="small"
+                icon={<GatewayIcon name="CopyOutlined" />}
+                aria-label={`Copy attempt ${attempt.attemptNumber} cURL`}
+                onClick={() => copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig))}
+              >
+                Copy cURL
+              </Button>
             }
             key="request"
           >
@@ -524,23 +519,18 @@ export const LogDetailRoute = () => {
           </Panel>
 
           <Panel
-            header={
-              <div className="console-flex-between-center">
-                <Text strong>Response Details</Text>
-                {attempt.responseBody && (
-                  <Button
-                    size="small"
-                    icon={<GatewayIcon name="CopyOutlined" />}
-                    aria-label={`Copy attempt ${attempt.attemptNumber} response`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      copyToClipboard(formatResponseBody(attempt.responseBody));
-                    }}
-                  >
-                    Copy Response
-                  </Button>
-                )}
-              </div>
+            header={<Text strong>Response Details</Text>}
+            extra={
+              attempt.responseBody && (
+                <Button
+                  size="small"
+                  icon={<GatewayIcon name="CopyOutlined" />}
+                  aria-label={`Copy attempt ${attempt.attemptNumber} response`}
+                  onClick={() => copyToClipboard(formatResponseBody(attempt.responseBody))}
+                >
+                  Copy Response
+                </Button>
+              )
             }
             key="response"
           >
@@ -1020,20 +1010,15 @@ export const LogDetailRoute = () => {
                       <Collapse size="small" ghost>
                         {hasCurlCommand && (
                           <Panel
-                            header={
-                              <Space>
-                                <Text strong>cURL Command</Text>
-                                <Button
-                                  size="small"
-                                  icon={<GatewayIcon name="CopyOutlined" />}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    copyToClipboard(curlCommand || '');
-                                  }}
-                                >
-                                  Copy
-                                </Button>
-                              </Space>
+                            header={<Text strong>cURL Command</Text>}
+                            extra={
+                              <Button
+                                size="small"
+                                icon={<GatewayIcon name="CopyOutlined" />}
+                                onClick={() => copyToClipboard(curlCommand || '')}
+                              >
+                                Copy
+                              </Button>
                             }
                             key="curl"
                           >
@@ -1065,20 +1050,15 @@ export const LogDetailRoute = () => {
                       </Text>
                       <Collapse size="small" ghost>
                         <Panel
-                          header={
-                            <Space>
-                              <Text strong>View Response</Text>
-                              <Button
-                                size="small"
-                                icon={<GatewayIcon name="CopyOutlined" />}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  copyToClipboard(formatResponseBody(data.responseBody));
-                                }}
-                              >
-                                Copy
-                              </Button>
-                            </Space>
+                          header={<Text strong>View Response</Text>}
+                          extra={
+                            <Button
+                              size="small"
+                              icon={<GatewayIcon name="CopyOutlined" />}
+                              onClick={() => copyToClipboard(formatResponseBody(data.responseBody))}
+                            >
+                              Copy
+                            </Button>
                           }
                           key="response"
                         >

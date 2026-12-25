@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from '@/components/common/LegacyAntdControls';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 import { DeliveryTrace } from '../features/logs/components/DeliveryTrace';
 import { getDeliveryTrace } from '../services/api';
