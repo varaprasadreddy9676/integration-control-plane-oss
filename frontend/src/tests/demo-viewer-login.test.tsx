@@ -51,7 +51,8 @@ describe('demo viewer entry', () => {
     const button = await screen.findByRole('button', { name: 'Explore the demo' });
     fireEvent.click(button);
     await waitFor(() => expect(loginWithToken).toHaveBeenCalledWith(response));
-    expect(screen.getByTestId('location').textContent).toBe('/dashboard');
+    // Navigation is a separate React update, so it can land just after the login call.
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/dashboard'));
   });
 
   it('shows a demo login error in the popup', async () => {
