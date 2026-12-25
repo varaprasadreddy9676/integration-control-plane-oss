@@ -49,6 +49,9 @@ describe('dashboard outbound typography', () => {
     expect(table).toBeInTheDocument();
     expect(within(table as HTMLElement).getByText('visit.created')).toBeInTheDocument();
     expect(within(table as HTMLElement).getByText('0 ms')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Deliveries for visit.created' }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(onNavigate).toHaveBeenCalledWith('/logs?eventType=visit.created');
     fireEvent.click(screen.getByRole('button', { name: 'Partner API' }));
     expect(onNavigate).toHaveBeenCalledWith('/integrations/int-1');
   });

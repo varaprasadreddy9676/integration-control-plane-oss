@@ -361,6 +361,18 @@ html.lenis body {
   color: var(--text-primary);
 }
 
+@media (max-width: 767px) {
+  .docs-page .theme-toggle,
+  .docs-home-link {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .docs-page nav button {
+    min-height: 2.75rem;
+  }
+}
+
 /* ─── Scroll progress bar ─────────────────────────────────────────────────── */
 .scroll-progress {
   position: fixed;

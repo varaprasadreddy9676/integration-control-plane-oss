@@ -51,3 +51,10 @@
   font-variant-numeric: tabular-nums;
   font-size: var(--console-type-caption);
 }
+
+/* Tall enough for a finger. */
+@media (max-width: 767px) {
+  .stat-filters__item {
+    height: 2.75rem;
+  }
+}

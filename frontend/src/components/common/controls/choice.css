@@ -81,4 +81,7 @@
 @media (max-width: 767px) {
   .ui-radio { min-height: 2.75rem; }
   .ui-radio-button { padding-inline: var(--spacing-2); }
+  /* The buttons may wrap here, so each one draws all four sides. */
+  .ui-radio-button + .ui-radio-button { margin-inline-start: -1px; border-inline-start: 1px solid var(--color-border-emphasized); }
+  .ui-radio-button + .ui-radio-button:has(input:checked) { border-inline-start-color: var(--color-accent); }
 }

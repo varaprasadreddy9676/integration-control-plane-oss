@@ -6,8 +6,8 @@ import { buildUrlWithOrgId } from '../../../../utils/navigation';
 
 export function CreateChoices({ onEvent }: { onEvent: () => void }) {
   return (
-    <VStack gap={2}>
-      <HStack align="center" gap={3} wrap="wrap">
+    <VStack gap={4} className="create-choices console-margin-bottom-4">
+      <HStack align="center" gap={4} wrap="wrap">
         <Text>What starts this?</Text>
         <Button size="sm" variant="primary" label="An event" aria-pressed="true" onClick={onEvent} />
         <Link to={buildUrlWithOrgId('/inbound-integrations/new?fullForm=1')}>A request from another system</Link>

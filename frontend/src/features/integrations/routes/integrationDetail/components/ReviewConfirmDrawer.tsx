@@ -163,7 +163,7 @@ export const ReviewConfirmDrawer = ({
                 : 'Review what will change before saving or re-activating this integration.'}
             </Text>
           </Space>
-          <Button type="text" icon={<GatewayIcon name="CloseOutlined" />} onClick={onClose} />
+          <Button type="text" aria-label="Close review" icon={<GatewayIcon name="CloseOutlined" />} onClick={onClose} />
         </div>
 
         {/* Impact Summary */}

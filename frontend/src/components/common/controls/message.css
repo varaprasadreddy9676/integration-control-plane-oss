@@ -8,16 +8,9 @@
   margin-inline: auto;
   max-width: calc(100vw - 2 * var(--spacing-4));
   padding: var(--spacing-2) var(--spacing-4);
-  color: var(--color-text-inverse);
   background: var(--color-background-inverted);
   border-radius: var(--radius-2xl);
   box-shadow: var(--shadow-md);
-}
-
-/* Astryx flips the colour scheme inside a toast, and this theme's inverse ink flips with it: take the ink from outside. */
-.astryx-toast > :has(.ui-message),
-.astryx-toast > * > .ui-message {
-  color: inherit;
 }
 
 .ui-message {

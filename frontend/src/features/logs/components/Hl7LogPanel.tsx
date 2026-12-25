@@ -256,6 +256,7 @@ export function Hl7LogPanel({
       <div className="console-position-relative">
         <Button
           size="small"
+          aria-label="Copy message"
           icon={<GatewayIcon name="CopyOutlined" />}
           onClick={() => copyText(raw)}
           className="console-position-absolute-inset-1"

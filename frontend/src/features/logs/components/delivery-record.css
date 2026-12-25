@@ -46,12 +46,12 @@
 }
 
 .delivery-logs-workspace .logs-query-toolbar .list-search-input {
-  flex: 1 1 14rem;
+  flex: 1 1 12rem;
   min-width: 0;
 }
 
 .delivery-logs-workspace .logs-query-toolbar .logs-date-range {
-  flex: 1 1 16rem;
+  flex: 1 1 14rem;
   min-width: 0;
   max-width: 100%;
 }

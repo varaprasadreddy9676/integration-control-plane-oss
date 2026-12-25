@@ -40,8 +40,8 @@ export const LookupGuideRoute = () => {
                 <div>
                   {/* How It Works */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4} accessibilityLevel={2}>
-                      <GatewayIcon name="ThunderboltOutlined" className="console-text-info console-margin-right-2" />
+                    <Heading level={4} accessibilityLevel={2} className="console-flex-center-gap-2">
+                      <GatewayIcon name="ThunderboltOutlined" className="console-text-info" />
                       How It Works
                     </Heading>
                     <AstryxText as="p" display="block">
@@ -82,8 +82,8 @@ export const LookupGuideRoute = () => {
 
                   {/* Key Concepts */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4} accessibilityLevel={2}>
-                      <GatewayIcon name="BulbOutlined" className="console-text-warning console-margin-right-2" />
+                    <Heading level={4} accessibilityLevel={2} className="console-flex-center-gap-2">
+                      <GatewayIcon name="BulbOutlined" className="console-text-warning" />
                       Key Concepts
                     </Heading>
 
@@ -160,8 +160,8 @@ export const LookupGuideRoute = () => {
 
                   {/* Use Cases */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4} accessibilityLevel={2}>
-                      <GatewayIcon name="CheckCircleOutlined" className="console-text-success console-margin-right-2" />
+                    <Heading level={4} accessibilityLevel={2} className="console-flex-center-gap-2">
+                      <GatewayIcon name="CheckCircleOutlined" className="console-text-success" />
                       Common Use Cases
                     </Heading>
 
@@ -392,8 +392,8 @@ return {
 
                   {/* Best Practices */}
                   <div className="console-margin-bottom-5">
-                    <Heading level={4} accessibilityLevel={2}>
-                      <GatewayIcon name="BulbOutlined" className="console-text-warning console-margin-right-2" />
+                    <Heading level={4} accessibilityLevel={2} className="console-flex-center-gap-2">
+                      <GatewayIcon name="BulbOutlined" className="console-text-warning" />
                       Best Practices
                     </Heading>
 
@@ -618,6 +618,7 @@ return {
                   aria-labelledby={`lookup-guide-${item.key}-tab`}
                   hidden={activeTab !== item.key}
                   tabIndex={0}
+                  className="console-margin-top-4"
                 >
                   {item.children}
                 </div>

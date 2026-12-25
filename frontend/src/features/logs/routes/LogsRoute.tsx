@@ -1209,7 +1209,11 @@ const DeliveryWorkspace = () => {
   }, [detailRecord?.id]);
 
   const openDeliveryDetail = async (record: DeliveryLog) => {
-    if (!detailRecord) openerRef.current = document.activeElement as HTMLElement | null;
+    // Focus goes back to what opened the panel; a click on plain row text focuses nothing, so the row's own button is found on close.
+    const focused = document.activeElement as HTMLElement | null;
+    if (!focused?.closest('.logs-inspector, .logs-detail-drawer')) {
+      openerRef.current = focused?.closest('[data-row-key]') ? focused : null;
+    }
     lastAnchoredLogIdRef.current = record.id;
     lastAnchorKindRef.current = 'row';
     setDetailRecord(record);
@@ -1324,10 +1328,6 @@ const DeliveryWorkspace = () => {
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
       if (event.defaultPrevented || correction || !el?.closest('.logs-inspector, .logs-detail-drawer')) return;
-      if (event.key === 'Escape' && splitInspector) {
-        closeDetail();
-        return;
-      }
       if (el.closest('input, textarea, select, [role="tablist"], [role="slider"], [contenteditable="true"]')) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'j' || event.key === 'ArrowDown') {

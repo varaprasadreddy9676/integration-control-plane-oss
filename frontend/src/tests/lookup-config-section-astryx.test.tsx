@@ -40,4 +40,18 @@ describe('LookupConfigSection typography', () => {
       },
     ]);
   });
+
+  it('names the delete button after its mapping', () => {
+    const onChange = vi.fn();
+    const mapping = { type: 'SERVICE_CODE', sourceField: 'a', targetField: 'b', unmappedBehavior: 'PASSTHROUGH' as const };
+    render(
+      <MemoryRouter>
+        <App>
+          <LookupConfigSection value={[mapping]} onChange={onChange} />
+        </App>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete mapping SERVICE_CODE' }));
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
 });

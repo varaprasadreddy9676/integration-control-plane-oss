@@ -146,4 +146,32 @@ describe('LogDetailRoute states', () => {
     expect(integrationLabel.closest('tr')?.children).toHaveLength(2);
     media.mockRestore();
   });
+
+  it('draws one timeline dot for each delivery attempt', async () => {
+    const attempt = (attemptNumber: number, status: string) => ({
+      attemptNumber,
+      status,
+      attemptedAt: `2026-11-22T10:0${attemptNumber}:00.000Z`,
+      responseStatus: status === 'SUCCESS' ? 200 : 503,
+      responseTimeMs: 100,
+    });
+    getLogByIdMock.mockResolvedValueOnce({
+      id: 'record-1',
+      integrationName: 'Appointment Created to Scheduling',
+      eventType: 'APPOINTMENT_CREATED',
+      direction: 'OUTBOUND',
+      status: 'SUCCESS',
+      responseStatus: 200,
+      attemptCount: 2,
+      createdAt: '2026-11-22T10:00:00.000Z',
+      requestPayload: { appointmentId: 'apt-1' },
+      retryAttempts: [attempt(1, 'FAILED'), attempt(2, 'SUCCESS')],
+    });
+
+    renderRoute();
+
+    const list = (await screen.findByText('Attempt 1', { selector: 'ol *' })).closest('ol') as HTMLElement;
+    expect(list.querySelectorAll('li')).toHaveLength(2);
+    expect([...list.querySelectorAll('.ui-timeline-item-head')].map((dot) => dot.getAttribute('data-tone'))).toEqual(['red', 'green']);
+  });
 });

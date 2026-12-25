@@ -405,7 +405,8 @@ async function memory(browser, baseUrl, state) {
   log(`${cfg.cycles} open/close cycles of a delivery detail`);
   for (let i = 0; i < cfg.cycles; i += 1) {
     await rows.nth(i % 8).locator('td').nth(1).click();
-    await page.waitForSelector('.logs-inspector, .logs-detail-drawer', { state: 'visible', timeout: 30000 });
+    // A locator, not waitForSelector: that returns an element handle, which keeps every closed panel in memory.
+    await page.locator('.logs-inspector, .logs-detail-drawer').first().waitFor({ state: 'visible', timeout: 30000 });
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.logs-inspector, .logs-detail-drawer'), undefined, { timeout: 10000 }).catch(() => undefined);
   }

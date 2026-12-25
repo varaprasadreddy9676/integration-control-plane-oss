@@ -75,6 +75,10 @@ describe('Studio contrast', () => {
       check('text-secondary', 'background-muted');
       check('on-accent', 'accent');
       check('text-accent', 'background-row-active');
+      // Messages sit on an inverted surface: light ink on a light page's dark one, and the reverse.
+      check(mode === 'light' ? 'on-dark' : 'on-light', 'background-inverted');
+      // Astryx gives an error message whichever ink reads better, which is the light one in both modes.
+      check('on-dark', 'background-error-inverted');
     }
   });
 });

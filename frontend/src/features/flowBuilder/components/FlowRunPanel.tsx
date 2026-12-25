@@ -65,7 +65,7 @@ export const FlowRunPanel: React.FC<FlowRunPanelProps> = ({ visible, executionRe
       onClose={onClose}
       open={visible}
       height="50vh"
-      extra={<Button type="text" icon={<GatewayIcon name="CloseOutlined" />} onClick={onClose} />}
+      extra={<Button type="text" aria-label="Close test results" icon={<GatewayIcon name="CloseOutlined" />} onClick={onClose} />}
     >
       {!executionResult ? (
         <StatePanel size="compact" glyph="searching" title="No test results" />
