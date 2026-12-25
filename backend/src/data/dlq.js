@@ -5,6 +5,7 @@ const { redactBase64 } = require('../utils/payload-sanitizer');
 const { parsePositiveInt } = require('../utils/org-context');
 const { boundStoredDocument } = require('../utils/bounded-body');
 const { redactForStorage } = require('../stages/redaction');
+const { ConflictError } = require('../utils/errors');
 
 function requireOrgId(orgId) {
   const normalized = parsePositiveInt(orgId);
@@ -293,6 +294,60 @@ async function deleteDLQEntry(dlqId, orgId) {
   return result.deletedCount;
 }
 
+// How long one attempt may stay 'retrying' before it counts as left behind by a stopped process.
+// Far longer than a delivery can take (timeouts are at most a minute, the duplicate guard's claim
+// lasts 10 minutes); the worker extends it for an integration with longer settings.
+const DLQ_RETRY_LEASE_MS = 30 * 60 * 1000;
+
+/**
+ * Claim a due entry for one attempt. Atomic: of two workers, or two passes, only one gets it.
+ * @returns {Promise<Object|null>} The claimed entry, or null when it is no longer due
+ */
+async function claimDLQEntry(dlqId, orgId) {
+  orgId = requireOrgId(orgId);
+  const db = await getDbSafe();
+  const now = new Date();
+  const result = await db.collection('failed_deliveries').findOneAndUpdate(
+    { dlqId, orgId, status: 'pending', nextRetryAt: { $lte: now } },
+    { $set: { status: 'retrying', retryLeaseUntil: new Date(now.getTime() + DLQ_RETRY_LEASE_MS), updatedAt: now } },
+    { returnDocument: 'after' }
+  );
+  return result && result.value !== undefined ? result.value : result;
+}
+
+/** Attempts whose process stopped before recording a result go back to 'pending', due now. */
+async function recoverExpiredRetries(db, now) {
+  const result = await db.collection('failed_deliveries').updateMany(
+    {
+      status: 'retrying',
+      $or: [
+        { retryLeaseUntil: { $lte: now } },
+        // Rows written before leases existed: judged by age.
+        { retryLeaseUntil: null, updatedAt: { $lte: new Date(now.getTime() - DLQ_RETRY_LEASE_MS) } },
+      ],
+    },
+    { $set: { status: 'pending', nextRetryAt: now, retryLeaseUntil: null, updatedAt: now } }
+  );
+  if (result.modifiedCount > 0) {
+    log('warn', `DLQ returned ${result.modifiedCount} interrupted retries to pending`);
+  }
+}
+
+/** When the worker must look again: the next due retry or the next lease to run out. */
+async function getNextDLQWakeAt() {
+  const db = await getDbSafe();
+  const entries = db.collection('failed_deliveries');
+  const [due, running] = await Promise.all([
+    // Parked entries have nextRetryAt null, which would sort first.
+    entries.find({ status: 'pending', nextRetryAt: { $type: 'date' } }).sort({ nextRetryAt: 1 }).limit(1).next(),
+    entries.find({ status: 'retrying' }).sort({ retryLeaseUntil: 1 }).limit(1).next(),
+  ]);
+  const leaseEnd = running?.retryLeaseUntil
+    || (running?.updatedAt ? new Date(new Date(running.updatedAt).getTime() + DLQ_RETRY_LEASE_MS) : null);
+  const times = [due?.nextRetryAt, leaseEnd].filter(Boolean).map((time) => new Date(time).getTime());
+  return times.length > 0 ? new Date(Math.min(...times)) : null;
+}
+
 /**
  * Increment retry count and update next retry time
  * @param {string} dlqId - The DLQ entry ID
@@ -318,8 +373,8 @@ async function recordRetryAttempt(dlqId, orgId, result) {
         $set: {
           status: 'resolved',
           resolvedAt: new Date(),
-          resolvedBy: 'system',
-          resolutionMethod: 'auto_retry',
+          resolvedBy: (entry.manualRetryRequestedAt && entry.manualRetryBy) || 'system',
+          resolutionMethod: entry.manualRetryRequestedAt ? 'manual_retry' : 'auto_retry',
           updatedAt: new Date(),
         },
         $inc: { retryCount: 1 },
@@ -348,8 +403,10 @@ async function recordRetryAttempt(dlqId, orgId, result) {
       retryCount: newRetryCount,
     });
   } else {
-    // Failed attempt — check if max retries reached
-    if (newRetryCount >= entry.maxRetries) {
+    // Failed attempt — check if max retries reached. A manual retry of an entry that had no
+    // automatic retry left is one attempt: it goes back to its final state.
+    const budgetUsed = newRetryCount >= entry.maxRetries;
+    if (budgetUsed || (entry.manualRetryRequestedAt && entry.manualRetryOnce)) {
       await db.collection('failed_deliveries').updateOne(
         { dlqId, orgId },
         {
@@ -357,14 +414,14 @@ async function recordRetryAttempt(dlqId, orgId, result) {
             status: 'abandoned',
             resolvedAt: new Date(),
             resolvedBy: 'system',
-            resolutionMethod: 'max_retries_exceeded',
+            resolutionMethod: budgetUsed ? 'max_retries_exceeded' : 'manual_retry_failed',
             updatedAt: new Date(),
           },
           $inc: { retryCount: 1 },
         }
       );
 
-      log('warn', 'DLQ entry abandoned - max retries exceeded', {
+      log('warn', `DLQ entry abandoned - ${budgetUsed ? 'max retries exceeded' : 'manual retry failed'}`, {
         dlqId,
         retryCount: newRetryCount,
         maxRetries: entry.maxRetries,
@@ -379,6 +436,7 @@ async function recordRetryAttempt(dlqId, orgId, result) {
           $set: {
             status: 'pending',
             nextRetryAt,
+            manualRetryRequestedAt: null,
             updatedAt: new Date(),
           },
           $inc: { retryCount: 1 },
@@ -395,11 +453,12 @@ async function recordRetryAttempt(dlqId, orgId, result) {
 }
 
 /**
- * Manual retry of a DLQ entry
+ * Manual retry of a DLQ entry: make it due now, so the worker sends it next.
+ * Refused while an earlier press is still queued or being sent, so two presses never send twice.
  * @param {string} dlqId - The DLQ entry ID
  * @param {number} orgId - Organization ID
  * @param {string} userId - User performing the retry
- * @returns {Promise<Object>} The DLQ entry
+ * @returns {Promise<Object>} The queued DLQ entry
  */
 async function manualRetryDLQ(dlqId, orgId, userId) {
   orgId = requireOrgId(orgId);
@@ -414,20 +473,36 @@ async function manualRetryDLQ(dlqId, orgId, userId) {
     throw new Error('Cannot retry already resolved entry');
   }
 
-  // Mark as retrying
-  await db.collection('failed_deliveries').updateOne(
-    { dlqId, orgId },
-    {
-      $set: {
-        status: 'retrying',
-        updatedAt: new Date(),
-      },
-    }
+  if (entry.status === 'retrying') {
+    throw new ConflictError('This entry is being sent now');
+  }
+
+  const now = new Date();
+  const queued = {
+    status: 'pending',
+    nextRetryAt: now,
+    manualRetryRequestedAt: now,
+    manualRetryBy: userId,
+    // No automatic retry was left (abandoned, or parked for a person): one attempt only.
+    manualRetryOnce: entry.status === 'abandoned' || !entry.nextRetryAt,
+    resolvedAt: null,
+    resolvedBy: null,
+    resolutionMethod: null,
+    resolutionNotes: null,
+    updatedAt: now,
+  };
+  // Only from the state just read: a second press, or the worker claiming it meanwhile, wins or loses here.
+  const result = await db.collection('failed_deliveries').updateOne(
+    { dlqId, orgId, status: entry.status, ...(entry.status === 'pending' ? { manualRetryRequestedAt: null } : {}) },
+    { $set: queued }
   );
+  if (result.matchedCount === 0) {
+    throw new ConflictError('This retry is already queued or being sent');
+  }
 
-  log('info', 'Manual DLQ retry initiated', { dlqId, userId, orgId });
+  log('info', 'Manual DLQ retry queued', { dlqId, userId, orgId });
 
-  return entry;
+  return { ...entry, ...queued };
 }
 
 /**
@@ -471,10 +546,12 @@ async function getDLQEntriesForRetry(limit = 100) {
   const now = new Date();
   const staleThreshold = new Date(now - DLQ_MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
 
+  await recoverExpiredRetries(db, now);
+
   // Auto-abandon entries that are older than DLQ_MAX_AGE_DAYS — bad creds or
-  // persistent infra failures should not retry forever.
+  // persistent infra failures should not retry forever. One a person just queued is sent first.
   const staleResult = await db.collection('failed_deliveries').updateMany(
-    { status: 'pending', createdAt: { $lt: staleThreshold } },
+    { status: 'pending', createdAt: { $lt: staleThreshold }, manualRetryRequestedAt: null },
     {
       $set: {
         status: 'abandoned',
@@ -583,6 +660,9 @@ module.exports = {
   listDLQEntries,
   updateDLQEntry,
   deleteDLQEntry,
+  DLQ_RETRY_LEASE_MS,
+  claimDLQEntry,
+  getNextDLQWakeAt,
   recordRetryAttempt,
   manualRetryDLQ,
   abandonDLQEntry,

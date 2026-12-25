@@ -4209,14 +4209,8 @@ export interface DLQEntry {
   retryStrategy: 'exponential' | 'linear' | 'fixed';
   resolvedAt?: string | null;
   resolvedBy?: string | null;
-  resolutionMethod?:
-    | 'manual_retry'
-    | 'auto_retry'
-    | 'abandoned'
-    | 'fixed'
-    | 'max_retries_exceeded'
-    | 'manual_abandon'
-    | null;
+  /** Why it is closed; the server may add reasons, so any other text is allowed too. */
+  resolutionMethod?: string | null;
   resolutionNotes?: string | null;
   metadata?: Record<string, any>;
   failedAt: string;

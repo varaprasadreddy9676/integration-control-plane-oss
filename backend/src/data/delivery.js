@@ -347,6 +347,7 @@ async function checkCircuitState(integrationId) {
         state: 'OPEN',
         reason: `Circuit open after ${consecutiveFailures} consecutive failures.${lastError} Retry in ${Math.round((circuitRecoveryTimeMs - timeSinceOpen) / 1000)}s`,
         lastCircuitError: integration.lastCircuitError || null,
+        retryAt: new Date(new Date(circuitOpenedAt).getTime() + circuitRecoveryTimeMs),
       };
     }
 

@@ -1,8 +1,6 @@
 const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
 const mongodb = require('../mongodb');
 const { requestAxiosForOrg } = require('../services/destination-http-client');
-const { requestFetchForOrg } = require('../services/destination-http-client');
-const { AbortController } = require('../utils/runtime');
 const { log } = require('../logger');
 const dlqData = require('../data/dlq');
 const { assertReplayPayloadSafe } = require('../utils/replay-payload-safety');
@@ -30,10 +28,11 @@ const data = require('../data');
 const { buildAuthHeaders } = require('./auth-helper');
 const { resolveCustomHeaders } = require('../utils/custom-headers');
 const transformer = require('../services/transformer');
-const config = require('../config');
-const { deliverSingleAction } = require('./delivery-engine');
+const { mapIntegrationFromMongo } = require('../data/helpers');
+const { scheduledIdempotencyKey } = require('../utils/scheduled-idempotency-key');
+const { deliverSingleAction, deliverToIntegration } = require('./delivery-engine');
 const { maskSensitiveData } = require('../utils/mask');
-const { resolveDestination } = require('./resolve-destination');
+const { resolveDestination, CHANGED } = require('./resolve-destination');
 const {
   markWorkerRunError,
   markWorkerRunStart,
@@ -48,8 +47,6 @@ const DLQ_BATCH_DELAY_MS = Number(process.env.DLQ_BATCH_DELAY_MS) || 500;
 const TOKEN_AUTH_TYPES = new Set(['OAUTH2', 'CUSTOM']);
 const MAX_LOG_RESPONSE_BODY_CHARS = 250000;
 const { applyTransform, applyResponseTransform } = transformer;
-const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
-const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
 
 const computeRetryDelayMs = (attempt, baseMs = 1000, capMs = 5000) => {
   const jitter = Math.floor(Math.random() * 250);
@@ -77,15 +74,6 @@ const resolveContentType = (integration) => {
   if (!raw || typeof raw !== 'string') return 'application/json';
   return raw;
 };
-
-function setDemoRunKey(headers, integration, entry) {
-  if (!integration?.galleryExampleId) return;
-  let target;
-  try { target = new URL(integration.targetUrl); } catch (_error) { return; }
-  if (target.hostname !== 'demo.invalid' || !/^\/demo-target\/(echo|flaky|slow)$/.test(target.pathname)) return;
-  const key = entry.eventId || entry.messageId || entry.id || entry.dlqId;
-  if (key) headers['X-Demo-Run-Key'] = String(key);
-}
 
 const getByPath = (obj, path) => {
   if (!path || !obj || typeof obj !== 'object') return undefined;
@@ -519,6 +507,57 @@ let dueTimer = null;
 let dlqWakeup = null;
 let isProcessing = false;
 
+const NEEDS_REVIEW = 'needs_review';
+
+/** Never send automatically: park the entry with a visible reason for a person to review. */
+async function parkForReview(dlqEntry, resolutionMethod, reason, extra = null) {
+  const at = new Date();
+  log('warn', 'DLQ entry parked for review', { dlqId: dlqEntry.dlqId, resolutionMethod, reason });
+  await dlqData.updateDLQEntry(dlqEntry.dlqId, dlqEntry.orgId, {
+    status: 'abandoned',
+    resolutionMethod,
+    resolutionNotes: reason,
+    resolvedAt: at,
+    // Refuses a later Retry with this reason, unless the attempt itself was allowed (extra).
+    ...(extra || { destinationReview: { required: true, reason, at } }),
+  });
+  return NEEDS_REVIEW;
+}
+
+/** What the engine's result means for the dead letter: true (done), false (try later) or NEEDS_REVIEW. */
+async function settleRetry(dlqEntry, result) {
+  const attempted = { retryCount: (dlqEntry.retryCount || 0) + 1 };
+  if (result?.status === 'SUCCESS') return true;
+  // Skipped because another worker holds the same event: nothing is known to be delivered yet.
+  if (result?.status === 'SKIPPED') return !result.inProgress;
+  if (result?.outcomeUnknown) {
+    return parkForReview(dlqEntry, 'outcome_unknown', 'The request was sent and the answer was lost: check with the partner before sending again', attempted);
+  }
+  // The partner answered and the engine calls it final (4xx, response rule, reply script).
+  if (result?.status === 'FAILED' && Number.isFinite(result.responseStatus)) {
+    return parkForReview(dlqEntry, 'permanent_failure', `The partner refused it (HTTP ${result.responseStatus}); see the delivery log`, attempted);
+  }
+  return false;
+}
+
+/** The integration as every live send sees it (mapped defaults such as signing), plus its raw fields. */
+const engineIntegration = (doc) => ({ ...doc, ...mapIntegrationFromMongo(doc) });
+/** Attempts are numbered on from the original delivery's, so each keeps its own record. */
+const priorAttempts = (dlqEntry, executionLog) => Math.max(Number(executionLog?.attemptCount) || 0, dlqEntry.retryCount || 0);
+const retryReasonOf = (dlqEntry) => `DLQ retry ${Number(dlqEntry.retryCount || 0) + 1}`;
+
+/** Runs of scheduled jobs were stored with {} or a log object: there is no request to send again. */
+const isJobRun = (dlqEntry, integration) =>
+  ['SCHEDULED', 'SCRIPT_JOB'].includes(integration.direction) || String(dlqEntry.messageId || '').startsWith('job_');
+
+/** An integration whose own timeout and attempts could outlast the standard lease gets a longer one. */
+async function extendLease(dlqEntry, integration) {
+  const attempts = Math.max(1, Number(integration.retryCount) || 1) + 1;
+  const longest = attempts * (resolveTimeoutMs(integration) + 10000) + 10 * 60 * 1000;
+  if (longest <= dlqData.DLQ_RETRY_LEASE_MS) return;
+  await dlqData.updateDLQEntry(dlqEntry.dlqId, dlqEntry.orgId, { retryLeaseUntil: new Date(Date.now() + longest) });
+}
+
 /**
  * Retry a failed integration delivery
  * @param {Object} dlqEntry - The DLQ entry to retry
@@ -533,7 +572,7 @@ async function retryIntegration(dlqEntry) {
       { $set: { status: 'abandoned', resolutionMethod: 'non_replayable_payload', resolutionNotes: error.message, resolvedAt: new Date(), updatedAt: new Date() } }
     );
     log('warn', 'DLQ entry marked non-replayable because stored payload is redacted or truncated', { dlqId: dlqEntry.dlqId });
-    return false;
+    return NEEDS_REVIEW;
   }
   const db = await getDbSafe();
 
@@ -542,9 +581,14 @@ async function retryIntegration(dlqEntry) {
     _id: dlqEntry.integrationConfigId,
   });
 
+  if (integration && isJobRun(dlqEntry, integration)) {
+    return parkForReview(dlqEntry, 'non_replayable_payload', 'A scheduled job run has no stored request to send again: run the job again instead');
+  }
+
   if (!integration || !integration.isActive) {
     throw new Error('Integration not found or inactive');
   }
+  await extendLease(dlqEntry, integration);
 
   // Based on direction, use the appropriate delivery mechanism
   switch (dlqEntry.direction) {
@@ -560,122 +604,56 @@ async function retryIntegration(dlqEntry) {
 }
 
 /**
- * Retry outbound integration
- * Uses the existing replay mechanism from worker.js
+ * Retry outbound integration: through the normal delivery engine, to the destination that failed.
  */
-async function retryOutboundIntegration(dlqEntry, integration) {
-  try {
-    // Get the execution log to find the original log ID
-    const executionLog = await executionLogsData.getExecutionLog(dlqEntry.traceId, dlqEntry.orgId);
+async function retryOutboundIntegration(dlqEntry, integrationDoc) {
+  const metadata = dlqEntry.metadata || {};
+  const logId = dlqEntry.executionLogId || metadata.logId || null;
+  const originalLog = logId ? await executionLogsData.getExecutionLogById(logId, dlqEntry.orgId) : null;
+  const executionLog = originalLog || (await executionLogsData.getExecutionLog(dlqEntry.traceId, dlqEntry.orgId));
 
-    if (!executionLog) {
-      log('error', 'Execution log not found for DLQ retry', {
-        dlqId: dlqEntry.dlqId,
-        traceId: dlqEntry.traceId,
-      });
-      return false;
-    }
-
-    // Apply transformation
-    const eventType = executionLog.eventType || 'DLQ_RETRY';
-    const transformed = await applyTransform(integration, dlqEntry.payload, {
-      eventType,
-      orgId: integration.orgId,
-    });
-
-    if (transformed === null || isTransformationSkipped(transformed)) {
-      const skipReason = getTransformationSkipReason(transformed) || 'transformation returned null';
-      await data.recordLog(integration.orgId, {
-        integrationConfigId: integration._id,
-        integrationName: integration.name,
-        eventType,
-        status: 'SKIPPED',
-        responseStatus: 204,
-        responseTimeMs: 0,
-        attemptCount: dlqEntry.retryCount + 1,
-        originalPayload: dlqEntry.payload,
-        requestPayload: null,
-        errorMessage: `Skipping delivery: ${skipReason}`,
-        targetUrl: integration.targetUrl,
-        httpMethod: integration.httpMethod || 'POST',
-        correlationId: dlqEntry.traceId,
-        traceId: dlqEntry.traceId,
-        requestHeaders: null,
-      });
-
-      return true;
-    }
-
-    // Build headers
-    const headers = await buildAuthHeaders(integration, integration.httpMethod || 'POST', integration.targetUrl);
-    headers['Content-Type'] = 'application/json';
-    headers['X-Trace-ID'] = dlqEntry.traceId;
-    headers['X-DLQ-Retry'] = 'true';
-    headers['Idempotency-Key'] = String(dlqEntry.messageId || dlqEntry.dlqId);
-    setDemoRunKey(headers, integration, dlqEntry);
-
-    // Make HTTP request with timeout
-    const controller = new AbortController();
-    const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
-    const timer = setTimeout(() => controller.abort(), timeout);
-    const requestStartedAt = Date.now();
-
-    const resp = await requestFetchForOrg(integration.targetUrl, {
-      method: integration.httpMethod || 'POST',
-      headers,
-      body: JSON.stringify(transformed),
-      signal: controller.signal,
-    }, integration.orgId);
-
-    clearTimeout(timer);
-    const responseTimeMs = Date.now() - requestStartedAt;
-
-    // Check if successful
-    const statusOk = resp.status >= 200 && resp.status < 300;
-    const responseBody = await resp
-      .text()
-      .then((t) => t.slice(0, 5000))
-      .catch(() => '');
-
-    // Log the retry attempt
-    await data.recordLog(integration.orgId, {
-      integrationConfigId: integration._id,
-      integrationName: integration.name,
-      eventType,
-      status: statusOk ? 'SUCCESS' : 'FAILED',
-      responseStatus: resp.status,
-      responseTimeMs,
-      attemptCount: dlqEntry.retryCount + 1,
-      originalPayload: dlqEntry.payload,
-      requestPayload: transformed,
-      responseBody,
-      errorMessage: statusOk ? null : `DLQ retry failed: HTTP ${resp.status}`,
-      targetUrl: integration.targetUrl,
-      httpMethod: integration.httpMethod || 'POST',
-      deliveredAt: statusOk ? new Date().toISOString() : null,
-      correlationId: dlqEntry.traceId,
-      traceId: dlqEntry.traceId,
-      requestHeaders: headers,
-    });
-
-    return statusOk;
-  } catch (error) {
-    log('error', 'DLQ retry failed for outbound integration', {
+  if (!executionLog) {
+    log('error', 'Execution log not found for DLQ retry', {
       dlqId: dlqEntry.dlqId,
-      integrationId: dlqEntry.integrationConfigId.toString(),
-      error: error.message,
-      stack: error.stack,
+      traceId: dlqEntry.traceId,
     });
     return false;
   }
+
+  const integration = engineIntegration(integrationDoc);
+  // The destination that failed, by its permanent id; an entry without one may still have it on its own delivery log.
+  const destination = resolveDestination(integration, {
+    ...dlqEntry,
+    actionId: dlqEntry.actionId || metadata.actionId || originalLog?.actionId || null,
+  });
+  if (destination.ambiguous) return parkForReview(dlqEntry, 'destination_changed', destination.reason);
+
+  const eventId = dlqEntry.messageId || dlqEntry.dlqId;
+  const evt = {
+    id: eventId,
+    eventId,
+    demoRunKey: dlqEntry.eventId || eventId,
+    event_type: metadata.eventType || executionLog.eventType || 'DLQ_RETRY',
+    payload: dlqEntry.payload,
+    orgId: dlqEntry.orgId || integration.orgId,
+    orgUnitRid: executionLog.orgUnitRid || integration.orgUnitRid,
+    attempt_count: priorAttempts(dlqEntry, executionLog),
+  };
+  const options = { fromDlqRetry: true, triggerType: 'MANUAL', retryReason: retryReasonOf(dlqEntry) };
+
+  const result = destination.action
+    ? await deliverSingleAction(integration, destination.action, evt, 0, destination.index, dlqEntry.traceId, null, {
+        ...options,
+        existingLogId: logId || dlqEntry.traceId,
+      })
+    : await deliverToIntegration(integration, evt, false, 0, logId || executionLog.id || dlqEntry.traceId, dlqEntry.traceId, true, options);
+  return settleRetry(dlqEntry, result);
 }
 
 /**
  * Retry inbound integration
  * Inbound integrations receive data from external sources
  */
-const NEEDS_REVIEW = 'needs_review';
-
 async function retryInboundIntegration(dlqEntry, _integration) {
   try {
     if (dlqEntry.metadata?.replayMode === 'INBOUND_RUNTIME') {
@@ -748,7 +726,7 @@ async function retryInboundIntegration(dlqEntry, _integration) {
       }
     );
 
-    return result?.status === 'SUCCESS' || result?.status === 'SKIPPED';
+    return await settleRetry(dlqEntry, result);
   } catch (error) {
     log('error', 'DLQ retry failed for inbound integration', {
       dlqId: dlqEntry.dlqId,
@@ -760,107 +738,64 @@ async function retryInboundIntegration(dlqEntry, _integration) {
 }
 
 /**
- * Retry scheduled integration
- * Similar to outbound, but for scheduled jobs
+ * Retry a delayed or recurring send. The stored payload is the finished request body, so it is
+ * sent as it is, with the target and the idempotency key the scheduler used.
  */
-async function retryScheduledIntegration(dlqEntry, integration) {
-  try {
-    // For SCHEDULED integrations, use similar logic to OUTBOUND
-    // The payload typically contains pre-fetched data from a data source
-
-    log('info', 'Retrying SCHEDULED integration from DLQ', {
-      dlqId: dlqEntry.dlqId,
-      integrationId: dlqEntry.integrationConfigId.toString(),
-    });
-
-    // Apply transformation
-    const transformed = await applyTransform(integration, dlqEntry.payload, {
-      eventType: 'SCHEDULE',
-      orgId: integration.orgId,
-    });
-
-    if (transformed === null || isTransformationSkipped(transformed)) {
-      const skipReason = getTransformationSkipReason(transformed) || 'transformation returned null';
-      await data.recordLog(integration.orgId, {
-        integrationConfigId: integration._id,
-        integrationName: integration.name,
-        eventType: integration.eventType || 'SCHEDULE',
-        status: 'SKIPPED',
-        responseStatus: 204,
-        responseTimeMs: 0,
-        attemptCount: dlqEntry.retryCount + 1,
-        originalPayload: dlqEntry.payload,
-        requestPayload: null,
-        errorMessage: `Skipping delivery: ${skipReason}`,
-        targetUrl: integration.targetUrl,
-        httpMethod: integration.httpMethod || 'POST',
-        correlationId: dlqEntry.traceId,
-        traceId: dlqEntry.traceId,
-        requestHeaders: null,
-      });
-
-      return true;
-    }
-
-    // Build headers
-    const headers = await buildAuthHeaders(integration, integration.httpMethod || 'POST', integration.targetUrl);
-    headers['Content-Type'] = 'application/json';
-    headers['X-Trace-ID'] = dlqEntry.traceId;
-    headers['X-DLQ-Retry'] = 'true';
-
-    // Make HTTP request with timeout
-    const controller = new AbortController();
-    const timeout = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
-    const timer = setTimeout(() => controller.abort(), timeout);
-    const requestStartedAt = Date.now();
-
-    const resp = await requestFetchForOrg(integration.targetUrl, {
-      method: integration.httpMethod || 'POST',
-      headers,
-      body: JSON.stringify(transformed),
-      signal: controller.signal,
-    }, integration.orgId);
-
-    clearTimeout(timer);
-    const responseTimeMs = Date.now() - requestStartedAt;
-
-    // Check if successful
-    const statusOk = resp.status >= 200 && resp.status < 300;
-    const responseBody = await resp
-      .text()
-      .then((t) => t.slice(0, 5000))
-      .catch(() => '');
-
-    // Log the retry attempt
-    await data.recordLog(integration.orgId, {
-      integrationConfigId: integration._id,
-      integrationName: integration.name,
-      eventType: integration.eventType || 'SCHEDULE',
-      status: statusOk ? 'SUCCESS' : 'FAILED',
-      responseStatus: resp.status,
-      responseTimeMs,
-      attemptCount: dlqEntry.retryCount + 1,
-      originalPayload: dlqEntry.payload,
-      requestPayload: transformed,
-      responseBody,
-      errorMessage: statusOk ? null : `DLQ retry failed: HTTP ${resp.status}`,
-      targetUrl: integration.targetUrl,
-      httpMethod: integration.httpMethod || 'POST',
-      deliveredAt: statusOk ? new Date().toISOString() : null,
-      correlationId: dlqEntry.traceId,
-      traceId: dlqEntry.traceId,
-      requestHeaders: headers,
-    });
-
-    return statusOk;
-  } catch (error) {
-    log('error', 'DLQ retry failed for scheduled integration', {
-      dlqId: dlqEntry.dlqId,
-      integrationId: dlqEntry.integrationConfigId.toString(),
-      error: error.message,
-    });
-    return false;
+async function retryScheduledIntegration(dlqEntry, integrationDoc) {
+  const db = await getDbSafe();
+  const scheduledQuery = { _id: mongodb.toObjectId(dlqEntry.messageId), orgId: dlqEntry.orgId };
+  const scheduled = await db.collection('scheduled_integrations').findOne(scheduledQuery);
+  const integration = engineIntegration(integrationDoc);
+  // Only a message that is still failed may be sent: a cancelled one must not go out, and one that
+  // was queued or sent again belongs to the scheduler. Protected reminders are never resent here.
+  if (!scheduled || scheduled.status !== 'FAILED' || scheduled.reminderRevision !== undefined) {
+    return parkForReview(dlqEntry, 'scheduled_message_changed', 'The scheduled message was removed, cancelled or handled again since this failure');
   }
+  const destination = resolveDestination(integration, dlqEntry);
+  if (destination.ambiguous || destination.action) {
+    return parkForReview(dlqEntry, 'destination_changed', destination.reason || CHANGED);
+  }
+
+  const executionLog = await executionLogsData.getExecutionLog(dlqEntry.traceId, dlqEntry.orgId);
+  const eventId = scheduled.originalEventId || null;
+  const result = await deliverToIntegration(
+    {
+      ...integration,
+      targetUrl: scheduled.targetUrl || integration.targetUrl,
+      httpMethod: scheduled.httpMethod || integration.httpMethod,
+    },
+    {
+      id: eventId,
+      eventId,
+      event_type: scheduled.eventType || integration.eventType,
+      payload: scheduled.originalPayload || dlqEntry.payload,
+      orgId: dlqEntry.orgId,
+      attempt_count: priorAttempts(dlqEntry, executionLog),
+    },
+    false,
+    0,
+    dlqEntry.executionLogId || executionLog?.id || dlqEntry.traceId,
+    dlqEntry.traceId,
+    true,
+    {
+      fromDlqRetry: true,
+      preparedPayload: dlqEntry.payload,
+      retryReason: retryReasonOf(dlqEntry),
+      extraHeaders: {
+        'X-Scheduled-Integration-ID': dlqEntry.messageId,
+        'Idempotency-Key': scheduledIdempotencyKey({ id: dlqEntry.messageId, sendGeneration: scheduled.sendGeneration }, 0),
+      },
+    }
+  );
+  const outcome = await settleRetry(dlqEntry, result);
+  if (outcome === true && result.status === 'SUCCESS') {
+    // It went out: the Scheduled screen must not offer it as failed.
+    const now = new Date();
+    await db.collection('scheduled_integrations')
+      .updateOne({ ...scheduledQuery, status: 'FAILED' }, { $set: { status: 'SENT', deliveredAt: now, updatedAt: now } })
+      .catch((error) => log('warn', 'Could not mark the scheduled message as sent', { dlqId: dlqEntry.dlqId, error: error.message }));
+  }
+  return outcome;
 }
 
 // How long a log can stay RETRYING before the janitor abandons it (2 hours)
@@ -957,11 +892,17 @@ async function processDLQRetries() {
      * Process a single DLQ entry and update counters.
      * Returns 'success', 'failed', or 'abandoned' so the caller can tally.
      */
-    async function processEntry(entry) {
+    async function processEntry(dueEntry) {
+      let entry = null;
       try {
+        // One claim per attempt: another worker, or a change since the list was read, means it is not ours.
+        entry = await dlqData.claimDLQEntry(dueEntry.dlqId, dueEntry.orgId);
+        if (!entry) return 'not_claimed';
+
         // Credential errors (wrong password, auth rejected) will never succeed on retry.
         // Abandon immediately so we don't hammer the provider and worsen rate-limits.
-        if (isCredentialError(entry)) {
+        // A person asking for one more attempt has had the chance to fix the credential.
+        if (isCredentialError(entry) && !entry.manualRetryRequestedAt) {
           await dlqData.recordRetryAttempt(entry.dlqId, entry.orgId, 'abandoned');
           log('warn', 'DLQ entry abandoned — credential error, no retry', {
             dlqId: entry.dlqId,
@@ -970,13 +911,9 @@ async function processDLQRetries() {
           return 'abandoned';
         }
 
-        await dlqData.updateDLQEntry(entry.dlqId, entry.orgId, {
-          status: 'retrying',
-        });
-
         const success = await retryIntegration(entry);
 
-        // The destination could not be identified: the entry is parked for review, not retried.
+        // The entry is parked for a person to review, not retried.
         if (success === NEEDS_REVIEW) return 'abandoned';
 
         if (success) {
@@ -992,9 +929,10 @@ async function processDLQRetries() {
         return entry.retryCount + 1 >= entry.maxRetries ? 'abandoned' : 'failed';
       } catch (error) {
         log('error', 'DLQ retry processing error', {
-          dlqId: entry.dlqId,
+          dlqId: dueEntry.dlqId,
           error: error.message,
         });
+        if (!entry) return 'failed'; // the claim itself failed: nothing was sent
 
         try {
           await dlqData.recordRetryAttempt(entry.dlqId, entry.orgId, 'failed');
@@ -1017,7 +955,7 @@ async function processDLQRetries() {
         const outcome = settled.status === 'fulfilled' ? settled.value : 'failed';
         if (outcome === 'success') successCount++;
         else if (outcome === 'abandoned') abandonedCount++;
-        else failedCount++;
+        else if (outcome === 'failed') failedCount++;
       }
 
       // Delay between batches to let the target API breathe
@@ -1080,14 +1018,14 @@ function startDLQWorker() {
   const armDueTimer = async () => {
     if (dueTimer) clearTimeout(dueTimer);
     dueTimer = null;
-    const db = await mongodb.getDbSafe();
-    const next = await db.collection('failed_deliveries').find({ status: 'pending', nextRetryAt: { $exists: true } })
-      .sort({ nextRetryAt: 1 }).limit(1).next();
-    if (!next?.nextRetryAt) return;
-    dueTimer = setTimeout(() => { dueTimer = null; void run(); }, Math.max(0, new Date(next.nextRetryAt).getTime() - Date.now()));
+    const wakeAt = await dlqData.getNextDLQWakeAt();
+    if (!wakeAt) return;
+    dueTimer = setTimeout(() => { dueTimer = null; void run(); }, Math.max(0, wakeAt.getTime() - Date.now()));
     dueTimer.unref?.();
   };
   const run = async () => {
+    // The pass that is running arms the timer when it ends, so anything due meanwhile is picked up then.
+    if (isProcessing) return;
     try {
       await processDLQRetries();
     } finally {

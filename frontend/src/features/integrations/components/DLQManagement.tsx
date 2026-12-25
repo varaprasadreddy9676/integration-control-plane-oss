@@ -52,6 +52,12 @@ export function resolutionSummary(entry: Pick<DLQEntry, 'status' | 'resolutionMe
   if (entry.status === 'abandoned') {
     if (entry.resolutionMethod === 'max_retries_exceeded') return 'Abandoned after max retries';
     if (entry.resolutionMethod === 'manual_abandon') return 'Abandoned manually';
+    if (entry.resolutionMethod === 'manual_retry_failed') return 'Manual retry failed';
+    if (entry.resolutionMethod === 'permanent_failure') return 'Refused by the partner';
+    if (entry.resolutionMethod === 'outcome_unknown') return 'Answer lost: check with the partner';
+    if (entry.resolutionMethod === 'destination_changed') return 'Destination changed: needs review';
+    if (entry.resolutionMethod === 'scheduled_message_changed') return 'Scheduled message changed: needs review';
+    if (entry.resolutionMethod === 'non_replayable_payload') return 'Cannot be sent again';
     return 'Abandoned';
   }
   if (entry.status === 'retrying') return 'Retry in progress';
@@ -115,7 +121,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   const handleRetry = async (dlqId: string, choices: { confirmChangedTarget?: boolean } = {}) => {
     try {
       await retryDLQEntry(dlqId, choices);
-      notify.success('Retry initiated successfully');
+      notify.success('Queued to send again');
       void loadData();
     } catch (error: any) {
       notify.error('Failed to retry: ' + error.message);
@@ -297,7 +303,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
                   render: (entry) => (
                     <Stack direction="horizontal" gap={1} wrap="wrap" className="dlq-row-actions">
                       <Button label="Details" variant="secondary" size="sm" aria-label={`View details for ${entry.dlqId}`} onClick={() => void viewDetails(entry.dlqId)} />
-                      {retryDLQ() && <Button label="Retry" variant="secondary" size="sm" aria-label={`Retry ${entry.dlqId}`} isDisabled={isTerminal(entry)} onClick={() => setRetryAsk(entry.dlqId)} />}
+                      {retryDLQ() && <Button label="Retry" variant="secondary" size="sm" aria-label={`Retry ${entry.dlqId}`} isDisabled={entry.status === 'resolved'} onClick={() => setRetryAsk(entry.dlqId)} />}
                       {deleteDLQ() && (
                         <DropdownMenu button={{ label: 'More', 'aria-label': `More actions for ${entry.dlqId}`, size: 'sm', variant: 'ghost' }}>
                           <DropdownMenuItem label="Abandon" isDisabled={isTerminal(entry)} onClick={() => setAbandonId(entry.dlqId)} />

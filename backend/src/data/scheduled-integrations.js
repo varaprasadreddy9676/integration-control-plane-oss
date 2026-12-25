@@ -564,11 +564,16 @@ async function getPendingScheduledIntegrations(limit = 10) {
   }
 }
 
+/**
+ * Finished occurrences whose successor is not confirmed yet: sent ones, and failed or skipped
+ * ones the worker flagged when it finished them. A deliberate cancellation carries no flag.
+ */
 async function getSentRecurringIntegrations(limit = 500) {
   if (!useMongo()) return [];
   const db = await mongodb.getDbSafe();
   const docs = await db.collection('scheduled_integrations').find({
-    status: 'SENT', recurringConfig: { $type: 'object' }, 'recurringConfig.nextEnsuredAt': { $exists: false },
+    $or: [{ status: 'SENT' }, { nextOccurrenceDue: true, status: { $in: ['FAILED', 'CANCELLED'] } }],
+    recurringConfig: { $type: 'object' }, 'recurringConfig.nextEnsuredAt': { $exists: false },
   }).sort({ updatedAt: 1 }).limit(limit).toArray();
   return docs
     .filter((doc) => {
@@ -596,8 +601,8 @@ async function markRecurringOccurrenceEnsured(id, at = new Date()) {
   if (!useMongo()) return false;
   const db = await mongodb.getDbSafe();
   const result = await db.collection('scheduled_integrations').updateOne(
-    { _id: mongodb.toObjectId(id), status: 'SENT', recurringConfig: { $type: 'object' } },
-    { $set: { 'recurringConfig.nextEnsuredAt': at, updatedAt: at } }
+    { _id: mongodb.toObjectId(id), status: { $in: ['SENT', 'FAILED', 'CANCELLED'] }, recurringConfig: { $type: 'object' } },
+    { $set: { 'recurringConfig.nextEnsuredAt': at, updatedAt: at }, $unset: { nextOccurrenceDue: '' } }
   );
   return result.modifiedCount === 1;
 }
@@ -632,6 +637,9 @@ async function updateScheduledIntegrationStatus(id, status, details = {}) {
     }
     if (details.attemptCount !== undefined) {
       updateDoc.attemptCount = details.attemptCount;
+    }
+    if (details.nextOccurrenceDue) {
+      updateDoc.nextOccurrenceDue = true;
     }
     // CRITICAL: Update scheduledFor when rescheduling with backoff
     if (details.scheduledFor) {

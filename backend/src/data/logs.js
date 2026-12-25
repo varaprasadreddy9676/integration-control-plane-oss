@@ -824,6 +824,25 @@ async function probeLogsThreshold(orgId, filters = {}, threshold = 0) {
   return fallbackDisabledError('probeLogsThreshold:fallback');
 }
 
+const METRIC_ROWS_MAX = 100_000;
+const METRIC_FIELDS = {
+  orgId: 1, status: 1, eventType: 1, integrationConfigId: 1, integrationName: 1, responseTimeMs: 1,
+  responseStatus: 1, 'response.statusCode': 1, errorMessage: 1, createdAt: 1, startedAt: 1,
+};
+
+/** The few fields the health and error figures need, for the whole period: listLogs stops at 1,000 full rows. */
+async function listLogMetricRows(orgId, filters = {}) {
+  if (!useMongo()) return fallbackDisabledError('listLogMetricRows:fallback');
+  const db = await mongodb.getDbSafe();
+  const rows = await runLogsSearchWithFallback(orgId, filters, 'listLogMetricRows', (query) =>
+    applyCursorHint(db.collection('execution_logs').find(query, { projection: METRIC_FIELDS }), 'org_created_idx')
+      .sort({ createdAt: -1 })
+      .limit(METRIC_ROWS_MAX)
+      .toArray()
+  );
+  return rows.map(mapLogFromMongo);
+}
+
 /**
  * List delivery logs with server-side pagination support
  * @param {number} orgId - Parent entity ID
@@ -1695,6 +1714,7 @@ module.exports = {
   getLogsPageGroupedByMessage,
   probeLogsThreshold,
   listLogs,
+  listLogMetricRows,
   getLogStatsSummary,
   streamLogsForExport,
   getLogById,

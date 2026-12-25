@@ -95,16 +95,16 @@ describeMongo('scheduled cancellation claim guard (MongoDB)', () => {
     await scheduledData.cancelScheduledIntegrationsByMatch(orgId, {
       eventType: 'APPOINTMENT_RESCHEDULED', integrationConfigId, subject, lifecycleRule,
       subjectExtraction: { mode: 'PATHS', paths: { appointmentId: 'appointmentId' } },
-      eventPayload: { appointmentId: 'appt-rescheduled-1', appointmentTime: '2026-12-02T10:00:00.000Z' },
+      eventPayload: { appointmentId: 'appt-rescheduled-1', appointmentTime: '2099-12-02T10:00:00.000Z' },
     });
     const row = await scheduledData.createScheduledIntegration({
       integrationConfigId, integrationName: 'Out of order reschedule', orgId,
       originalEventId: 'stale-original-event', eventType: 'APPOINTMENT_CREATED',
-      scheduledFor: '2026-12-01T10:00:00.000Z', payload: {}, originalPayload: {}, subject,
+      scheduledFor: '2099-12-01T10:00:00.000Z', payload: {}, originalPayload: {}, subject,
       subjectExtraction: { mode: 'PATHS', paths: { appointmentId: 'appointmentId' } },
       lifecycleRules: [lifecycleRule], targetUrl: 'https://example.test', httpMethod: 'POST',
     });
-    expect(new Date(row.scheduledFor).toISOString()).toBe('2026-12-02T10:00:00.000Z');
+    expect(new Date(row.scheduledFor).toISOString()).toBe('2099-12-02T10:00:00.000Z');
     expect(row.status).toBe('PENDING');
     await db.collection('scheduled_cancel_tombstones').deleteMany({ orgId, integrationConfigId });
     await db.collection('scheduled_integrations').deleteMany({ orgId, integrationConfigId });
