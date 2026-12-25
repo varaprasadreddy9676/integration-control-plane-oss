@@ -247,25 +247,6 @@ async function getAlertCenterStatsSummary(orgId, filters = {}) {
   return fallbackDisabledError('getAlertCenterStatsSummary:fallback');
 }
 
-/**
- * Whether an integration's failing alert was already raised since `since`, so a
- * restarted process does not raise the same failure episode again.
- */
-async function wasIntegrationAlertedSince(integrationId, orgId, since) {
-  if (!useMongo()) return false;
-  const db = await mongodb.getDbSafe();
-  const found = await db.collection('alert_center_logs').findOne(
-    {
-      orgId: normalizeOrgId(orgId),
-      type: 'INTEGRATION_DELIVERY_FAILING',
-      'payload.integrationId': String(integrationId),
-      createdAt: { $gte: new Date(since) },
-    },
-    { projection: { _id: 1 } }
-  );
-  return Boolean(found);
-}
-
 /** The type of the organization's most recent alert among `types`, or null. */
 async function latestAlertType(orgId, types) {
   if (!useMongo()) return null;
@@ -281,7 +262,6 @@ async function latestAlertType(orgId, types) {
 
 module.exports = {
   latestAlertType,
-  wasIntegrationAlertedSince,
   buildAlertCenterQuery,
   countAlertCenterLogs,
   listAlertCenterLogs,

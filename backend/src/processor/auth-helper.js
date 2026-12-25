@@ -2,6 +2,7 @@ const { log } = require('../logger');
 const crypto = require('crypto');
 const { requestFetchForOrg } = require('../services/destination-http-client');
 const { assertSendingAllowed } = require('../services/sending-guard');
+const { clearCachedToken, getToken, rememberToken, tokenExpiry, updateCachedToken } = require('./token-cache');
 
 async function fetchWithTimeout(url, options, timeoutMs = 10000, orgId) {
   return requestFetchForOrg(url, { ...options, timeoutMs }, orgId);
@@ -30,30 +31,8 @@ function extractValueByPath(obj, path) {
  * Fetch OAuth2 token using client credentials flow
  * Returns token metadata for caching: { token, expiresAt, refreshToken }
  */
-async function fetchOAuth2Token(authConfig, forceFresh = false) {
+async function fetchOAuth2Token(authConfig) {
   assertSendingAllowed('OAuth token request');
-  // Check if we have a cached valid token (unless forcing fresh fetch)
-  if (!forceFresh && authConfig._cachedToken && authConfig._tokenExpiresAt) {
-    const expiresAt = new Date(authConfig._tokenExpiresAt);
-    const now = new Date();
-    const bufferSeconds = 300; // Refresh 5min before expiry
-
-    if (now < new Date(expiresAt.getTime() - bufferSeconds * 1000)) {
-      log('debug', 'Using cached OAuth2 token', {
-        expiresAt: authConfig._tokenExpiresAt,
-        remainingSeconds: Math.floor((expiresAt - now) / 1000),
-      });
-      return {
-        token: authConfig._cachedToken,
-        expiresAt: authConfig._tokenExpiresAt,
-        refreshToken: authConfig._tokenRefreshToken || null,
-        cached: true,
-      };
-    } else {
-      log('debug', 'Cached OAuth2 token expired or expiring soon, fetching new token');
-    }
-  }
-
   const { tokenUrl, tokenEndpoint, clientId, clientSecret, scope } = authConfig;
 
   // Support both 'tokenUrl' (from UI) and 'tokenEndpoint' (legacy)
@@ -109,13 +88,10 @@ async function fetchOAuth2Token(authConfig, forceFresh = false) {
       throw new Error(`OAuth2 access_token is not a string: ${typeof data.access_token}`);
     }
 
-    // Calculate expiration (default 1 hour if not provided)
-    const expiresIn = data.expires_in || 3600;
-    const expiresAt = new Date(Date.now() + expiresIn * 1000);
+    const expiresAt = tokenExpiry(data.expires_in, data.access_token);
 
     log('info', 'OAuth2 token fetched successfully', {
       endpoint,
-      expiresIn,
       expiresAt: expiresAt.toISOString(),
     });
 
@@ -161,74 +137,6 @@ function generateOAuth1Signature(method, url, params, consumerSecret, tokenSecre
   const signature = crypto.createHmac('sha256', signingKey).update(signatureBaseString).digest('base64');
 
   return signature;
-}
-
-/**
- * Update cached token in MongoDB integration config
- * Stores token with expiration for reuse across requests
- */
-async function updateCachedToken(integrationId, tokenData) {
-  try {
-    const mongodb = require('../mongodb');
-    const db = await mongodb.getDbSafe();
-
-    const updateFields = {
-      'outgoingAuthConfig._cachedToken': tokenData.token,
-      'outgoingAuthConfig._tokenExpiresAt': tokenData.expiresAt,
-      'outgoingAuthConfig._tokenLastFetched': new Date().toISOString(),
-    };
-
-    // Only set refreshToken if provided (OAuth2 specific)
-    if (tokenData.refreshToken) {
-      updateFields['outgoingAuthConfig._tokenRefreshToken'] = tokenData.refreshToken;
-    }
-
-    await db
-      .collection('integration_configs')
-      .updateOne({ _id: mongodb.toObjectId(integrationId) }, { $set: updateFields });
-
-    log('debug', 'Cached token updated in MongoDB', {
-      integrationId: integrationId.toString(),
-      expiresAt: tokenData.expiresAt,
-    });
-  } catch (err) {
-    // Don't fail the request if caching fails, just log warning
-    log('warn', 'Failed to cache token in MongoDB', {
-      integrationId: integrationId?.toString(),
-      error: err.message,
-    });
-  }
-}
-
-/**
- * Clear cached token from MongoDB integration config
- * Used when token is invalid or expired
- */
-async function clearCachedToken(integrationId) {
-  try {
-    const mongodb = require('../mongodb');
-    const db = await mongodb.getDbSafe();
-
-    await db.collection('integration_configs').updateOne(
-      { _id: mongodb.toObjectId(integrationId) },
-      {
-        $unset: {
-          'outgoingAuthConfig._cachedToken': 1,
-          'outgoingAuthConfig._tokenExpiresAt': 1,
-          'outgoingAuthConfig._tokenRefreshToken': 1,
-        },
-      }
-    );
-
-    log('info', 'Cleared cached token from MongoDB', {
-      integrationId: integrationId.toString(),
-    });
-  } catch (err) {
-    log('warn', 'Failed to clear cached token', {
-      integrationId: integrationId?.toString(),
-      error: err.message,
-    });
-  }
 }
 
 /**
@@ -297,28 +205,7 @@ function buildOAuth1AuthHeader(method, url, authConfig, additionalParams = {}) {
  * Fetch custom token with configurable endpoint and body
  * Returns token metadata for caching: { token, expiresAt }
  */
-async function fetchCustomToken(authConfig, forceFresh = false) {
-  // Check if we have a cached valid token (unless forcing fresh fetch)
-  if (!forceFresh && authConfig._cachedToken && authConfig._tokenExpiresAt) {
-    const expiresAt = new Date(authConfig._tokenExpiresAt);
-    const now = new Date();
-    const bufferSeconds = 300; // Refresh 5min before expiry
-
-    if (now < new Date(expiresAt.getTime() - bufferSeconds * 1000)) {
-      log('debug', 'Using cached custom token', {
-        expiresAt: authConfig._tokenExpiresAt,
-        remainingSeconds: Math.floor((expiresAt - now) / 1000),
-      });
-      return {
-        token: authConfig._cachedToken,
-        expiresAt: authConfig._tokenExpiresAt,
-        cached: true,
-      };
-    } else {
-      log('debug', 'Cached custom token expired or expiring soon, fetching new token');
-    }
-  }
-
+async function fetchCustomToken(authConfig) {
   const { tokenEndpoint, tokenRequestMethod, tokenRequestBody, tokenResponsePath, tokenExpiresInPath } = authConfig;
 
   if (!tokenEndpoint) {
@@ -354,7 +241,8 @@ async function fetchCustomToken(authConfig, forceFresh = false) {
         },
         body: method !== 'GET' ? JSON.stringify(requestBody) : undefined,
       },
-      10000
+      10000,
+      authConfig.orgId
     );
 
     if (!response.ok) {
@@ -371,8 +259,8 @@ async function fetchCustomToken(authConfig, forceFresh = false) {
     if (!token) {
       log('error', 'Failed to extract token from response', {
         tokenPath,
+        // Names only: the reply may hold secrets.
         responseKeys: Object.keys(data),
-        response: JSON.stringify(data),
       });
       throw new Error(`Could not extract token from response using path: ${tokenPath}`);
     }
@@ -382,20 +270,10 @@ async function fetchCustomToken(authConfig, forceFresh = false) {
       throw new Error(`Extracted token is not a string: ${typeof token}`);
     }
 
-    // Try to extract expiration from response (if configured)
-    let expiresIn = 3600; // Default 1 hour
-    if (tokenExpiresInPath) {
-      const extractedExpiry = extractValueByPath(data, tokenExpiresInPath);
-      if (extractedExpiry && typeof extractedExpiry === 'number') {
-        expiresIn = extractedExpiry;
-      }
-    }
-
-    const expiresAt = new Date(Date.now() + expiresIn * 1000);
+    const expiresAt = tokenExpiry(tokenExpiresInPath ? extractValueByPath(data, tokenExpiresInPath) : null, token);
 
     log('info', 'Custom token fetched successfully', {
       tokenEndpoint,
-      expiresIn,
       expiresAt: expiresAt.toISOString(),
     });
 
@@ -420,8 +298,9 @@ async function fetchCustomToken(authConfig, forceFresh = false) {
 /**
  * Build authentication headers based on integration auth configuration
  * Supports: NONE, API_KEY, BASIC, BEARER, OAUTH1, OAUTH2, CUSTOM, CUSTOM_HEADERS
+ * freshToken: request a new OAUTH2/CUSTOM token even if a cached one looks valid (tests, or after a 401)
  */
-async function buildAuthHeaders(integration, method = 'POST', targetUrl = null) {
+async function buildAuthHeaders(integration, method = 'POST', targetUrl = null, { freshToken = false } = {}) {
   const headers = {};
   const authType = integration.outgoingAuthType || 'NONE';
   const authConfig = { ...(integration.outgoingAuthConfig || {}), orgId: integration.orgId };
@@ -474,15 +353,10 @@ async function buildAuthHeaders(integration, method = 'POST', targetUrl = null) 
     case 'OAUTH2':
       // OAuth2 client credentials flow with token caching
       try {
-        const tokenData = await fetchOAuth2Token(authConfig);
+        const tokenRequest = { integration, authConfig, authType, fetchToken: fetchOAuth2Token };
+        const tokenData = await getToken({ ...tokenRequest, fresh: freshToken });
         headers.Authorization = `Bearer ${tokenData.token}`;
-
-        // Update cached token in MongoDB (async, don't wait)
-        if (!tokenData.cached && integration._id) {
-          updateCachedToken(integration._id, tokenData).catch((err) => {
-            log('warn', 'Failed to cache OAuth2 token', { error: err.message });
-          });
-        }
+        rememberToken(headers, tokenData, tokenRequest);
       } catch (err) {
         throw new Error(`OAuth2 token fetch failed: ${err.message}`);
       }
@@ -491,20 +365,15 @@ async function buildAuthHeaders(integration, method = 'POST', targetUrl = null) 
     case 'CUSTOM':
       // Custom token endpoint with configurable body and token caching
       try {
-        const tokenData = await fetchCustomToken(authConfig);
+        const tokenRequest = { integration, authConfig, authType, fetchToken: fetchCustomToken };
+        const tokenData = await getToken({ ...tokenRequest, fresh: freshToken });
         // Apply token to configured header or default to Authorization
         const headerName = authConfig.tokenHeaderName || 'Authorization';
         // Use explicit check: empty string '' means no prefix (e.g. PartnerHub sends raw token).
         // Fall back to 'Bearer' only when the field is absent (undefined/null).
         const headerPrefix = authConfig.tokenHeaderPrefix != null ? authConfig.tokenHeaderPrefix : 'Bearer';
         headers[headerName] = headerPrefix ? `${headerPrefix} ${tokenData.token}` : tokenData.token;
-
-        // Update cached token in MongoDB (async, don't wait)
-        if (!tokenData.cached && integration._id) {
-          updateCachedToken(integration._id, tokenData).catch((err) => {
-            log('warn', 'Failed to cache custom token', { error: err.message });
-          });
-        }
+        rememberToken(headers, tokenData, tokenRequest);
       } catch (err) {
         throw new Error(`Custom token fetch failed: ${err.message}`);
       }

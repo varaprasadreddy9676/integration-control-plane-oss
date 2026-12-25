@@ -16,10 +16,12 @@ Two things live here:
 
 | Alert | Raised by | All-clear |
 |-------|-----------|-----------|
-| `INTEGRATION_DELIVERY_FAILING` | `delivery-failure-health.js`: an integration failed every delivery for a while | `INTEGRATION_DELIVERY_RECOVERED` |
+| `INTEGRATION_DELIVERY_FAILING` | `delivery-failure-health.js`: an integration failed every delivery for an hour, at least 3 in a row (4xx answers count) | `INTEGRATION_DELIVERY_RECOVERED` |
 | `EVENT_SOURCE_DOWN` | `event-source-health.js`: the org's event source keeps failing | `EVENT_SOURCE_RECOVERED` |
 | `SCHEDULED_JOB_FAILED` | `scheduled-job-alerts.js`: a job that worked (or never ran) fails | `SCHEDULED_JOB_RECOVERED` |
+| `SCHEDULED_JOB_MISSED` | `scheduled-job-worker.js`: a cron run was missed while the gateway was down (it is not run later) | none |
 | `DLQ_BACKLOG` | `dlq-backlog-health.js`: pending/retrying dead-letter entries reach `DLQ_ALERT_THRESHOLD` (100) | `DLQ_BACKLOG_CLEARED` (below half) |
+| `WORKER_DOWN` | `worker-health.js`: a background worker is stopped or stale for 5 minutes; goes to the organization for instance alerts | `WORKER_RECOVERED` |
 
 All of them go through `raise-alert.js`, which records the alert in the Alert Center
 and sends it to the channels. A channel with every alert selected is stored as

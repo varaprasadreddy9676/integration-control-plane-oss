@@ -559,8 +559,11 @@ router.delete(
 
     if (success?.code === 'ALREADY_PROCESSING') {
       return res.status(409).json({
-        error: 'Scheduled integration is already processing and cannot be cancelled',
+        error: success.seriesStopped
+          ? 'This occurrence is already being sent and cannot be cancelled. The later occurrences of its series are cancelled.'
+          : 'Scheduled integration is already processing and cannot be cancelled',
         code: 'ALREADY_PROCESSING',
+        ...(success.seriesStopped ? { seriesStopped: true } : {}),
       });
     }
 

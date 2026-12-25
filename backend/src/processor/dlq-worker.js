@@ -347,10 +347,10 @@ async function retryInboundDirectRuntime(dlqEntry, integration) {
           maxLoopAttempts = standardMaxAttempts + authRefreshRetryRemaining;
           if (integration._id) {
             await require('./auth-helper')
-              .clearCachedToken(integration._id)
+              .clearCachedToken(integration)
               .catch(() => {});
           }
-          authHeaders = await buildAuthHeaders(integration, requestMethod, resolvedTargetUrl);
+          authHeaders = await buildAuthHeaders(integration, requestMethod, resolvedTargetUrl, { freshToken: true });
           outboundHeaders = { ...authHeaders, ...resolveCustomHeaders(integration.customHeaders, inboundHeaders) };
           if (requestMethod !== 'GET' && contentType) {
             outboundHeaders['Content-Type'] = contentType;

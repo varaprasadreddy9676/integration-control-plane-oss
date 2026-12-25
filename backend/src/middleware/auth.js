@@ -5,6 +5,7 @@ const config = require('../config');
 const { UnauthorizedError, ForbiddenError } = require('../utils/errors');
 const { getOrgIdFromQuery, parsePositiveInt } = require('../utils/org-context');
 const mongodb = require('../mongodb');
+const { isSessionOutdated } = require('../utils/password-change');
 
 const extractOrgIdFromQuery = (req) => {
   const orgId = getOrgIdFromQuery(req.query);
@@ -51,32 +52,57 @@ function foreignOrgError(req) {
   return new ForbiddenError('You do not have access to this organization');
 }
 
-// Whether a user account may still act. Deactivating a user must end their
-// sessions and personal keys at once, not when the token happens to expire.
-// Cached briefly so this is not a database read on every request.
+// The account behind a session or personal key. Deactivating a user, changing their role or
+// organization, or resetting their password must take effect at once, not when the token happens
+// to expire. Cached briefly so this is not a database read on every request.
 const USER_STATUS_TTL_MS = 30 * 1000;
 const userStatusCache = new Map();
+const ACCOUNT_FIELDS = { isActive: 1, role: 1, orgId: 1, passwordChangedAt: 1, keptSessionHash: 1 };
 
-async function isUserActive(userId) {
+/**
+ * Resolves to { active, account }. `account` is null when there is no account to compare with
+ * (an id that is not a user id, or a database that cannot be read): the token's own claims apply.
+ */
+async function readAccount(userId) {
   const key = String(userId || '');
   const cached = userStatusCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.active;
+  if (cached && cached.expiresAt > Date.now()) return cached.status;
 
-  let active;
+  let status;
   try {
     const _id = mongodb.toObjectId(key);
     // Ids that are not user ids (e.g. the shared key) are not accounts to check.
-    if (!_id) return true;
-    const user = await mongodb.getDb().collection('users').findOne({ _id }, { projection: { isActive: 1 } });
-    active = Boolean(user) && user.isActive !== false;
+    if (!_id) return { active: true, account: null };
+    const user = await mongodb.getDb().collection('users').findOne({ _id }, { projection: ACCOUNT_FIELDS });
+    status = { active: Boolean(user) && user.isActive !== false, account: user || null };
   } catch (err) {
     // If the database cannot be read, every other request fails too; do not
     // turn that into signing everyone out.
     log('warn', 'User status check failed; allowing request', { userId: key, error: err.message });
-    return true;
+    return { active: true, account: null };
   }
-  userStatusCache.set(key, { active, expiresAt: Date.now() + USER_STATUS_TTL_MS });
-  return active;
+  userStatusCache.set(key, { status, expiresAt: Date.now() + USER_STATUS_TTL_MS });
+  return status;
+}
+
+/** The role and organization a normal session acts with: the account's, not the token's. */
+function liveIdentity(account, claims) {
+  if (!account?.role) return { role: claims.role, orgId: claims.orgId };
+  return { role: account.role, orgId: account.orgId };
+}
+
+/**
+ * The same for a personal API key. A key never gains a cross-organization role it was not created
+ * with: a super admin who impersonates an org admin creates keys under their own user id. Such a
+ * role is not tied to an organization, so the key keeps the one it was created for.
+ */
+function liveKeyIdentity(account, record) {
+  const stored = { role: record.role, orgId: record.orgId };
+  if (!account?.role) return stored;
+  if (CROSS_ORG_ROLES.has(account.role)) {
+    return CROSS_ORG_ROLES.has(record.role) ? { role: account.role, orgId: record.orgId } : stored;
+  }
+  return { role: account.role, orgId: account.orgId };
 }
 
 async function auth(req, res, next) {
@@ -108,16 +134,28 @@ async function auth(req, res, next) {
 
     try {
       const payload = jwt.verify(token, jwtSecret);
-      if (!payload.isPortalSession && !(await isUserActive(payload.sub))) {
-        log('warn', 'Session refused for an inactive or deleted user', { path: req.path, requestId: req.id });
-        return next(new UnauthorizedError('This account is disabled'));
+      let identity = { role: payload.role, orgId: payload.orgId };
+      if (!payload.isPortalSession) {
+        const { active, account } = await readAccount(payload.sub);
+        if (!active) {
+          log('warn', 'Session refused for an inactive or deleted user', { path: req.path, requestId: req.id });
+          return next(new UnauthorizedError('This account is disabled'));
+        }
+        // An impersonation session acts with the role and organization it was issued for.
+        if (!payload.impersonated) {
+          if (isSessionOutdated({ issuedAt: payload.iat, token }, account)) {
+            log('warn', 'Session refused: issued before the password was changed', { path: req.path, requestId: req.id });
+            return next(new UnauthorizedError('The password was changed. Sign in again.'));
+          }
+          identity = liveIdentity(account, payload);
+        }
       }
       req.authType = 'jwt';
       req.user = {
         id: payload.sub,
         email: payload.email,
-        role: payload.role,
-        orgId: payload.orgId || null,
+        role: identity.role,
+        orgId: identity.orgId || null,
         tokenExpiresAt: payload.exp ? payload.exp * 1000 : null,
         impersonatedBy: payload.impersonatedBy || null,
         impersonated: !!payload.impersonated,
@@ -136,8 +174,8 @@ async function auth(req, res, next) {
         };
       }
 
-      if (payload.orgId) {
-        applyOrgContext(req, Number(payload.orgId));
+      if (identity.orgId) {
+        applyOrgContext(req, Number(identity.orgId));
       }
 
       // SUPER_ADMIN and ADMIN can optionally scope requests via orgId query param
@@ -213,21 +251,26 @@ async function auth(req, res, next) {
     // A personal key acts as its owner, so it stops with the owner's account.
     // Integration-only keys (role API_KEY) are handed to partner systems and
     // keep working when the admin who issued them leaves.
-    if (record.role !== 'API_KEY' && !(await isUserActive(record.createdBy))) {
-      log('warn', 'Personal API key refused: owner is inactive or deleted', { path: req.path, requestId: req.id });
-      return next(new UnauthorizedError('This account is disabled'));
+    let identity = { role: record.role, orgId: record.orgId };
+    if (record.role !== 'API_KEY') {
+      const { active, account } = await readAccount(record.createdBy);
+      if (!active) {
+        log('warn', 'Personal API key refused: owner is inactive or deleted', { path: req.path, requestId: req.id });
+        return next(new UnauthorizedError('This account is disabled'));
+      }
+      identity = liveKeyIdentity(account, record);
     }
 
     req.authType = 'apiKey';
     req.user = {
       id: record.createdBy,
       email: record.createdByEmail,
-      role: record.role,
+      role: identity.role,
       apiKeyId: record._id.toString(),
     };
 
-    if (record.orgId) {
-      applyOrgContext(req, Number(record.orgId));
+    if (identity.orgId) {
+      applyOrgContext(req, Number(identity.orgId));
     }
     if (req.user.role === 'SUPER_ADMIN' || req.user.role === 'ADMIN') {
       const queryOrgId = extractOrgIdFromQuery(req);

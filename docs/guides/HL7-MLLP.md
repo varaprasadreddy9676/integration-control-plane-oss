@@ -77,6 +77,8 @@ Required action config:
 
 The action succeeds only when the receiver returns an accepting ACK (`AA` or `CA`). Application rejects (`AE` or `AR`) are logged as failed deliveries with response status `422` and are eligible for DLQ investigation. Network errors and ACK timeouts are logged separately.
 
+When the message was sent but no readable ACK came back (ACK timeout, connection closed), the receiver may have it. Such a delivery has the partner outcome `unknown`, and its dead-letter entry waits for a person: check with the receiver, then use Retry. A connection that could not be opened is retried automatically.
+
 ### Outbound TLS And mTLS
 
 Use `hl7Config.tls.enabled` when the receiver requires TLS/MLLP. For normal one-way TLS, configure the vendor CA and leave the client certificate fields empty. For mTLS, also provide the client certificate and private key.

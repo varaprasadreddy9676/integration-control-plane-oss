@@ -18,6 +18,7 @@ const {
 const { normalizeOrgId, integrationOrgQuery, getCollection, mapIntegrationFromMongo } = require('./helpers');
 const { v2FieldsFor, assertParity } = require('../services/integration-contract');
 const { captureRevision, recordRevision } = require('./integration-revisions');
+const { withoutIdentityFields, withoutJobTargets, isIdentityPath } = require('../utils/identity-fields');
 
 const allowedParentsCache = {
   values: null,
@@ -553,7 +554,10 @@ async function updateIntegration(orgId, id, patch, options = {}) {
   const now = new Date();
   const db = await mongodb.getDbSafe();
 
-  const updateDoc = { ...patch, updatedAt: now };
+  // A save never moves an integration to another organization or changes its kind. The database
+  // settings of a scheduled job are only taken from a caller that has checked them.
+  const allowed = withoutIdentityFields(patch);
+  const updateDoc = { ...(options.jobTargetsChecked ? allowed : withoutJobTargets(allowed)), updatedAt: now };
 
   if (updateDoc.eventType && !updateDoc.type) {
     updateDoc.type = updateDoc.eventType;
@@ -658,7 +662,7 @@ async function updateIntegration(orgId, id, patch, options = {}) {
   }
   if (Array.isArray(options.unsetPaths)) {
     for (const path of options.unsetPaths) {
-      if (!path || typeof path !== 'string') continue;
+      if (!path || typeof path !== 'string' || isIdentityPath(path)) continue;
       const topKey = path.split('.')[0];
       if (!Object.prototype.hasOwnProperty.call(updateDoc, topKey)) {
         unsetDoc[path] = '';
@@ -806,6 +810,7 @@ async function bulkUpdateIntegrations(orgId, ids, patch) {
   const normalizedOrgId = normalizeOrgId(orgId);
   if (!normalizedOrgId) return { updatedCount: 0, failedIds: ids };
 
+  patch = withoutJobTargets(withoutIdentityFields(patch));
   const db = await mongodb.getDbSafe();
   const now = new Date();
 

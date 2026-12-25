@@ -363,8 +363,11 @@ async function checkCircuitState(integrationId) {
 /**
  * Record successful delivery - reset circuit breaker
  * @param {string} integrationId - Integration configuration ID
+ * @param {Object} options
+ * @param {boolean} options.trackOutcome - false when nothing was delivered (skipped) or this is only one action of
+ *   several: the circuit is reset, but the integration is not reported as working again
  */
-async function recordDeliverySuccess(integrationId) {
+async function recordDeliverySuccess(integrationId, { trackOutcome = true } = {}) {
   if (!useMongo()) return;
 
   try {
@@ -380,6 +383,7 @@ async function recordDeliverySuccess(integrationId) {
           lastSuccessAt: now,
           circuitOpenedAt: null,
           updatedAt: now,
+          ...(trackOutcome ? { failuresInARow: 0, failingSince: null, lastFailureMessage: null } : {}),
         },
       }
     );
@@ -447,17 +451,35 @@ async function resetCircuitState(integrationId, options = {}) {
  * @param {string} integrationId - Integration configuration ID
  * @param {Object} options - Options for failure recording
  * @param {boolean} options.shouldTripCircuit - Whether this failure should count toward circuit breaker (default: true for backward compatibility)
+ * @param {boolean} options.trackOutcome - false for one action of several; the integration's failure is then recorded once for all
  */
 async function recordDeliveryFailure(integrationId, options = {}) {
   if (!useMongo()) return;
 
-  const { shouldTripCircuit = true, lastErrorMessage } = options;
+  const { shouldTripCircuit = true, lastErrorMessage, trackOutcome = true } = options;
+  // Every failed delivery counts for the failure alert (services/delivery-failure-health.js), whatever its cause.
+  const outcome = {
+    ...(trackOutcome
+      ? {
+          failuresInARow: { $add: [{ $ifNull: ['$failuresInARow', 0] }, 1] },
+          failingSince: { $ifNull: ['$failingSince', '$$NOW'] },
+        }
+      : {}),
+    ...(lastErrorMessage ? { lastFailureMessage: { $literal: String(lastErrorMessage).slice(0, 500) } } : {}),
+  };
 
   // If this is a business logic failure (validation, transformation, 4xx), don't trip circuit breaker
   if (!shouldTripCircuit) {
     log('debug', 'Failure recorded but not counting toward circuit breaker (business logic failure)', {
       integrationId,
     });
+    if (Object.keys(outcome).length === 0) return;
+    try {
+      const db = await mongodb.getDbSafe();
+      await db.collection('integration_configs').updateOne({ _id: mongodb.toObjectId(integrationId) }, [{ $set: outcome }]);
+    } catch (err) {
+      logError(err, { scope: 'recordDeliveryFailure', integrationId });
+    }
     return;
   }
 
@@ -510,6 +532,7 @@ async function recordDeliveryFailure(integrationId, options = {}) {
             circuitOpenedAt: {
               $cond: [shouldOpen, now, '$circuitOpenedAt'],
             },
+            ...outcome,
           },
         },
       ],
@@ -530,51 +553,37 @@ async function recordDeliveryFailure(integrationId, options = {}) {
 }
 
 /**
- * Active outbound integrations worth checking for the delivery-failure health
- * watcher (services/delivery-failure-health.js): every one currently failing
- * (consecutiveFailures > 0, the same counter the circuit breaker uses — reset
- * only by recordDeliverySuccess, so it stays true across HALF_OPEN retries),
- * plus any previously-tracked one so the watcher can see it stopped failing.
- * A tracked id absent from the result (deactivated or deleted) is left for the
- * caller to drop without a "recovered" alert.
+ * Active outbound integrations for the delivery-failure watcher (services/delivery-failure-health.js):
+ * every one whose last delivery failed, plus those with an open alert so it can see them recover.
+ * An id with an open alert that is absent from the result was deactivated or deleted.
+ * Throws when the database cannot be read, so the watcher never takes that for "nothing is failing".
  *
- * @param {string[]} trackedIds integration ids already in the watcher's episodes
+ * @param {string[]} alertedIds integrations with an open alert
  */
-async function listFailingOrTrackedIntegrations(trackedIds = []) {
-  if (!useMongo()) return [];
+async function listFailingOrAlertedIntegrations(alertedIds = []) {
+  if (!useMongo()) return fallbackDisabledError('listFailingOrAlertedIntegrations:fallback');
+  const db = await mongodb.getDbSafe();
+  const alertedObjectIds = alertedIds.map((id) => mongodb.toObjectId(id)).filter(Boolean);
+  const docs = await db
+    .collection('integration_configs')
+    .find(
+      {
+        direction: 'OUTBOUND',
+        isActive: true,
+        $or: [{ failuresInARow: { $gt: 0 } }, ...(alertedObjectIds.length ? [{ _id: { $in: alertedObjectIds } }] : [])],
+      },
+      { projection: { name: 1, orgId: 1, failuresInARow: 1, failingSince: 1, lastFailureMessage: 1 } }
+    )
+    .toArray();
 
-  try {
-    const db = await mongodb.getDbSafe();
-    const trackedObjectIds = trackedIds.map((id) => mongodb.toObjectId(id)).filter(Boolean);
-    const docs = await db
-      .collection('integration_configs')
-      .find(
-        {
-          direction: 'OUTBOUND',
-          isActive: true,
-          $or: [
-            { consecutiveFailures: { $gt: 0 } },
-            ...(trackedObjectIds.length ? [{ _id: { $in: trackedObjectIds } }] : []),
-          ],
-        },
-        {
-          projection: { name: 1, orgId: 1, consecutiveFailures: 1, lastSuccessAt: 1, lastCircuitError: 1 },
-        }
-      )
-      .toArray();
-
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      orgId: doc.orgId,
-      name: doc.name,
-      consecutiveFailures: doc.consecutiveFailures || 0,
-      lastSuccessAt: doc.lastSuccessAt || null,
-      lastCircuitError: doc.lastCircuitError || null,
-    }));
-  } catch (err) {
-    logError(err, { scope: 'listFailingOrTrackedIntegrations' });
-    return [];
-  }
+  return docs.map((doc) => ({
+    id: doc._id.toString(),
+    orgId: doc.orgId,
+    name: doc.name,
+    failuresInARow: doc.failuresInARow || 0,
+    failingSince: doc.failingSince || null,
+    lastFailureMessage: doc.lastFailureMessage || null,
+  }));
 }
 
 module.exports = {
@@ -592,5 +601,5 @@ module.exports = {
   resetCircuitState,
   recordDeliverySuccess,
   recordDeliveryFailure,
-  listFailingOrTrackedIntegrations,
+  listFailingOrAlertedIntegrations,
 };

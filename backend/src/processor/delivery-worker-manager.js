@@ -12,6 +12,7 @@
  * configuration changes.
  */
 
+const crypto = require('crypto');
 const config = require('../config');
 const data = require('../data');
 const db = require('../db'); // shared MySQL pool
@@ -26,6 +27,9 @@ const mongodb = require('../mongodb');
 const { raiseAlert } = require('../services/notifications/raise-alert');
 const { createEventSourceHealthWatcher } = require('../services/event-source-health');
 const { sanitizePoolConfig, sanitizeMysqlSourceConfig } = require('../utils/mysql-safety');
+
+/** Tells whether a source's settings changed. One-way: the settings hold database passwords. */
+const configFingerprint = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 class DeliveryWorkerManager {
   constructor() {
@@ -212,7 +216,7 @@ class DeliveryWorkerManager {
       const existing = this.adapters.get(orgId);
       const usesSharedPool = type === 'mysql' && (sourceConfig?.useSharedPool !== false);
       const sharedPoolVersion = usesSharedPool ? db.getPoolVersion() : null;
-      const hash = JSON.stringify({ type, sourceConfig, sharedPoolVersion });
+      const hash = configFingerprint({ type, sourceConfig, sharedPoolVersion });
 
       if (existing && existing.configHash === hash) continue; // no change
 
@@ -393,7 +397,7 @@ class DeliveryWorkerManager {
 
   async getStatus() {
     const adapters = await Promise.all(
-      Array.from(this.adapters.entries()).map(async ([orgId, { adapter, sourceType, configHash, configOrigin }]) => {
+      Array.from(this.adapters.entries()).map(async ([orgId, { adapter, sourceType, configOrigin }]) => {
         let runtimeStatus;
         try {
           runtimeStatus =
@@ -411,7 +415,6 @@ class DeliveryWorkerManager {
         return {
           orgId,
           sourceType,
-          configHash,
           configOrigin,
           name: adapter.getName(),
           ...runtimeStatus,

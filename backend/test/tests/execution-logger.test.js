@@ -69,7 +69,7 @@ describe('ExecutionLogger', () => {
       direction: 'OUTBOUND',
       triggerType: 'EVENT',
       integrationConfigId: '507f1f77bcf86cd799439012',
-      integrationName: 'NCX - Appointment Cancellation',
+      integrationName: 'Northwind - Appointment Cancellation',
       eventType: 'APPOINTMENT_CANCELLED',
       eventId: 'evt-1',
       orgId: 812,

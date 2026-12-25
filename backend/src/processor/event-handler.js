@@ -54,6 +54,8 @@ function summarizeNoWebhookOutcome(cancelledCount, processingSkippedCount = 0) {
 
 // Failures of one event with the database reachable, before it is recorded as failed and passed over.
 const MAX_SOURCE_ATTEMPTS = 5;
+// Partly handled events remembered for sources that deliver again by themselves (HL7, HTTP push).
+const MAX_REMEMBERED_FAILURES = 1000;
 
 /** Did an earlier attempt at this event leave work behind that is delivered or retried on its own? */
 async function hasDurableWork(event, orgId, since) {
@@ -66,6 +68,36 @@ async function hasDurableWork(event, orgId, since) {
     db.collection('held_outbound_deliveries').findOne({ orgId, originalEventId: event.id, ...created }, { projection: { _id: 1 } }),
   ]);
   return found.some(Boolean);
+}
+
+/** What an integration has to show for this event since `since`, as a delivery result; null when nothing. */
+async function findIntegrationWork(event, orgId, since, integrationId) {
+  const db = await mongodb.getDbSafe();
+  const ids = [event.eventId, event.id].filter((id) => id !== undefined && id !== null);
+  const scope = { orgId, integrationConfigId: { $in: [mongodb.toObjectId(integrationId), integrationId].filter(Boolean) }, createdAt: { $gte: since } };
+  const row = await db.collection('execution_logs').findOne({ ...scope, eventId: { $in: ids } }, { projection: { _id: 1, status: 1 } });
+  if (row) {
+    const status = String(row.status || '').toUpperCase();
+    // An unfinished log is picked up by the in-flight recovery, a RETRYING one by the retry worker.
+    return { integrationId, status: ['SUCCESS', 'SKIPPED', 'FAILED', 'ABANDONED'].includes(status) ? status : 'RETRYING', logId: String(row._id) };
+  }
+  for (const [name, status] of [['scheduled_integrations', 'SCHEDULED'], ['held_outbound_deliveries', 'HELD']]) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await db.collection(name).findOne({ ...scope, originalEventId: event.id }, { projection: { _id: 1 } })) return { integrationId, status, logId: null };
+  }
+  return null;
+}
+
+/** An integration that failed unexpectedly but left work behind is settled: running it again would send twice. */
+async function settleUnfinished(event, orgId, failure) {
+  const left = [];
+  for (const item of failure.unfinished) {
+    // eslint-disable-next-line no-await-in-loop
+    const work = item.repeatable ? null : await findIntegrationWork(event, orgId, failure.since, item.integrationId);
+    if (work) failure.settled = [...failure.settled, work];
+    else left.push(item);
+  }
+  failure.unfinished = left;
 }
 
 /** The event audit row operators see. Without the payload, which may be what cannot be stored. */
@@ -92,7 +124,8 @@ async function recordAbandonedEvent({ event, sourceType, orgId, eventId, eventKe
  * @returns {Function} async (event, ctx) => void
  */
 function createEventHandler(sourceType) {
-  // Events whose last attempt failed. Only sources that can hold their position (ctx.retryCurrent) use it.
+  // Events whose last attempt failed: for sources that can hold their position (ctx.retryCurrent), and
+  // for any source when some of the event's integrations are done and others are not (`partial`).
   const failing = new Map();
 
   return async function handleEvent(event, sourceCtx) {
@@ -105,7 +138,10 @@ function createEventHandler(sourceType) {
     const storeSummaryPayload = config.eventAudit?.storeSummaryPayload !== false;
     const storeFullPayload = config.eventAudit?.storeFullPayload === true;
     const canStoreFullPayload = storeFullPayload && payloadSize <= maxPayloadSize;
-    const failure = failing.get(stableEventId) || { attempts: 0, since: new Date(), unchecked: null, processed: false };
+    const failure = failing.get(stableEventId) || {
+      attempts: 0, since: new Date(), unchecked: null, processed: false,
+      partial: Array.isArray(event.settledIntegrations), settled: event.settledIntegrations || [], unfinished: [], superseded: new Set(),
+    };
     const settled = (settle) => async (...args) => {
       await settle(...args);
       failing.delete(stableEventId);
@@ -116,6 +152,10 @@ function createEventHandler(sourceType) {
       if (event.unreadable) throw event.unreadable;
 
       // The last attempt failed while the database was away: first see what it left behind.
+      if (failure.unchecked && !failure.processed && failure.partial) {
+        await settleUnfinished(event, orgId, failure);
+        failure.unchecked = null;
+      }
       if (failure.unchecked && !failure.processed) {
         const repeatable = failure.unchecked.retryAppointmentSourceEvent; // reminder rows have a stable key
         if (!repeatable && await hasDurableWork(event, orgId, failure.since)) throw failure.unchecked;
@@ -234,7 +274,8 @@ function createEventHandler(sourceType) {
 
       // --- Dedup ---
       const inMemoryDuplicate = failure.processed || isEventProcessed(eventKey);
-      const mongoDbDuplicate = await data.isEventAlreadyProcessed(eventKey, stableEventId);
+      const mongoDbDuplicate = await data.isEventAlreadyProcessed(eventKey, stableEventId)
+        || Boolean(event.legacyEventId && await data.wasProcessedUnderLegacyId(orgId, event.legacyEventId, event.payload));
 
       if (inMemoryDuplicate || mongoDbDuplicate) {
         const duplicateType = mongoDbDuplicate ? 'database' : 'in-memory';
@@ -260,10 +301,11 @@ function createEventHandler(sourceType) {
       // --- Lifecycle invalidation ---
       // Runs unconditionally before the integration check so scheduled-integration
       // cleanup happens even when no outbound delivery config exists for this event type.
-      const invalidationProfiles = await data.listInvalidationProfiles(orgId, event.event_type);
+      // Not again for an event that is partly handled: it could cancel or release what the first attempt created.
+      const invalidationProfiles = failure.partial ? [] : await data.listInvalidationProfiles(orgId, event.event_type);
       let cancelledCount = 0;
       let processingSkippedCount = 0;
-      const supersededReminderIds = new Set();
+      const supersededReminderIds = failure.superseded;
 
       for (const profile of invalidationProfiles) {
         try {
@@ -355,7 +397,7 @@ function createEventHandler(sourceType) {
       }
 
       // --- Condition-based hold/release/discard ---
-      const conditionProfiles = await data.listConditionProfiles(orgId, event.event_type);
+      const conditionProfiles = failure.partial ? [] : await data.listConditionProfiles(orgId, event.event_type);
       const conditionStats = {
         releasedCount: 0,
         scheduledCount: 0,
@@ -537,7 +579,7 @@ function createEventHandler(sourceType) {
       }
 
       // --- Process and deliver ---
-      const processResult = await processEvent(event, 0, supersededReminderIds);
+      const processResult = await processEvent(event, 0, supersededReminderIds, ...(failure.partial ? [failure.settled] : []));
       failure.processed = true;
       const deliveryResults = processResult?.deliveryResults || [];
       const scheduledCount = processResult?.scheduledCount || 0;
@@ -582,12 +624,29 @@ function createEventHandler(sourceType) {
     } catch (error) {
       log('error', 'Event processing failed', { eventId: stableEventId, error: error.message, stack: error.stack });
 
+      let databaseAway = false;
+      if (error.partial) {
+        Object.assign(failure, { partial: true, settled: error.partial.settled, unfinished: error.partial.unfinished });
+        failing.set(stableEventId, failure);
+        if (failing.size > MAX_REMEMBERED_FAILURES) failing.delete(failing.keys().next().value);
+        try {
+          await settleUnfinished(event, orgId, failure);
+        } catch (_databaseAway) {
+          databaseAway = true;
+          failure.unchecked = error;
+        }
+        // Every integration has something to show after all: finish the event with those results.
+        if (!databaseAway && failure.unfinished.length === 0) return handleEvent(event, sourceCtx);
+      }
+
       if (ctx.retryCurrent) {
         failing.set(stableEventId, failure);
         if (!failure.processed) {
+          if (databaseAway) return ctx.retryCurrent(error);
           let durable;
           try {
-            durable = !event.unreadable && await hasDurableWork(event, orgId, failure.since);
+            // Partly handled: what is done is known, and the rest has nothing that retries on its own.
+            durable = !failure.partial && !event.unreadable && await hasDurableWork(event, orgId, failure.since);
           } catch (_databaseAway) {
             // Nothing can be known or recorded now: hold, without using up an attempt.
             failure.unchecked = error;
@@ -625,6 +684,8 @@ function createEventHandler(sourceType) {
         }
       }
 
+      // The source delivers this event again: it, or the memory of this handler, says what not to repeat.
+      if (failure.partial && !ctx.retryCurrent) return sourceCtx.nack(60000, undefined, failure.settled);
       await ctx.nack(60000);
     }
   };

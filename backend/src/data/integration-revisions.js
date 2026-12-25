@@ -10,7 +10,7 @@
  */
 
 const mongodb = require('../mongodb');
-const { log } = require('../logger');
+const { log, logError } = require('../logger');
 const { diffConfigs, summarizePaths } = require('../utils/config-diff');
 const { maskIntegrationSecrets } = require('../utils/integration-secrets');
 const { currentActor } = require('../utils/request-context');
@@ -35,6 +35,9 @@ const NON_CONFIG_FIELDS = new Set([
   'lastFailureAt',
   'circuitOpenedAt',
   'lastCircuitError',
+  'failuresInARow',
+  'failingSince',
+  'lastFailureMessage',
   'depsStatus',
   'depsInstallLog',
   'depsInstalledAt',
@@ -45,7 +48,7 @@ const NON_CONFIG_FIELDS = new Set([
   'liveRevision',
 ]);
 // Cached OAuth tokens stored inside the auth config by the token cache.
-const TOKEN_CACHE_FIELDS = ['_cachedToken', '_tokenExpiresAt', '_tokenRefreshToken'];
+const TOKEN_CACHE_FIELDS = ['_cachedToken', '_tokenExpiresAt', '_tokenRefreshToken', '_tokenLastFetched', '_tokenSettingsKey'];
 // In snapshots (so history shows them) but never changed by a restore.
 const NOT_RESTORED = new Set(['isActive', 'direction']);
 

@@ -24,8 +24,21 @@ const { testConnection, describeTable } = require('../services/event-source-test
 const { auditEventSource } = require('../middleware/audit');
 const { log } = require('../logger');
 const { sanitizeMysqlSourceConfig } = require('../utils/mysql-safety');
+const { maskIntegrationSecrets, restoreMaskedSecrets, containsSecretMask } = require('../utils/integration-secrets');
 
 const router = express.Router();
+
+const MASK_UNMATCHED = 'A hidden value could not be matched to the stored one. Enter it again.';
+
+/** The config with each hidden value replaced by the stored one, or null when one has no stored value. */
+function withStoredSecrets(incoming, stored) {
+  if (!containsSecretMask(incoming)) return incoming;
+  const restored = restoreMaskedSecrets(incoming, stored || {});
+  const complete =
+    !containsSecretMask(restored) &&
+    JSON.stringify(maskIntegrationSecrets(restored)) === JSON.stringify(maskIntegrationSecrets(incoming));
+  return complete ? restored : null;
+}
 
 const ALLOWED_TYPES = ['mysql', 'kafka', 'http_push', 'hl7_mllp'];
 const REQUIRED_MYSQL_MAPPING_FIELDS = Object.freeze([
@@ -80,7 +93,12 @@ router.post(
       });
     }
 
-    const effectiveConfig = type === 'mysql' ? sanitizeMysqlSourceConfig(sourceConfig) : sourceConfig;
+    // The form shows the saved password as a mask; test with the stored value of the org in view.
+    const stored = containsSecretMask(sourceConfig) && req.orgId ? await eventSourceData.getConfigForOrg(req.orgId) : null;
+    const testedConfig = withStoredSecrets(sourceConfig, stored?.config);
+    if (!testedConfig) return res.status(400).json({ success: false, code: 'VALIDATION_ERROR', error: MASK_UNMATCHED });
+
+    const effectiveConfig = type === 'mysql' ? sanitizeMysqlSourceConfig(testedConfig) : testedConfig;
 
     const result = await testConnection(type, effectiveConfig);
 
@@ -142,11 +160,11 @@ router.get(
   asyncHandler(async (req, res) => {
     const { role, orgId: userOrgId } = req.user;
     if (role === 'SUPER_ADMIN' || role === 'ADMIN') {
-      return res.json(await eventSourceData.listActiveConfigs());
+      return res.json((await eventSourceData.listActiveConfigs()).map(maskIntegrationSecrets));
     }
     // ORG_ADMIN — return only their own org's config (as an array for consistency)
     const config = userOrgId ? await eventSourceData.getConfigForOrg(Number(userOrgId)) : null;
-    return res.json(config ? [config] : []);
+    return res.json(config ? [maskIntegrationSecrets(config)] : []);
   })
 );
 
@@ -167,7 +185,7 @@ router.get(
       return res.status(404).json({ error: 'No config found for this org', code: 'NOT_FOUND' });
     }
 
-    return res.json(config);
+    return res.json(maskIntegrationSecrets(config));
   })
 );
 
@@ -241,7 +259,9 @@ router.put(
     // Snapshot before-state for the audit diff
     const before = await eventSourceData.getConfigForOrg(orgId).catch(() => null);
 
-    const effectiveConfig = type === 'mysql' ? sanitizeMysqlSourceConfig(sourceConfig || {}) : sourceConfig || {};
+    const incomingConfig = withStoredSecrets(sourceConfig || {}, before?.config);
+    if (!incomingConfig) return res.status(400).json({ error: MASK_UNMATCHED, code: 'VALIDATION_ERROR' });
+    const effectiveConfig = type === 'mysql' ? sanitizeMysqlSourceConfig(incomingConfig) : incomingConfig;
 
     if (type === 'mysql') {
       const mapping = effectiveConfig.columnMapping || {};
@@ -270,9 +290,11 @@ router.put(
     log('info', 'Event source config updated', { orgId, type, updatedBy: req.user?.id });
 
     // Audit asynchronously — never block the response
-    auditEventSource.configured(req, orgId, type, before, result).catch(() => {});
+    auditEventSource
+      .configured(req, orgId, type, maskIntegrationSecrets(before), maskIntegrationSecrets(result))
+      .catch(() => {});
 
-    return res.json(result);
+    return res.json(maskIntegrationSecrets(result));
   })
 );
 
@@ -301,7 +323,7 @@ router.delete(
 
     log('info', 'Event source config deactivated', { orgId, deactivatedBy: req.user?.id });
 
-    auditEventSource.deleted(req, orgId, before).catch(() => {});
+    auditEventSource.deleted(req, orgId, maskIntegrationSecrets(before)).catch(() => {});
 
     return res.json({ success: true });
   })

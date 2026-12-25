@@ -123,8 +123,9 @@ function waitForAck(socket, framedPayload, config, { cleanupSocket = true, reuse
         finish(reject, buildError(`HL7 MLLP response was not a valid ACK: ${error.message}`, 'HL7_ACK_PARSE_ERROR'));
       }
     };
+    // Connected and the message handed over: a failure from here on does not say whether it arrived.
     const onError = (error) => {
-      finish(reject, buildError(`HL7 MLLP connection failed: ${error.message}`, 'HL7_CONNECT_ERROR', { cause: error }));
+      finish(reject, buildError(`HL7 MLLP connection lost before ACK was received: ${error.message}`, 'HL7_CONNECTION_CLOSED', { cause: error }));
     };
     const onClose = () => {
       if (config.ackRequired) {

@@ -7,6 +7,7 @@ const { resolveActionDelay } = require('../utils/action-delay');
 const data = require('../data');
 const { log, logError } = require('../logger');
 const { buildAuthHeaders } = require('./auth-helper');
+const { sendWithTokenRetry } = require('./token-cache');
 const { generateSignatureHeaders } = require('../services/integration-signing');
 const { calculateNextOccurrence } = require('../services/scheduler');
 const { evaluateReminderResponse } = require('../services/appointment-reminders');
@@ -33,6 +34,8 @@ const { preDeliveryDecision } = require('../stages/migration/legacy-decisions');
 const { scheduledIdempotencyKey } = require('../utils/scheduled-idempotency-key');
 const mongodb = require('../mongodb');
 const { successfulDestinations } = require('./resolve-destination');
+const { classifySendError } = require('./replay-outcome');
+const { recordAttemptLog } = require('../utils/accepted-log');
 const { applyTransform } = transformer;
 const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
@@ -739,6 +742,16 @@ async function ensureNextRecurringOccurrence(scheduled, pollCount, correlationId
   const markEnsured = () => typeof data.markRecurringOccurrenceEnsured === 'function'
     ? data.markRecurringOccurrenceEnsured(scheduled.id)
     : Promise.resolve(false);
+  // The series was cancelled while this occurrence was being sent.
+  const stoppedByCancellation = async () => {
+    const reason = typeof data.getSeriesCancelReason === 'function' ? await data.getSeriesCancelReason(scheduled.id) : null;
+    if (!reason) return false;
+    await data.stopRecurringSeries(scheduled.id, reason); // also cancels a next occurrence created meanwhile
+    await markEnsured();
+    log('info', `[SCHEDULER #${pollCount}] Recurring series ends here: it was cancelled`, { correlationId, scheduledId: scheduled.id, reason });
+    return true;
+  };
+  if (await stoppedByCancellation()) return false;
   const occurrenceNumber = recurringConfig.occurrenceNumber || 1;
   let nextNumber = occurrenceNumber + 1;
   if (typeof data.getRecurringOccurrence === 'function') {
@@ -794,6 +807,7 @@ async function ensureNextRecurringOccurrence(scheduled, pollCount, correlationId
     });
     throw error;
   }
+  if (await stoppedByCancellation()) return false;
   log('info', `[SCHEDULER #${pollCount}] Next occurrence ensured`, {
     correlationId, scheduledId: scheduled.id, nextOccurrence: new Date(nextOccurrence).toISOString(), occurrenceNumber: nextNumber,
   });
@@ -1006,6 +1020,8 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
   const orgId = scheduled.orgId || integration.orgId;
   const protectedReminder = scheduled.reminderRevision !== undefined;
   let dispatchAuthorized = false;
+  let requestDispatched = false;
+  let acceptedStatus = null; // the partner's 2xx: nothing after it may turn this into a resend
   let timer;
 
   // Create execution logger for scheduled integrations
@@ -1061,7 +1077,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     redaction,
   });
   const recordAttempt = async (logPayload, outcome) => {
-    const recordedId = await data.recordLog(orgId, await stages.decorate(logPayload, { outcome }));
+    const recordedId = await recordAttemptLog(orgId, await stages.decorate(logPayload, { outcome }));
     await stages.drain(recordedId);
     return recordedId;
   };
@@ -1324,13 +1340,14 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
 
     // Make HTTP request
     const httpStart = Date.now();
-    const resp = await requestFetchForOrg(withQuery(scheduled.targetUrl, gate.query), {
+    requestDispatched = true;
+    const resp = await sendWithTokenRetry({ headers, url: withQuery(scheduled.targetUrl, gate.query) }, (url) => requestFetchForOrg(url, {
       method: scheduled.httpMethod,
       headers,
       body: JSON.stringify(outgoing),
       signal: controller.signal,
       ...(protectedReminder ? { redirect: 'error' } : {}),
-    }, scheduled.orgId);
+    }, scheduled.orgId));
 
     clearTimeout(timer);
     const responseTimeMs = Date.now() - start;
@@ -1365,6 +1382,8 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
       errorMessage = `Client error: ${resp.status}`;
       shouldRetry = false;
     }
+
+    if (deliveryStatus === 'SUCCESS') acceptedStatus = resp.status;
 
     // Log HTTP request step
     await executionLogger
@@ -1446,6 +1465,14 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
       logId: deliveryLogId,
     };
   } catch (err) {
+    if (acceptedStatus !== null) {
+      log('error', `${prefix}Post-accept processing failed; preserving accepted delivery outcome`, {
+        scheduledId: scheduled.id, integrationId: integration.id, traceId, responseStatus: acceptedStatus, error: err.message,
+      });
+      const logId = await data.recordLog(orgId, { ...baseLog, status: 'SUCCESS', responseStatus: acceptedStatus, requestPayload: outgoing }).catch(() => null);
+      await executionLogger.success({ response: { statusCode: acceptedStatus } }).catch(() => {});
+      return { status: 'SUCCESS', responseStatus: acceptedStatus, errorMessage: null, attemptCount, logId };
+    }
     const timeoutMs = integration.timeoutMs ?? config.worker?.timeoutMs ?? 10000;
     const responseTimeMs = Date.now() - start;
     const errorMessage = protectedReminder && dispatchAuthorized
@@ -1499,6 +1526,8 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
         payload,
           statusCode: 500,
           createDLQ: !protectedReminder,
+          // Without automatic retries (one attempt), a dead letter must not resend what may have arrived.
+          ...(maxRetries <= 1 && requestDispatched && classifySendError(err) === 'outcome_unknown' ? { outcomeUnknown: true } : {}),
       })
       .catch(() => {});
 

@@ -1350,7 +1350,7 @@ async function runIntegrationTest(req, res, integration, recordLog) {
         const timer = setTimeout(() => controller.abort(), timeout);
 
         const httpMethod = action.httpMethod || integration.httpMethod || 'POST';
-        const headers = await buildAuthHeaders(integration, httpMethod, targetUrl);
+        const headers = await buildAuthHeaders(integration, httpMethod, targetUrl, { freshToken: true });
         headers['Content-Type'] = 'application/json';
 
         if (integration.enableSigning && integration.signingSecrets && integration.signingSecrets.length > 0) {
@@ -1514,7 +1514,7 @@ async function runIntegrationTest(req, res, integration, recordLog) {
 
     // Build headers with authentication
     const httpMethod = integration.httpMethod || 'POST';
-    const headers = await buildAuthHeaders(integration, httpMethod, integration.targetUrl);
+    const headers = await buildAuthHeaders(integration, httpMethod, integration.targetUrl, { freshToken: true });
     headers['Content-Type'] = 'application/json';
 
     if (integration.enableSigning && integration.signingSecrets && integration.signingSecrets.length > 0) {

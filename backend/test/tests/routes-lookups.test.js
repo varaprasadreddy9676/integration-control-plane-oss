@@ -166,6 +166,16 @@ describe('Lookups Routes', () => {
       expect(Array.isArray(res.body.data)).toBe(true);
     });
 
+    it('says when there are more lookups than this page', async () => {
+      mockCollection.countDocuments.mockResolvedValueOnce(2350).mockResolvedValueOnce(2350).mockResolvedValueOnce(1);
+      const first = await request(app).get('/api/v1/lookups?orgId=1');
+      expect(first.body).toMatchObject({ count: 1, pagination: { page: 1, limit: 1000, total: 2350, hasMore: true } });
+      const last = await request(app).get('/api/v1/lookups?orgId=1&page=3&limit=1000');
+      expect(last.body.pagination).toEqual({ page: 3, limit: 1000, total: 2350, hasMore: false });
+      const invalid = await request(app).get('/api/v1/lookups?orgId=1&page=-2&limit=abc');
+      expect(invalid.body.pagination).toEqual({ page: 1, limit: 1000, total: 1, hasMore: false });
+    });
+
     it('accepts type filter', async () => {
       const res = await request(app).get('/api/v1/lookups?orgId=1&type=PATIENT_STATUS');
       expect(res.status).toBe(200);

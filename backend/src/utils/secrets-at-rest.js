@@ -3,7 +3,7 @@
 /**
  * Encryption at rest for integration credentials.
  *
- * Installed once on the driver's Collection and scoped to integration_configs:
+ * Installed once on the driver's Collection and scoped to DEFAULT_COLLECTIONS:
  * writes encrypt every secret field (see integration-secrets.isSecretField),
  * reads decrypt every value carrying the enc: prefix. Doing it at the driver is
  * deliberate — about twenty places read integration configs directly (delivery
@@ -22,8 +22,15 @@ const { log } = require('../logger');
 const ENCRYPTED_PREFIX = 'enc:v1:';
 // Non-string secrets (a tokenRequestBody stored as an object) round-trip as JSON.
 const ENCRYPTED_JSON_PREFIX = 'enc:v1j:';
-// integration_revisions and integration_drafts hold config snapshots/patches, credentials included.
-const DEFAULT_COLLECTIONS = ['integration_configs', 'integration_revisions', 'integration_drafts'];
+// integration_revisions and integration_drafts hold config snapshots/patches, credentials included;
+// event sources hold database passwords and templates hold auth configs.
+const DEFAULT_COLLECTIONS = [
+  'integration_configs',
+  'integration_revisions',
+  'integration_drafts',
+  'event_source_configs',
+  'integration_templates',
+];
 
 // Lets the hint safety net re-apply decryption to the clone it retries with
 // (cursor.clone() drops cursor.map transforms).

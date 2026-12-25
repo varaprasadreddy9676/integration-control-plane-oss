@@ -182,7 +182,7 @@ async function markPendingEventFailed(id, errorMessage) {
  * @param {number} retryDelayMs
  * @param {string} errorMessage
  */
-async function requeuePendingEvent(id, retryDelayMs, errorMessage) {
+async function requeuePendingEvent(id, retryDelayMs, errorMessage, settledIntegrations = null) {
   const db = await mongodb.getDbSafe();
   const availableAt = new Date(Date.now() + Math.max(1, Number(retryDelayMs) || 1));
   await db.collection(PENDING_COLLECTION).updateOne(
@@ -193,6 +193,8 @@ async function requeuePendingEvent(id, retryDelayMs, errorMessage) {
         availableAt,
         lastError: String(errorMessage || 'Event processing failed').slice(0, 2000),
         lastFailedAt: new Date(),
+        // Integrations already done with this event: the next attempt leaves them out.
+        ...(settledIntegrations ? { settledIntegrations } : {}),
       },
       $unset: { claimedAt: '' },
     }

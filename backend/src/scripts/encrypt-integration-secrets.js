@@ -1,6 +1,6 @@
 'use strict';
 /**
- * One-off backfill: encrypt the integration credentials that were stored in
+ * One-off backfill: encrypt the integration, event source and template credentials stored in
  * plaintext before encryption at rest (utils/secrets-at-rest.js) shipped.
  *
  * Run it AFTER deploying the code that can read both plaintext and encrypted
@@ -14,7 +14,7 @@
  *   - reads and writes with the raw driver (not through the app's layer), so it
  *     sees what is really stored;
  *   - every document must decrypt back to its original before anything is written;
- *   - backs up the documents it will change to integration_configs_plaintext_backup_<ts>.
+ *   - backs up the documents it will change to <collection>_plaintext_backup_<ts>.
  *     That backup holds the plaintext credentials: drop it once a delivery has
  *     been confirmed working.
  */
@@ -27,7 +27,57 @@ const config = require('../config'); // same .env loading as the app, so the sam
 const { MongoClient } = require('mongodb');
 const { encryptSecretFields, decryptSecrets } = require('../utils/secrets-at-rest');
 
-const COLLECTION = 'integration_configs';
+// Event sources and templates were added later; the command is safe to run again for them.
+const COLLECTIONS = ['integration_configs', 'event_source_configs', 'integration_templates'];
+
+/** Encrypts one collection. Returns 1 when it was left untouched because a document fails its check. */
+async function encryptCollection(db, collection, commit) {
+  const col = db.collection(collection);
+  const docs = await col.find({}).toArray();
+
+  const planned = [];
+  const failures = [];
+  for (const doc of docs) {
+    const encrypted = encryptSecretFields(doc);
+    const $set = {};
+    for (const key of Object.keys(doc)) {
+      if (key === '_id') continue;
+      if (JSON.stringify(encrypted[key]) !== JSON.stringify(doc[key])) $set[key] = encrypted[key];
+    }
+    if (!Object.keys($set).length) continue;
+    // The whole point: what we write must read back as exactly what was there.
+    if (JSON.stringify(decryptSecrets(encrypted)) !== JSON.stringify(decryptSecrets(doc))) {
+      failures.push(`${doc.name || doc._id} (org ${doc.orgId})`);
+      continue;
+    }
+    planned.push({ doc, $set });
+  }
+
+  console.log(`\n${collection}`);
+  console.log(`Documents  : ${docs.length}`);
+  console.log(`To encrypt : ${planned.length}`);
+  for (const { doc, $set } of planned) {
+    const kind = doc.direction || doc.type || doc.category || '?';
+    console.log(`  - ${doc.name || doc._id} (org ${doc.orgId}, ${kind}, ${doc.isActive ? 'active' : 'inactive'}): ${Object.keys($set).join(', ')}`);
+  }
+  if (failures.length) {
+    console.log(`Round-trip failures (left untouched): ${failures.join('; ')}`);
+    return 1;
+  }
+  if (!commit || !planned.length) return 0;
+
+  const backupName = `${collection}_plaintext_backup_${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  await db.collection(backupName).insertMany(planned.map(({ doc }) => ({ ...doc, _backupOf: doc._id })));
+  console.log(`Backup     : ${backupName} (${planned.length} docs — contains plaintext; drop after verifying)`);
+  // Only the document that was checked: one saved meanwhile is already encrypted by the app.
+  let written = 0;
+  for (const { doc, $set } of planned) {
+    const result = await col.updateOne({ _id: doc._id, updatedAt: doc.updatedAt ?? null }, { $set });
+    written += result.modifiedCount;
+  }
+  console.log(`Encrypted  : ${written}`);
+  return 0;
+}
 
 async function main() {
   // The checks below are only meaningful against what is really stored.
@@ -42,52 +92,11 @@ async function main() {
   await client.connect();
   try {
     const db = client.db(config.mongodb.database);
-    const col = db.collection(COLLECTION);
-    const docs = await col.find({}).toArray();
-
-    const planned = [];
-    const failures = [];
-    for (const doc of docs) {
-      const encrypted = encryptSecretFields(doc);
-      const $set = {};
-      for (const key of Object.keys(doc)) {
-        if (key === '_id') continue;
-        if (JSON.stringify(encrypted[key]) !== JSON.stringify(doc[key])) $set[key] = encrypted[key];
-      }
-      if (!Object.keys($set).length) continue;
-      // The whole point: what we write must read back as exactly what was there.
-      if (JSON.stringify(decryptSecrets(encrypted)) !== JSON.stringify(doc)) {
-        failures.push(`${doc.name || doc._id} (org ${doc.orgId})`);
-        continue;
-      }
-      planned.push({ doc, $set });
-    }
-
     console.log(`Mode       : ${commit ? 'COMMIT (will write)' : 'DRY RUN (no writes)'}`);
-    console.log(`Configs    : ${docs.length}`);
-    console.log(`To encrypt : ${planned.length}`);
-    for (const { doc, $set } of planned) {
-      console.log(`  - ${doc.name} (org ${doc.orgId}, ${doc.direction || '?'}, ${doc.isActive ? 'active' : 'inactive'}): ${Object.keys($set).join(', ')}`);
-    }
-    if (failures.length) {
-      console.log(`Round-trip failures (left untouched): ${failures.join('; ')}`);
-      if (commit) throw new Error('Refusing to commit while any document fails its round-trip check.');
-    }
-    if (!commit || !planned.length) {
-      if (!commit) console.log('\nDry run complete. Re-run with --commit to apply.');
-      return;
-    }
-
-    const backupName = `${COLLECTION}_plaintext_backup_${new Date().toISOString().replace(/[:.]/g, '-')}`;
-    await db.collection(backupName).insertMany(planned.map(({ doc }) => ({ ...doc, _backupOf: doc._id })));
-    console.log(`\nBackup     : ${backupName} (${planned.length} docs — contains plaintext; drop after verifying)`);
-
-    let written = 0;
-    for (const { doc, $set } of planned) {
-      await col.updateOne({ _id: doc._id }, { $set });
-      written += 1;
-    }
-    console.log(`Encrypted  : ${written}`);
+    let failed = 0;
+    for (const collection of COLLECTIONS) failed += await encryptCollection(db, collection, commit);
+    if (!commit) console.log('\nDry run complete. Re-run with --commit to apply.');
+    if (commit && failed) throw new Error(`${failed} collection(s) were left untouched: a document fails its round-trip check.`);
   } finally {
     await client.close().catch(() => {});
   }

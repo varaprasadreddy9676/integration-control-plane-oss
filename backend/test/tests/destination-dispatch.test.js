@@ -242,7 +242,7 @@ describe('ScheduledJobWorker.dispatchToDestination', () => {
   describe('SQL_WRITE', () => {
     it('executes the destination query and returns affectedRows', async () => {
       const mockQuery = jest.fn().mockResolvedValue([{ affectedRows: 3, insertId: null }]);
-      mockGetConnection.mockResolvedValueOnce({ query: mockQuery });
+      mockGetConnection.mockResolvedValueOnce({ query: mockQuery, release: jest.fn() });
 
       const result = await worker.dispatchToDestination({
         destinationType: 'SQL_WRITE',

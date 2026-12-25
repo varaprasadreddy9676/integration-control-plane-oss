@@ -16,6 +16,7 @@ const db = require('./db');
 const { describeMysqlHealth } = require('./utils/mysql-health');
 const { withTimeoutFallback } = require('./services/dependency-health');
 const { requestContextMiddleware } = require('./utils/request-context');
+const { describeRejection } = require('./utils/secure-vm');
 const mongodb = require('./mongodb');
 const { stopLogStoreBeforeMongo } = require('./log-store/shutdown');
 const { startDeliveryWorker } = require('./processor/worker');
@@ -29,8 +30,7 @@ const { createJobWorker: createStageJobWorker } = require('./stages/job-worker')
 const { createDeadLetterAlerter } = require('./stages/alerts');
 const { startFailureEmailReportScheduler, sendAlertEmail } = require('./services/notifications/failure-report');
 const { raiseAlert } = require('./services/notifications/raise-alert');
-const { createDlqBacklogWatcher } = require('./services/dlq-backlog-health');
-const { createDeliveryFailureHealthWatcher } = require('./services/delivery-failure-health');
+const { startAlertChecks } = require('./services/alert-checks');
 const emailService = require('./services/email-service');
 const dailyReportsScheduler = require('./services/daily-reports-scheduler');
 const { startDashboardAnalyticsRollupWorker } = require('./services/dashboard-analytics-rollups');
@@ -109,13 +109,13 @@ const processLifecycle = require('./services/process-lifecycle');
 let server = null;
 // Grace period for a natural exit after the drain before it is forced.
 const FORCED_EXIT_AFTER_DRAIN_MS = 10000;
+const WORKERS_STOP_MS = 35000;
 let memoryMonitor = null;
 let backupScheduler = null;
 let stopDeliveryWorker = async () => {};
 let stopSchedulerWorker = () => {};
 let stopFailureEmailReportScheduler = () => {};
-let stopDeliveryFailureHealthWatcher = () => {};
-let stopDlqBacklogWatcher = () => {};
+let stopAlertChecks = async () => {};
 let stopDashboardAnalyticsRollupWorker = () => {};
 let stopRecoveryJobsWorker = () => {};
 let dailyCleanupTimer = null;
@@ -242,7 +242,10 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
 
   dailyReportsScheduler.stop();
 
-  await Promise.allSettled([
+  // Work in progress gets this long to finish. The steps after it are bounded too, so the whole
+  // drain ends within the 60 s stop_grace_period in the compose files: 35 + 3 + 8 + 10 (forced exit).
+  const stopping = Promise.allSettled([
+    Promise.resolve().then(() => stopAlertChecks()),
     Promise.resolve().then(() => stopDeliveryWorker()),
     Promise.resolve().then(() => stopSchedulerWorker()),
     Promise.resolve().then(() => stopPendingDeliveriesWorker()),
@@ -257,13 +260,15 @@ async function initiateGracefulDrain(reason, error = null, options = {}) {
     Promise.resolve().then(() => holdReleaseJobs.stop()),
     Promise.resolve().then(() => getScheduledJobWorker().stop()),
     Promise.resolve().then(() => stopFailureEmailReportScheduler()),
-    Promise.resolve().then(() => stopDeliveryFailureHealthWatcher()),
-    Promise.resolve().then(() => stopDlqBacklogWatcher()),
     Promise.resolve().then(() => stopRealtimePublisher()),
     Promise.resolve().then(() => closeHttpServer()),
-    Promise.resolve().then(() => db.closePool?.()),
   ]);
-  await stopLogStoreBeforeMongo(logsStore, mongodb);
+  if ((await withTimeoutFallback(stopping, WORKERS_STOP_MS, null)) === null) {
+    log('warn', 'Some work was still running when the shutdown time ran out');
+  }
+  // Only now: jobs and deliveries that were finishing may still have needed MySQL and MongoDB.
+  await withTimeoutFallback(Promise.resolve().then(() => db.closePool?.()), 3000, null);
+  await withTimeoutFallback(stopLogStoreBeforeMongo(logsStore, mongodb), 8000, null);
 
   await processLifecycle
     .markProcessStopped(reason, error, {
@@ -306,14 +311,11 @@ async function bootstrap() {
   if (config.sending.paused) log('warn', 'Sending is paused on this instance: no deliveries, jobs, polling or emails will run');
 
   // Nightly backups follow the Backups screen; they run even while sending is paused (they send nothing).
-  const backupAlerter = createBackupAlerter({
-    getDb: () => mongodb.getDb(),
-    raise: raiseAlert,
-    resolveOrg: async () => {
-      const values = await require('./services/instance-settings').getEffectiveValues(mongodb.getDb());
-      return resolveInstanceAlertOrg({ db: mongodb.getDb(), setting: values.instanceAlertOrgId });
-    },
-  });
+  const resolveInstanceOrg = async () => {
+    const values = await require('./services/instance-settings').getEffectiveValues(mongodb.getDb());
+    return resolveInstanceAlertOrg({ db: mongodb.getDb(), setting: values.instanceAlertOrgId });
+  };
+  const backupAlerter = createBackupAlerter({ getDb: () => mongodb.getDb(), raise: raiseAlert, resolveOrg: resolveInstanceOrg });
   backupScheduler = createBackupScheduler({ getDb: () => mongodb.getDb(), onFinished: (result, trigger) => backupAlerter.notify(result, trigger) });
   backupScheduler.arm().catch((error) => log('warn', 'Could not schedule backups', { error: error.message }));
   // Active script jobs need their npm packages on disk; install any that are missing (new server, rebuilt container).
@@ -559,6 +561,7 @@ async function bootstrap() {
 
   // Paused instances keep data/read paths and monitoring alive without claiming work.
   if (config.sending.paused) {
+    getScheduledJobWorker().noteSendingPaused().catch((error) => log('warn', 'Could not note that scheduled jobs are paused', { error: error.message }));
     // Mark every worker as paused (not failed) so health and System status read correctly.
     require('./worker-heartbeat').pauseAllWorkers(['deliveryWorker', 'schedulerWorker', 'pendingDeliveriesWorker', 'scheduledJobWorker', 'dlqWorker']);
     emailService.initialize();
@@ -596,33 +599,6 @@ async function bootstrap() {
   startFollowUpWorker(); // Check what became of accepted sends (integrations with a follow-up script)
   stopFailureEmailReportScheduler = startFailureEmailReportScheduler(); // Periodic failure report emails
 
-  // Alerts when an integration's deliveries keep failing (org 783's event
-  // source going quiet is covered by DeliveryWorkerManager's own watcher —
-  // this is the delivery-outcome half, e.g. NCX's 401s from 27 Sep onward).
-  const deliveryFailureWatcher = createDeliveryFailureHealthWatcher({
-    listCandidates: (trackedIds) => data.listFailingOrTrackedIntegrations(trackedIds),
-    // Alert Center plus the org's alert channels (Slack, email lists, webhooks…).
-    recordAlert: raiseAlert,
-    // Also the org's failure-report email; do not re-raise an episode after a restart.
-    notify: async (orgId, alert) => {
-      const result = await sendAlertEmail(orgId, alert);
-      if (!result.sent) log('warn', 'Integration alert not emailed', { orgId, reason: result.reason });
-    },
-    wasAlertedSince: (integrationId, orgId, since) => data.wasIntegrationAlertedSince(integrationId, orgId, since),
-    log,
-  });
-  deliveryFailureWatcher.start();
-  stopDeliveryFailureHealthWatcher = () => deliveryFailureWatcher.stop();
-
-  // Alerts when failed deliveries pile up in an org's dead-letter queue.
-  const dlqBacklogWatcher = createDlqBacklogWatcher({
-    countBacklogByOrg: () => require('./data/dlq').countDlqBacklogByOrg(),
-    lastAlertType: (orgId) => data.latestAlertType(orgId, ['DLQ_BACKLOG', 'DLQ_BACKLOG_CLEARED']),
-    raise: raiseAlert,
-    log,
-  });
-  dlqBacklogWatcher.start();
-  stopDlqBacklogWatcher = () => dlqBacklogWatcher.stop();
   startPendingDeliveriesWorker(); // Start worker for INBOUND COMMUNICATION jobs
 
   // Start scheduled job worker for cron-based batch integrations
@@ -638,20 +614,7 @@ async function bootstrap() {
   });
 
   const { realtimeChangePublisher: publisher } = require('./services/realtime-change-publisher');
-  // Events received but never finished (dropped mid-way) raise an alert.
-  const unfinishedEvents = require('./services/unfinished-events').createUnfinishedEventsWatcher({
-    getDb: () => mongodb.getDbSafe(), recordAlert: raiseAlert, log,
-  });
-  void unfinishedEvents.start();
   const unsubscribeComputedViews = publisher.onChange(({ collection }) => {
-    if (collection === 'event_audit') unfinishedEvents.poke();
-    if (['failed_deliveries', 'pending_deliveries', 'execution_logs'].includes(collection)) {
-      void dlqBacklogWatcher.check();
-      void deliveryFailureWatcher.check();
-    }
-    if (['event_source_configs', 'integration_configs', 'execution_logs'].includes(collection)) {
-      void deliveryFailureWatcher.check();
-    }
     if (collection === 'execution_logs' && stopDashboardAnalyticsRollupWorker.refresh) {
       if (dashboardRollupRefreshTimer) clearTimeout(dashboardRollupRefreshTimer);
       dashboardRollupRefreshTimer = setTimeout(() => {
@@ -663,10 +626,22 @@ async function bootstrap() {
   });
   stopComputedViewChanges = () => {
     unsubscribeComputedViews();
-    unfinishedEvents.stop();
     if (dashboardRollupRefreshTimer) clearTimeout(dashboardRollupRefreshTimer);
     dashboardRollupRefreshTimer = null;
   };
+
+  // Failing integrations, dead-letter backlog, unfinished events and stopped workers raise alerts.
+  stopAlertChecks = startAlertChecks({
+    data,
+    countBacklogByOrg: () => require('./data/dlq').countDlqBacklogByOrg(),
+    getDb: () => mongodb.getDbSafe(),
+    raise: raiseAlert,
+    sendAlertEmail,
+    resolveOrg: resolveInstanceOrg,
+    getWorkers: () => require('./worker-heartbeat').getWorkersStatus(),
+    isPaused: () => Boolean(config.sending.paused) || shutdownState.draining,
+    log,
+  });
 
   // Initialize email service for daily reports
   emailService.initialize();
@@ -713,7 +688,7 @@ bootstrap().catch((err) => {
 });
 
 process.on('unhandledRejection', (reason) => {
-  log('error', 'Unhandled promise rejection', { reason });
+  log('error', 'Unhandled promise rejection', { reason: describeRejection(reason) });
 });
 
 process.on('uncaughtException', (err) => {

@@ -1,6 +1,67 @@
-const { VM } = require('../utils/secure-vm');
+const { VM, insideScript } = require('../utils/secure-vm');
 const { log, logError } = require('../logger');
-const { getGlobalUtilities } = require('./script-utilities');
+const { getGlobalUtilities, datetime } = require('./script-utilities');
+
+/**
+ * Utility functions available in scheduling scripts: the shared ones every script sees (epoch,
+ * datetime), plus the date arithmetic scheduling needs. Runs inside the sandbox (insideScript).
+ */
+function schedulingUtilities(defaultTimezone) {
+  const shared = getGlobalUtilities();
+  return {
+    // Date/Time conversion utilities
+    epoch: shared.epoch,
+    datetime: (date, time, timezone) => shared.datetime(date, time, timezone || defaultTimezone),
+
+    // Date parsing
+    parseDate: (dateString) => {
+      const parsed = new Date(dateString);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new Error(`Invalid date string: ${dateString}`);
+      }
+      return parsed;
+    },
+
+    // Time manipulation (hours)
+    addHours: (date, hours) => {
+      return new Date(new Date(date).getTime() + Number(hours) * 60 * 60 * 1000);
+    },
+    subtractHours: (date, hours) => {
+      return new Date(new Date(date).getTime() - Number(hours) * 60 * 60 * 1000);
+    },
+
+    // Time manipulation (days)
+    addDays: (date, days) => {
+      const result = new Date(date);
+      result.setUTCDate(result.getUTCDate() + days);
+      return result;
+    },
+    subtractDays: (date, days) => {
+      const result = new Date(date);
+      result.setUTCDate(result.getUTCDate() - days);
+      return result;
+    },
+
+    // Time manipulation (minutes)
+    addMinutes: (date, minutes) => {
+      return new Date(new Date(date).getTime() + Number(minutes) * 60 * 1000);
+    },
+    subtractMinutes: (date, minutes) => {
+      return new Date(new Date(date).getTime() - Number(minutes) * 60 * 1000);
+    },
+
+    // Get current time
+    now: () => new Date(),
+
+    // Convert to Unix timestamp (ms)
+    toTimestamp: (date) => {
+      if (date instanceof Date) {
+        return date.getTime();
+      }
+      return new Date(date).getTime();
+    },
+  };
+}
 
 /**
  * Execute scheduling script in sandboxed environment
@@ -11,71 +72,7 @@ const { getGlobalUtilities } = require('./script-utilities');
  */
 async function executeSchedulingScript(script, event, context = {}) {
   try {
-    // Utility functions available in scheduling scripts: the shared ones every
-    // script sees (epoch, datetime), plus the date arithmetic scheduling needs.
-    const { epoch } = getGlobalUtilities();
     const defaultTimezone = context.timezone || context.orgTimezone || context.__KEEP_integrationConfig__?.timezone || context.__KEEP_integrationConfig__?.defaultTimezone || '+05:30';
-    const datetime = (date, time, timezone) => getGlobalUtilities().datetime(date, time, timezone || defaultTimezone);
-
-    const utilities = {
-      // Date/Time conversion utilities
-      epoch,
-      datetime,
-
-      // Date parsing
-      parseDate: (dateString) => {
-        const parsed = new Date(dateString);
-        if (Number.isNaN(parsed.getTime())) {
-          throw new Error(`Invalid date string: ${dateString}`);
-        }
-        return parsed;
-      },
-
-      // Time manipulation (hours)
-      addHours: (date, hours) => {
-        return new Date(new Date(date).getTime() + Number(hours) * 60 * 60 * 1000);
-      },
-      subtractHours: (date, hours) => {
-        return new Date(new Date(date).getTime() - Number(hours) * 60 * 60 * 1000);
-      },
-
-      // Time manipulation (days)
-      addDays: (date, days) => {
-        const result = new Date(date);
-        result.setUTCDate(result.getUTCDate() + days);
-        return result;
-      },
-      subtractDays: (date, days) => {
-        const result = new Date(date);
-        result.setUTCDate(result.getUTCDate() - days);
-        return result;
-      },
-
-      // Time manipulation (minutes)
-      addMinutes: (date, minutes) => {
-        return new Date(new Date(date).getTime() + Number(minutes) * 60 * 1000);
-      },
-      subtractMinutes: (date, minutes) => {
-        return new Date(new Date(date).getTime() - Number(minutes) * 60 * 1000);
-      },
-
-      // Get current time
-      now: () => new Date(),
-
-      // Convert to Unix timestamp (ms)
-      toTimestamp: (date) => {
-        if (date instanceof Date) {
-          return date.getTime();
-        }
-        return new Date(date).getTime();
-      },
-
-      // Logging (limited)
-      console: {
-        log: (...args) => log('debug', 'Scheduling script log', { message: args.join(' ') }),
-        error: (...args) => log('warn', 'Scheduling script error', { message: args.join(' ') }),
-      },
-    };
 
     // Create sandboxed VM
     const vm = new VM({
@@ -84,8 +81,13 @@ async function executeSchedulingScript(script, event, context = {}) {
       sandbox: {
         event, // Event payload
         context, // Additional context
-        ...utilities, // Utility functions (Date, Math, JSON provided by SecureVM)
+        // Logging (limited)
+        console: {
+          log: (...args) => log('debug', 'Scheduling script log', { message: args.join(' ') }),
+          error: (...args) => log('warn', 'Scheduling script error', { message: args.join(' ') }),
+        },
       },
+      library: [insideScript(schedulingUtilities, { uses: [datetime, getGlobalUtilities], args: [defaultTimezone] })],
     });
 
     // Wrap script in a function to allow return statements

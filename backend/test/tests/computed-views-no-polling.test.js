@@ -3,6 +3,7 @@ const { createDeliveryFailureHealthWatcher } = require('../../src/services/deliv
 const { createEventSourceHealthWatcher } = require('../../src/services/event-source-health');
 const { MemoryMonitor } = require('../../src/services/memory-monitor');
 const { startDashboardAnalyticsRollupWorker } = require('../../src/services/dashboard-analytics-rollups');
+const { createMemoryEpisodes } = require('./helpers/memory-episodes');
 
 describe('computed views use on-demand reads instead of fixed cadence', () => {
   let originalSetInterval;
@@ -19,16 +20,16 @@ describe('computed views use on-demand reads instead of fixed cadence', () => {
 
   it('checks DLQ backlog when requested and creates no interval', async () => {
     const countBacklogByOrg = jest.fn(async () => new Map());
-    const watcher = createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType: async () => null, raise: jest.fn(), log: jest.fn() });
-    await watcher.start();
+    const watcher = createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType: async () => null, episodes: createMemoryEpisodes(), raise: jest.fn(), log: jest.fn() });
+    await watcher.check();
     expect(countBacklogByOrg).toHaveBeenCalledTimes(1);
     expect(intervalSpy).not.toHaveBeenCalled();
   });
 
   it('checks delivery failure health when requested and creates no interval', async () => {
     const listCandidates = jest.fn(async () => []);
-    const watcher = createDeliveryFailureHealthWatcher({ listCandidates, recordAlert: jest.fn(), log: jest.fn() });
-    await watcher.start();
+    const watcher = createDeliveryFailureHealthWatcher({ listCandidates, episodes: createMemoryEpisodes(), recordAlert: jest.fn(), log: jest.fn() });
+    await watcher.check();
     expect(listCandidates).toHaveBeenCalledTimes(1);
     expect(intervalSpy).not.toHaveBeenCalled();
   });

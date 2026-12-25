@@ -255,6 +255,7 @@ class ExecutionLogger {
           },
           maxRetries: options.maxRetries || 5,
           retryStrategy: options.retryStrategy || 'exponential',
+          ...(options.outcomeUnknown ? { outcomeUnknown: true } : {}),
           metadata: options.metadata || {},
         });
 
