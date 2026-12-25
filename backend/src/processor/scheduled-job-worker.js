@@ -7,6 +7,7 @@ const { getDbSafe } = require('../mongodb');
 const { executeDataSource } = require('../services/data-source-executor');
 const transformer = require('../services/transformer');
 const { buildAuthHeaders } = require('./auth-helper');
+const { sendWithTokenRetry } = require('./token-cache');
 const { applyProviderRef } = require('../services/operation-templates');
 const { requestAxiosForOrg } = require('../services/destination-http-client');
 const { createExecutionLogger } = require('../utils/execution-logger');
@@ -25,8 +26,17 @@ const isTransformationSkipped = transformer.isTransformationSkipped || (() => fa
 const { runScriptJob } = require('../services/script-job-runner');
 const { runNodeScriptJob } = require('../services/node-script-runner');
 const { createMongoChangeWakeup } = require('../services/mongo-change-wakeup');
+const { withTimeoutFallback } = require('../services/dependency-health');
+const { MAX_TIMEOUT_MS } = require('../services/due-timer');
+const ticks = require('./scheduled-job-ticks');
 // The shared destination client is guarded; this assertion also stops scheduled job side effects.
 const { assertSendingAllowed } = require('../services/sending-guard');
+
+// A run holds its job's lock and renews it, so a crash blocks the job for two minutes at most.
+const LOCK_MS = 2 * 60 * 1000;
+const LOCK_RENEW_MS = 30 * 1000;
+// How long stop() waits for running jobs (index.js allows 35 s in all).
+const STOP_WAIT_MS = 30 * 1000;
 
 /**
  * Scheduled Job Worker
@@ -39,6 +49,10 @@ class ScheduledJobWorker {
     this.scheduledTasks = new Map(); // jobId -> cron task
     this.runningJobs = new Set(); // jobId -> in-process overlap guard
     this.isRunning = false;
+    this.activeRuns = new Set(); // runs in progress, awaited by stop()
+    this.stopping = false;
+    this.wakeSleepers = new Set(); // ends the wait between script attempts when stopping
+    this.interruptedTimer = null;
     this.heartbeatTimer = null;
     this.configWakeup = null;
   }
@@ -53,6 +67,7 @@ class ScheduledJobWorker {
     }
 
     this.isRunning = true;
+    this.stopping = false;
     setWorkerState('scheduledJobWorker', {
       enabled: true,
       running: true,
@@ -66,7 +81,9 @@ class ScheduledJobWorker {
     log('info', 'Starting scheduled job worker');
 
     try {
-      await this.loadActiveJobs();
+      const startedAt = new Date();
+      const jobs = await this.loadActiveJobs({ atStart: true });
+      void this.catchUpAfterRestart(jobs, startedAt);
       this.configWakeup = createMongoChangeWakeup({
         collection: 'integration_configs', checkpointId: 'scheduled-job-discovery',
         pipeline: [{ $match: { operationType: { $in: ['insert', 'update', 'replace', 'delete'] }, $or: [
@@ -75,10 +92,12 @@ class ScheduledJobWorker {
         ] } }],
         onChange: async (change) => {
           if (!change) return this.loadActiveJobs();
-          const id = String(change.documentKey?._id || change.fullDocument?._id || '');
-          if (!id) return;
-          if (change.operationType === 'delete' || !change.fullDocument?.isActive) return this.unscheduleJob(id);
-          if (['SCHEDULED', 'SCRIPT_JOB'].includes(change.fullDocument.direction)) this.scheduleJob(change.fullDocument);
+          const _id = change.documentKey?._id;
+          if (!_id) return;
+          // Read the job again: a change stream delivers its credentials still encrypted.
+          const job = change.operationType === 'delete' ? null : await (await getDbSafe()).collection('integration_configs').findOne({ _id });
+          if (!job?.isActive) return this.unscheduleJob(String(_id));
+          if (['SCHEDULED', 'SCRIPT_JOB'].includes(job.direction)) this.scheduleJob(job);
         },
       });
       this.configWakeup.start();
@@ -89,6 +108,35 @@ class ScheduledJobWorker {
       markWorkerRunError('scheduledJobWorker', error);
       throw error;
     }
+  }
+
+  /** After a start: report cron runs missed while down, and mark runs a crash cut short. */
+  async catchUpAfterRestart(jobs, startedAt) {
+    try {
+      const db = await getDbSafe();
+      await ticks.forgetInactive(db, jobs.map((job) => job._id.toString()));
+      await ticks.reportMissedRuns(db, jobs, { raise: raiseAlert, now: startedAt });
+      await this.markInterruptedRuns();
+    } catch (error) {
+      log('warn', 'Could not check scheduled jobs for missed or interrupted runs', { error: error.message });
+    }
+  }
+
+  /** A crashed run may hold its lock a little longer; look again when the last such lock has run out. */
+  async markInterruptedRuns() {
+    const heldUntil = await ticks.markInterruptedRuns(await getDbSafe());
+    if (!heldUntil || this.stopping) return;
+    clearTimeout(this.interruptedTimer);
+    this.interruptedTimer = setTimeout(
+      () => this.markInterruptedRuns().catch((error) => log('warn', 'Could not mark interrupted job runs', { error: error.message })),
+      Math.max(1000, heldUntil - Date.now() + 1000)
+    );
+    this.interruptedTimer.unref?.();
+  }
+
+  /** Called instead of start() while sending is paused. */
+  async noteSendingPaused() {
+    await ticks.markPaused(await getDbSafe());
   }
 
   startHeartbeat() {
@@ -116,7 +164,7 @@ class ScheduledJobWorker {
   /**
    * Load all active SCHEDULED integrations from database
    */
-  async loadActiveJobs() {
+  async loadActiveJobs({ atStart = false } = {}) {
     try {
       const db = await getDbSafe();
       const collection = db.collection('integration_configs');
@@ -131,8 +179,9 @@ class ScheduledJobWorker {
       log('info', `Found ${scheduledJobs.length} active scheduled jobs`);
 
       for (const job of scheduledJobs) {
-        this.scheduleJob(job);
+        this.scheduleJob(job, { atStart });
       }
+      return scheduledJobs;
     } catch (error) {
       log('error', 'Failed to load active jobs', { error: error.message });
       throw error;
@@ -142,11 +191,14 @@ class ScheduledJobWorker {
   /**
    * Schedule a single job using cron or interval
    */
-  scheduleJob(jobConfig) {
+  scheduleJob(jobConfig, { atStart = false } = {}) {
     const jobId = jobConfig._id.toString();
+    if (this.stopping) return;
+    // Not scheduled until now, other than at start-up: it was just created or turned on.
+    const turnedOn = !atStart && !this.scheduledTasks.has(jobId);
 
     // Remove existing schedule if present
-    this.unscheduleJob(jobId);
+    this.clearTask(jobId);
 
     try {
       const { schedule } = jobConfig;
@@ -162,12 +214,13 @@ class ScheduledJobWorker {
         }
 
         // Schedule with node-cron
-        const task = cron.schedule(schedule.expression, () => this.executeJob(jobConfig), {
+        const task = cron.schedule(schedule.expression, (context) => this.runTick(jobConfig, context?.date), {
           scheduled: true,
           timezone: schedule.timezone || 'UTC',
         });
 
         this.scheduledTasks.set(jobId, task);
+        if (turnedOn) this.noteTurnedOn(jobConfig).catch((error) => log('warn', 'Could not note that a job was turned on', { jobId, error: error.message }));
         updateHeartbeat('scheduledJobWorker', {
           meta: {
             scheduledTaskCount: this.scheduledTasks.size,
@@ -181,7 +234,7 @@ class ScheduledJobWorker {
           timezone: schedule.timezone || 'UTC',
         });
       } else if (schedule.type === 'INTERVAL') {
-        // Schedule with setInterval
+        // Counts from the last start, also after a restart or an edit
         const intervalMs = schedule.intervalMs;
 
         if (intervalMs < 60000) {
@@ -192,9 +245,7 @@ class ScheduledJobWorker {
           return;
         }
 
-        const intervalId = setInterval(() => this.executeJob(jobConfig), intervalMs);
-
-        this.scheduledTasks.set(jobId, intervalId);
+        this.scheduledTasks.set(jobId, this.startInterval(jobConfig, intervalMs, turnedOn));
         updateHeartbeat('scheduledJobWorker', {
           meta: {
             scheduledTaskCount: this.scheduledTasks.size,
@@ -230,20 +281,88 @@ class ScheduledJobWorker {
     }
   }
 
+  async noteTurnedOn(jobConfig) {
+    // The time of the change itself, so that every process counts from the same moment.
+    const changedAt = jobConfig.updatedAt ? new Date(jobConfig.updatedAt) : null;
+    const recent = changedAt && Math.abs(Date.now() - changedAt.getTime()) < 60 * 1000;
+    await ticks.markTurnedOn(await getDbSafe(), jobConfig._id.toString(), recent ? changedAt : new Date());
+  }
+
+  /** Runs a job every `intervalMs` after its last start. Returns a handle with stop(), like a cron task. */
+  startInterval(jobConfig, intervalMs, turnedOn) {
+    const jobId = jobConfig._id.toString();
+    let timer = null;
+    let stopped = false;
+
+    const arm = (dueAt) => {
+      if (stopped) return;
+      timer = setTimeout(() => {
+        if (Date.now() < dueAt) arm(dueAt);
+        else void fire(dueAt);
+      }, Math.min(Math.max(0, dueAt - Date.now()), MAX_TIMEOUT_MS));
+    };
+    const fire = async (dueAt) => {
+      // The next run is due one interval after this start, whether or not this run has ended by then.
+      await this.runTick(jobConfig, new Date(dueAt), (startedAt) => arm(startedAt.getTime() + intervalMs));
+    };
+    const begin = async () => {
+      if (turnedOn) await this.noteTurnedOn(jobConfig);
+      const start = await ticks.intervalStart(await getDbSafe(), jobConfig);
+      arm(start.getTime() + intervalMs);
+    };
+    begin().catch((error) => {
+      log('warn', 'Could not read when an interval job last ran; counting from now', { jobId, error: error.message });
+      arm(Date.now() + intervalMs);
+    });
+
+    return {
+      stop() {
+        stopped = true;
+        clearTimeout(timer);
+      },
+    };
+  }
+
   /**
-   * Unschedule a job
+   * One scheduled run. Only the process that claims this job and time runs it.
+   * @param {(startedAt: Date) => void} [onClaimed] called before the run, also when another process has it
+   */
+  runTick(jobConfig, scheduledFor, onClaimed = () => {}) {
+    if (this.stopping) return Promise.resolve();
+    return this.trackRun(this.claimAndRun(jobConfig, scheduledFor, onClaimed));
+  }
+
+  async claimAndRun(jobConfig, scheduledFor, onClaimed) {
+    const jobId = jobConfig._id.toString();
+    const at = scheduledFor || new Date(Math.floor(Date.now() / 1000) * 1000);
+    let tick = { claimed: false, startedAt: new Date() };
+    try {
+      assertSendingAllowed('scheduled job execution');
+      tick = await ticks.claimTick(await getDbSafe(), jobId, at);
+    } catch (error) {
+      log('error', 'Scheduled job run could not start', { jobId, scheduledFor: at, error: error.message });
+    }
+    onClaimed(tick.startedAt);
+    if (!tick.claimed) return;
+    await this.executeJob(jobConfig).catch((error) => log('error', 'Scheduled job run failed', { jobId, error: error.message }));
+  }
+
+  /**
+   * Unschedule a job that was turned off or deleted
    */
   unscheduleJob(jobId) {
+    this.clearTask(jobId);
+    getDbSafe()
+      .then((db) => ticks.forget(db, jobId))
+      .catch((error) => log('warn', 'Could not forget the schedule of a job', { jobId, error: error.message }));
+  }
+
+  /** Stop a job's timer; what it remembers about its last run stays. */
+  clearTask(jobId) {
     const task = this.scheduledTasks.get(jobId);
 
     if (task) {
-      if (typeof task.stop === 'function') {
-        // node-cron task
-        task.stop();
-      } else {
-        // setInterval
-        clearInterval(task);
-      }
+      task.stop();
 
       this.scheduledTasks.delete(jobId);
       updateHeartbeat('scheduledJobWorker', {
@@ -256,7 +375,7 @@ class ScheduledJobWorker {
     }
   }
 
-  async acquireExecutionLock(db, jobId, owner, ttlMs = 30 * 60 * 1000) {
+  async acquireExecutionLock(db, jobId, owner, ttlMs = LOCK_MS) {
     const now = new Date();
     const lockedUntil = new Date(now.getTime() + ttlMs);
     const result = await db.collection('scheduled_job_locks').findOneAndUpdate(
@@ -294,6 +413,27 @@ class ScheduledJobWorker {
       if (error?.code === 11000) return false;
       throw error;
     }
+  }
+
+  /** Keep the lock while the job runs, and close runs a crash left open. Returns a function that ends the renewal. */
+  holdExecutionLock(db, jobConfig, owner) {
+    const jobId = jobConfig._id.toString();
+    const timer = setInterval(async () => {
+      try {
+        const now = new Date();
+        const renewed = await db.collection('scheduled_job_locks').updateOne(
+          { _id: jobId, owner },
+          { $set: { lockedUntil: new Date(now.getTime() + LOCK_MS), updatedAt: now } }
+        );
+        if (renewed?.matchedCount === 0) log('warn', 'Scheduled job lock was lost while the job runs', { jobId });
+      } catch (error) {
+        log('warn', 'Could not renew scheduled job lock', { jobId, error: error.message });
+      }
+    }, LOCK_RENEW_MS);
+    timer.unref?.();
+    ticks.markInterruptedRuns(db, { integrationId: jobConfig._id, correlationId: { $ne: owner } })
+      .catch((error) => log('warn', 'Could not mark interrupted job runs', { jobId, error: error.message }));
+    return () => clearInterval(timer);
   }
 
   async releaseExecutionLock(db, jobId, owner) {
@@ -337,7 +477,18 @@ class ScheduledJobWorker {
   /**
    * Execute a scheduled job, then alert if it just started failing or recovered.
    */
-  async executeJob(jobConfig, options = {}) {
+  executeJob(jobConfig, options = {}) {
+    return this.trackRun(this.executeAndReport(jobConfig, options));
+  }
+
+  /** stop() waits for tracked runs. */
+  trackRun(run) {
+    const settled = run.catch(() => {}).finally(() => this.activeRuns.delete(settled));
+    this.activeRuns.add(settled);
+    return run;
+  }
+
+  async executeAndReport(jobConfig, options) {
     assertSendingAllowed('scheduled job execution');
     const result = await this.runJob(jobConfig, options);
     await this.reportOutcome(jobConfig, result).catch((error) =>
@@ -386,8 +537,7 @@ class ScheduledJobWorker {
     const lockAcquired = await this.acquireExecutionLock(
       db,
       jobId,
-      correlationId,
-      jobConfig.lockTtlMs || 30 * 60 * 1000
+      correlationId
     );
     if (!lockAcquired) {
       log('warn', 'Scheduled job lock already held, skipping execution', { jobId, correlationId });
@@ -395,6 +545,7 @@ class ScheduledJobWorker {
     }
 
     this.runningJobs.add(jobId);
+    const endLockRenewal = this.holdExecutionLock(db, jobConfig, correlationId);
     markWorkerRunStart('scheduledJobWorker', {
       meta: {
         lastJobId: jobId,
@@ -792,6 +943,7 @@ class ScheduledJobWorker {
       executionLog.completedAt = new Date();
       executionLog.durationMs = Date.now() - startTime;
       this.runningJobs.delete(jobId);
+      endLockRenewal();
       await this.releaseExecutionLock(db, jobId, correlationId);
     }
   }
@@ -836,11 +988,25 @@ class ScheduledJobWorker {
           error: runResult.error,
           retryInMs: delayMs,
         });
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        await this.sleepUnlessStopping(delayMs);
+        if (this.stopping) return { ...runResult, attempts: attempt };
       }
     }
 
     return { ...runResult, attempts: maxAttempts };
+  }
+
+  sleepUnlessStopping(ms) {
+    if (this.stopping) return Promise.resolve();
+    return new Promise((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        this.wakeSleepers.delete(wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      this.wakeSleepers.add(wake);
+    });
   }
 
   /**
@@ -861,14 +1027,14 @@ class ScheduledJobWorker {
     const lockAcquired = await this.acquireExecutionLock(
       db,
       jobId,
-      correlationId,
-      jobConfig.lockTtlMs || 30 * 60 * 1000
+      correlationId
     );
     if (!lockAcquired) {
       return { status: 'SKIPPED_LOCKED', jobId, correlationId };
     }
 
     this.runningJobs.add(jobId);
+    const endLockRenewal = this.holdExecutionLock(db, jobConfig, correlationId);
     log('info', 'Executing Script Job', { jobId, name: jobConfig.name, correlationId, dryRun });
 
     const executionLogger = createExecutionLogger({
@@ -967,6 +1133,7 @@ class ScheduledJobWorker {
       return { status: 'FAILED', jobId, correlationId, error: error.message };
     } finally {
       this.runningJobs.delete(jobId);
+      endLockRenewal();
       await this.releaseExecutionLock(db, jobId, correlationId);
     }
   }
@@ -998,14 +1165,14 @@ class ScheduledJobWorker {
         const method = jobConfig.httpMethod || 'POST';
         const url = jobConfig.targetUrl;
 
-        const deliveryResult = await this.deliverIntegration({
+        const deliveryResult = await sendWithTokenRetry({ headers: requestHeaders, authHeaders, url: String(url) }, () => this.deliverIntegration({
           targetUrl: url,
           httpMethod: method,
           headers: requestHeaders,
           payload,
           timeout: jobConfig.timeoutMs ?? 10000,
           orgId: jobConfig.orgId,
-        });
+        }));
 
         const curlHeaders = Object.entries(redacted)
           .map(([k, v]) => `-H "${k}: ${v}"`)
@@ -1073,7 +1240,12 @@ class ScheduledJobWorker {
 
         const params = Array.isArray(dest.params) ? dest.params : [];
         const connection = await getConnection();
-        const [result] = await connection.query(resolvedQuery, params);
+        let result;
+        try {
+          [result] = await connection.query(resolvedQuery, params);
+        } finally {
+          connection.release();
+        }
 
         log('info', 'Scheduled job SQL_WRITE completed', {
           correlationId,
@@ -1194,25 +1366,29 @@ class ScheduledJobWorker {
 
     // Clear all existing schedules
     for (const jobId of this.scheduledTasks.keys()) {
-      this.unscheduleJob(jobId);
+      this.clearTask(jobId);
     }
 
     // Load fresh jobs from database
-    await this.loadActiveJobs();
+    await this.loadActiveJobs({ atStart: true });
   }
 
   /**
-   * Stop worker
+   * Stop worker: no new runs, and wait (up to `waitMs`) for the ones in progress.
    */
-  stop() {
+  async stop({ waitMs = STOP_WAIT_MS } = {}) {
     log('info', 'Stopping scheduled job worker');
+    this.stopping = true;
+    for (const wake of [...this.wakeSleepers]) wake();
+    clearTimeout(this.interruptedTimer);
 
     for (const jobId of this.scheduledTasks.keys()) {
-      this.unscheduleJob(jobId);
+      this.clearTask(jobId);
     }
 
     this.isRunning = false;
-    if (this.configWakeup) { void this.configWakeup.stop(); this.configWakeup = null; }
+    const watching = this.configWakeup?.stop();
+    this.configWakeup = null;
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
@@ -1222,6 +1398,8 @@ class ScheduledJobWorker {
         scheduledTaskCount: this.scheduledTasks.size,
       },
     });
+    const finished = await withTimeoutFallback(Promise.all([...this.activeRuns, watching]).then(() => true), waitMs, false);
+    if (!finished) log('warn', 'Scheduled job worker stopped while a job was still running; the run will be marked as interrupted', { running: this.activeRuns.size });
     log('info', 'Scheduled job worker stopped');
   }
 }

@@ -9,12 +9,14 @@ const transformer = require('../services/transformer');
 const { validateTargetUrl } = require('../utils/url-check');
 const { requestFetchForOrg } = require('../services/destination-http-client');
 const { buildAuthHeaders } = require('./auth-helper');
+const { sendWithTokenRetry } = require('./token-cache');
 const { resolveReplayCustomHeaders } = require('../utils/custom-headers');
 const { generateSignatureHeaders } = require('../services/integration-signing');
 const { withTimeout } = require('../utils/timeout');
 const { createExecutionLogger } = require('../utils/execution-logger');
 const { classifySendError } = require('./replay-outcome');
-const { normaliseLogRow } = require('../utils/delivery-outcome');
+const { recordAttemptLog } = require('../utils/accepted-log');
+const { normaliseLogRow, HL7_LOST_ACK_CODES } = require('../utils/delivery-outcome');
 const { checkRateLimit } = require('../middleware/rate-limiter');
 const dlqData = require('../data/dlq');
 const { evaluateCondition } = require('./condition-evaluator');
@@ -205,7 +207,7 @@ async function deliverSingleActionUnguarded(
   });
   const recordAttempt = async (attemptRow) => {
     const payload = options.fromDlqRetry ? dlqRetryLogRow(attemptRow) : attemptRow;
-    const recordedId = await data.recordLog(orgId, await stages.decorate(normaliseLogRow(payload)));
+    const recordedId = await recordAttemptLog(orgId, await stages.decorate(normaliseLogRow(payload)));
     await stages.drain(recordedId);
     // Callers that run the action for someone else (the scheduler) read what was logged.
     if (options.onRecorded) options.onRecorded(payload);
@@ -233,7 +235,19 @@ async function deliverSingleActionUnguarded(
     ...(options.parentTraceId ? { parentTraceId: String(options.parentTraceId) } : {}),
   };
 
-  const maybeCreateActionDLQ = async ({ logId, errorMessage, errorCode, responseStatus, responseBody }) => {
+  /** The partner has the message and something after that failed: never report it as failed, the caller would send it again. */
+  const acceptedDespite = async (error, loggedId, row) => {
+    log('error', 'Post-accept action processing failed; preserving accepted delivery outcome', {
+      integrationId: integration.id,
+      actionName,
+      traceId,
+      error: error.message,
+    });
+    const logId = loggedId || (await data.recordLog(orgId, { ...baseLog, status: 'SUCCESS', shouldRetry: false, errorMessage: null, ...row }).catch(() => existingLogId));
+    return { status: 'SUCCESS', logId };
+  };
+
+  const maybeCreateActionDLQ = async ({ logId, errorMessage, errorCode, responseStatus, responseBody, outcomeUnknown = false }) => {
     if (isTest) return;
     if (!errorMessage && !errorCode) return;
     // A delivery that is itself a DLQ retry must not create a second DLQ entry.
@@ -260,6 +274,7 @@ async function deliverSingleActionUnguarded(
           code: errorCode || 'ACTION_FAILURE',
           statusCode: responseStatus || null,
         },
+        ...(outcomeUnknown ? { outcomeUnknown } : {}),
         actionId,
         metadata: {
           logId,
@@ -411,7 +426,7 @@ async function deliverSingleActionUnguarded(
         requestHeaders: null,
       });
 
-      await data.recordDeliverySuccess(integration.id);
+      await data.recordDeliverySuccess(integration.id, { trackOutcome: false });
       if (executionLogger) {
         await executionLogger.updateStatus('skipped').catch(() => {});
       }
@@ -499,7 +514,7 @@ async function deliverSingleActionUnguarded(
         httpMethod: loggedMethodOf(action, integration),
         requestHeaders: null,
       });
-      await data.recordDeliverySuccess(integration.id);
+      await data.recordDeliverySuccess(integration.id, { trackOutcome: false });
       if (executionLogger) await executionLogger.updateStatus('skipped').catch(() => {});
       return { status: 'SKIPPED', logId, skipReason: gate.message };
     }
@@ -530,7 +545,7 @@ async function deliverSingleActionUnguarded(
       requestHeaders: null,
     });
 
-    await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: false, lastErrorMessage: errorMessage });
+    await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: false, lastErrorMessage: errorMessage, trackOutcome: options.trackOutcome });
     if (finalStatus === 'RETRYING') {
       if (executionLogger) await executionLogger.updateStatus('retrying').catch(() => {});
     } else if (finalStatus === 'ABANDONED') {
@@ -612,6 +627,8 @@ async function deliverSingleActionUnguarded(
     const hl7Start = Date.now();
     const hl7Config = hl7ConfigOf(action, integration);
     const mllpTarget = sendTarget;
+    let accepted = false;
+    let loggedId = null;
 
     try {
       const hl7Message = hl7.toMessageString(transformed);
@@ -634,6 +651,7 @@ async function deliverSingleActionUnguarded(
 
       const sendStart = Date.now();
       const result = await sendMllpMessage(hl7Message, hl7Config);
+      accepted = result.accepted;
       const responseTimeMs = Date.now() - hl7Start;
       const ackCode = result.ack?.code || null;
       const ackReason = result.ack?.errorMessage || null;
@@ -642,7 +660,6 @@ async function deliverSingleActionUnguarded(
       await stages.afterResponse(
         deliveryResponse({ ok: result.accepted, code: ackCode, message: ackReason, providerMessageId: messageControlId, body: result.rawAck || null })
       );
-      const accepted = result.accepted;
       const rejectionMessage = `${prefix}HL7 ACK rejected message: ${ackReason || ackCode || 'Unknown reason'}`;
 
       if (executionLogger) {
@@ -688,9 +705,10 @@ async function deliverSingleActionUnguarded(
         requestHeaders: null,
         metadata,
       });
+      loggedId = logId;
 
       if (accepted) {
-        await data.recordDeliverySuccess(integration.id);
+        await data.recordDeliverySuccess(integration.id, { trackOutcome: options.trackOutcome });
         if (executionLogger) {
           await executionLogger
             .updateStatus('success')
@@ -699,7 +717,7 @@ async function deliverSingleActionUnguarded(
         return { status: 'SUCCESS', logId, protocol: 'hl7' };
       }
 
-      await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: false });
+      await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: false, trackOutcome: options.trackOutcome });
       await maybeCreateActionDLQ({ logId, errorMessage: rejectionMessage, errorCode: 'HL7_ACK_REJECTED', responseStatus: 422, responseBody: result.rawAck || null });
       if (executionLogger) {
         await executionLogger
@@ -708,7 +726,12 @@ async function deliverSingleActionUnguarded(
       }
       return { status: 'FAILED', logId, protocol: 'hl7' };
     } catch (error) {
+      if (accepted) {
+        return { ...(await acceptedDespite(error, loggedId, { targetUrl: mllpTarget, httpMethod: 'HL7_MLLP', requestPayload: transformed })), protocol: 'hl7' };
+      }
       const responseTimeMs = Date.now() - hl7Start;
+      // The message was written and no readable acknowledgement came back: the receiver may have it.
+      const outcomeUnknown = HL7_LOST_ACK_CODES.has(error.code);
       const isConfigOrMessageError =
         error.code === 'HL7_CONFIG_ERROR' ||
         error.code === 'HL7_ACK_PARSE_ERROR' ||
@@ -747,19 +770,20 @@ async function deliverSingleActionUnguarded(
         requestHeaders: null,
       });
 
-      await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: !isConfigOrMessageError });
+      await data.recordDeliveryFailure(integration.id, { shouldTripCircuit: !isConfigOrMessageError, trackOutcome: options.trackOutcome });
       await maybeCreateActionDLQ({
         logId,
         errorMessage,
         errorCode: error.code || 'HL7_MLLP_ERROR',
         responseStatus,
+        outcomeUnknown,
       });
       if (executionLogger) {
         await executionLogger
           .updateStatus('failed')
           .catch((err) => log('warn', 'Failed to update HL7 execution status', { error: err.message }));
       }
-      return { status: 'FAILED', logId };
+      return { status: 'FAILED', logId, ...(outcomeUnknown ? { outcomeUnknown } : {}) };
     }
   }
 
@@ -772,6 +796,8 @@ async function deliverSingleActionUnguarded(
     const { channel, provider, ...providerConfig } = action.communicationConfig || {};
     let effectiveProvider = provider;
     let effectivePayload = transformed;
+    let acceptedResult = null;
+    let loggedId = null;
     try {
       log('info', `${prefix}Delivering COMMUNICATION action via ${channel}:${provider}`, {
         integrationId: integration.id,
@@ -830,6 +856,7 @@ async function deliverSingleActionUnguarded(
       }
 
       const result = await adapterRegistry.send(channel, effectiveProvider, effectivePayload, adapterConfig);
+      acceptedResult = result || {};
 
       const communicationTimeMs = Date.now() - communicationStart;
       // The provider accepted the send; after_response results are stage records.
@@ -866,8 +893,9 @@ async function deliverSingleActionUnguarded(
         requestHeaders: { channel, provider: effectiveProvider, requestedProvider: provider },
         metadata: senderRoutingMetadata ? { senderRouting: senderRoutingMetadata } : {},
       });
+      loggedId = logId;
 
-      await data.recordDeliverySuccess(integration.id);
+      await data.recordDeliverySuccess(integration.id, { trackOutcome: options.trackOutcome });
 
       if (executionLogger) {
         await executionLogger.updateStatus('success').catch(() => {});
@@ -883,6 +911,15 @@ async function deliverSingleActionUnguarded(
 
       return { status: 'SUCCESS', logId };
     } catch (error) {
+      if (acceptedResult) {
+        return acceptedDespite(error, loggedId, {
+          direction: 'COMMUNICATION',
+          targetUrl: communicationTargetOf(action, effectiveProvider),
+          httpMethod: 'COMMUNICATION',
+          requestPayload: effectivePayload,
+          messageId: acceptedResult.messageId,
+        });
+      }
       const errorMessage = `${prefix}COMMUNICATION delivery failed for ${actionName}: ${error.message}`;
       log('error', errorMessage, {
         integrationId: integration.id,
@@ -972,6 +1009,8 @@ async function deliverSingleActionUnguarded(
       resolvedAction.outgoingAuthType && resolvedAction.outgoingAuthType !== 'NONE'
         ? {
             ...integration,
+            id: undefined, // its own auth: never the integration's cached token
+            _id: undefined,
             outgoingAuthType: resolvedAction.outgoingAuthType,
             outgoingAuthConfig: {
               ...resolvedAction.outgoingAuthConfig,
@@ -1041,12 +1080,12 @@ async function deliverSingleActionUnguarded(
     }
 
     requestDispatched = true;
-    const resp = await requestFetchForOrg(requestUrl, {
+    const resp = await sendWithTokenRetry({ headers, url: requestUrl }, (url) => requestFetchForOrg(url, {
       method: httpMethod,
       headers,
       body: JSON.stringify(transformed),
       signal: controller.signal,
-    }, evt.orgId || integration.orgId);
+    }, evt.orgId || integration.orgId));
     if (resp.status >= 200 && resp.status < 300) acceptedResponseStatus = resp.status;
 
     clearTimeout(timer);
@@ -1150,7 +1189,7 @@ async function deliverSingleActionUnguarded(
 
       if (integration.outgoingAuthType === 'OAUTH2' || integration.outgoingAuthType === 'CUSTOM') {
         const { clearCachedToken } = require('./auth-helper');
-        clearCachedToken(integration._id).catch((err) => {
+        clearCachedToken(authSource).catch((err) => {
           log('warn', 'Failed to clear cached token after body expiration (action)', {
             integrationId: integration._id?.toString(),
             error: err.message,
@@ -1182,7 +1221,7 @@ async function deliverSingleActionUnguarded(
         // Clear cached token for OAuth2/Custom auth (async, don't wait)
         if (integration.outgoingAuthType === 'OAUTH2' || integration.outgoingAuthType === 'CUSTOM') {
           const { clearCachedToken } = require('./auth-helper');
-          clearCachedToken(integration._id).catch((err) => {
+          clearCachedToken(authSource).catch((err) => {
             log('warn', 'Failed to clear cached token after auth error (action)', {
               integrationId: integration._id?.toString(),
               status: resp.status,
@@ -1268,11 +1307,11 @@ async function deliverSingleActionUnguarded(
 
     // CIRCUIT BREAKER: Record success or failure
     if (finalStatus === 'SUCCESS') {
-      await data.recordDeliverySuccess(integration.id);
+      await data.recordDeliverySuccess(integration.id, { trackOutcome: options.trackOutcome });
     } else {
       // Only trip circuit breaker on infrastructure failures (5xx errors), not business logic failures (4xx errors)
       const shouldTripCircuit = resp.status >= 500 || resp.status === 429; // 5xx or rate limit
-      await data.recordDeliveryFailure(integration.id, { shouldTripCircuit, lastErrorMessage: errorMessage });
+      await data.recordDeliveryFailure(integration.id, { shouldTripCircuit, lastErrorMessage: errorMessage, trackOutcome: options.trackOutcome });
     }
 
     if (finalStatus === 'FAILED' || finalStatus === 'ABANDONED') {
@@ -1381,7 +1420,7 @@ async function deliverSingleActionUnguarded(
     });
 
     // CIRCUIT BREAKER: Always record failure on exceptions
-    await data.recordDeliveryFailure(integration.id, { lastErrorMessage: finalErrorMessage || err?.message });
+    await data.recordDeliveryFailure(integration.id, { lastErrorMessage: finalErrorMessage || err?.message, trackOutcome: options.trackOutcome });
 
     if (finalStatus === 'FAILED' || finalStatus === 'ABANDONED') {
       const errorCode =
@@ -1397,6 +1436,8 @@ async function deliverSingleActionUnguarded(
         errorMessage: finalErrorMessage,
         errorCode,
         responseStatus: 500,
+        // With automatic retries switched off, a dead letter must not resend what may have arrived.
+        outcomeUnknown: maxRetries === 0 && lostAnswer === 'outcome_unknown',
       });
     }
 
@@ -1513,10 +1554,33 @@ async function deliverMultiActionIntegration(
       targetUrl: action.targetUrl || integration.targetUrl,
     });
 
-    // eslint-disable-next-line no-await-in-loop
-    const result = await deliverSingleAction(integration, action, evt, pollCount, i, traceId, executionLogger, {
-      triggerType: 'EVENT',
-    });
+    let result;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      result = await deliverSingleAction(integration, action, evt, pollCount, i, traceId, executionLogger, {
+        triggerType: 'EVENT',
+        trackOutcome: false, // the integration's outcome is recorded once, below, for all actions together
+      });
+    } catch (error) {
+      log('error', `${prefix}Unexpected error in one destination; going on with the others`, {
+        integrationId: integration.id, actionName, traceId, error: error.message, stack: error.stack,
+      });
+      // Whether this one went out is not known, so a person decides. If even this cannot be stored, the source has to hold the event.
+      // eslint-disable-next-line no-await-in-loop
+      await dlqData.createDLQEntry({
+        traceId,
+        messageId: evt.eventId || evt.id || null,
+        integrationConfigId: integration.id,
+        orgId: evt.orgId || integration.orgId,
+        direction: integration.direction || 'OUTBOUND',
+        payload: evt.payload,
+        error: { message: error.message, code: 'UNEXPECTED_ERROR', statusCode: null },
+        actionId: action.id || null,
+        outcomeUnknown: true,
+        metadata: { actionName, actionIndex: i, actionId: action.id || null, eventType: evt.event_type },
+      });
+      result = { status: 'FAILED' };
+    }
     const actionStatus = result?.status || 'FAILED';
     results.push({ action: actionName, status: actionStatus });
     if (result?.logId) {
@@ -1558,7 +1622,7 @@ async function deliverMultiActionIntegration(
   } else if (failureCount === 0 && successCount === 0 && skippedCount > 0) {
     overallStatus = 'SKIPPED';
     // CIRCUIT BREAKER: Skipped actions should not count as failure
-    await data.recordDeliverySuccess(integration.id);
+    await data.recordDeliverySuccess(integration.id, { trackOutcome: false });
   } else {
     overallStatus = 'FAILED';
     // CIRCUIT BREAKER: All actions failed - record failure
@@ -1652,7 +1716,7 @@ async function deliverToIntegrationUnguarded(
       });
   const recordAttempt = async (attemptRow) => {
     const payload = options.fromDlqRetry ? dlqRetryLogRow(attemptRow) : attemptRow;
-    const recordedId = await data.recordLog(orgId, await stages.decorate(normaliseLogRow(payload)));
+    const recordedId = await recordAttemptLog(orgId, await stages.decorate(normaliseLogRow(payload)));
     await stages.drain(recordedId);
     return recordedId;
   };
@@ -1919,7 +1983,7 @@ async function deliverToIntegrationUnguarded(
       requestHeaders: null,
     });
 
-    await data.recordDeliverySuccess(integration.id);
+    await data.recordDeliverySuccess(integration.id, { trackOutcome: false });
     await executionLogger.updateStatus('skipped').catch(() => {});
 
     return buildResult('SKIPPED', logId, null, {
@@ -1962,7 +2026,7 @@ async function deliverToIntegrationUnguarded(
         attemptDetails: buildAttemptDetails(logIdForUpdates, integration.targetUrl, integration.httpMethod || 'POST'),
         requestHeaders: null,
       });
-      await data.recordDeliverySuccess(integration.id);
+      await data.recordDeliverySuccess(integration.id, { trackOutcome: false });
       await executionLogger.updateStatus('skipped').catch(() => {});
       return buildResult('SKIPPED', logId, null, { skipReason: gate.message });
     }
@@ -2162,12 +2226,12 @@ async function deliverToIntegrationUnguarded(
 
     const httpStart = Date.now();
     requestDispatched = true;
-    const resp = await requestFetchForOrg(legacyRequestUrl, {
+    const resp = await sendWithTokenRetry({ headers, url: legacyRequestUrl }, (url) => requestFetchForOrg(url, {
       method: httpMethod,
       headers,
       body: JSON.stringify(transformed),
       signal: controller.signal,
-    }, evt.orgId || integration.orgId);
+    }, evt.orgId || integration.orgId));
     if (resp.status >= 200 && resp.status < 300) acceptedResponseStatus = resp.status;
     clearTimeout(timer);
     const responseTimeMs = Date.now() - start;
@@ -2290,7 +2354,7 @@ async function deliverToIntegrationUnguarded(
       // Clear cached token for OAuth2/Custom auth (async, don't wait)
       if (integration.outgoingAuthType === 'OAUTH2' || integration.outgoingAuthType === 'CUSTOM') {
         const { clearCachedToken } = require('./auth-helper');
-        clearCachedToken(integration._id).catch((err) => {
+        clearCachedToken(integration).catch((err) => {
           log('warn', 'Failed to clear cached token after body expiration detection', {
             integrationId: integration._id?.toString(),
             error: err.message,
@@ -2322,7 +2386,7 @@ async function deliverToIntegrationUnguarded(
         // Clear cached token for OAuth2/Custom auth (async, don't wait)
         if (integration.outgoingAuthType === 'OAUTH2' || integration.outgoingAuthType === 'CUSTOM') {
           const { clearCachedToken } = require('./auth-helper');
-          clearCachedToken(integration._id).catch((err) => {
+          clearCachedToken(integration).catch((err) => {
             log('warn', 'Failed to clear cached token after auth error', {
               integrationId: integration._id?.toString(),
               status: resp.status,
@@ -2529,6 +2593,8 @@ async function deliverToIntegrationUnguarded(
         .fail(error, {
           payload: evt.payload,
           statusCode: 500,
+          // With automatic retries switched off, a dead letter must not resend what may have arrived.
+          ...(maxRetries === 0 && lostAnswer === 'outcome_unknown' ? { outcomeUnknown: true } : {}),
         })
         .catch(() => {});
     } else {

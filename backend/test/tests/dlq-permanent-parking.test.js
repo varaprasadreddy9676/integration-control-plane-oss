@@ -42,6 +42,12 @@ describe('DLQ parking of permanent failures', () => {
     expect(mockInserted[0]).toEqual(expect.objectContaining({ nextRetryAt: null, permanentFailure: true, parkedReason: 'Template not approved', status: 'pending' }));
   });
 
+  it('parks a failure whose answer was lost: no retry time, and a person can still retry it', async () => {
+    await createDLQEntry(failure({ message: 'ACK timed out', statusCode: 504, code: 'HL7_ACK_TIMEOUT' }, { outcomeUnknown: true }));
+    expect(mockInserted[0]).toEqual(expect.objectContaining({ status: 'abandoned', nextRetryAt: null, resolutionMethod: 'outcome_unknown', permanentFailure: false }));
+    expect(mockInserted[0]).not.toHaveProperty('destinationReview');
+  });
+
   it('gives a temporary failure a retry time', async () => {
     await createDLQEntry(failure({ message: 'Server error', statusCode: 503, code: 'SERVER_ERROR' }));
     expect(mockInserted[0].permanentFailure).toBe(false);

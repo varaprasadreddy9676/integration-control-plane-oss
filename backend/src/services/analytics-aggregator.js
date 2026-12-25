@@ -52,13 +52,14 @@ class AnalyticsAggregator {
         filters.integrationConfigId = integrationId;
       }
 
-      const logs = await data.listLogMetricRows(orgId, filters);
+      const { rows: logs, truncated } = await data.listLogMetricRows(orgId, filters);
 
       // Filter by event types if specified
       const filteredLogs = eventTypes.length > 0 ? logs.filter((log) => eventTypes.includes(log.eventType)) : logs;
 
       // Calculate metrics
-      const metrics = this.calculateMetrics(filteredLogs, days, includeHourly);
+      // truncated: there were more deliveries than are read; the figures cover only the newest of the period.
+      const metrics = { ...this.calculateMetrics(filteredLogs, days, includeHourly), truncated };
 
       this.setCache(cacheKey, metrics);
       return metrics;
@@ -291,6 +292,7 @@ class AnalyticsAggregator {
     return Object.values(hourly);
   }
 
+  /** @returns {Promise<{ trends: Object[], truncated: boolean }>} truncated: only the newest failures were counted */
   async getErrorTrends(orgId, days = 7) {
     const cacheKey = this.getCacheKey(orgId, 'errorTrends', { days });
     const cached = this.getFromCache(cacheKey);
@@ -306,7 +308,7 @@ class AnalyticsAggregator {
         endDate: new Date().toISOString(),
       };
 
-      const logs = await data.listLogMetricRows(orgId, filters);
+      const { rows: logs, truncated } = await data.listLogMetricRows(orgId, filters);
 
       // Group errors by day and error type
       const errorTrends = {};
@@ -342,8 +344,9 @@ class AnalyticsAggregator {
 
       const trends = Object.values(errorTrends).sort((a, b) => a.date.localeCompare(b.date));
 
-      this.setCache(cacheKey, trends);
-      return trends;
+      const result = { trends, truncated };
+      this.setCache(cacheKey, result);
+      return result;
     } catch (error) {
       log('error', 'Error trends calculation failed', {
         orgId,

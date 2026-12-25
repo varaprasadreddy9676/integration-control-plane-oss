@@ -830,17 +830,20 @@ const METRIC_FIELDS = {
   responseStatus: 1, 'response.statusCode': 1, errorMessage: 1, createdAt: 1, startedAt: 1,
 };
 
-/** The few fields the health and error figures need, for the whole period: listLogs stops at 1,000 full rows. */
+/**
+ * The few fields the health and error figures need, for the whole period: listLogs stops at 1,000 full rows.
+ * @returns {Promise<{ rows: Object[], truncated: boolean }>} truncated: only the newest METRIC_ROWS_MAX rows were read
+ */
 async function listLogMetricRows(orgId, filters = {}) {
   if (!useMongo()) return fallbackDisabledError('listLogMetricRows:fallback');
   const db = await mongodb.getDbSafe();
   const rows = await runLogsSearchWithFallback(orgId, filters, 'listLogMetricRows', (query) =>
     applyCursorHint(db.collection('execution_logs').find(query, { projection: METRIC_FIELDS }), 'org_created_idx')
       .sort({ createdAt: -1 })
-      .limit(METRIC_ROWS_MAX)
+      .limit(METRIC_ROWS_MAX + 1)
       .toArray()
   );
-  return rows.map(mapLogFromMongo);
+  return { rows: rows.slice(0, METRIC_ROWS_MAX).map(mapLogFromMongo), truncated: rows.length > METRIC_ROWS_MAX };
 }
 
 /**

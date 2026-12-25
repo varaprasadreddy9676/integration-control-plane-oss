@@ -26,6 +26,7 @@ jest.mock('../../src/data', () => ({
   recordEventAudit: jest.fn(),
   updateEventAudit: jest.fn(),
   isEventAlreadyProcessed: jest.fn(),
+  wasProcessedUnderLegacyId: jest.fn(async () => false),
   listInvalidationProfiles: jest.fn(),
   listConditionProfiles: jest.fn(),
   listIntegrationsForProcessing: jest.fn(),
@@ -227,7 +228,7 @@ describe('Kafka source', () => {
     expect(commits).not.toContain('9');
     await adapter._handleMessage(TOPIC, 0, message(8));
     expect(commits[commits.length - 1]).toBe('9');
-    expect(failedAudits()).toEqual([`kafka-${ORG}-E-8`]);
+    expect(failedAudits()).toEqual([`kafka-${ORG}-E-${TOPIC}-0-8`]);
   });
 
   it('records a message that is not valid JSON at once, and holds it while the database is away', async () => {

@@ -125,6 +125,24 @@ async function isEventAlreadyProcessed(eventKeyOrId, stableEventId = null) {
 }
 
 /**
+ * Was this very event processed under the id an earlier version gave it? That id can also belong to another
+ * event (a Kafka offset of another partition), so the audited payload has to be the same.
+ */
+async function wasProcessedUnderLegacyId(orgId, legacyEventId, payload) {
+  if (!useMongo()) return false;
+  try {
+    const db = await mongodb.getDbSafe();
+    if (!(await db.collection('processed_events').findOne({ eventId: legacyEventId }, { projection: { _id: 1 } }))) return false;
+    return Boolean(await db.collection('event_audit').findOne(
+      { orgId: normalizeOrgId(orgId), eventId: legacyEventId, payloadHash: hashPayload(payload) }, { projection: { _id: 1 } }
+    ));
+  } catch (err) {
+    logError(err, { scope: 'wasProcessedUnderLegacyId', eventId: legacyEventId });
+    return false; // as isEventAlreadyProcessed: a database error does not block processing
+  }
+}
+
+/**
  * Create event audit record (with uniqueness safety)
  */
 async function recordEventAudit(auditData) {
@@ -892,6 +910,7 @@ module.exports = {
   buildEventAuditQuery,
   saveProcessedEvent,
   isEventAlreadyProcessed,
+  wasProcessedUnderLegacyId,
   recordEventAudit,
   updateEventAudit,
   listEventAudit,

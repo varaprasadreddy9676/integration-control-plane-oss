@@ -25,8 +25,10 @@ const BEFORE_SEND_CODES = new Set([
   'INVALID_URL', 'SIGNING_FAILED', 'TRANSFORMATION_ERROR', 'TRANSFORM_ERROR', 'CIRCUIT_OPEN', 'RATE_LIMITED',
   'VALIDATION_ERROR', 'HL7_CONFIG_ERROR', 'HL7_VALIDATION_ERROR', 'MISSING_CREDENTIALS',
 ]);
+// The HL7 message was written and no readable acknowledgement came back.
+const HL7_LOST_ACK_CODES = new Set(['HL7_ACK_TIMEOUT', 'HL7_CONNECTION_CLOSED', 'HL7_ACK_PARSE_ERROR']);
 // The request went out and the answer was lost.
-const UNKNOWN_CODES = new Set(['TIMEOUT', 'ETIMEDOUT', 'ECONNABORTED', 'ECONNRESET', 'EPIPE', 'OUTCOME_UNKNOWN']);
+const UNKNOWN_CODES = new Set(['TIMEOUT', 'ETIMEDOUT', 'ECONNABORTED', 'ECONNRESET', 'EPIPE', 'OUTCOME_UNKNOWN', ...HL7_LOST_ACK_CODES]);
 
 const isHttpStatus = (value) => Number.isFinite(value) && value >= 100 && value <= 599;
 const ackFamily = (code) => (HL7_ACCEPTED.has(code) ? 'accepted' : HL7_REJECTED.has(code) ? 'rejected' : null);
@@ -148,6 +150,6 @@ function normaliseLogRow(row = {}) {
 const ACCEPTED_FILTER = { $or: [{ partnerOutcome: 'accepted' }, { partnerOutcome: { $exists: false }, status: 'SUCCESS' }] };
 
 module.exports = {
-  GATEWAY, PARTNER, RECIPIENT, ACCEPTED_FILTER,
+  GATEWAY, PARTNER, RECIPIENT, ACCEPTED_FILTER, HL7_LOST_ACK_CODES,
   deriveOutcomes, outcomeFields, normaliseLogRow, recipientOutcomeFromFollowUp, hl7AckCodeOf, isHttpStatus,
 };

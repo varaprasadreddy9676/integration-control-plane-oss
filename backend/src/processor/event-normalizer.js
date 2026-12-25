@@ -1,6 +1,6 @@
 'use strict';
 
-const { VM } = require('../utils/secure-vm');
+const { VM, insideScript } = require('../utils/secure-vm');
 const { normalizeSubjectExtraction } = require('../services/lifecycle-config');
 
 /**
@@ -210,8 +210,8 @@ async function extractSubjectFromScript(payload, script, context = {}) {
     sandbox: {
       payload,
       context,
-      ...getGlobalUtilities(),
     },
+    library: [insideScript(getGlobalUtilities)],
     allowAsync: true,
   });
 

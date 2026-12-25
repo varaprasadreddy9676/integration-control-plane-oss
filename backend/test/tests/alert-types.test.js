@@ -7,6 +7,7 @@ const { toChannelAlert } = require('../../src/services/notifications/alert-dispa
 const { createAlertRaiser } = require('../../src/services/notifications/raise-alert');
 const { alertOnScheduledJobOutcome } = require('../../src/services/scheduled-job-alerts');
 const { createDlqBacklogWatcher } = require('../../src/services/dlq-backlog-health');
+const { createMemoryEpisodes } = require('./helpers/memory-episodes');
 
 describe('alert types', () => {
   it('covers integrations, event sources, scheduled jobs and the dead-letter queue, each with its all-clear', () => {
@@ -17,10 +18,13 @@ describe('alert types', () => {
       'EVENT_SOURCE_RECOVERED',
       'SCHEDULED_JOB_FAILED',
       'SCHEDULED_JOB_RECOVERED',
+      'SCHEDULED_JOB_MISSED',
       'DLQ_BACKLOG',
       'DLQ_BACKLOG_CLEARED',
       'BACKUP_FAILED',
       'BACKUP_RECOVERED',
+      'WORKER_DOWN',
+      'WORKER_RECOVERED',
     ]);
     for (const event of ALERT_EVENTS) expect(event.label).toEqual(expect.any(String));
   });
@@ -32,6 +36,8 @@ describe('alert types', () => {
     ['DLQ_BACKLOG_CLEARED', {}, 'resolved', '/dlq?orgId=1'],
     ['BACKUP_FAILED', {}, 'critical', '/settings/backups'],
     ['BACKUP_RECOVERED', {}, 'resolved', '/settings/backups'],
+    ['WORKER_DOWN', {}, 'critical', '/admin/system-status'],
+    ['WORKER_RECOVERED', {}, 'resolved', '/admin/system-status'],
   ])('%s links to the right console page', (type, payload, severity, path) => {
     const alert = toChannelAlert(1, { type, subject: 'S', payload }, { frontendUrl: 'https://c.example.com/' });
     expect(alert.severity).toBe(severity);
@@ -116,17 +122,18 @@ describe('scheduled job failure alerts', () => {
 });
 
 describe('dead-letter queue backlog alerts', () => {
-  function setup({ counts, lastAlertType = null }) {
+  function setup({ counts, lastAlertType = null, episodes = createMemoryEpisodes() }) {
     const raise = jest.fn();
     const state = { counts };
     const watcher = createDlqBacklogWatcher({
       countBacklogByOrg: async () => new Map(Object.entries(state.counts).map(([k, v]) => [Number(k), v])),
       lastAlertType: async () => lastAlertType,
+      episodes,
       raise,
       log: jest.fn(),
       threshold: 100,
     });
-    return { watcher, raise, state };
+    return { watcher, raise, state, episodes };
   }
 
   it('alerts once when an organization’s backlog reaches the threshold', async () => {
@@ -149,6 +156,17 @@ describe('dead-letter queue backlog alerts', () => {
     const { watcher, raise } = setup({ counts: { 1: 150 }, lastAlertType: 'DLQ_BACKLOG' });
     await watcher.check();
     expect(raise).not.toHaveBeenCalled();
+  });
+
+  it('raises one alert and one all-clear when two processes check at the same time', async () => {
+    const episodes = createMemoryEpisodes();
+    const [a, b] = [setup({ counts: { 1: 150 }, episodes }), setup({ counts: { 1: 150 }, episodes })];
+    await Promise.all([a.watcher.check(), b.watcher.check(), a.watcher.check()]);
+    a.state.counts = {};
+    b.state.counts = {};
+    await Promise.all([a.watcher.check(), b.watcher.check()]);
+    const types = [...a.raise.mock.calls, ...b.raise.mock.calls].map(([, alert]) => alert.type).sort();
+    expect(types).toEqual(['DLQ_BACKLOG', 'DLQ_BACKLOG_CLEARED']);
   });
 
   it('reports the all-clear when an org’s queue empties entirely', async () => {

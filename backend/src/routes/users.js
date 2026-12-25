@@ -12,11 +12,19 @@ const { log } = require('../logger');
 const auth = require('../middleware/auth');
 const { requirePermission, requireAdmin } = require('../middleware/permission');
 const asyncHandler = require('../utils/async-handler');
-const { ValidationError, NotFoundError } = require('../utils/errors');
+const { ValidationError, NotFoundError, ForbiddenError } = require('../utils/errors');
+const { passwordChangeFields } = require('../utils/password-change');
 const { ROLES, getAllPermissions, getAllRoles, getUserPermissions } = require('../rbac/permissions');
 const { auditUser, auditAdmin } = require('../middleware/audit');
 
 const router = express.Router();
+
+// Only a super admin may change another super admin's account.
+function assertMayManage(req, user) {
+  if (user.role === 'SUPER_ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+    throw new ForbiddenError('Only a super admin can manage super admin accounts');
+  }
+}
 
 // All routes require JWT authentication
 router.use(auth);
@@ -197,7 +205,7 @@ router.post(
       throw new ValidationError('Email and password are required');
     }
 
-    if (!role || !ROLES[role]) {
+    if (typeof role !== 'string' || !ROLES[role]) {
       throw new ValidationError('Invalid role');
     }
 
@@ -294,6 +302,7 @@ router.put(
     if (!user) {
       throw new NotFoundError('User not found');
     }
+    assertMayManage(req, user);
 
     // Org admins can only edit users in their org
     if (req.user.role === 'ORG_ADMIN' && user.orgId !== req.user.orgId) {
@@ -342,7 +351,7 @@ router.put(
   asyncHandler(async (req, res) => {
     const { role } = req.body;
 
-    if (!role || !ROLES[role]) {
+    if (typeof role !== 'string' || !ROLES[role]) {
       throw new ValidationError('Invalid role');
     }
 
@@ -350,6 +359,7 @@ router.put(
     if (!user) {
       throw new NotFoundError('User not found');
     }
+    assertMayManage(req, user);
 
     // Org admins can only manage users in their org; only SUPER_ADMIN may assign global roles.
     if (req.user.role === 'ORG_ADMIN') {
@@ -418,6 +428,7 @@ router.put(
     if (!user) {
       throw new NotFoundError('User not found');
     }
+    assertMayManage(req, user);
 
     // Org admins can only manage users in their org
     if (req.user.role === 'ORG_ADMIN' && user.orgId !== req.user.orgId) {
@@ -479,6 +490,7 @@ router.put(
     if (!user) {
       throw new NotFoundError('User not found');
     }
+    assertMayManage(req, user);
 
     // Users can only change their own password unless admin
     if (req.params.id !== req.user.id) {
@@ -498,6 +510,7 @@ router.put(
 
     await data.updateUser(req.params.id, {
       passwordHash,
+      ...passwordChangeFields(req, req.params.id),
       updatedAt: new Date(),
     });
 
@@ -526,6 +539,7 @@ router.delete(
     if (!user) {
       throw new NotFoundError('User not found');
     }
+    assertMayManage(req, user);
 
     // Users cannot delete themselves
     if (req.params.id === req.user.id) {

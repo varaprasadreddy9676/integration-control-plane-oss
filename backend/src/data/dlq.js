@@ -46,6 +46,12 @@ async function createDLQEntry(failureData) {
   // A permanent failure fails the same way again, so it is parked for a person
   // (no nextRetryAt: the retry worker never picks it up) instead of resent.
   const permanent = isPermanentFailure(failureData);
+  // The message may have arrived: sending it again is a person's decision. Same final state as a
+  // dead-letter retry whose answer was lost (dlq-worker), so Retry still works after a check.
+  const parked = failureData.outcomeUnknown ? {
+    status: 'abandoned', nextRetryAt: null, resolvedAt: now, resolutionMethod: 'outcome_unknown',
+    resolutionNotes: 'The request was sent and the answer was lost: check with the partner before sending again',
+  } : {};
 
   const entry = {
     dlqId,
@@ -100,6 +106,7 @@ async function createDLQEntry(failureData) {
     failedAt: now,
     createdAt: now,
     updatedAt: now,
+    ...parked,
   };
 
   const { doc: redactedEntry } = await redactForStorage(failureData.orgId, failureData.integrationConfigId, entry, ['payload']);

@@ -608,6 +608,46 @@ async function markRecurringOccurrenceEnsured(id, at = new Date()) {
 }
 
 /**
+ * Stop a recurring series at an occurrence that may be going out now: mark that occurrence, then cancel
+ * the later ones that exist already. The scheduler looks at the mark before and after it creates the next
+ * occurrence, so whichever of the two comes last sees the other.
+ * @returns {Promise<boolean>} false when the row is not part of a series
+ */
+async function stopRecurringSeries(id, cancelReason) {
+  if (!useMongo()) return false;
+  const collection = (await mongodb.getDbSafe()).collection('scheduled_integrations');
+  const now = new Date();
+  const result = await collection.findOneAndUpdate(
+    { _id: mongodb.toObjectId(id), recurringConfig: { $type: 'object' } },
+    { $set: { seriesCancelledAt: now, seriesCancelReason: cancelReason, updatedAt: now } },
+    { returnDocument: 'after' }
+  );
+  const row = result && result.value !== undefined ? result.value : result;
+  if (!row?._id) return false;
+  if (row.originalEventId) {
+    await collection.updateMany(
+      {
+        orgId: row.orgId, integrationConfigId: row.integrationConfigId, originalEventId: row.originalEventId,
+        'recurringConfig.occurrenceNumber': { $gt: row.recurringConfig.occurrenceNumber || 1 },
+        status: { $in: ['PENDING', 'OVERDUE'] },
+      },
+      { $set: { status: 'CANCELLED', cancelledAt: now, cancelReason, updatedAt: now } }
+    );
+  }
+  return true;
+}
+
+/** Why the series was cancelled while this occurrence was being sent, or null when it goes on. */
+async function getSeriesCancelReason(id) {
+  if (!useMongo()) return null;
+  const db = await mongodb.getDbSafe();
+  const row = await db.collection('scheduled_integrations').findOne(
+    { _id: mongodb.toObjectId(id) }, { projection: { seriesCancelledAt: 1, seriesCancelReason: 1 } }
+  );
+  return row?.seriesCancelledAt ? row.seriesCancelReason || 'Series cancelled' : null;
+}
+
+/**
  * Update scheduled integration status
  * @param {string} id - Scheduled integration ID
  * @param {string} status - New status
@@ -680,7 +720,18 @@ async function updateScheduledIntegrationStatus(id, status, details = {}) {
         update.$pull = { reminderDispatchedSlots: details.reminderClaim.reminderAppointmentAt };
       }
     }
+    // Its series was cancelled while it was being sent: do not queue it again.
+    if (status === 'PENDING') query.seriesCancelledAt = null;
     const result = await db.collection('scheduled_integrations').updateOne(query, update);
+
+    if (result.matchedCount === 0 && status === 'PENDING') {
+      const { scheduledFor: _scheduledFor, ...final } = updateDoc;
+      const cancelled = await db.collection('scheduled_integrations').updateOne(
+        { ...query, seriesCancelledAt: { $ne: null } },
+        { $set: { ...final, status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'Series cancelled while this occurrence was being sent' } }
+      );
+      if (cancelled.matchedCount > 0) return true;
+    }
 
     if (result.matchedCount === 0) {
       log('warn', 'Scheduled integration status update failed - integration not in expected state', {
@@ -865,6 +916,7 @@ async function findScheduledIntegrationsByMatch(orgId, criteria) {
           lifecycleRules: 1,
           cancelOnEvents: 1,
           originalPayload: 1,
+          'recurringConfig.occurrenceNumber': 1,
         },
       }),
       'org_integration_status_scheduled_idx'
@@ -913,6 +965,7 @@ async function findScheduledIntegrationsByMatch(orgId, criteria) {
         scheduledFor: scheduled.scheduledFor,
         status: scheduled.status,
         matchedOn: match.matchedOn,
+        ...(scheduled.recurringConfig ? { recurring: true } : {}),
       });
     }
 
@@ -998,6 +1051,12 @@ async function cancelScheduledIntegrationsByMatch(orgId, criteria) {
         });
       }
       return 0;
+    }
+
+    // Before the update below: an occurrence the scheduler claims in between is then marked too.
+    for (const match of matches.filter((candidate) => candidate.recurring)) {
+      // eslint-disable-next-line no-await-in-loop
+      await stopRecurringSeries(match.scheduledId, `Auto-cancelled by ${criteria.eventType}`);
     }
 
     const result = await db.collection('scheduled_integrations').updateMany(
@@ -1130,7 +1189,11 @@ async function deleteScheduledIntegration(orgId, id) {
       _id: mongodb.toObjectId(id),
       ...(normalizedOrgId ? scheduledOrgQuery(normalizedOrgId) : {}),
     }, { projection: { status: 1 } });
-    if (existing?.status === 'PROCESSING') return { code: 'ALREADY_PROCESSING' };
+    if (existing?.status === 'PROCESSING') {
+      // This occurrence may be out already, but nothing after it should follow.
+      const seriesStopped = await stopRecurringSeries(id, 'Manual cancellation');
+      return { code: 'ALREADY_PROCESSING', ...(seriesStopped ? { seriesStopped } : {}) };
+    }
     return false;
   } catch (err) {
     logError(err, { scope: 'deleteScheduledIntegration', id, orgId: normalizedOrgId });
@@ -1263,6 +1326,8 @@ module.exports = {
   getSentRecurringIntegrations,
   getRecurringOccurrence,
   markRecurringOccurrenceEnsured,
+  stopRecurringSeries,
+  getSeriesCancelReason,
   updateScheduledIntegrationStatus,
   resetStuckProcessingIntegrations,
   refreshScheduledProcessingHeartbeat,

@@ -36,6 +36,7 @@ const SECRET_FIELDS = new Set(
     'tokenRequestBody',
     '_cachedToken',
     '_tokenRefreshToken',
+    '_tokenSettingsKey', // derived from the client secret
   ].map((field) => field.toLowerCase())
 );
 
@@ -156,6 +157,8 @@ function isSecretField(key, parentKey, grandparentKey) {
   if (String(parentKey).toLowerCase() === 'headers' && AUTH_CONFIG_FIELDS.has(String(grandparentKey).toLowerCase())) {
     return true;
   }
+  // The signing salt of generated auth headers.
+  if (String(parentKey).toLowerCase() === 'dynamicheaders' && String(key).toLowerCase() === 'salt') return true;
   return isSecretHeader(key, parentKey);
 }
 

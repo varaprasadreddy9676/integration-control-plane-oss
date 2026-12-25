@@ -45,8 +45,8 @@ services:
   backend:
     image: integration-control-plane-backend:prod
     restart: unless-stopped
-    # The app drains workers on SIGTERM and exits within ~10s after that; give it room.
-    stop_grace_period: 30s
+    # On SIGTERM the app lets running work finish and exits within this time (see index.js).
+    stop_grace_period: 60s
 
     build:
       context: ./backend

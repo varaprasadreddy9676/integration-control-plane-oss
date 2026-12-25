@@ -567,6 +567,9 @@ async function ensureIndexes() {
         name: 'lock_ttl_idx',
       },
     ]);
+    await safeCreateIndexes(db.collection('scheduled_job_ticks'), [
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: 'expires_ttl_idx' },
+    ]);
 
     const executionLogsCollection = db.collection('execution_logs');
     const executionLogIndexes = await indexesOf(executionLogsCollection);

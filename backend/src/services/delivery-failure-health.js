@@ -2,49 +2,45 @@
 
 /**
  * Alerts when an integration's DELIVERIES keep failing, even while its event
- * source is healthy — the gap that let NCX (org 812) fail every delivery with
- * 401 from 27 Sep onward unnoticed: services/event-source-health.js only
- * watches whether a source is still producing events, not whether what it
- * produces is actually being delivered.
+ * source is healthy: services/event-source-health.js only watches whether a
+ * source is still producing events, not whether they are being delivered.
  *
- * Reuses the circuit breaker's own counters (data/delivery.js
- * recordDeliveryFailure / recordDeliverySuccess): consecutiveFailures only
- * resets on a real success, so it stays accurate across HALF_OPEN retries.
- * One alert per continuous-failure episode once an integration has been
- * failing for FAILING_ALERT_AFTER_MS, and one when it recovers — the same
- * shape as event-source-health.js, applied to a different signal.
+ * data/delivery.js keeps, for every integration, how many deliveries failed in
+ * a row and since when (4xx answers included; they never open the circuit).
+ * An integration is alerted once it has been failing for FAILING_ALERT_AFTER_MS
+ * with at least MIN_FAILURES in a row, and once more when it recovers. The open
+ * alert is a stored episode, so restarts and a second process do not repeat it.
  */
 
 const { formatDuration } = require('../utils/format-duration');
 
 const FAILING_ALERT_AFTER_MS = 60 * 60 * 1000; // longer than the source watcher's 30 min: a single bad delivery batch is normal, sustained failure across circuit-breaker retries is not.
+const MIN_FAILURES = 3;
+const EPISODE = 'integration-failing';
 
 /**
  * @param {{
- *   listCandidates: (trackedIds: string[]) => Promise<Array<{id, orgId, name, consecutiveFailures, lastSuccessAt, lastCircuitError}>>,
+ *   listCandidates: (alertedIds: string[]) => Promise<Array<{id, orgId, name, failuresInARow, failingSince, lastFailureMessage}>>,
+ *   episodes: { openEpisode: Function, closeEpisode: Function, listEpisodes: Function },
  *   recordAlert: (orgId: number, alert: object) => Promise<unknown>,
  *   log: (level: string, message: string, meta?: object) => void,
  *   notify?: (orgId: number, alert: object) => Promise<unknown>,
- *   wasAlertedSince?: (integrationId: string, orgId: number, sinceMs: number) => Promise<boolean>,
  *   now?: () => number,
  *   alertAfterMs?: number,
+ *   minFailures?: number,
  * }} deps
- * notify sends the alert to people (email); recordAlert only writes the Alert
- * Center. wasAlertedSince lets a restarted process recognise an episode it had
- * already alerted, instead of raising it again.
+ * notify sends the alert to people (email); recordAlert only writes the Alert Center.
  */
 function createDeliveryFailureHealthWatcher({
   listCandidates,
+  episodes,
   recordAlert,
   log,
   notify = async () => undefined,
-  wasAlertedSince = async () => false,
   now = () => Date.now(),
   alertAfterMs = FAILING_ALERT_AFTER_MS,
+  minFailures = MIN_FAILURES,
 }) {
-  /** integrationId -> { orgId, failingSince: number|null, alerted: boolean } */
-  const episodes = new Map();
-
   async function raise(orgId, alert) {
     try {
       await recordAlert(orgId, { channel: 'SYSTEM', recipients: [], ...alert });
@@ -58,82 +54,65 @@ function createDeliveryFailureHealthWatcher({
     }
   }
 
-  async function check() {
-    let candidates;
-    try {
-      candidates = await listCandidates([...episodes.keys()]);
-    } catch (error) {
-      log('warn', 'Delivery failure health check could not read candidates', { error: error.message });
-      return;
-    }
+  async function alertFailing(integration, since, current) {
+    if (!(await episodes.openEpisode(EPISODE, integration.id, { since: new Date(since), orgId: integration.orgId }))) return;
+    const subject = `Integration deliveries failing: ${integration.name} has failed every delivery for ${formatDuration(current - since)}`;
+    log('error', subject, { orgId: integration.orgId, integrationId: integration.id, error: integration.lastFailureMessage });
+    await raise(integration.orgId, {
+      type: 'INTEGRATION_DELIVERY_FAILING',
+      status: 'FAILED',
+      subject,
+      errorMessage: integration.lastFailureMessage || 'Unknown error',
+      payload: { integrationId: integration.id, integrationName: integration.name },
+      windowStart: new Date(since),
+      windowEnd: new Date(current),
+    });
+  }
 
+  async function alertRecovered(integration, episode, current) {
+    if (!(await episodes.closeEpisode(EPISODE, integration.id))) return;
+    const subject = `Integration deliveries recovered: ${integration.name}`;
+    log('info', subject, { orgId: integration.orgId, integrationId: integration.id });
+    await raise(integration.orgId, {
+      type: 'INTEGRATION_DELIVERY_RECOVERED',
+      status: 'RESOLVED',
+      subject,
+      payload: { integrationId: integration.id, integrationName: integration.name },
+      windowStart: new Date(episode.since),
+      windowEnd: new Date(current),
+    });
+  }
+
+  /** Resolves to the time the next integration reaches the limit, or null. */
+  async function check() {
+    const open = new Map((await episodes.listEpisodes(EPISODE)).map((episode) => [episode.ref, episode]));
+    const candidates = await listCandidates([...open.keys()]);
     const current = now();
-    const seen = new Set();
+    let nextDueAt = null;
 
     for (const integration of candidates) {
-      const id = String(integration.id);
-      seen.add(id);
-      const episode = episodes.get(id) || { orgId: integration.orgId, failingSince: null, alerted: false };
-      episode.orgId = integration.orgId;
-      const failing = Number(integration.consecutiveFailures) > 0;
+      let episode = open.get(integration.id);
+      open.delete(integration.id);
+      const since = integration.failingSince ? new Date(integration.failingSince).getTime() : null;
 
-      if (failing) {
-        if (episode.failingSince === null) {
-          const lastSuccess = integration.lastSuccessAt ? Date.parse(integration.lastSuccessAt) : NaN;
-          episode.failingSince = Number.isFinite(lastSuccess) ? lastSuccess : current;
-        }
-        const failingFor = current - episode.failingSince;
-        if (!episode.alerted && failingFor >= alertAfterMs) {
-          episode.alerted = true;
-          if (await wasAlertedSince(id, integration.orgId, episode.failingSince).catch(() => false)) {
-            // Alerted before this process started; keep tracking so recovery is still reported.
-            episodes.set(id, episode);
-            continue;
-          }
-          const subject = `Integration deliveries failing: ${integration.name} has failed every delivery for ${formatDuration(failingFor)}`;
-          log('error', subject, { orgId: integration.orgId, integrationId: id, error: integration.lastCircuitError });
-          await raise(integration.orgId, {
-            type: 'INTEGRATION_DELIVERY_FAILING',
-            status: 'FAILED',
-            subject,
-            errorMessage: integration.lastCircuitError || 'Unknown error',
-            payload: { integrationId: id, integrationName: integration.name },
-            windowStart: new Date(episode.failingSince),
-            windowEnd: new Date(current),
-          });
-        }
-      } else if (episode.alerted) {
-        const subject = `Integration deliveries recovered: ${integration.name}`;
-        log('info', subject, { orgId: integration.orgId, integrationId: id });
-        await raise(integration.orgId, {
-          type: 'INTEGRATION_DELIVERY_RECOVERED',
-          status: 'RESOLVED',
-          subject,
-          payload: { integrationId: id, integrationName: integration.name },
-          windowStart: new Date(episode.failingSince),
-          windowEnd: new Date(current),
-        });
-        episode.failingSince = null;
-        episode.alerted = false;
-      } else {
-        episode.failingSince = null;
+      // Working again, or it worked in between and a new run of failures has begun.
+      if (episode && (since === null || since > new Date(episode.since).getTime())) {
+        await alertRecovered(integration, episode, current);
+        episode = null;
       }
-      episodes.set(id, episode);
+      if (episode || since === null || integration.failuresInARow < minFailures) continue;
+      if (current - since >= alertAfterMs) await alertFailing(integration, since, current);
+      else nextDueAt = Math.min(nextDueAt ?? Infinity, since + alertAfterMs);
     }
 
     // A deactivated or deleted integration is dropped without a recovered
     // alert — it stopped failing because it stopped running, not because
     // whatever was wrong got fixed.
-    for (const id of episodes.keys()) {
-      if (!seen.has(id)) episodes.delete(id);
-    }
+    for (const id of open.keys()) await episodes.closeEpisode(EPISODE, id);
+    return nextDueAt;
   }
 
-  return {
-    check,
-    start() { return check(); },
-    stop() {},
-  };
+  return { check };
 }
 
-module.exports = { createDeliveryFailureHealthWatcher, FAILING_ALERT_AFTER_MS };
+module.exports = { createDeliveryFailureHealthWatcher, FAILING_ALERT_AFTER_MS, MIN_FAILURES };

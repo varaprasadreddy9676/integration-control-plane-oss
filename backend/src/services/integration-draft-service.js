@@ -38,6 +38,7 @@ const cron = require('node-cron');
 const { computeNextRuns } = require('../utils/schedule-runs');
 const { getSecret, setSecret, deleteSecret } = require('./gateway-secrets');
 const { normalizeDependencies, validateDependencies } = require('./node-script-runner');
+const { findJobProblem } = require('./scheduled-job-guard');
 const { getScheduledJobWorker } = require('../processor/scheduled-job-worker');
 
 const SCHEDULED_DIRECTIONS = new Set(['SCHEDULED', 'SCRIPT_JOB']);
@@ -276,6 +277,14 @@ async function validateCandidate(orgId, candidate, { existing, user } = {}) {
   }
 
   const permissions = checkPermissions(user, existing || candidate, candidate);
+  if (SCHEDULED_DIRECTIONS.has(direction) && user) {
+    const problem = await findJobProblem(candidate, { orgId, user, before: existing });
+    if (problem?.statusCode === 403) {
+      permissions.ok = false;
+      permissions.missing.push('super admin');
+    }
+    if (problem) addError(problem.path, problem.message, problem.code);
+  }
   return {
     valid: errors.length === 0,
     errors,
@@ -295,7 +304,10 @@ async function resolveBaseAndCandidate(db, orgId, integrationId) {
       baseDoc = { ...live, ...baseRevDoc.snapshot };
     }
   }
-  const candidate = draft ? drafts.applyDraft(baseDoc, draft) : baseDoc;
+  // Whose integration it is and what kind it is never come from the draft.
+  const candidate = draft
+    ? { ...drafts.applyDraft(baseDoc, draft), _id: live._id, orgId: live.orgId, direction: live.direction }
+    : baseDoc;
   return { live, latestRev, liveRevision, draft, baseDoc, candidate };
 }
 
@@ -772,6 +784,7 @@ async function publishDraft(
 
   const updateResult = await integrations.updateIntegration(orgId, String(live._id), savePatch, {
     atomicCas: true,
+    jobTargetsChecked: true, // validateCandidate above
     expectedUpdatedAt: live.updatedAt,
     expectedLiveRevision: live.liveRevision,
     unsetPaths,

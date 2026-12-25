@@ -155,4 +155,4 @@ function getGlobalUtilities() {
   };
 }
 
-module.exports = { getGlobalUtilities };
+module.exports = { getGlobalUtilities, datetime };

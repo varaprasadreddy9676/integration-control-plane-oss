@@ -67,6 +67,9 @@ const TYPE_LABELS: Record<string, string> = {
   EVENT_SOURCE_RECOVERED: 'Event Source Recovered',
   INTEGRATION_DELIVERY_FAILING: 'Integration Deliveries Failing',
   INTEGRATION_DELIVERY_RECOVERED: 'Integration Deliveries Recovered',
+  SCHEDULED_JOB_MISSED: 'Scheduled Job Missed a Run',
+  WORKER_DOWN: 'Background Worker Down',
+  WORKER_RECOVERED: 'Background Worker Recovered',
 };
 
 const PAGE_SIZE = 25;

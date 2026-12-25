@@ -169,7 +169,8 @@ class HttpPushAdapter extends EventSourceAdapter {
   }
 
   async _processEvent(event, handler) {
-    if (event.eventId && await this.executionLogs.hasSuccessfulExecutionForEvent(event.eventId)) {
+    // With settledIntegrations, some integrations are done and others still have to run.
+    if (event.eventId && !event.settledIntegrations && await this.executionLogs.hasSuccessfulExecutionForEvent(event.eventId)) {
       await this.queueData.markPendingEventDone(event._id);
       this.processedCount += 1;
       return;
@@ -186,9 +187,9 @@ class HttpPushAdapter extends EventSourceAdapter {
         settled = true;
         this.processedCount += 1;
       },
-      nack: async (retryDelayMs = DEFAULT_RETRY_DELAY_MS, errorMessage = 'Event processing requested a retry') => {
+      nack: async (retryDelayMs = DEFAULT_RETRY_DELAY_MS, errorMessage = 'Event processing requested a retry', settledIntegrations = null) => {
         if (settled) return;
-        await this._settleFailure(event, retryDelayMs, errorMessage);
+        await this._settleFailure(event, retryDelayMs, errorMessage, settledIntegrations);
         settled = true;
       },
     };
@@ -223,7 +224,7 @@ class HttpPushAdapter extends EventSourceAdapter {
     }
   }
 
-  async _settleFailure(event, retryDelayMs, errorMessage) {
+  async _settleFailure(event, retryDelayMs, errorMessage, settledIntegrations = null) {
     const attempts = positiveInteger(event.attempts, 1);
     const safeMessage = String(errorMessage || 'Event processing failed').slice(0, 2000);
     if (attempts >= this.maxAttempts) {
@@ -236,7 +237,7 @@ class HttpPushAdapter extends EventSourceAdapter {
     }
 
     const safeDelayMs = positiveInteger(retryDelayMs, DEFAULT_RETRY_DELAY_MS);
-    await this.queueData.requeuePendingEvent(event._id, safeDelayMs, safeMessage);
+    await this.queueData.requeuePendingEvent(event._id, safeDelayMs, safeMessage, ...(settledIntegrations ? [settledIntegrations] : []));
     this.retriedCount += 1;
   }
 

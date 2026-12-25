@@ -300,7 +300,7 @@ describe('System Status Route', () => {
 
     data.isMysqlAvailable.mockReturnValue(true);
     data.listTenantSummaries.mockResolvedValue([
-      { orgId: 812, name: 'NCX', code: 'NCX-812' },
+      { orgId: 812, name: 'Northwind', code: 'Northwind-812' },
       { orgId: 648, name: 'Clinic', code: 'CLINIC-648' },
     ]);
 
@@ -489,7 +489,7 @@ describe('System Status Route', () => {
     expect(res.body.organizations).toEqual([
       expect.objectContaining({
         orgId: 812,
-        name: 'NCX',
+        name: 'Northwind',
         status: 'warning',
       }),
       expect.objectContaining({

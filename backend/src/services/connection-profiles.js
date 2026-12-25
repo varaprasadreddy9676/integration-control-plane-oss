@@ -3,6 +3,7 @@ const { ObjectId } = require('mongodb');
 const { getDb } = require('../mongodb');
 const { getSecret } = require('./gateway-secrets');
 const { log } = require('../logger');
+const { withoutIdentityFields } = require('../utils/identity-fields');
 
 async function col() {
   const db = await getDb();
@@ -40,7 +41,7 @@ async function updateProfile(idOrSlug, data, orgId = null) {
   const c = await col();
   const byId = ObjectId.isValid(idOrSlug) && idOrSlug.length === 24;
   const filter = byId ? { _id: new ObjectId(idOrSlug), orgId } : { slug: idOrSlug, orgId };
-  const { _id, orgId: _ignoredOrgId, ...update } = data;
+  const update = withoutIdentityFields(data);
   await c.updateOne(filter, { $set: { ...update, updatedAt: new Date() } });
   return c.findOne(filter);
 }

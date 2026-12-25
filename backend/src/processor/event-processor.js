@@ -14,10 +14,19 @@ const { applyTransform } = transformer;
 const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
 
-async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set()) {
+/**
+ * Give an event to every integration it matches. An unexpected error of one integration does not stop the
+ * others: it is thrown at the end, with `error.partial`:
+ *   settled     the results of the integrations that are done; pass them as `settledResults` to try again
+ *   unfinished  [{ integrationId, repeatable }] the ones with nothing to show yet (repeatable: safe to run
+ *               again even when a log of it exists)
+ */
+async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(), settledResults = []) {
   // Generate correlation ID for distributed tracing
   const correlationId = generateCorrelationId();
-  const deliveryResults = [];
+  const deliveryResults = [...settledResults];
+  const settledIds = new Set(settledResults.map((result) => String(result.integrationId)));
+  const unfinished = [];
   const orgId = data.resolveOrgIdFromEvent(evt);
 
   try {
@@ -47,6 +56,7 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
     const heldIntegrations = [];
 
     for (const integration of integrations) {
+      if (settledIds.has(String(integration.id))) continue;
       const deliveryMode = normalizeDeliveryMode(integration.deliveryMode);
       if (integration.holdPaused) {
         heldIntegrations.push(integration);
@@ -59,10 +69,11 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
       }
     }
 
-    let successCount = 0;
-    let failureCount = 0;
-    let scheduledCount = 0;
-    let heldCount = 0;
+    const settledWith = (...statuses) => settledResults.filter((result) => statuses.includes(result.status)).length;
+    let successCount = settledWith('SUCCESS');
+    let failureCount = settledWith('FAILED', 'ABANDONED', 'RETRYING');
+    let scheduledCount = settledWith('SCHEDULED');
+    let heldCount = settledWith('HELD');
 
     // Handle scheduled integrations (DELAYED or RECURRING)
     for (const integration of scheduledIntegrations) {
@@ -73,6 +84,7 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
           skipReason: 'A newer appointment event already superseded this reminder' });
         continue;
       }
+      let storing = false; // from here on an error may mean the message is stored nowhere
       try {
         log('info', `[POLL #${pollCount}] Creating scheduled integration`, {
           correlationId,
@@ -217,6 +229,7 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
             continue;
           }
 
+          storing = true;
           // eslint-disable-next-line no-await-in-loop
           const result = await data.createScheduledIntegration({
             integrationConfigId: integration.id,
@@ -308,6 +321,7 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
             continue;
           }
 
+          storing = true;
           // eslint-disable-next-line no-await-in-loop
           await data.createScheduledIntegration({
             integrationConfigId: integration.id,
@@ -348,8 +362,8 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
         }
       } catch (err) {
         if (reminderHours) {
-          err.retryAppointmentSourceEvent = true;
-          throw err;
+          unfinished.push({ integrationId: integration.id, repeatable: true, error: err });
+          continue;
         }
         log('error', `[POLL #${pollCount}] Error creating scheduled integration`, {
           correlationId,
@@ -357,6 +371,10 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
           error: err.message,
           stack: err.stack,
         });
+        if (storing) {
+          unfinished.push({ integrationId: integration.id, repeatable: false, error: err });
+          continue;
+        }
         failureCount++;
         let logId = null;
         if (err.message?.includes('Scheduling script execution failed')) {
@@ -381,6 +399,9 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
             correlationId,
             traceId: correlationId,
             requestHeaders: null,
+          }).catch((logError) => {
+            log('error', 'Could not log an invalid schedule', { correlationId, integrationId: integration.id, error: logError.message });
+            return null;
           });
         }
         deliveryResults.push({ integrationId: integration.id, status: 'FAILED', logId, failureReason: err.message });
@@ -388,8 +409,10 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
     }
 
     for (const integration of heldIntegrations) {
+      let storing = false; // as above
       try {
         if (integration.holdPaused) {
+          storing = true;
           const stored = await require('../stages/integration-hold').enqueue({ orgId, integration, event: evt });
           if (stored && stored.stored === false) {
             // The hold is full: say so plainly. The event is not stored, and nothing already held is dropped.
@@ -473,6 +496,7 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
             }
           : null;
 
+        storing = true;
         // eslint-disable-next-line no-await-in-loop
         await data.createHeldOutboundDelivery({
           integrationConfigId: integration.id,
@@ -521,6 +545,10 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
           error: err.message,
           stack: err.stack,
         });
+        if (storing) {
+          unfinished.push({ integrationId: integration.id, repeatable: false, error: err });
+          continue;
+        }
         failureCount++;
         deliveryResults.push({ integrationId: integration.id, status: 'FAILED', logId: null });
       }
@@ -534,8 +562,17 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
         integrationName: integration.name,
         targetUrl: integration.targetUrl,
       });
-      // eslint-disable-next-line no-await-in-loop
-      const result = await deliverToIntegration(integration, evt, false, pollCount, null, correlationId, true);
+      let result;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        result = await deliverToIntegration(integration, evt, false, pollCount, null, correlationId, true);
+      } catch (err) {
+        log('error', `[POLL #${pollCount}] Unexpected error delivering to integration; going on with the others`, {
+          correlationId, integrationId: integration.id, error: err.message, stack: err.stack,
+        });
+        unfinished.push({ integrationId: integration.id, repeatable: false, error: err });
+        continue;
+      }
       const status = typeof result === 'string' ? result : result.status;
       const logId = typeof result === 'string' ? null : result.logId;
       const logIds = typeof result === 'string' ? null : result.logIds;
@@ -556,6 +593,15 @@ async function processEvent(evt, pollCount = 0, supersededReminderIds = new Set(
       } else {
         failureCount++;
       }
+    }
+
+    if (unfinished.length > 0) {
+      const [{ error }] = unfinished;
+      throw Object.assign(new Error(error.message), {
+        stack: error.stack,
+        ...(unfinished.some((item) => item.repeatable) ? { retryAppointmentSourceEvent: true } : {}),
+        partial: { settled: deliveryResults, unfinished: unfinished.map(({ integrationId, repeatable }) => ({ integrationId, repeatable })) },
+      });
     }
 
     const finalStatus =

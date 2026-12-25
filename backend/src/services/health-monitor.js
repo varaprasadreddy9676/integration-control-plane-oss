@@ -32,6 +32,8 @@ class HealthMonitor {
       const healthStatus = {
         timestamp: new Date().toISOString(),
         status: 'healthy',
+        // The queue, response time and per-integration figures cover only the newest deliveries of the day.
+        truncated: Boolean(integrationMetrics.truncated),
         alerts: [],
         metrics: {
           delivery: {
@@ -380,6 +382,7 @@ class HealthMonitor {
 
       return {
         period: metrics.period,
+        truncated: Boolean(metrics.truncated),
         hourly: metrics.hourly,
         trends: {
           successRateTrend: this.calculateTrend(metrics.hourly, 'successRate'),

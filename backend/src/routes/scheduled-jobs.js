@@ -27,6 +27,8 @@ const { requirePermission, requireSuperAdmin } = require('../middleware/permissi
 const { applyCursorHint } = require('../utils/index-hints');
 const config = require('../config');
 const { declare, revisionOf } = require('../utils/test-declaration');
+const { withoutIdentityFields } = require('../utils/identity-fields');
+const { findJobProblem, hasPartialJobTarget } = require('../services/scheduled-job-guard');
 
 function buildOrgScopeQuery(orgId) {
   return { orgId };
@@ -320,6 +322,9 @@ router.post('/', requirePermission('scheduled:create'), async (req, res) => {
       }
     }
 
+    const problem = await findJobProblem(jobConfig, { orgId, user: req.user });
+    if (problem) return res.status(problem.statusCode).json({ error: problem.message, code: problem.code });
+
     const jobId = new ObjectId();
     const environmentVariables = isScriptJob
       ? await prepareScriptJobEnvironmentVariables({
@@ -592,13 +597,16 @@ router.put('/:id', requirePermission('scheduled:edit'), async (req, res) => {
       });
     }
 
-    // Remove fields that shouldn't be updated
-    delete updates._id;
-    delete updates.direction;
+    // Remove fields that shouldn't be updated (a job never moves to another organization)
+    updates = withoutIdentityFields(updates);
     if (Object.hasOwn(updates, 'tenantId')) {
       return res.status(400).json({ error: 'tenantId is not supported. Use orgId.' });
     }
-    delete updates.createdAt;
+    if (hasPartialJobTarget(updates)) {
+      return res.status(400).json({ error: 'Send the whole data source and destination, not single fields of them.' });
+    }
+    const problem = await findJobProblem({ ...beforeJob, ...updates }, { orgId, user: req.user, before: beforeJob });
+    if (problem) return res.status(problem.statusCode).json({ error: problem.message, code: problem.code });
 
     if (beforeJob.direction === 'SCRIPT_JOB' && Object.hasOwn(updates, 'environmentVariables')) {
       updates.environmentVariables = await prepareScriptJobEnvironmentVariables({
@@ -1038,6 +1046,10 @@ router.post('/test-datasource', requirePermission('scheduled:create'), async (re
     }
     if (containsSecretMask({ dataSource })) {
       return res.status(400).json({ error: 'A hidden value could not be filled in. Enter it again to test.' });
+    }
+    const problem = await findJobProblem({ dataSource }, { orgId, user: req.user });
+    if (problem) {
+      return res.status(problem.statusCode).json({ success: false, error: problem.message, code: problem.code });
     }
 
     // Create a mock integration config for testing

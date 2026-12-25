@@ -1,7 +1,7 @@
 const { log } = require('../logger');
 const config = require('../config');
 const { applyLookups, resolveLookup } = require('./lookup-service');
-const { getGlobalUtilities } = require('./script-utilities');
+const { getGlobalUtilities, datetime } = require('./script-utilities');
 const { maskLogSecrets } = require('../utils/integration-secrets');
 
 const MAX_DEPTH = 50;
@@ -320,7 +320,7 @@ async function applyScriptTransform(
 ) {
   try {
     // Use secure VM wrapper (replacement for vm2) for script execution with async support
-    const { VM } = require('../utils/secure-vm');
+    const { VM, insideScript } = require('../utils/secure-vm');
     const hl7 = require('./hl7/codec');
 
     // Create HTTP helper with span collection support
@@ -384,8 +384,6 @@ async function applyScriptTransform(
       sandbox: {
         payload,
         context: { ...context, http, log: scriptLog },
-        // Inject global utility functions
-        ...getGlobalUtilities(),
         // Allow scripts to intentionally skip while preserving a human-readable reason
         skip: (reason, details = null) => createTransformationSkip(reason, details),
         // Inject HTTP helper for external API calls
@@ -396,6 +394,8 @@ async function applyScriptTransform(
         hl7,
         // Note: console.log is provided by SecureVM automatically
       },
+      // Global utility functions
+      library: [insideScript(getGlobalUtilities, { uses: [datetime] })],
       allowAsync: true, // ENABLE async/await for complex workflows
     });
 

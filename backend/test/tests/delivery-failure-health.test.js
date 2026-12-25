@@ -1,188 +1,138 @@
 'use strict';
 
 /**
- * NCX (org 812) failed every delivery with 401 from 27 Sep onward and nothing
- * ever raised it — the event-source watcher only covers a source going quiet,
- * not an integration whose deliveries all fail while its event source is
- * healthy. This watches the circuit breaker's own consecutiveFailures /
- * lastSuccessAt (see data/delivery.js recordDeliveryFailure /
- * recordDeliverySuccess) instead of the source, and otherwise mirrors
- * event-source-health.js: one alert per continuous-failure episode, one on
- * recovery.
+ * One integration failed every delivery with 401 for weeks and nothing ever
+ * raised it: the event-source watcher only covers a source going quiet. This
+ * watches the failures in a row kept by data/delivery.js: one alert per
+ * episode once it has lasted an hour, and one on recovery.
  */
 
 const { createDeliveryFailureHealthWatcher, FAILING_ALERT_AFTER_MS } = require('../../src/services/delivery-failure-health');
+const { createMemoryEpisodes } = require('./helpers/memory-episodes');
 
 const MIN = 60 * 1000;
+const START = Date.parse('2026-09-28T10:00:00Z');
 
-function setup(initialCandidates) {
-  let now = Date.parse('2026-09-28T10:00:00Z');
-  let candidates = initialCandidates;
-  const alerts = [];
+const failing = (overrides = {}) => ({
+  id: 'int-1', orgId: 12, name: 'Appointment Confirmation', failuresInARow: 9,
+  failingSince: new Date(START), lastFailureMessage: 'Auth error: 401 - Token may be expired', ...overrides,
+});
+const healthy = (overrides = {}) => failing({ failuresInARow: 0, failingSince: null, lastFailureMessage: null, ...overrides });
+
+function setup(initial, { episodes = createMemoryEpisodes(), ...deps } = {}) {
+  const state = { now: START, candidates: initial, alerts: [] };
   const watcher = createDeliveryFailureHealthWatcher({
-    listCandidates: async () => candidates,
-    recordAlert: async (orgId, alert) => alerts.push({ orgId, ...alert }),
+    listCandidates: async () => state.candidates,
+    episodes,
+    recordAlert: async (orgId, alert) => state.alerts.push({ orgId, ...alert }),
     log: () => undefined,
-    now: () => now,
+    now: () => state.now,
+    ...deps,
   });
-  return {
-    watcher,
-    alerts,
-    advance: (ms) => {
-      now += ms;
-    },
-    setCandidates: (next) => {
-      candidates = next;
-    },
-  };
+  return { watcher, state, episodes, types: () => state.alerts.map((alert) => alert.type) };
 }
 
-const failing = (overrides = {}) => [
-  {
-    id: 'int-812-confirm',
-    orgId: 812,
-    name: 'NCX - Appointment Confirmation',
-    consecutiveFailures: 9,
-    lastSuccessAt: null,
-    lastCircuitError: 'Auth error: 401 - Token may be expired',
-    ...overrides,
-  },
-];
-const healthy = () => [
-  { id: 'int-812-confirm', orgId: 812, name: 'NCX - Appointment Confirmation', consecutiveFailures: 0, lastSuccessAt: '2026-09-28T10:00:00Z' },
-];
-
 describe('delivery failure health watcher', () => {
-  it('alerts once an integration has failed every delivery for an hour, not before', async () => {
-    const t = setup(failing());
-    await t.watcher.check();
-    t.advance(FAILING_ALERT_AFTER_MS - MIN);
-    await t.watcher.check();
-    expect(t.alerts).toHaveLength(0);
+  it('alerts once an integration has failed every delivery for an hour, not before, and says when to look again', async () => {
+    const t = setup([failing()]);
+    t.state.now += FAILING_ALERT_AFTER_MS - MIN;
+    await expect(t.watcher.check()).resolves.toBe(START + FAILING_ALERT_AFTER_MS);
+    expect(t.state.alerts).toHaveLength(0);
 
-    t.advance(MIN);
+    t.state.now += MIN;
     await t.watcher.check();
-    expect(t.alerts).toHaveLength(1);
-    expect(t.alerts[0]).toMatchObject({ orgId: 812, type: 'INTEGRATION_DELIVERY_FAILING', status: 'FAILED', channel: 'SYSTEM' });
-    expect(t.alerts[0].subject).toContain('NCX - Appointment Confirmation');
-    expect(t.alerts[0].errorMessage).toContain('401');
+    expect(t.state.alerts).toHaveLength(1);
+    expect(t.state.alerts[0]).toMatchObject({
+      orgId: 12, type: 'INTEGRATION_DELIVERY_FAILING', status: 'FAILED', channel: 'SYSTEM', windowStart: new Date(START),
+      payload: { integrationId: 'int-1', integrationName: 'Appointment Confirmation' },
+    });
+    expect(t.state.alerts[0].subject).toContain('Appointment Confirmation');
+    expect(t.state.alerts[0].errorMessage).toContain('401');
   });
 
-  it('raises one alert per episode, not one per check', async () => {
-    const t = setup(failing());
-    for (let i = 0; i < 20; i += 1) {
-      await t.watcher.check();
-      t.advance(10 * MIN);
-    }
-    expect(t.alerts.filter((a) => a.type === 'INTEGRATION_DELIVERY_FAILING')).toHaveLength(1);
+  it('does not alert for one failure on an integration that last worked long ago', async () => {
+    const t = setup([failing({ failuresInARow: 1, lastSuccessAt: '2026-09-01T00:00:00Z' })]);
+    await t.watcher.check();
+    t.state.now += 5 * FAILING_ALERT_AFTER_MS;
+    await t.watcher.check();
+    expect(t.state.alerts).toHaveLength(0);
+    t.state.candidates = [failing({ failuresInARow: 3 })];
+    await t.watcher.check();
+    expect(t.types()).toEqual(['INTEGRATION_DELIVERY_FAILING']);
   });
 
-  it('counts from lastSuccessAt, so a pre-existing failure alerts on the first check', async () => {
-    const t = setup(failing({ lastSuccessAt: '2026-09-27T00:00:00Z' }));
-    await t.watcher.check();
-    expect(t.alerts).toHaveLength(1);
+  it('raises one alert and one recovery per episode with overlapping checks, two processes and a restart', async () => {
+    const episodes = createMemoryEpisodes();
+    const [a, b] = [setup([failing()], { episodes }), setup([failing()], { episodes })];
+    a.state.now = b.state.now = START + FAILING_ALERT_AFTER_MS;
+    await Promise.all([a.watcher.check(), a.watcher.check(), b.watcher.check()]);
+    await a.watcher.check();
+    expect([...a.types(), ...b.types()]).toEqual(['INTEGRATION_DELIVERY_FAILING']);
+
+    const restarted = setup([failing()], { episodes });
+    restarted.state.now = a.state.now + MIN;
+    await restarted.watcher.check();
+    expect(restarted.state.alerts).toHaveLength(0);
+    restarted.state.candidates = b.state.candidates = [healthy()];
+    await Promise.all([restarted.watcher.check(), b.watcher.check()]);
+    await restarted.watcher.check();
+    expect([...a.types(), ...b.types(), ...restarted.types()].sort()).toEqual(['INTEGRATION_DELIVERY_FAILING', 'INTEGRATION_DELIVERY_RECOVERED']);
   });
 
-  it('records the recovery once real delivery success resets consecutiveFailures', async () => {
-    const t = setup(failing());
+  it('reports the recovery, then counts a new run of failures from its own start', async () => {
+    const t = setup([failing()]);
+    t.state.now += FAILING_ALERT_AFTER_MS;
     await t.watcher.check();
-    t.advance(FAILING_ALERT_AFTER_MS);
+    const again = t.state.now + MIN;
+    t.state.candidates = [failing({ failingSince: new Date(again), failuresInARow: 4 })];
+    t.state.now = again + MIN;
     await t.watcher.check();
-
-    t.setCandidates(healthy());
+    expect(t.types()).toEqual(['INTEGRATION_DELIVERY_FAILING', 'INTEGRATION_DELIVERY_RECOVERED']);
+    t.state.now = again + FAILING_ALERT_AFTER_MS;
     await t.watcher.check();
-    await t.watcher.check();
-    expect(t.alerts.map((a) => a.type)).toEqual(['INTEGRATION_DELIVERY_FAILING', 'INTEGRATION_DELIVERY_RECOVERED']);
-    expect(t.alerts[1]).toMatchObject({ orgId: 812, status: 'RESOLVED' });
+    expect(t.types()).toHaveLength(3);
   });
 
-  it('does not alert for a deactivated or deleted integration that drops out of the candidate list', async () => {
-    const t = setup(failing());
+  it('reports no recovery for an integration that was turned off or deleted', async () => {
+    const t = setup([failing()]);
+    t.state.now += FAILING_ALERT_AFTER_MS;
     await t.watcher.check();
-    t.advance(FAILING_ALERT_AFTER_MS);
+    t.state.candidates = [];
     await t.watcher.check();
-
-    t.setCandidates([]); // deactivated: no longer returned at all, not returned as healthy
-    await t.watcher.check();
-    expect(t.alerts.map((a) => a.type)).toEqual(['INTEGRATION_DELIVERY_FAILING']);
+    expect(t.types()).toEqual(['INTEGRATION_DELIVERY_FAILING']);
+    await expect(t.episodes.listEpisodes('integration-failing')).resolves.toEqual([]);
   });
 
   it('does not report a recovery for a blip that never reached the alert threshold', async () => {
-    const t = setup(failing());
+    const t = setup([failing()]);
     await t.watcher.check();
-    t.setCandidates(healthy());
+    t.state.candidates = [healthy()];
     await t.watcher.check();
-    expect(t.alerts).toHaveLength(0);
+    expect(t.state.alerts).toHaveLength(0);
   });
 
-  it('keeps checking other integrations when recording one alert fails', async () => {
-    let now = 0;
+  it('keeps open alerts when the integrations cannot be read', async () => {
+    const t = setup([failing()]);
+    t.state.now += FAILING_ALERT_AFTER_MS;
+    await t.watcher.check();
+    const broken = setup([], { episodes: t.episodes, listCandidates: async () => { throw new Error('mongo down'); } });
+    await expect(broken.watcher.check()).rejects.toThrow('mongo down');
+    await expect(t.episodes.listEpisodes('integration-failing')).resolves.toHaveLength(1);
+  });
+
+  it('keeps checking other integrations when recording one alert fails, and also notifies people', async () => {
     const recorded = [];
-    const watcher = createDeliveryFailureHealthWatcher({
-      listCandidates: async () => [
-        { id: 'a', orgId: 1, name: 'A', consecutiveFailures: 5, lastSuccessAt: null },
-        { id: 'b', orgId: 2, name: 'B', consecutiveFailures: 5, lastSuccessAt: null },
-      ],
+    const notified = [];
+    const t = setup([failing({ id: 'a', orgId: 1 }), failing({ id: 'b', orgId: 2 })], {
       recordAlert: async (orgId) => {
         if (orgId === 1) throw new Error('mongo down');
         recorded.push(orgId);
       },
-      log: () => undefined,
-      now: () => now,
+      notify: async (orgId, alert) => notified.push([orgId, alert.type]),
     });
-    await watcher.check();
-    now += FAILING_ALERT_AFTER_MS;
-    await expect(watcher.check()).resolves.toBeUndefined();
+    t.state.now += FAILING_ALERT_AFTER_MS;
+    await t.watcher.check();
     expect(recorded).toEqual([2]);
-  });
-});
-
-/**
- * One partner integration failed every delivery for a day after its TLS
- * certificate expired. The watcher noticed, but its alerts were only written
- * to the Alert Center (nobody was told), and every restart re-raised the same
- * episode. Alerts are now also sent through `notify`, and an episode already
- * alerted before a restart is not alerted again.
- */
-describe('delivery failure alerts reach people, once', () => {
-  function setupWith({ alreadyAlerted = false } = {}) {
-    let now = Date.parse('2026-10-20T08:00:00Z');
-    const recorded = [];
-    const notified = [];
-    const watcher = createDeliveryFailureHealthWatcher({
-      listCandidates: async () => [
-        {
-          id: 'int-847',
-          orgId: 847,
-          name: 'ORDER_PLACED → Partner CRM',
-          consecutiveFailures: 40,
-          lastSuccessAt: '2026-10-19T08:55:00Z',
-          lastCircuitError: 'certificate has expired',
-        },
-      ],
-      recordAlert: async (orgId, alert) => recorded.push({ orgId, ...alert }),
-      notify: async (orgId, alert) => notified.push({ orgId, ...alert }),
-      wasAlertedSince: async () => alreadyAlerted,
-      log: () => undefined,
-      now: () => now,
-    });
-    return { watcher, recorded, notified, advance: (ms) => (now += ms) };
-  }
-
-  it('sends the failing alert, tagged with the integration', async () => {
-    const t = setupWith();
-    await t.watcher.check();
-    expect(t.notified).toHaveLength(1);
-    expect(t.notified[0]).toMatchObject({ orgId: 847, type: 'INTEGRATION_DELIVERY_FAILING' });
-    expect(t.recorded[0].payload).toEqual({ integrationId: 'int-847', integrationName: 'ORDER_PLACED → Partner CRM' });
-  });
-
-  it('does not alert again after a restart for an episode already alerted', async () => {
-    const t = setupWith({ alreadyAlerted: true });
-    await t.watcher.check();
-    t.advance(10 * MIN);
-    await t.watcher.check();
-    expect(t.recorded).toHaveLength(0);
-    expect(t.notified).toHaveLength(0);
+    expect(notified).toEqual([[1, 'INTEGRATION_DELIVERY_FAILING'], [2, 'INTEGRATION_DELIVERY_FAILING']]);
   });
 });

@@ -4,35 +4,35 @@
  * Alerts when failed deliveries pile up in an organization's dead-letter queue
  * (pending or retrying), and again when the backlog clears. One alert per
  * episode: it is raised at the threshold and cleared below half of it, so a
- * queue hovering around the threshold does not flap. An alert already raised
- * before a restart is not raised again.
+ * queue hovering around the threshold does not flap. The open alert is stored,
+ * so a restart or a second process does not raise it again.
  */
 
 const DEFAULT_THRESHOLD = Number(process.env.DLQ_ALERT_THRESHOLD) || 100;
+const EPISODE = 'dlq-backlog';
 
-function createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType, raise, log, threshold = DEFAULT_THRESHOLD }) {
-  /** orgId -> true while an alert is open */
-  const open = new Map();
+function createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType, episodes, raise, log, threshold = DEFAULT_THRESHOLD }) {
+  /** Orgs whose alert history was read; alerts raised before episodes were stored are only found there. */
+  const known = new Set();
 
-  async function isOpen(orgId) {
-    if (!open.has(orgId)) open.set(orgId, (await lastAlertType(orgId).catch(() => null)) === 'DLQ_BACKLOG');
-    return open.get(orgId);
+  async function isOpen(orgId, stored) {
+    if (stored.has(orgId)) return true;
+    if (known.has(orgId)) return false;
+    const open = (await lastAlertType(orgId)) === 'DLQ_BACKLOG';
+    if (open) await episodes.openEpisode(EPISODE, orgId, { orgId });
+    known.add(orgId);
+    return open;
   }
 
   async function check() {
-    let counts;
-    try {
-      counts = await countBacklogByOrg();
-    } catch (error) {
-      log('warn', 'Dead-letter queue backlog check failed', { error: error.message });
-      return;
-    }
-    const orgIds = new Set([...counts.keys(), ...open.keys()]);
-    for (const orgId of orgIds) {
+    const stored = new Set((await episodes.listEpisodes(EPISODE)).map((episode) => episode.orgId));
+    const counts = await countBacklogByOrg();
+    for (const orgId of new Set([...counts.keys(), ...stored])) {
       const count = counts.get(orgId) || 0;
-      const alerted = await isOpen(orgId);
+      const alerted = await isOpen(orgId, stored);
       if (!alerted && count >= threshold) {
-        open.set(orgId, true);
+        if (!(await episodes.openEpisode(EPISODE, orgId, { orgId }))) continue;
+        log('warn', 'Dead-letter queue backlog', { orgId, count });
         await raise(orgId, {
           type: 'DLQ_BACKLOG',
           status: 'FAILED',
@@ -42,7 +42,7 @@ function createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType, raise, log,
           windowEnd: new Date(),
         });
       } else if (alerted && count < threshold / 2) {
-        open.set(orgId, false);
+        if (!(await episodes.closeEpisode(EPISODE, orgId))) continue;
         await raise(orgId, {
           type: 'DLQ_BACKLOG_CLEARED',
           status: 'RESOLVED',
@@ -54,11 +54,7 @@ function createDlqBacklogWatcher({ countBacklogByOrg, lastAlertType, raise, log,
     }
   }
 
-  return {
-    check,
-    start() { return check(); },
-    stop() {},
-  };
+  return { check };
 }
 
 module.exports = { createDlqBacklogWatcher, DEFAULT_THRESHOLD };

@@ -351,7 +351,7 @@ describe('ScheduledJobWorker.scheduleJob', () => {
     );
   });
 
-  it('schedules a valid INTERVAL job with setInterval and registers the task', () => {
+  it('schedules a valid INTERVAL job and registers the task', () => {
     jest.useFakeTimers();
     try {
       const intervalJob = {
@@ -369,6 +369,7 @@ describe('ScheduledJobWorker.scheduleJob', () => {
         expect.objectContaining({ jobId: 'job-interval-1', intervalMs: 300000 })
       );
     } finally {
+      worker.clearTask('job-interval-1');
       jest.useRealTimers();
     }
   });

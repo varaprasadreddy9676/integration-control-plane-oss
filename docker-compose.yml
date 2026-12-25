@@ -100,6 +100,8 @@ services:
       dockerfile: Dockerfile
     image: integration-control-plane-backend:${COMPOSE_PROJECT_NAME:-local}
     restart: unless-stopped
+    # On SIGTERM the app lets running work finish and exits within this time (see index.js).
+    stop_grace_period: 60s
     logging: *default-logging
     ports:
       - "${API_PORT:-3545}:3545"

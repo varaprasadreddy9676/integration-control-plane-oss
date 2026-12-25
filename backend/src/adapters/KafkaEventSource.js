@@ -295,7 +295,7 @@ class KafkaEventSource extends EventSourceAdapter {
   /** A message that is not valid JSON still becomes an event, so the handler can record it as failed. */
   _readMessage(topic, partition, message) {
     try {
-      return this._parseMessage(message);
+      return this._parseMessage(topic, partition, message);
     } catch (error) {
       const id = `kafka-${topic}-${partition}-${message.offset}`;
       return {
@@ -310,7 +310,7 @@ class KafkaEventSource extends EventSourceAdapter {
     this.holds.clear();
   }
 
-  _parseMessage(message) {
+  _parseMessage(topic, partition, message) {
     const raw = JSON.parse(message.value.toString());
 
     // Resolve orgId: prefer explicit field, fall back to message key
@@ -324,8 +324,10 @@ class KafkaEventSource extends EventSourceAdapter {
 
     const eventType = raw.eventType ?? raw.event_type ?? raw.transaction_type ?? raw.type ?? '';
     const payload = raw.payload ?? raw.data ?? raw;
-    const id = raw.id ?? `kafka-${message.offset}`;
-    const eventId = raw.eventId ?? `kafka-${orgId}-${eventType}-${message.offset}`;
+    // An offset counts within one partition of one topic: only the three together name a message.
+    const position = `${topic}-${partition}-${message.offset}`;
+    const id = raw.id ?? `kafka-${position}`;
+    const eventId = raw.eventId ?? `kafka-${orgId}-${eventType}-${position}`;
 
     return {
       id,
@@ -334,6 +336,8 @@ class KafkaEventSource extends EventSourceAdapter {
       event_type: eventType,
       payload,
       eventId,
+      // The id without topic and partition that earlier versions recorded (processed events are kept 6 hours).
+      ...(raw.eventId ? {} : { legacyEventId: `kafka-${orgId}-${eventType}-${message.offset}` }),
       source: 'kafka',
       created_at: raw.createdAt ?? raw.created_at ?? new Date().toISOString(),
     };

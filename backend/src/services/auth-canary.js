@@ -88,7 +88,7 @@ async function probeIntegration({
   // unreadable stored secret is exactly what the canary must report, not a 500.
   let headers;
   try {
-    headers = await buildAuthHeaders(integration, 'HEAD', url);
+    headers = await buildAuthHeaders(integration, 'HEAD', url, { freshToken: true });
   } catch (caught) {
     // The reason stays in the server log: an auth error can quote part of a secret.
     try {

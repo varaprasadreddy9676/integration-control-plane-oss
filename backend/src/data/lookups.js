@@ -4,6 +4,7 @@ const mongodb = require('../mongodb');
 const { parsePositiveInt } = require('../utils/org-context');
 const { useMongo, normalizeOrgId, addOrgScope, fallbackDisabledError } = require('./helpers');
 const { applyCursorHint } = require('../utils/index-hints');
+const { withoutIdentityFields } = require('../utils/identity-fields');
 
 /**
  * Map MongoDB lookup document to API format
@@ -91,8 +92,39 @@ function extractTargetValue(target = {}, targetField = 'id') {
   return current ?? null;
 }
 
+function buildLookupListQuery(normalizedOrgId, filters) {
+  const query = {};
+
+  if (filters.type) {
+    query.type = filters.type;
+  }
+  const filteredOrgUnitRid =
+    filters.orgUnitRid !== undefined
+      ? filters.orgUnitRid
+      : filters.entityRid !== undefined
+        ? filters.entityRid
+        : undefined;
+  if (filteredOrgUnitRid !== undefined) {
+    query.$or = [{ orgUnitRid: filteredOrgUnitRid }, { entityRid: filteredOrgUnitRid }];
+  }
+  if (filters.category) {
+    query.category = filters.category;
+  }
+  if (filters.isActive !== undefined) {
+    query.isActive = filters.isActive;
+  }
+  if (filters.search) {
+    query.$text = { $search: filters.search };
+  }
+
+  addOrgScope(query, normalizedOrgId);
+  return query;
+}
+
+const LOOKUP_LIST_MAX = 10000;
+
 /**
- * List lookups with filters
+ * List lookups with filters: one page (`page` from 1, `limit` rows)
  */
 async function listLookups(orgId, filters = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
@@ -104,44 +136,28 @@ async function listLookups(orgId, filters = {}) {
 
   try {
     const db = await mongodb.getDbSafe();
-    const query = {};
-
-    if (filters.type) {
-      query.type = filters.type;
-    }
-    const filteredOrgUnitRid =
-      filters.orgUnitRid !== undefined
-        ? filters.orgUnitRid
-        : filters.entityRid !== undefined
-          ? filters.entityRid
-          : undefined;
-    if (filteredOrgUnitRid !== undefined) {
-      query.$or = [{ orgUnitRid: filteredOrgUnitRid }, { entityRid: filteredOrgUnitRid }];
-    }
-    if (filters.category) {
-      query.category = filters.category;
-    }
-    if (filters.isActive !== undefined) {
-      query.isActive = filters.isActive;
-    }
-    if (filters.search) {
-      query.$text = { $search: filters.search };
-    }
-
-    addOrgScope(query, normalizedOrgId);
-
-    const lookups = await applyCursorHint(db.collection('lookups').find(query), 'idx_list')
-      .sort({ updatedAt: -1 })
-      // Increased limit to avoid capping lookups list
-      // TODO: Implement pagination for lookups similar to delivery logs
-      .limit(filters.limit || 10000)
-      .toArray();
+    const query = buildLookupListQuery(normalizedOrgId, filters);
+    const limit = filters.limit || LOOKUP_LIST_MAX;
+    let cursor = applyCursorHint(db.collection('lookups').find(query), 'idx_list')
+      // Rows of one import share updatedAt: _id keeps the pages from overlapping.
+      .sort({ updatedAt: -1, _id: -1 });
+    if (filters.page > 1) cursor = cursor.skip((filters.page - 1) * limit);
+    const lookups = await cursor.limit(limit).toArray();
 
     return lookups.map(mapLookupFromMongo);
   } catch (err) {
     logError(err, { scope: 'listLookups', filters });
     throw err;
   }
+}
+
+/** How many lookups the same filters match, on all pages together. */
+async function countLookups(orgId, filters = {}) {
+  const normalizedOrgId = normalizeOrgId(orgId);
+  if (!normalizedOrgId) return 0;
+  if (!useMongo()) return fallbackDisabledError('countLookups:fallback');
+  const db = await mongodb.getDbSafe();
+  return db.collection('lookups').countDocuments(buildLookupListQuery(normalizedOrgId, filters), { hint: 'idx_list' });
 }
 
 /**
@@ -297,7 +313,7 @@ async function updateLookup(orgId, id, patch) {
     const now = new Date();
 
     const updateDoc = {
-      ...patch,
+      ...withoutIdentityFields(patch),
       orgId: normalizedOrgId, // a mapping never moves to another organization
       updatedAt: now,
     };
@@ -817,6 +833,7 @@ async function getLookupTypes(orgId) {
 module.exports = {
   mapLookupFromMongo,
   listLookups,
+  countLookups,
   streamLookupsForExport,
   getLookup,
   addLookup,

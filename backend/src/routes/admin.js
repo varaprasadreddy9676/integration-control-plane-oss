@@ -13,6 +13,7 @@ const { auditUser, auditOrg, auditConfig, auditAdmin } = require('../middleware/
 const { normalizeRequestPolicy } = require('../services/request-policy');
 const { createExportJobStore, exportSettings, parseBooleanQuery, writeFileChunk } = require('../services/export-jobs');
 const { applyCursorHint } = require('../utils/index-hints');
+const { passwordChangeFields } = require('../utils/password-change');
 
 const router = express.Router();
 const { asyncThreshold: ADMIN_AUDIT_EXPORT_ASYNC_THRESHOLD, ttlMs: ADMIN_AUDIT_EXPORT_JOB_TTL_MS } = exportSettings('ADMIN_AUDIT');
@@ -35,6 +36,14 @@ const sanitizeUser = (user) => ({
   createdAt: user.createdAt || null,
   updatedAt: user.updatedAt || null,
 });
+
+// Only a super admin may create, change or sign out another super admin.
+const assertMayManageSuperAdmin = (req, ...roles) => {
+  // Compared as text: a role sent as ['SUPER_ADMIN'] is looked up the same way.
+  if (roles.some((role) => String(role) === 'SUPER_ADMIN') && req.user?.role !== 'SUPER_ADMIN') {
+    throw new ForbiddenError('Only a super admin can manage super admin accounts');
+  }
+};
 
 const assertNotLastActiveSuperAdmin = async (targetUser) => {
   if (!targetUser || targetUser.role !== 'SUPER_ADMIN' || targetUser.isActive === false) {
@@ -485,6 +494,7 @@ router.post(
     if (!email || !password || !role) {
       throw new ValidationError('email, password, and role are required');
     }
+    assertMayManageSuperAdmin(req, role);
 
     const normalizedEmail = String(email).trim().toLowerCase();
     if (!normalizedEmail.includes('@')) {
@@ -531,6 +541,7 @@ router.put(
     if (!existing) {
       throw new NotFoundError('User not found');
     }
+    assertMayManageSuperAdmin(req, existing.role, role);
 
     const updates = {};
     if (email) updates.email = String(email).trim().toLowerCase();
@@ -567,7 +578,7 @@ router.put(
       throw new NotFoundError('User not found');
     }
 
-    await auditUser.updated(req, id, { before: existing, after: updated });
+    await auditUser.updated(req, id, { before: sanitizeUser(existing), after: sanitizeUser(updated) });
     res.json({ user: sanitizeUser(updated) });
   })
 );
@@ -587,6 +598,7 @@ router.patch(
     if (!existing) {
       throw new NotFoundError('User not found');
     }
+    assertMayManageSuperAdmin(req, existing.role);
 
     if (existing.role === 'SUPER_ADMIN' && existing.isActive !== false && isActive === false) {
       await assertNotLastActiveSuperAdmin(existing);
@@ -617,8 +629,14 @@ router.post(
       throw new ValidationError('password is required');
     }
 
+    const existing = await data.getUserById(id);
+    if (!existing) {
+      throw new NotFoundError('User not found');
+    }
+    assertMayManageSuperAdmin(req, existing.role);
+
     const passwordHash = await bcrypt.hash(password, 10);
-    const updated = await data.updateUser(id, { passwordHash });
+    const updated = await data.updateUser(id, { passwordHash, ...passwordChangeFields(req, id) });
     if (!updated) {
       throw new NotFoundError('User not found');
     }

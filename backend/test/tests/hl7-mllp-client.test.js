@@ -154,6 +154,16 @@ describe('HL7 MLLP client', () => {
     });
   });
 
+  it('tells a connection lost after sending from one that could not be opened', async () => {
+    const server = trackSockets(net.createServer((socket) => { socket.once('data', () => socket.resetAndDestroy()); }));
+    servers.push(server);
+    const port = await listen(server);
+    const message = 'MSH|^~\\&|GW|HIS|RIS|RAD|20260101010101||ORM^O01|MSG-1|P|2.3\r';
+    await expect(sendMllpMessage(message, { host: '127.0.0.1', port })).rejects.toMatchObject({ code: 'HL7_CONNECTION_CLOSED' });
+    await close(servers.pop());
+    await expect(sendMllpMessage(message, { host: '127.0.0.1', port })).rejects.toMatchObject({ code: 'HL7_CONNECT_ERROR' });
+  });
+
   it('reuses a persistent MLLP socket when keepAlive is enabled', async () => {
     let connectionCount = 0;
     const server = trackSockets(net.createServer((socket) => {

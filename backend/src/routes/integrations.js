@@ -50,6 +50,7 @@ const { buildAuthHeaders, clearCachedToken } = require('../processor/auth-helper
 const { applyTransform, applyResponseTransform, hasResponseTransform, truncateForTrace } = require('../services/transformer');
 const { maskSensitiveData } = require('../utils/mask');
 const { maskIntegrationSecrets, restoreMaskedSecrets, containsSecretMask } = require('../utils/integration-secrets');
+const { withoutIdentityFields } = require('../utils/identity-fields');
 const { requireSuperAdmin } = require('../middleware/permission');
 const { auditIntegration } = require('../middleware/audit');
 const { log } = require('../logger');
@@ -789,8 +790,8 @@ router.put('/:id([0-9a-fA-F]{24})', async (req, res, next) => {
       });
     }
 
-    const updateData = { ...req.body };
-    delete updateData._id; // Remove _id if present
+    // An integration never changes organization or kind through an edit.
+    const updateData = withoutIdentityFields(req.body);
     if (Object.prototype.hasOwnProperty.call(updateData, 'rateLimits')) {
       updateData.rateLimits = normalizeRateLimit(updateData.rateLimits);
     }
@@ -1043,7 +1044,7 @@ router.post('/:id([0-9a-fA-F]{24})/test', async (req, res) => {
     // Build auth headers
     let authHeaders = {};
     try {
-      authHeaders = await buildAuthHeaders(integration, integration.httpMethod || 'POST', integration.targetUrl);
+      authHeaders = await buildAuthHeaders(integration, integration.httpMethod || 'POST', integration.targetUrl, { freshToken: true });
     } catch (error) {
       return res.status(400).json({
         success: false,
@@ -2315,7 +2316,7 @@ const handleInboundRuntime = async (req, res) => {
               .catch(() => {});
 
             if (config._id) {
-              await clearCachedToken(config._id).catch((err) => {
+              await clearCachedToken(config).catch((err) => {
                 log('warn', 'Failed to clear cached token for inbound 401 retry', {
                   correlationId,
                   configId: config._id.toString(),
@@ -2324,7 +2325,7 @@ const handleInboundRuntime = async (req, res) => {
               });
             }
 
-            authHeaders = await buildAuthHeaders(config, configuredHttpMethod, resolvedTargetUrl);
+            authHeaders = await buildAuthHeaders(config, configuredHttpMethod, resolvedTargetUrl, { freshToken: true });
             outboundHeaders = { ...authHeaders, ...resolveCustomHeaders(config.customHeaders, req.headers) };
             if (configuredHttpMethod !== 'GET' && resolvedContentType) {
               outboundHeaders['Content-Type'] = resolvedContentType;

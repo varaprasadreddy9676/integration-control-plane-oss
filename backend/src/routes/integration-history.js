@@ -21,6 +21,7 @@ const history = require('../data/integration-revisions');
 const { userHasPermission } = require('../rbac/permissions');
 const { auditIntegration, auditScheduledJob } = require('../middleware/audit');
 const { maskIntegrationSecrets } = require('../utils/integration-secrets');
+const { findJobProblem } = require('../services/scheduled-job-guard');
 
 const router = express.Router();
 
@@ -206,6 +207,11 @@ router.post('/:integrationId/revisions/:revision/restore', async (req, res) => {
     }
     const revision = parseRevision(req.params.revision);
     const { expectedUpdatedAt, expectedRevision } = req.body || {};
+    if (revision && SCHEDULED_DIRECTIONS.has(integration.direction)) {
+      const found = await history.getRevision(req.orgId, integration._id, revision);
+      const problem = found && (await findJobProblem(found.snapshot, { orgId: req.orgId, user: req.user, before: integration }));
+      if (problem) return res.status(problem.statusCode).json({ error: problem.message, code: problem.code });
+    }
     const casOpts =
       expectedUpdatedAt !== undefined || expectedRevision !== undefined
         ? { expectedUpdatedAt, expectedRevision }

@@ -16,6 +16,7 @@ require('./route-authorization').authorizeRouter(router, {
 } });
 const {
   listLookups,
+  countLookups,
   streamLookupsForExport,
   getLookup,
   addLookup,
@@ -37,6 +38,7 @@ const {
   createStreamingLookupXlsxWriter,
 } = require('../services/lookup-import-export');
 const { log } = require('../logger');
+const { parsePositiveInt } = require('../utils/org-context');
 const asyncHandler = require('../utils/async-handler');
 const { auditLookup } = require('../middleware/audit');
 
@@ -237,7 +239,8 @@ const upload = multer({
 /**
  * @route GET /api/v1/lookups
  * @desc List lookups with filters
- * @query orgId (required), type, orgUnitRid (optional), category, isActive, search, limit
+ * @query orgId (required), type, orgUnitRid (optional), category, isActive, search, page (1), limit (1000)
+ * @returns data and count: this page; pagination: { page, limit, total, hasMore }, total over all pages
  */
 router.get(
   '/',
@@ -264,15 +267,21 @@ router.get(
       category: req.query.category,
       isActive: req.query.isActive !== undefined ? req.query.isActive === 'true' : undefined,
       search: req.query.search,
-      limit: req.query.limit ? parseInt(req.query.limit, 10) : 1000,
+      page: parsePositiveInt(req.query.page) || 1,
+      limit: parsePositiveInt(req.query.limit) || 1000,
     };
 
-    const lookups = await listLookups(parseInt(orgId, 10), filters);
+    const [lookups, total] = await Promise.all([
+      listLookups(parseInt(orgId, 10), filters),
+      countLookups(parseInt(orgId, 10), filters),
+    ]);
 
     res.json({
       success: true,
       data: lookups,
       count: lookups.length,
+      // hasMore: this is not the whole list.
+      pagination: { page: filters.page, limit: filters.limit, total, hasMore: filters.page * filters.limit < total },
     });
   })
 );

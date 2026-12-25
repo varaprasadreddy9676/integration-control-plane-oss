@@ -1,0 +1,650 @@
+{
+  "template Slack": {
+    "result": {
+      "text": "E",
+      "blocks": [
+        {
+          "type": "header",
+          "text": {
+            "type": "plain_text",
+            "text": "E"
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "*patientId:* P1\n*name:* Asha\n*phone:* 98765 43210\n*email:* Asha@Example.org\n*total:* 128.5\n*datetime:* 04/02/2031 04:07 PM"
+          }
+        }
+      ]
+    },
+    "json": "{\"text\":\"E\",\"blocks\":[{\"type\":\"header\",\"text\":{\"type\":\"plain_text\",\"text\":\"E\"}},{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"*patientId:* P1\\n*name:* Asha\\n*phone:* 98765 43210\\n*email:* Asha@Example.org\\n*total:* 128.5\\n*datetime:* 04/02/2031 04:07 PM\"}}]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "template HubSpot": {
+    "result": {
+      "inputs": [
+        {
+          "idProperty": "email",
+          "id": "Asha@Example.org",
+          "properties": {
+            "email": "Asha@Example.org",
+            "phone": "98765 43210"
+          }
+        }
+      ]
+    },
+    "json": "{\"inputs\":[{\"idProperty\":\"email\",\"id\":\"Asha@Example.org\",\"properties\":{\"email\":\"Asha@Example.org\",\"phone\":\"98765 43210\"}}]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "template Profile Upload - Patient Events": {
+    "result": {
+      "d": [
+        {
+          "identity": "unknown",
+          "type": "profile",
+          "profileData": {
+            "Name": "Asha",
+            "Email": "Asha@Example.org",
+            "Phone": "+9198765 43210",
+            "Identity": "unknown",
+            "Gender": "",
+            "MSG-sms": true,
+            "MSG-email": true,
+            "MSG-whatsapp": true,
+            "MRN": "«undefined»",
+            "MRN Sequence": "«undefined»",
+            "UHID": "«undefined»",
+            "Address": "«undefined»",
+            "City": "«undefined»",
+            "State": "«undefined»",
+            "Is VIP": false,
+            "Is International": false,
+            "Is Mobile Verified": false,
+            "Last Visit": "1970-01-01T00:00:00.000Z",
+            "Patient Source": "source system"
+          }
+        }
+      ]
+    },
+    "json": "{\"d\":[{\"identity\":\"unknown\",\"type\":\"profile\",\"profileData\":{\"Name\":\"Asha\",\"Email\":\"Asha@Example.org\",\"Phone\":\"+9198765 43210\",\"Identity\":\"unknown\",\"Gender\":\"\",\"MSG-sms\":true,\"MSG-email\":true,\"MSG-whatsapp\":true,\"Is VIP\":false,\"Is International\":false,\"Is Mobile Verified\":false,\"Last Visit\":\"1970-01-01T00:00:00.000Z\",\"Patient Source\":\"source system\"}}]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "template Event Upload - All Healthcare Events": {
+    "result": {
+      "d": [
+        {
+          "identity": "unknown",
+          "ts": 1700000000,
+          "type": "event",
+          "evtName": "E",
+          "evtData": {
+            "Event Type": "E",
+            "Source": "source system",
+            "Entity Name": "«undefined»",
+            "Org Unit ID": "«undefined»",
+            "Description": "«undefined»"
+          }
+        }
+      ]
+    },
+    "json": "{\"d\":[{\"identity\":\"unknown\",\"ts\":1700000000,\"type\":\"event\",\"evtName\":\"E\",\"evtData\":{\"Event Type\":\"E\",\"Source\":\"source system\"}}]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "example 02": {
+    "result": {
+      "client_id": "P1",
+      "full_name": "Asha",
+      "phone": "98765 43210"
+    },
+    "json": "{\"client_id\":\"P1\",\"full_name\":\"Asha\",\"phone\":\"98765 43210\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "returns the payload changed in place": {
+    "result": {
+      "patientId": "P1",
+      "name": "ASHA",
+      "email": "Asha@Example.org",
+      "total": 128.5,
+      "updatedAt": "«date 2023-11-14T22:13:20.000Z»",
+      "items": [
+        {
+          "sku": "a",
+          "qty": 2
+        },
+        {
+          "sku": "b",
+          "qty": 1
+        },
+        {
+          "sku": "c"
+        }
+      ],
+      "tags": [
+        "x",
+        "y",
+        "z"
+      ],
+      "appt": {
+        "apptDate": "2031-04-02",
+        "apptTime": "14:00:00",
+        "patientName": "Asha"
+      },
+      "datetime": "04/02/2031 04:07 PM"
+    },
+    "json": "{\"patientId\":\"P1\",\"name\":\"ASHA\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1},{\"sku\":\"c\"}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}",
+    "isInput": true,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"ASHA\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1},{\"sku\":\"c\"}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "reorders fields": {
+    "result": {
+      "patientId": "P1",
+      "phone": "98765 43210",
+      "email": "Asha@Example.org",
+      "total": 128.5,
+      "updatedAt": "«date 2023-11-14T22:13:20.000Z»",
+      "items": [
+        {
+          "sku": "b",
+          "qty": 1
+        },
+        {
+          "sku": "a",
+          "qty": 2
+        }
+      ],
+      "tags": [
+        "x"
+      ],
+      "appt": {
+        "apptDate": "2031-04-02",
+        "apptTime": "14:00:00",
+        "patientName": "Asha"
+      },
+      "datetime": "04/02/2031 04:07 PM",
+      "name": "Asha"
+    },
+    "json": "{\"patientId\":\"P1\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"b\",\"qty\":1},{\"sku\":\"a\",\"qty\":2}],\"tags\":[\"x\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\",\"name\":\"Asha\"}",
+    "isInput": true,
+    "payloadAfter": "{\"patientId\":\"P1\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"b\",\"qty\":1},{\"sku\":\"a\",\"qty\":2}],\"tags\":[\"x\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\",\"name\":\"Asha\"}"
+  },
+  "spreads and maps": {
+    "result": {
+      "patientId": "P1",
+      "name": "Asha",
+      "phone": "98765 43210",
+      "email": "Asha@Example.org",
+      "total": 128.5,
+      "updatedAt": "«date 2023-11-14T22:13:20.000Z»",
+      "items": [
+        {
+          "sku": "a",
+          "qty": 2,
+          "total": 4
+        },
+        {
+          "sku": "b",
+          "qty": 1,
+          "total": 2
+        }
+      ],
+      "tags": [
+        "x",
+        "y",
+        "z"
+      ],
+      "appt": {
+        "apptDate": "2031-04-02",
+        "apptTime": "14:00:00",
+        "patientName": "Asha"
+      },
+      "datetime": "04/02/2031 04:07 PM",
+      "n": 2,
+      "first": "x"
+    },
+    "json": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2,\"total\":4},{\"sku\":\"b\",\"qty\":1,\"total\":2}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\",\"n\":2,\"first\":\"x\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "get() gives the same object, not a copy": {
+    "result": {
+      "same": true,
+      "appt": {
+        "apptDate": "2031-04-02",
+        "apptTime": "14:00:00",
+        "patientName": "Asha",
+        "changed": true
+      },
+      "none": "d"
+    },
+    "json": "{\"same\":true,\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\",\"changed\":true},\"none\":\"d\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\",\"changed\":true},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "utilities": {
+    "result": {
+      "e": 1775088000,
+      "e2": 1770163200,
+      "e3": 1700000000,
+      "d": 1775104200,
+      "dz": 1775120400,
+      "u": "A",
+      "l": "a",
+      "t": "a",
+      "p": "+919876543210",
+      "p2": "+1555010"
+    },
+    "json": "{\"e\":1775088000,\"e2\":1770163200,\"e3\":1700000000,\"d\":1775104200,\"dz\":1775120400,\"u\":\"A\",\"l\":\"a\",\"t\":\"a\",\"p\":\"+919876543210\",\"p2\":\"+1555010\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "dates": {
+    "result": {
+      "iso": "2023-11-15T22:13:20.000Z",
+      "raw": "«date 2023-11-14T22:13:20.000Z»",
+      "ms": 1700000000000,
+      "made": "«script date 2023-11-15T22:13:20.000Z»",
+      "is": false,
+      "isOwn": true
+    },
+    "json": "{\"iso\":\"2023-11-15T22:13:20.000Z\",\"raw\":\"2023-11-14T22:13:20.000Z\",\"ms\":1700000000000,\"made\":\"2023-11-15T22:13:20.000Z\",\"is\":false,\"isOwn\":true}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "type checks on the input": {
+    "result": {
+      "arr": true,
+      "inst": false,
+      "obj": false,
+      "ctor": false,
+      "name": "Object",
+      "tag": "[object Array]",
+      "keys": [
+        "apptDate",
+        "apptTime",
+        "patientName"
+      ]
+    },
+    "json": "{\"arr\":true,\"inst\":false,\"obj\":false,\"ctor\":false,\"name\":\"Object\",\"tag\":\"[object Array]\",\"keys\":[\"apptDate\",\"apptTime\",\"patientName\"]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "encoding": {
+    "result": {
+      "a": "a%20b%26c",
+      "b": "a b",
+      "c": "https://x.y/a%20b",
+      "d": "a b"
+    },
+    "json": "{\"a\":\"a%20b%26c\",\"b\":\"a b\",\"c\":\"https://x.y/a%20b\",\"d\":\"a b\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "json round trip": {
+    "result": {
+      "patientId": "P1",
+      "name": "Asha",
+      "phone": "98765 43210",
+      "email": "Asha@Example.org",
+      "total": 129.5,
+      "updatedAt": "2023-11-14T22:13:20.000Z",
+      "items": [
+        {
+          "sku": "a",
+          "qty": 2
+        },
+        {
+          "sku": "b",
+          "qty": 1
+        }
+      ],
+      "tags": [
+        "x",
+        "y",
+        "z"
+      ],
+      "appt": {
+        "apptDate": "2031-04-02",
+        "apptTime": "14:00:00",
+        "patientName": "Asha"
+      },
+      "datetime": "04/02/2031 04:07 PM"
+    },
+    "json": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":129.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "odd values": {
+    "result": {
+      "u": "«undefined»",
+      "n": null,
+      "nan": "«NaN»",
+      "list": [
+        "«undefined»",
+        "«undefined»",
+        3
+      ],
+      "sparse": [
+        1,
+        "«undefined»",
+        3
+      ],
+      "nested": {
+        "d": "«script date 1970-01-01T00:00:00.005Z»"
+      },
+      "m": "[object Map]",
+      "s": "[object Set]",
+      "r": "[object RegExp]",
+      "b": false,
+      "str": "x"
+    },
+    "json": "{\"n\":null,\"nan\":null,\"list\":[null,null,3],\"sparse\":[1,null,3],\"nested\":{\"d\":\"1970-01-01T00:00:00.005Z\"},\"m\":{},\"s\":{},\"r\":{},\"b\":false,\"str\":\"x\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "class with toJSON": {
+    "result": {
+      "price": "5 EUR",
+      "list": [
+        "6 EUR"
+      ]
+    },
+    "json": "{\"price\":\"5 EUR\",\"list\":[\"6 EUR\"]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "class instance and getter": {
+    "result": {
+      "a": {
+        "x": 1
+      },
+      "g": {
+        "z": 3
+      },
+      "bare": {
+        "q": 1
+      }
+    },
+    "json": "{\"a\":{\"x\":1},\"g\":{\"z\":3},\"bare\":{\"q\":1}}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "returns a list": {
+    "result": [
+      {
+        "sku": "a",
+        "qty": 2
+      },
+      {
+        "sku": "b",
+        "qty": 1
+      }
+    ],
+    "json": "[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}]",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "returns text": {
+    "result": "<msg>Asha</msg>",
+    "json": "\"<msg>Asha</msg>\"",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "returns nothing": {
+    "result": "«undefined»",
+    "json": null,
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "returns null": {
+    "result": null,
+    "json": "null",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "skip with details": {
+    "result": {
+      "__integrationControlPlaneSkip__": true,
+      "skip": true,
+      "reason": "no phone",
+      "errorMessage": "no phone",
+      "details": {
+        "id": "P1"
+      }
+    },
+    "json": "{\"__integrationControlPlaneSkip__\":true,\"skip\":true,\"reason\":\"no phone\",\"errorMessage\":\"no phone\",\"details\":{\"id\":\"P1\"}}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "skip shape": {
+    "result": {
+      "__integrationControlPlaneSkip__": true,
+      "skip": true,
+      "reason": "x",
+      "errorMessage": "x",
+      "details": null
+    },
+    "json": "{\"__integrationControlPlaneSkip__\":true,\"skip\":true,\"reason\":\"x\",\"errorMessage\":\"x\",\"details\":null}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "awaits and timers": {
+    "result": {
+      "n": 3
+    },
+    "json": "{\"n\":3}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "promise helpers": {
+    "result": {
+      "r": [
+        "x!",
+        "y!",
+        "z!"
+      ],
+      "s": [
+        "rejected",
+        "fulfilled"
+      ],
+      "m": "no"
+    },
+    "json": "{\"r\":[\"x!\",\"y!\",\"z!\"],\"s\":[\"rejected\",\"fulfilled\"],\"m\":\"no\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "throws an error": {
+    "error": "Script execution failed: bad amount",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "throws text": {
+    "error": "Script execution failed: undefined",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "type error text": {
+    "error": "Script execution failed: Cannot read properties of undefined (reading 'field')",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "undefined variable": {
+    "error": "Script execution failed: nothingHere is not defined",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "catches its own error": {
+    "result": {
+      "caught": true,
+      "name": "TypeError"
+    },
+    "json": "{\"caught\":true,\"name\":\"TypeError\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "hl7 round trip": {
+    "error": "Script execution failed: Transformed object too deep",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "the word import in text and names": {
+    "result": {
+      "a": "please import (file)",
+      "b": 1,
+      "r": true
+    },
+    "json": "{\"a\":\"please import (file)\",\"b\":1,\"r\":true}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "reads context": {
+    "result": {
+      "org": 1,
+      "type": "E",
+      "http": "function",
+      "same": true,
+      "log": "function"
+    },
+    "json": "{\"org\":1,\"type\":\"E\",\"http\":\"function\",\"same\":true,\"log\":\"function\"}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "too deep": {
+    "error": "Script execution failed: Transformed object too deep",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "typeof the globals": {
+    "result": [
+      "function",
+      "function",
+      "function",
+      "undefined",
+      "undefined",
+      "undefined",
+      "undefined",
+      "function",
+      "function",
+      "object"
+    ],
+    "json": "[\"function\",\"function\",\"function\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"function\",\"function\",\"object\"]",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "delay from appointment": {
+    "result": 1838196000000,
+    "json": "1838196000000",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "delay with timezone": {
+    "result": 1838277000000,
+    "json": "1838277000000",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "toTimestamp": {
+    "result": 1838196001000,
+    "json": "1838196001000",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "minutes": {
+    "result": 1838284500000,
+    "json": "1838284500000",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "recurring": {
+    "result": {
+      "firstOccurrence": 1838282400000,
+      "intervalMs": 86400000,
+      "maxOccurrences": 3
+    },
+    "json": "{\"firstOccurrence\":1838282400000,\"intervalMs\":86400000,\"maxOccurrences\":3}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "invalid date": {
+    "error": "Scheduling script execution failed: Invalid date string: nope",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "schedule returns text": {
+    "error": "Scheduling script execution failed: Script must return a number (timestamp) or object (recurring config)",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "throws": {
+    "error": "Scheduling script execution failed: no slot",
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "fields": {
+    "result": {
+      "eventType": "E",
+      "action": null,
+      "subjectType": null,
+      "data": {
+        "id": "P1",
+        "when": 1932904800,
+        "n": "Asha"
+      },
+      "warnings": []
+    },
+    "json": "{\"eventType\":\"E\",\"action\":null,\"subjectType\":null,\"data\":{\"id\":\"P1\",\"when\":1932904800,\"n\":\"Asha\"},\"warnings\":[]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "a date made by the script": {
+    "result": {
+      "eventType": "E",
+      "action": null,
+      "subjectType": null,
+      "data": {
+        "id": "P1",
+        "given": "2023-11-14T22:13:20.000Z",
+        "list": [
+          "a",
+          "b"
+        ]
+      },
+      "warnings": [
+        "Subject key \"made\" resolved to a nested object and was ignored",
+        "Subject key \"nested\" resolved to a nested object and was ignored"
+      ]
+    },
+    "json": "{\"eventType\":\"E\",\"action\":null,\"subjectType\":null,\"data\":{\"id\":\"P1\",\"given\":\"2023-11-14T22:13:20.000Z\",\"list\":[\"a\",\"b\"]},\"warnings\":[\"Subject key \\\"made\\\" resolved to a nested object and was ignored\",\"Subject key \\\"nested\\\" resolved to a nested object and was ignored\"]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "not an object": {
+    "result": {
+      "eventType": "E",
+      "action": null,
+      "subjectType": null,
+      "data": null,
+      "warnings": [
+        "Subject extraction must return an object"
+      ]
+    },
+    "json": "{\"eventType\":\"E\",\"action\":null,\"subjectType\":null,\"data\":null,\"warnings\":[\"Subject extraction must return an object\"]}",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "rule true": {
+    "result": true,
+    "json": "true",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "rule object is true": {
+    "result": true,
+    "json": "true",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\"}"
+  },
+  "rule nothing": {
+    "result": false,
+    "json": "false",
+    "isInput": false,
+    "payloadAfter": "{\"patientId\":\"P1\",\"name\":\"Asha\",\"phone\":\"98765 43210\",\"email\":\"Asha@Example.org\",\"total\":128.5,\"updatedAt\":\"2023-11-14T22:13:20.000Z\",\"items\":[{\"sku\":\"a\",\"qty\":2},{\"sku\":\"b\",\"qty\":1}],\"tags\":[\"x\",\"y\",\"z\"],\"appt\":{\"apptDate\":\"2031-04-02\",\"apptTime\":\"14:00:00\",\"patientName\":\"Asha\"},\"datetime\":\"04/02/2031 04:07 PM\",\"x\":1}"
+  }
+}
