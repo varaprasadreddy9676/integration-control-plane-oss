@@ -156,7 +156,7 @@ router.post(
 
     res.json({
       success: true,
-      message: `Initiated retry for ${results.success.length} of ${dlqIds.length} entries`,
+      message: `Queued ${results.success.length} of ${dlqIds.length} entries for retry`,
       data: results,
     });
   })
@@ -372,7 +372,7 @@ router.post(
     }
     const entry = await dlqData.manualRetryDLQ(dlqId, req.orgId, userId);
 
-    log('info', 'DLQ manual retry initiated', {
+    log('info', 'DLQ manual retry queued', {
       dlqId,
       userId,
       orgId: req.orgId,
@@ -381,10 +381,11 @@ router.post(
 
     res.json({
       success: true,
-      message: 'Retry initiated',
+      message: 'Queued: the retry worker sends it next',
       data: {
         dlqId,
-        status: 'retrying',
+        status: 'pending',
+        nextRetryAt: entry.nextRetryAt,
       },
     });
   })

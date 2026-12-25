@@ -20,6 +20,8 @@ const mockRecordRetryAttempt = jest.fn();
 
 jest.mock('../../src/data/dlq', () => ({
   getDLQEntriesForRetry: (...args) => mockGetDLQEntriesForRetry(...args),
+  // The worker claims an entry before it sends it, and works on the claimed row.
+  claimDLQEntry: async (dlqId) => (await mockGetDLQEntriesForRetry()).find((entry) => entry.dlqId === dlqId),
   updateDLQEntry: (...args) => mockUpdateDLQEntry(...args),
   recordRetryAttempt: (...args) => mockRecordRetryAttempt(...args),
 }));
@@ -48,9 +50,11 @@ jest.mock('../../src/services/transformer', () => ({
 }));
 
 const mockDeliverSingleAction = jest.fn();
+const mockDeliverToIntegration = jest.fn();
 
 jest.mock('../../src/processor/delivery-engine', () => ({
   deliverSingleAction: (...args) => mockDeliverSingleAction(...args),
+  deliverToIntegration: (...args) => mockDeliverToIntegration(...args),
 }));
 
 jest.mock('axios', () => jest.fn(async () => ({
@@ -120,6 +124,7 @@ describe('dlq-worker', () => {
     });
     mockRecordLog.mockResolvedValue('log-1');
     mockDeliverSingleAction.mockResolvedValue({ status: 'SUCCESS', logId: 'log-1' });
+    mockDeliverToIntegration.mockResolvedValue({ status: 'SUCCESS', logId: 'log-1' });
   });
 
   it('loads the execution log with org scope and preserves the original event type', async () => {
@@ -139,13 +144,7 @@ describe('dlq-worker', () => {
     await processDLQRetries();
 
     expect(mockGetExecutionLog).toHaveBeenCalledWith('trace-1', 812);
-    expect(mockRecordLog).toHaveBeenCalledWith(
-      812,
-      expect.objectContaining({
-        eventType: 'APPOINTMENT_CREATED',
-        deliveredAt: expect.any(String),
-      })
-    );
+    expect(mockDeliverSingleAction.mock.calls[0][2]).toMatchObject({ event_type: 'APPOINTMENT_CREATED', orgId: 812 });
   });
 
   it('reuses the seeded demo run key when retrying a demo target from the DLQ', async () => {
@@ -177,14 +176,9 @@ describe('dlq-worker', () => {
 
     await processDLQRetries();
 
-    const runtimeFetch = jest.requireMock('../../src/utils/runtime').fetch;
-    expect(runtimeFetch).toHaveBeenCalledWith(
-      'http://demo.invalid/demo-target/flaky?fail=2',
-      expect.objectContaining({
-        headers: expect.objectContaining({ 'X-Demo-Run-Key': 'demo-initial-2' }),
-      }),
-      812
-    );
+    // The engine turns demoRunKey into the X-Demo-Run-Key header.
+    expect(mockDeliverToIntegration.mock.calls[0][0]).toMatchObject({ galleryExampleId: 'demo-viewer', targetUrl: 'http://demo.invalid/demo-target/flaky?fail=2' });
+    expect(mockDeliverToIntegration.mock.calls[0][1]).toMatchObject({ demoRunKey: 'demo-initial-2' });
   });
 
   it('replays inbound DLQ entries through the original action delivery path', async () => {

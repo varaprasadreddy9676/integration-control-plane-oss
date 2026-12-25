@@ -66,6 +66,8 @@ class KafkaEventSource extends EventSourceAdapter {
     this.lastBackoffMs = null;
     this.nextReconnectAt = null;
     this.reconnectTimer = null;
+    // Partitions waiting to read the same message again: `${topic}:${partition}` -> { attempt, timer }
+    this.holds = new Map();
   }
 
   // ---------------------------------------------------------------------------
@@ -91,6 +93,8 @@ class KafkaEventSource extends EventSourceAdapter {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+
+    this._clearHolds();
 
     if (this.consumer) {
       try {
@@ -141,6 +145,8 @@ class KafkaEventSource extends EventSourceAdapter {
 
   async _connect() {
     if (this.stopped) return;
+
+    this._clearHolds(); // a new consumer starts at the committed offset
 
     try {
       const kafka = new Kafka({
@@ -253,8 +259,9 @@ class KafkaEventSource extends EventSourceAdapter {
     if (this.stopped) return;
 
     let event = null;
+    const ctx = this._createContext(topic, partition, message.offset);
     try {
-      event = this._parseMessage(message);
+      event = this._readMessage(topic, partition, message);
 
       log('info', `[Kafka:${this.orgId}] Received message`, {
         topic,
@@ -268,7 +275,6 @@ class KafkaEventSource extends EventSourceAdapter {
       this.lastTopic = topic;
       this.lastPartition = partition;
 
-      const ctx = this._createContext(topic, partition, message.offset);
       await this.handler(event, ctx);
     } catch (err) {
       this.lastErrorAt = new Date();
@@ -281,8 +287,27 @@ class KafkaEventSource extends EventSourceAdapter {
         eventId: event?.eventId,
         eventType: event?.event_type,
       });
-      // Not committing offset → message redelivered on next restart/rebalance
+      // The next message's commit would pass over this one: read it again instead.
+      await ctx.retryCurrent(err);
     }
+  }
+
+  /** A message that is not valid JSON still becomes an event, so the handler can record it as failed. */
+  _readMessage(topic, partition, message) {
+    try {
+      return this._parseMessage(message);
+    } catch (error) {
+      const id = `kafka-${topic}-${partition}-${message.offset}`;
+      return {
+        id, eventId: id, orgId: this.orgId, event_type: 'UNREADABLE_MESSAGE', payload: { topic, partition, offset: message.offset },
+        source: 'kafka', created_at: new Date().toISOString(), unreadable: new Error(`Message could not be read: ${error.message}`),
+      };
+    }
+  }
+
+  _clearHolds() {
+    for (const hold of this.holds.values()) clearTimeout(hold.timer);
+    this.holds.clear();
   }
 
   _parseMessage(message) {
@@ -319,20 +344,49 @@ class KafkaEventSource extends EventSourceAdapter {
   // ---------------------------------------------------------------------------
 
   _createContext(topic, partition, offset) {
+    const holdKey = `${topic}:${partition}`;
+    const consumer = this.consumer;
+    const commitPast = async () => {
+      this.holds.delete(holdKey);
+      try {
+        await this.consumer.commitOffsets([{ topic, partition, offset: (parseInt(offset, 10) + 1).toString() }]);
+        log('debug', `[Kafka:${this.orgId}] Committed offset`, { partition, offset });
+      } catch (err) {
+        logError(err, { scope: `KafkaEventSource[${this.orgId}].ack`, partition, offset });
+        // Non-fatal: offset will be recommitted on next successful ack
+      }
+    };
+
     return {
-      ack: async () => {
-        try {
-          await this.consumer.commitOffsets([{ topic, partition, offset: (parseInt(offset, 10) + 1).toString() }]);
-          log('debug', `[Kafka:${this.orgId}] Committed offset`, { partition, offset });
-        } catch (err) {
-          logError(err, { scope: `KafkaEventSource[${this.orgId}].ack`, partition, offset });
-          // Non-fatal: offset will be recommitted on next successful ack
-        }
+      ack: commitPast,
+
+      // The handler calls this only when the event is durable elsewhere (its delivery rows
+      // retry on their own, or it was recorded as failed), so the offset moves on.
+      nack: async (_retryDelayMs = 0) => {
+        await commitPast();
+        log('warn', `[Kafka:${this.orgId}] Nacked offset (recorded; offset moves on)`, { partition, offset });
       },
 
-      nack: async (_retryDelayMs = 0) => {
-        // Not committing offset → redelivered on next restart/rebalance
-        log('warn', `[Kafka:${this.orgId}] Nacked offset`, { partition, offset });
+      // Hold this partition at the message and read it again after a growing delay. Not thrown:
+      // an error out of eachMessage crashes the consumer and every other partition with it.
+      retryCurrent: async (error) => {
+        if (this.stopped || !consumer || consumer !== this.consumer) return;
+        const attempt = this.holds.get(holdKey)?.attempt || 0;
+        const delayMs = Math.min(60_000, 1000 * 2 ** Math.min(attempt, 6));
+        const partitions = [{ topic, partitions: [partition] }];
+        consumer.pause(partitions);
+        consumer.seek({ topic, partition, offset: String(offset) });
+        const timer = setTimeout(() => {
+          if (!this.stopped && consumer === this.consumer) consumer.resume(partitions);
+        }, delayMs);
+        timer.unref?.();
+        this.holds.set(holdKey, { attempt: attempt + 1, timer });
+        this.lastErrorAt = new Date();
+        this.lastErrorMessage = error?.message || 'Event processing failed';
+        log('warn', `[Kafka:${this.orgId}] Holding partition to read the message again`, { partition, offset, delayMs, error: this.lastErrorMessage });
+        // A group without a committed offset would start at the newest message after a restart.
+        await consumer.commitOffsets([{ topic, partition, offset: String(offset) }])
+          .catch((err) => logError(err, { scope: `KafkaEventSource[${this.orgId}].hold`, partition, offset }));
       },
     };
   }

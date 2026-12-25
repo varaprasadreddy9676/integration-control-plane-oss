@@ -1,5 +1,5 @@
 const { retryCountOrDefault } = require('../utils/retry-config');
-const { fetch, AbortController } = require('../utils/runtime');
+const { fetch, AbortController, uuidv4 } = require('../utils/runtime');
 const config = require('../config');
 const { resolveActionDelay } = require('../utils/action-delay');
 const data = require('../data');
@@ -135,6 +135,21 @@ async function resolveMultiActionDelayMs(orgId) {
   return defaultDelay;
 }
 
+// A dead-letter retry is scheduled by its dead letter only: what it logs is a finished
+// attempt (never one the ordinary retry picks up), and a failure adds no second dead letter.
+const dlqRetryLogRow = (row) => ({ ...row, status: row.status === 'RETRYING' ? 'FAILED' : row.status, shouldRetry: false });
+
+function dlqRetryLogger(logger) {
+  return Object.assign(Object.create(logger), {
+    fail(error, details = {}) {
+      return logger.fail.call(this, error, { ...details, createDLQ: false });
+    },
+    updateStatus(status) {
+      return logger.updateStatus.call(this, status === 'retrying' ? 'failed' : status);
+    },
+  });
+}
+
 async function deliverSingleActionUnguarded(
   integration,
   action,
@@ -188,7 +203,8 @@ async function deliverSingleActionUnguarded(
     traceId,
     redaction,
   });
-  const recordAttempt = async (payload) => {
+  const recordAttempt = async (attemptRow) => {
+    const payload = options.fromDlqRetry ? dlqRetryLogRow(attemptRow) : attemptRow;
     const recordedId = await data.recordLog(orgId, await stages.decorate(normaliseLogRow(payload)));
     await stages.drain(recordedId);
     // Callers that run the action for someone else (the scheduler) read what was logged.
@@ -1582,7 +1598,7 @@ async function deliverToIntegrationUnguarded(
   };
 
   // Create execution logger for new DLQ + trace viewer system
-  const executionLogger = createExecutionLogger({
+  const attemptLogger = createExecutionLogger({
     traceId,
     direction: 'OUTBOUND',
     triggerType: isReplay ? 'REPLAY' : 'EVENT',
@@ -1603,6 +1619,7 @@ async function deliverToIntegrationUnguarded(
     // here leaves the original RETRYING record eligible for another retry.
     executionLogId: existingLogId || null,
   });
+  const executionLogger = options.fromDlqRetry ? dlqRetryLogger(attemptLogger) : attemptLogger;
 
   // Check if this is a multi-action integration (check early to avoid creating parent log)
   const isMultiAction = Array.isArray(integration.actions) && integration.actions.some((action) => action && typeof action === 'object' && !Array.isArray(action));
@@ -1633,7 +1650,8 @@ async function deliverToIntegrationUnguarded(
         deliveryId: logIdForUpdates,
         traceId,
       });
-  const recordAttempt = async (payload) => {
+  const recordAttempt = async (attemptRow) => {
+    const payload = options.fromDlqRetry ? dlqRetryLogRow(attemptRow) : attemptRow;
     const recordedId = await data.recordLog(orgId, await stages.decorate(normaliseLogRow(payload)));
     await stages.drain(recordedId);
     return recordedId;
@@ -1695,8 +1713,8 @@ async function deliverToIntegrationUnguarded(
       requestHeaders: null,
     });
 
-    // Only queue in DLQ if still within retry budget
-    if (circuitFinalStatus === 'RETRYING') {
+    // Only queue in DLQ if still within retry budget (a DLQ retry already has its entry)
+    if (circuitFinalStatus === 'RETRYING' && !options.fromDlqRetry) {
       const circuitError = new Error(errorMessage);
       circuitError.code = 'CIRCUIT_OPEN';
       circuitError.statusCode = 503;
@@ -2087,6 +2105,7 @@ async function deliverToIntegrationUnguarded(
         resolveReplayCustomHeaders(integration.customHeaders, evt.inboundHeaders, evt.priorUpstreamHeaders)
       );
     }
+    if (options.extraHeaders) Object.assign(headers, options.extraHeaders);
     // DISTRIBUTED TRACING: Add correlation ID header
     headers['X-Correlation-ID'] = traceId;
     headers['X-Trace-ID'] = traceId;
@@ -2565,7 +2584,7 @@ async function withDuplicateGuard(key, send, skippedResult) {
       ? `Already delivered for this event${claim.logId ? ` (log ${claim.logId})` : ''}`
       : 'Another worker is sending this event now';
     log('info', 'Duplicate send prevented', { key, reason });
-    return skippedResult(reason, claim.logId || null);
+    return skippedResult(reason, claim.logId || null, claim.reason === 'IN_PROGRESS');
   }
   let result;
   try {
@@ -2591,7 +2610,7 @@ async function deliverSingleAction(integration, action, evt, pollCount = 0, acti
   return withDuplicateGuard(
     key,
     () => deliverSingleActionUnguarded(integration, action, evt, pollCount, actionIndex, correlationId, executionLogger, options),
-    (reason, logId) => ({ status: 'SKIPPED', logId, skipReason: reason, duplicate: true })
+    (reason, logId, inProgress) => ({ status: 'SKIPPED', logId, skipReason: reason, duplicate: true, ...(inProgress ? { inProgress } : {}) })
   );
 }
 
@@ -2602,7 +2621,7 @@ async function deliverToIntegration(integration, evt, isReplay = false, pollCoun
   return withDuplicateGuard(
     duplicateGuardKey(integration, evt, null, options),
     run,
-    (reason, logId) => (returnLogId ? { status: 'SKIPPED', logId, logIds: null, skipReason: reason, duplicate: true } : 'SKIPPED')
+    (reason, logId, inProgress) => (returnLogId ? { status: 'SKIPPED', logId, logIds: null, skipReason: reason, duplicate: true, ...(inProgress ? { inProgress } : {}) } : 'SKIPPED')
   );
 }
 

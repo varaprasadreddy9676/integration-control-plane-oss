@@ -116,4 +116,17 @@ describeMongo('stale outbound delivery recovery (MongoDB)', () => {
     expect(recovered.recovered).toBe(1);
     expect(await db.collection('execution_logs').findOne({ _id: id })).toMatchObject({ status: 'RETRYING', eventId: 'server-clock-lease' });
   });
+
+  it('is not blocked by waiting rows that never had a lease', async () => {
+    const logs = db.collection('execution_logs');
+    await logs.insertMany(Array.from({ length: 5 }, (_, i) => ({
+      status: 'PENDING', direction: 'OUTBOUND', startedAt: new Date(Date.now() - 600_000), errorMessage: `Waiting for conditions ${i}`,
+    })));
+    const { insertedId } = await logs.insertOne({
+      status: 'PROCESSING', direction: 'OUTBOUND', startedAt: new Date(Date.now() - 300_000), attemptCount: 1,
+      deliveryLeaseUntil: new Date(Date.now() - 1000), eventId: 'behind-waiting-rows',
+    });
+    await recoverStaleInFlightDeliveries(db, { limit: 5 });
+    expect(await logs.findOne({ _id: insertedId })).toMatchObject({ status: 'RETRYING' });
+  });
 });

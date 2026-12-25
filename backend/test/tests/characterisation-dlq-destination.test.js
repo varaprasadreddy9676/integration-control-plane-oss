@@ -4,7 +4,7 @@ jest.mock('node-cron', () => ({ schedule: jest.fn(() => ({ stop: jest.fn() })) }
 const mockFindOne = jest.fn();
 jest.mock('../../src/mongodb', () => ({ getDbSafe: jest.fn().mockResolvedValue({ collection: () => ({ findOne: (...args) => mockFindOne(...args) }) }) }));
 const mockEntries = jest.fn(); const mockUpdate = jest.fn(); const mockRetry = jest.fn();
-jest.mock('../../src/data/dlq', () => ({ getDLQEntriesForRetry: (...a) => mockEntries(...a), updateDLQEntry: (...a) => mockUpdate(...a), recordRetryAttempt: (...a) => mockRetry(...a) }));
+jest.mock('../../src/data/dlq', () => ({ getDLQEntriesForRetry: (...a) => mockEntries(...a), claimDLQEntry: async (id) => (await mockEntries()).find((e) => e.dlqId === id), updateDLQEntry: (...a) => mockUpdate(...a), recordRetryAttempt: (...a) => mockRetry(...a) }));
 const mockExecution = jest.fn(); jest.mock('../../src/data/execution-logs', () => ({ getExecutionLog: (...a) => mockExecution(...a) }));
 const mockLog = jest.fn(); jest.mock('../../src/data', () => ({ recordLog: (...a) => mockLog(...a) }));
 jest.mock('../../src/processor/auth-helper', () => ({ buildAuthHeaders: jest.fn(async () => ({})), clearCachedToken: jest.fn() }));

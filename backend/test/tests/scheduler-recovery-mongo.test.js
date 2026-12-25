@@ -186,6 +186,67 @@ describeMongo('scheduled delivery recovery (MongoDB)', () => {
     expect(recoverable).toHaveLength(1);
   });
 
+  it('continues a recurring series after a crash behind a failed or skipped occurrence, once, and never after a cancellation', async () => {
+    const past = Date.now() - 1000;
+    const insert = (originalEventId, extra) => db.collection('scheduled_integrations').insertOne({
+      orgId, integrationConfigId: mongodb.toObjectId(integrationId), integrationName: 'Recovery target', originalEventId, eventType: 'TEST',
+      payload: {}, originalPayload: {}, targetUrl: 'http://example.test/send', httpMethod: 'POST', scheduledFor: new Date(past), updatedAt: new Date(),
+      recurringConfig: { firstOccurrence: past, intervalMs: 3600000, occurrenceNumber: 1, maxOccurrences: 3 }, ...extra,
+    });
+    await insert('series-failed', { status: 'FAILED', nextOccurrenceDue: true });
+    await insert('series-skipped', { status: 'CANCELLED', nextOccurrenceDue: true });
+    await insert('series-cancelled', { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'Manual cancellation' });
+    await insert('series-failed-before-upgrade', { status: 'FAILED' });
+
+    const previous = config.scheduler;
+    config.scheduler = { ...previous, enabled: true, intervalMs: 1000, batchSize: 10, concurrency: 1 };
+    for (let restart = 0; restart < 2; restart += 1) {
+      stopWorker = startSchedulerWorker();
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && await db.collection('scheduled_integrations').countDocuments({ nextOccurrenceDue: true })) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await stopWorker();
+      stopWorker = null;
+    }
+    config.scheduler = previous;
+
+    const created = await db.collection('scheduled_integrations').find({ 'recurringConfig.occurrenceNumber': 2 }).toArray();
+    expect(created.map((row) => [row.originalEventId, row.status]).sort()).toEqual([['series-failed', 'PENDING'], ['series-skipped', 'PENDING']]);
+    expect(created.every((row) => row.scheduledFor.getTime() === past + 3600000)).toBe(true);
+    expect(targetHits).toBe(0);
+  });
+
+  it('keeps a due message PENDING behind an open circuit until after its reopen time', async () => {
+    const openedAt = new Date();
+    await db.collection('integration_configs').updateOne({ _id: mongodb.toObjectId(integrationId) }, {
+      $set: { circuitState: 'OPEN', circuitOpenedAt: openedAt, circuitRecoveryTimeMs: 300000 },
+    });
+    const created = await scheduledData.createScheduledIntegration({
+      integrationConfigId: integrationId, integrationName: 'Recovery target', orgId,
+      eventType: 'TEST', originalEventId: 'circuit-open', scheduledFor: new Date(Date.now() - 1000),
+      payload: {}, targetUrl: 'http://example.test/send', httpMethod: 'POST',
+    });
+    const previous = config.scheduler;
+    config.scheduler = { ...previous, enabled: true, intervalMs: 1000, batchSize: 10, concurrency: 1 };
+    stopWorker = startSchedulerWorker();
+    const deadline = Date.now() + 5000;
+    let row;
+    while (Date.now() < deadline) {
+      row = await db.collection('scheduled_integrations').findOne({ _id: mongodb.toObjectId(created.id) });
+      if (row.errorMessage) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await stopWorker();
+    stopWorker = null;
+    config.scheduler = previous;
+    await db.collection('integration_configs').updateOne({ _id: mongodb.toObjectId(integrationId) }, { $set: { circuitState: 'CLOSED', circuitOpenedAt: null } });
+    expect(row.status).toBe('PENDING');
+    expect(row.attemptCount || 0).toBe(0);
+    expect(row.scheduledFor.getTime()).toBeGreaterThan(openedAt.getTime() + 300000);
+    expect(targetHits).toBe(0);
+  });
+
   it('stores cancel-before-create tombstones per org, creates cancelled reminders, and audits them', async () => {
     const subject = { subjectType: 'appointment', data: { appointmentId: 'appt-cancelled-first' } };
     const lifecycleRule = {

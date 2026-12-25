@@ -649,6 +649,8 @@ async function ensureIndexes() {
       // Trace lookup indexes (non-unique - multi-action integrations + retries can reuse traceId)
       { key: { traceId: 1 }, name: 'trace_id_idx' },
       { key: { messageId: 1 }, name: 'message_id_idx', sparse: true },
+      // Already-sent check before every scheduled send; its $or needs an index on each branch.
+      { key: { scheduledIntegrationId: 1 }, name: 'scheduled_integration_id_idx', sparse: true },
       { key: { correlationId: 1 }, name: 'correlation_id_idx', sparse: true },
 
       // Covered indexes for dashboard 24h summary aggregation.
@@ -781,6 +783,7 @@ async function ensureIndexes() {
       { key: { orgId: 1, originalEventId: 1, eventType: 1 }, name: 'org_original_event_event_type_idx' },
       { key: { status: 1, processingStartedAt: 1 }, name: 'status_processing_started_idx' },
       { key: { orgId: 1, eventType: 1, status: 1 }, name: 'org_event_type_status_idx' },
+      { key: { nextOccurrenceDue: 1, updatedAt: 1 }, name: 'next_occurrence_due_idx', partialFilterExpression: { nextOccurrenceDue: true } },
       {
         key: { orgId: 1, integrationConfigId: 1, originalEventId: 1, 'recurringConfig.occurrenceNumber': 1 },
         name: 'recurring_occurrence_unique_idx', unique: true,
@@ -791,6 +794,16 @@ async function ensureIndexes() {
     await safeCreateIndexes(db.collection('scheduled_cancel_tombstones'), [
       { key: { orgId: 1, integrationConfigId: 1, expiresAt: 1 }, name: 'org_integration_expires_idx' },
       { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: 'expires_ttl_idx' },
+    ]);
+
+    // Queued inbound messages: the oldest waiting job, and claims whose lease ran out.
+    await safeCreateIndexes(db.collection('pending_deliveries'), [
+      { key: { status: 1, createdAt: 1 }, name: 'status_created_idx' },
+      { key: { status: 1, leaseUntil: 1 }, name: 'status_lease_idx' },
+    ]);
+
+    await safeCreateIndexes(db.collection('held_outbound_deliveries'), [
+      { key: { orgId: 1, originalEventId: 1 }, name: 'org_original_event_idx' },
     ]);
 
     await safeCreateIndexes(db.collection('inbound_request_dedup'), [

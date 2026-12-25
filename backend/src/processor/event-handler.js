@@ -8,6 +8,7 @@
 
 const config = require('../config');
 const data = require('../data');
+const mongodb = require('../mongodb');
 const { log } = require('../logger');
 const { evaluateRuleConditions } = require('../services/condition-predicates');
 const { resolveConditionRuleReleaseDate } = require('../services/condition-config');
@@ -51,6 +52,39 @@ function summarizeNoWebhookOutcome(cancelledCount, processingSkippedCount = 0) {
     : 'No active integrations matched this event';
 }
 
+// Failures of one event with the database reachable, before it is recorded as failed and passed over.
+const MAX_SOURCE_ATTEMPTS = 5;
+
+/** Did an earlier attempt at this event leave work behind that is delivered or retried on its own? */
+async function hasDurableWork(event, orgId, since) {
+  const db = await mongodb.getDbSafe();
+  const ids = [event.eventId, event.id].filter((id) => id !== undefined && id !== null);
+  const created = { createdAt: { $gte: since } };
+  const found = await Promise.all([
+    db.collection('execution_logs').findOne({ orgId, eventId: { $in: ids }, ...created }, { projection: { _id: 1 } }),
+    db.collection('scheduled_integrations').findOne({ orgId, originalEventId: event.id, ...created }, { projection: { _id: 1 } }),
+    db.collection('held_outbound_deliveries').findOne({ orgId, originalEventId: event.id, ...created }, { projection: { _id: 1 } }),
+  ]);
+  return found.some(Boolean);
+}
+
+/** The event audit row operators see. Without the payload, which may be what cannot be stored. */
+async function recordAbandonedEvent({ event, sourceType, orgId, eventId, eventKey, error, attempts }) {
+  const now = new Date();
+  const reason = `Gave up after ${attempts} attempt(s): ${error.message}`;
+  const failure = {
+    status: 'FAILED', skipCategory: 'WORKER_ERROR', skipReason: reason, errorMessage: error.message, errorStack: error.stack,
+    processingCompletedAt: now,
+  };
+  const timeline = { ts: now, stage: 'FAILED', details: reason };
+  // Inserts the row, or finds the one an earlier attempt wrote; the update then covers both.
+  await data.recordEventAudit({
+    eventId, source: sourceType, sourceId: event.id?.toString(), orgId, eventType: event.event_type, eventKey,
+    receivedAt: now, receivedAtBucket: data.getBucketTimestamp(now), ...failure, timeline: [],
+  });
+  await data.updateEventAudit(eventId, { ...failure, timeline });
+}
+
 /**
  * Create a bound event handler for a specific source type.
  *
@@ -58,7 +92,10 @@ function summarizeNoWebhookOutcome(cancelledCount, processingSkippedCount = 0) {
  * @returns {Function} async (event, ctx) => void
  */
 function createEventHandler(sourceType) {
-  return async function handleEvent(event, ctx) {
+  // Events whose last attempt failed. Only sources that can hold their position (ctx.retryCurrent) use it.
+  const failing = new Map();
+
+  return async function handleEvent(event, sourceCtx) {
     const startTime = Date.now();
     const orgId = data.resolveOrgIdFromEvent(event);
     const eventKey = generateEventKey(event.event_type, event.payload, orgId);
@@ -68,8 +105,23 @@ function createEventHandler(sourceType) {
     const storeSummaryPayload = config.eventAudit?.storeSummaryPayload !== false;
     const storeFullPayload = config.eventAudit?.storeFullPayload === true;
     const canStoreFullPayload = storeFullPayload && payloadSize <= maxPayloadSize;
+    const failure = failing.get(stableEventId) || { attempts: 0, since: new Date(), unchecked: null, processed: false };
+    const settled = (settle) => async (...args) => {
+      await settle(...args);
+      failing.delete(stableEventId);
+    };
+    const ctx = { ...sourceCtx, ack: settled(sourceCtx.ack), nack: settled(sourceCtx.nack) };
 
     try {
+      if (event.unreadable) throw event.unreadable;
+
+      // The last attempt failed while the database was away: first see what it left behind.
+      if (failure.unchecked && !failure.processed) {
+        const repeatable = failure.unchecked.retryAppointmentSourceEvent; // reminder rows have a stable key
+        if (!repeatable && await hasDurableWork(event, orgId, failure.since)) throw failure.unchecked;
+        failure.unchecked = null;
+      }
+
       // --- Guard: orgId required ---
       if (!orgId) {
         log('warn', 'Skipping event: orgId not found', { eventId: stableEventId, sourceType });
@@ -181,7 +233,7 @@ function createEventHandler(sourceType) {
       }
 
       // --- Dedup ---
-      const inMemoryDuplicate = isEventProcessed(eventKey);
+      const inMemoryDuplicate = failure.processed || isEventProcessed(eventKey);
       const mongoDbDuplicate = await data.isEventAlreadyProcessed(eventKey, stableEventId);
 
       if (inMemoryDuplicate || mongoDbDuplicate) {
@@ -486,6 +538,7 @@ function createEventHandler(sourceType) {
 
       // --- Process and deliver ---
       const processResult = await processEvent(event, 0, supersededReminderIds);
+      failure.processed = true;
       const deliveryResults = processResult?.deliveryResults || [];
       const scheduledCount = processResult?.scheduledCount || 0;
       const heldCount = processResult?.heldCount || 0;
@@ -529,6 +582,32 @@ function createEventHandler(sourceType) {
     } catch (error) {
       log('error', 'Event processing failed', { eventId: stableEventId, error: error.message, stack: error.stack });
 
+      if (ctx.retryCurrent) {
+        failing.set(stableEventId, failure);
+        if (!failure.processed) {
+          let durable;
+          try {
+            durable = !event.unreadable && await hasDurableWork(event, orgId, failure.since);
+          } catch (_databaseAway) {
+            // Nothing can be known or recorded now: hold, without using up an attempt.
+            failure.unchecked = error;
+            return ctx.retryCurrent(error);
+          }
+          if (!durable || error.retryAppointmentSourceEvent) {
+            failure.attempts += 1;
+            if (!event.unreadable && failure.attempts < MAX_SOURCE_ATTEMPTS) return ctx.retryCurrent(error);
+            try {
+              await recordAbandonedEvent({ event, sourceType, orgId, eventId: stableEventId, eventKey, error, attempts: failure.attempts });
+            } catch (recordError) {
+              log('error', 'Could not record a failed event; holding its source', { eventId: stableEventId, error: recordError.message });
+              return ctx.retryCurrent(error);
+            }
+            log('error', 'Event recorded as failed; its source moves on', { eventId: stableEventId, attempts: failure.attempts });
+            return ctx.nack(60000);
+          }
+        }
+      }
+
       if (config.eventAudit?.enabled) {
         try {
           await data.updateEventAudit(stableEventId, {
@@ -546,7 +625,6 @@ function createEventHandler(sourceType) {
         }
       }
 
-      if (error.retryAppointmentSourceEvent && ctx.retryCurrent) return ctx.retryCurrent(error);
       await ctx.nack(60000);
     }
   };

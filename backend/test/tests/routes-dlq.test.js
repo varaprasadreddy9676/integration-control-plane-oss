@@ -189,8 +189,16 @@ describe('DLQ Routes', () => {
       const res = await request(app).post('/api/v1/dlq/dlq-123/retry');
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('success', true);
-      expect(res.body).toHaveProperty('message', 'Retry initiated');
-      expect(res.body.data).toHaveProperty('status', 'retrying');
+      expect(res.body).toHaveProperty('message', 'Queued: the retry worker sends it next');
+      expect(res.body.data).toHaveProperty('status', 'pending');
+    });
+
+    it('returns 409 for a second press while the first is still queued', async () => {
+      const { ConflictError } = require('../../src/utils/errors');
+      mockDlqData.manualRetryDLQ.mockRejectedValueOnce(new ConflictError('This retry is already queued'));
+      const res = await request(app).post('/api/v1/dlq/dlq-123/retry');
+      expect(res.status).toBe(409);
+      expect(JSON.stringify(res.body)).toContain('This retry is already queued');
     });
   });
 
@@ -221,6 +229,7 @@ describe('DLQ Routes', () => {
 
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('success', true);
+      expect(res.body.message).toBe('Queued 2 of 2 entries for retry');
       expect(Array.isArray(res.body.data.success)).toBe(true);
       expect(Array.isArray(res.body.data.failed)).toBe(true);
     });

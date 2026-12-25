@@ -46,16 +46,13 @@ class AnalyticsAggregator {
       const filters = {
         startDate: startDate.toISOString(),
         endDate: new Date().toISOString(),
-        // Use high limit to avoid capping analytics aggregation data
-        // TODO: Refactor to use MongoDB aggregation for better performance
-        limit: 100000,
       };
 
       if (integrationId) {
         filters.integrationConfigId = integrationId;
       }
 
-      const logs = await data.listLogs(orgId, filters);
+      const logs = await data.listLogMetricRows(orgId, filters);
 
       // Filter by event types if specified
       const filteredLogs = eventTypes.length > 0 ? logs.filter((log) => eventTypes.includes(log.eventType)) : logs;
@@ -307,12 +304,9 @@ class AnalyticsAggregator {
         status: 'FAILED',
         startDate: startDate.toISOString(),
         endDate: new Date().toISOString(),
-        // Use high limit to avoid capping error trends data
-        // TODO: Refactor to use MongoDB aggregation for better performance
-        limit: 100000,
       };
 
-      const logs = await data.listLogs(orgId, filters);
+      const logs = await data.listLogMetricRows(orgId, filters);
 
       // Group errors by day and error type
       const errorTrends = {};
