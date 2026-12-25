@@ -14,6 +14,7 @@ const ALLOW = {
   'data/index.js': ['MySQL reconnect monitor; only checks an in-memory flag while MySQL is down.', 1],
   'log-store/shipper.js': ['Lease renewal keeps the active shipper the leader.', 1],
   'processor/retry-handler.js': ['Retry lease heartbeat renews a claimed delivery.', 1],
+  'processor/pending-deliveries-worker.js': ['Heartbeat renews the lease of an inbound job being sent.', 1],
   'processor/scheduler-worker.js': ['Heartbeat renews the lease of a scheduled delivery being sent.', 1],
   'processor/scheduled-job-worker.js': ['User-defined interval schedules plus an in-memory worker heartbeat.', 2],
   'services/node-script-runner.js': ['Flushes a running script\'s output to its job while it runs.', 1],

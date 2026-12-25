@@ -79,7 +79,9 @@ describeMongo('scheduled recurring flow (MongoDB)', () => {
       }
       return realCreate(input);
     };
-    stopWorker = startSchedulerWorker();
+    // Change streams are off under jest, so a restart stands in for the wake-up a new row would give.
+    const restartWorker = async () => { await stopWorker?.(); stopWorker = startSchedulerWorker(); };
+    await restartWorker();
     const deadline = Date.now() + 5000;
     let rows = [];
     while (Date.now() < deadline) {
@@ -93,6 +95,7 @@ describeMongo('scheduled recurring flow (MongoDB)', () => {
     const second = rows.find((row) => row.recurringConfig?.occurrenceNumber === 2);
     expect(second.scheduledFor.getTime()).toBe(calculateNextOccurrence(first.recurringConfig, 2));
     await db.collection('scheduled_integrations').updateOne({ _id: second._id }, { $set: { scheduledFor: new Date(Date.now() - 1000), status: 'OVERDUE' } });
+    await restartWorker();
     const secondDeadline = Date.now() + 5000;
     while (Date.now() < secondDeadline && mockTargetHits < 2) await new Promise((resolve) => setTimeout(resolve, 10));
     rows = await db.collection('scheduled_integrations').find({ originalEventId: 'recurring-e2e-event' }).toArray();
@@ -108,6 +111,7 @@ describeMongo('scheduled recurring flow (MongoDB)', () => {
       targetUrl: 'https://example.test/send', httpMethod: 'POST',
       recurringConfig: { firstOccurrence: now - 3 * 86400000, intervalMs: 86400000, maxOccurrences: 5, occurrenceNumber: 1 },
     });
+    await restartWorker();
     const misfireDeadline = Date.now() + 5000;
     let catchupRows = [];
     while (Date.now() < misfireDeadline) {
@@ -129,6 +133,7 @@ describeMongo('scheduled recurring flow (MongoDB)', () => {
       payload: { marker: 'end-date' }, targetUrl: 'https://example.test/send', httpMethod: 'POST',
       recurringConfig: { firstOccurrence: endNow - 120000, intervalMs: 60000, endDate: endNow - 90000, occurrenceNumber: 1 },
     });
+    await restartWorker();
     const endDeadline = Date.now() + 5000;
     while (Date.now() < endDeadline && !(await db.collection('scheduled_integrations').findOne({ originalEventId: 'end-date-series', status: 'SENT' })) ) {
       await new Promise((resolve) => setTimeout(resolve, 10));

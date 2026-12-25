@@ -298,6 +298,7 @@ async function updateLookup(orgId, id, patch) {
 
     const updateDoc = {
       ...patch,
+      orgId: normalizedOrgId, // a mapping never moves to another organization
       updatedAt: now,
     };
     if (Object.prototype.hasOwnProperty.call(updateDoc, 'source')) {
@@ -421,7 +422,8 @@ async function bulkCreateLookups(orgId, lookups, options = {}) {
           ],
           isActive: true,
         };
-        addOrgScope(existingQuery, normalizeOrgId(lookupData.orgId || normalizedOrgId));
+        // The caller's organization always wins: an orgId inside a row must not reach another organization.
+        addOrgScope(existingQuery, normalizedOrgId);
 
         const existing = await db.collection('lookups').findOne(existingQuery);
 
@@ -435,7 +437,7 @@ async function bulkCreateLookups(orgId, lookups, options = {}) {
 
         // Insert new version
         const lookup = {
-          orgId: normalizeOrgId(lookupData.orgId || normalizedOrgId),
+          orgId: normalizedOrgId,
           orgUnitRid: normalizedOrgUnitRid,
           type: lookupData.type,
           source: normalizeLookupSource(lookupData.source),

@@ -3,49 +3,61 @@
 const crypto = require('crypto');
 
 const DEFAULT_WINDOW_MS = 10 * 60 * 1000;
-const SIGNATURE_HEADERS = ['x-signature', 'x-hub-signature-256', 'signature'];
 const digest = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
-
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') return Object.keys(value).sort().reduce((out, key) => { out[key] = canonical(value[key]); return out; }, {});
-  return value;
-}
 
 function getPath(value, path) {
   if (typeof path !== 'string' || !path) return undefined;
   return path.split('.').reduce((result, key) => result == null ? undefined : result[key], value);
 }
 
-function createInboundDedupeKey({ orgId, integrationId = '', headers = {}, body = {}, payloadIdPath, windowMs = DEFAULT_WINDOW_MS, now = Date.now() }) {
+/**
+ * The caller's own identity for this request: an idempotency header, or the configured id inside the payload.
+ * Null when the caller gave none. A matching body alone is not an identity: the same lookup may be asked twice,
+ * and "send it again" is a real request, so those must reach the partner.
+ */
+function requestIdentity({ headers = {}, body = {}, payloadIdPath }) {
   const lowered = Object.fromEntries(Object.entries(headers || {}).map(([name, value]) => [name.toLowerCase(), Array.isArray(value) ? value[0] : value]));
   const idempotencyKey = lowered['idempotency-key'] || lowered['x-idempotency-key'];
-  let identity;
-  if (idempotencyKey) identity = `idempotency:${String(idempotencyKey)}`;
-  else {
-    const payloadId = getPath(body, payloadIdPath);
-    if (payloadId !== undefined && payloadId !== null && payloadId !== '') identity = `payload:${String(payloadId)}`;
-    else {
-      const signature = SIGNATURE_HEADERS.map((key) => lowered[key]).find(Boolean) || '';
-      const bodyHash = digest(JSON.stringify(canonical(body)));
-      const bucket = Math.floor(Number(now) / windowMs);
-      identity = `body:${signature ? digest(String(signature)) + ':' : ''}${bodyHash}:${bucket}`;
-    }
-  }
-  return digest(`${Number(orgId)}:${String(integrationId)}:${identity}`);
+  if (idempotencyKey) return `idempotency:${String(idempotencyKey)}`;
+  const payloadId = getPath(body, payloadIdPath);
+  return payloadId !== undefined && payloadId !== null && payloadId !== '' ? `payload:${String(payloadId)}` : null;
 }
 
+function createInboundDedupeKey({ orgId, integrationId = '', ...request }) {
+  const identity = requestIdentity(request);
+  return identity && digest(`${Number(orgId)}:${String(integrationId)}:${identity}`);
+}
+
+/**
+ * Claim a request that carries an identity. Without one there is nothing to claim and the request goes ahead.
+ * A repeat reports whether the first request finished, so a caller is never told "success" for work still running.
+ */
 async function claimInboundRequest(db, input, now = new Date()) {
   const windowMs = input.windowMs ?? DEFAULT_WINDOW_MS;
-  const key = createInboundDedupeKey({ ...input, windowMs, now: now.getTime() });
-  const expiresAt = new Date(Math.ceil(now.getTime() / windowMs) * windowMs + windowMs);
+  const key = createInboundDedupeKey(input);
+  if (!key) return { claimed: true, key: null };
+  const expiresAt = new Date(now.getTime() + windowMs);
+  const claims = db.collection('inbound_request_dedup');
+  const claim = { orgId: Number(input.orgId), integrationId: String(input.integrationId || ''), createdAt: now, expiresAt };
   try {
-    await db.collection('inbound_request_dedup').insertOne({ _id: key, orgId: Number(input.orgId), integrationId: String(input.integrationId || ''), createdAt: now, expiresAt });
+    await claims.insertOne({ _id: key, ...claim });
     return { claimed: true, key, expiresAt };
   } catch (error) {
-    if (error && error.code === 11000) return { claimed: false, key, expiresAt };
-    throw error;
+    if (error?.code !== 11000) throw error;
   }
+  // The clean-up of expired claims runs about once a minute, so take over one that is already past its window.
+  const { matchedCount } = await claims.updateOne({ _id: key, expiresAt: { $lte: now } }, { $set: claim, $unset: { completedAt: '' } });
+  if (matchedCount) return { claimed: true, key, expiresAt };
+  const existing = await claims.findOne({ _id: key }, { projection: { completedAt: 1 } });
+  return { claimed: false, key, completed: Boolean(existing?.completedAt) };
 }
 
-module.exports = { DEFAULT_WINDOW_MS, createInboundDedupeKey, claimInboundRequest };
+/** Keep the claim when the caller got a success; free it otherwise, so an honest retry is sent again. */
+async function settleInboundClaim(db, key, succeeded) {
+  if (!key) return;
+  const claims = db.collection('inbound_request_dedup');
+  if (succeeded) await claims.updateOne({ _id: key }, { $set: { completedAt: new Date() } });
+  else await claims.deleteOne({ _id: key });
+}
+
+module.exports = { DEFAULT_WINDOW_MS, createInboundDedupeKey, claimInboundRequest, settleInboundClaim };

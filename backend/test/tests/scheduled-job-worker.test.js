@@ -198,6 +198,17 @@ describe('ScheduledJobWorker execution', () => {
     expect(result).toMatchObject({ status: 'FAILED', error: 'Delivery failed with status 500' });
   });
 
+  it.each([
+    ['an error status', () => mockAxios.mockResolvedValue({ status: 503, headers: {}, data: 'down' })],
+    ['a network error', () => mockAxios.mockRejectedValue(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }))],
+    ['a data source error', () => mockExecuteDataSource.mockRejectedValue(new Error('query failed'))],
+  ])('creates no dead letter after %s: the next run fetches fresh data', async (_name, arrange) => {
+    arrange();
+    await worker.executeJob(baseJob);
+    expect(mockExecutionLogger.fail).toHaveBeenCalledTimes(1);
+    expect(mockExecutionLogger.fail).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ createDLQ: false }));
+  });
+
   it('dry-runs without delivering to the target URL', async () => {
     const result = await worker.executeJob(baseJob, { dryRun: true, reason: 'Preview changes' });
 

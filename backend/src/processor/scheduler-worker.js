@@ -51,6 +51,9 @@ function generateCorrelationId() {
   return uuidv4();
 }
 
+// Node fires a longer timer at once.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -243,6 +246,8 @@ function startSchedulerWorker() {
   let running = false;
   let pollCount = 0;
   let dueTimer = null;
+  let stopped = false;
+  let repairPending = false; // a next occurrence could not be created: try again soon
 
   const armDueTimer = async () => {
     if (dueTimer) clearTimeout(dueTimer);
@@ -250,9 +255,13 @@ function startSchedulerWorker() {
     const db = await mongodb.getDbSafe();
     const next = await db.collection('scheduled_integrations').find({ status: { $in: ['PENDING', 'OVERDUE'] } })
       .sort({ scheduledFor: 1 }).limit(1).next();
-    if (!next?.scheduledFor) return;
-    const dueAt = next.reminderDueAt || next.scheduledFor;
-    dueTimer = setTimeout(() => { dueTimer = null; void runCycle(); }, Math.max(0, new Date(dueAt).getTime() - Date.now()));
+    // scheduledFor is what the claim query reads; a deferred reminder's original due time would fire at once, forever.
+    const dueInMs = Math.min(
+      next?.scheduledFor ? new Date(next.scheduledFor).getTime() - Date.now() : Infinity,
+      repairPending ? intervalMs : Infinity
+    );
+    if (dueInMs === Infinity || stopped) return; // a cycle can end after stop()
+    dueTimer = setTimeout(() => { dueTimer = null; void runCycle(); }, Math.min(MAX_TIMER_MS, Math.max(0, dueInMs)));
     dueTimer.unref?.();
   };
 
@@ -268,6 +277,19 @@ function startSchedulerWorker() {
       dbTimeout,
     },
   });
+
+  // Never throws: the finished row stays flagged, so the repair scan of a later cycle tries again.
+  const ensureNextOccurrence = async (scheduled, correlationId) => {
+    try {
+      return await ensureNextRecurringOccurrence(scheduled, pollCount, correlationId);
+    } catch (error) {
+      repairPending = true;
+      log('error', `[SCHEDULER #${pollCount}] Next recurring occurrence not confirmed; will retry`, {
+        scheduledId: scheduled.id, error: error.message,
+      });
+      return false;
+    }
+  };
 
   const runCycle = async () => {
     if (running) {
@@ -308,14 +330,15 @@ function startSchedulerWorker() {
         log('error', `[SCHEDULER #${pollCount}] Failed to reset stuck integrations: ${err.message}`);
       }
 
-      // SENT is durable evidence that a recurring occurrence was delivered. Repair
-      // the send/next-create crash window by idempotently ensuring its successor.
+      // A finished recurring occurrence without a confirmed successor: repair the
+      // finish/next-create crash window by idempotently ensuring it.
       const sentRecurring = typeof data.getSentRecurringIntegrations === 'function'
         ? await withTimeout(data.getSentRecurringIntegrations(500), dbTimeout, 'getSentRecurringIntegrations')
         : [];
+      repairPending = false;
       for (const recurring of sentRecurring) {
         // eslint-disable-next-line no-await-in-loop
-        await ensureNextRecurringOccurrence(recurring, pollCount);
+        await ensureNextOccurrence(recurring);
       }
 
       // Fetch pending scheduled integrations (now with atomic claiming)
@@ -339,6 +362,13 @@ function startSchedulerWorker() {
         const protectedReminder = scheduled.reminderRevision !== undefined;
         const updateStatus = (status, details = {}) => updateScheduledStatus(scheduled, status,
           protectedReminder ? { ...details, reminderClaim: scheduled } : details);
+        // A final outcome that is not a deliberate cancellation: a recurring series goes on.
+        const seriesContinues = Boolean(scheduled.recurringConfig && !scheduled.recurringConfig.nextEnsuredAt);
+        const finish = async (status, details = {}) => {
+          const updated = await updateStatus(status, seriesContinues ? { ...details, nextOccurrenceDue: true } : details);
+          if (updated && seriesContinues && await ensureNextOccurrence(scheduled, correlationId)) recurringCreatedCount++;
+          return updated;
+        };
 
         try {
           log('info', `[SCHEDULER #${pollCount}] Processing scheduled integration`, {
@@ -394,7 +424,7 @@ function startSchedulerWorker() {
           if (done.held && !successfulExecutions.rowSucceeded) {
             // An older record cannot be matched to a destination safely: send nothing, say why.
             await withTimeout(
-              updateStatus('FAILED', { errorMessage: done.held }),
+              finish('FAILED', { errorMessage: done.held }),
               dbTimeout,
               'updateScheduledIntegrationStatus'
             ).catch((err) => {
@@ -407,7 +437,7 @@ function startSchedulerWorker() {
           const allActionsSucceeded = actionCount > 0 && Array.from({ length: actionCount }, (_unused, index) => index)
             .every((index) => done.indexes.includes(index));
           if (successfulExecutions.rowSucceeded || allActionsSucceeded) {
-            const statusUpdated = await updateStatus('SENT', {
+            const statusUpdated = await finish('SENT', {
               deliveredAt: new Date().toISOString(),
               deliveryLogId: successfulExecutions.logId,
               attemptCount: scheduled.attemptCount || 1,
@@ -457,7 +487,9 @@ function startSchedulerWorker() {
             'checkCircuitState'
           );
           if (circuitStatus.isOpen && !protectedReminder) {
-            log('warn', `[SCHEDULER #${pollCount}] Circuit breaker is OPEN, skipping`, {
+            // Same wait-and-try-again as a reminder below; no attempt is used up.
+            const reopensAt = new Date(circuitStatus.retryAt || Date.now() + intervalMs).getTime() + 1000;
+            log('warn', `[SCHEDULER #${pollCount}] Circuit breaker is OPEN, deferring`, {
               correlationId,
               scheduledId: scheduled.id,
               integrationId: integration.id,
@@ -465,8 +497,9 @@ function startSchedulerWorker() {
             });
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              updateStatus('FAILED', {
-                errorMessage: `Circuit breaker OPEN: ${circuitStatus.reason}`,
+              updateStatus('PENDING', {
+                scheduledFor: new Date(Math.max(reopensAt, Date.now() + 1000)).toISOString(),
+                errorMessage: `Waiting for the circuit breaker: ${circuitStatus.reason}`,
               }),
               dbTimeout,
               'updateScheduledIntegrationStatus'
@@ -475,7 +508,6 @@ function startSchedulerWorker() {
                 scheduledId: scheduled.id,
               });
             });
-            failedCount++;
             return;
           }
 
@@ -524,7 +556,7 @@ function startSchedulerWorker() {
 
             // eslint-disable-next-line no-await-in-loop
             await withTimeout(
-              updateStatus('CANCELLED', {
+              finish('CANCELLED', {
                 errorMessage: reminderExpiration.reason,
               }),
               dbTimeout,
@@ -543,7 +575,7 @@ function startSchedulerWorker() {
           const deliveryResult = await deliverScheduledIntegration(scheduled, integration, pollCount, correlationId);
 
           if (deliveryResult.status === 'SKIPPED') {
-            await updateStatus('CANCELLED', {
+            await finish('CANCELLED', {
               errorMessage: deliveryResult.errorMessage,
               attemptCount: deliveryResult.attemptCount,
             });
@@ -556,7 +588,7 @@ function startSchedulerWorker() {
 
             // Update status - CRITICAL: Check if update succeeded
             // eslint-disable-next-line no-await-in-loop
-            const statusUpdateSuccess = await updateStatus('SENT', {
+            const statusUpdateSuccess = await finish('SENT', {
               deliveredAt: new Date().toISOString(),
               deliveryLogId: deliveryResult.logId,
               attemptCount: deliveryResult.attemptCount,
@@ -583,11 +615,6 @@ function startSchedulerWorker() {
             await data.recordDeliverySuccess(integration.id);
 
             sentCount++;
-
-            if (scheduled.recurringConfig) {
-              const nextCreated = await ensureNextRecurringOccurrence(scheduled, pollCount, correlationId);
-              if (nextCreated) recurringCreatedCount++;
-            }
           } else if (deliveryResult.status === 'SKIPPED') {
             // A before_send stage skipped it (logged SKIPPED): not a failure of the target.
             // eslint-disable-next-line no-await-in-loop
@@ -619,7 +646,7 @@ function startSchedulerWorker() {
 
             // Update status - Check if update succeeded
             // eslint-disable-next-line no-await-in-loop
-            const failedUpdateSuccess = await updateStatus('FAILED', {
+            const failedUpdateSuccess = await finish('FAILED', {
               errorMessage: deliveryResult.errorMessage,
               attemptCount: deliveryResult.attemptCount,
             });
@@ -647,7 +674,7 @@ function startSchedulerWorker() {
 
           // Update status
           // eslint-disable-next-line no-await-in-loop
-          await updateStatus('FAILED', {
+          await finish('FAILED', {
             errorMessage: err.message,
           });
 
@@ -699,6 +726,7 @@ function startSchedulerWorker() {
 
   log('info', `Scheduler worker started (interval ${intervalMs}ms, batch ${batchSize})`);
   return async () => {
+    stopped = true;
     if (dueTimer) clearTimeout(dueTimer);
     await wakeup.stop();
     stopWorker('schedulerWorker');
@@ -764,7 +792,7 @@ async function ensureNextRecurringOccurrence(scheduled, pollCount, correlationId
     log('error', `[SCHEDULER #${pollCount}] Failed to ensure next recurring occurrence`, {
       correlationId, scheduledId: scheduled.id, occurrenceNumber: nextNumber, error: error.message,
     });
-    return false;
+    throw error;
   }
   log('info', `[SCHEDULER #${pollCount}] Next occurrence ensured`, {
     correlationId, scheduledId: scheduled.id, nextOccurrence: new Date(nextOccurrence).toISOString(), occurrenceNumber: nextNumber,

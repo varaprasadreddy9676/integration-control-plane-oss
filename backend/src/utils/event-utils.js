@@ -1,10 +1,6 @@
 const { uuidv4 } = require('./runtime');
 const { createHash } = require('crypto');
 
-const APPOINTMENT_LIFECYCLE_EVENTS = new Set([
-  'APPOINTMENT_CONFIRMATION', 'APPOINTMENT_RESCHEDULED', 'APPOINTMENT_CANCELLATION',
-]);
-
 /**
  * Generate a correlation ID (trace ID) for distributed tracing
  * @returns {string} UUID v4
@@ -18,14 +14,10 @@ function sleep(ms) {
 }
 
 function generateEventKey(eventType, payload, orgId) {
-  // A patient (or appointment) ID alone is not a unique booking, reschedule, or cancellation event.
-  if (APPOINTMENT_LIFECYCLE_EVENTS.has(eventType)) {
-    const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-    return `${eventType}-${digest}-${orgId}`;
-  }
-  // Create a unique key for deduplication
-  const payloadId = payload.id || payload.patientRID || payload.billId || JSON.stringify(payload);
-  return `${eventType}-${payloadId}-${orgId}`;
+  // The whole payload identifies an event. A patient, bill or record id alone does not: two results for one
+  // patient within the dedupe window are two events. Redelivery of the same event is also caught by its eventId.
+  const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  return `${eventType}-${digest}-${orgId}`;
 }
 
 function isTestEvent(evt) {

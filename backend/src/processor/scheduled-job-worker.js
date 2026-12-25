@@ -652,6 +652,8 @@ class ScheduledJobWorker {
         executionLog.error = { message: errMsg, timestamp: new Date() };
         await executionLogger
           .fail(new Error(errMsg), {
+            // No dead letter: the job's next run fetches fresh data, and this failure is logged and alerted.
+            createDLQ: false,
             statusCode: deliveryResult.status,
             metadata: {
               destinationType,
@@ -745,7 +747,7 @@ class ScheduledJobWorker {
         };
       }
 
-      // Mark execution as failed with DLQ entry
+      // Mark execution as failed
       const err = new Error(error.message);
       err.code = error.code || 'JOB_EXECUTION_ERROR';
       err.stack = error.stack;
@@ -753,7 +755,7 @@ class ScheduledJobWorker {
       await executionLogger
         .fail(err, {
           ...(executionLog.httpRequest ? { request: executionLog.httpRequest } : {}),
-          payload: executionLog,
+          createDLQ: false, // as above: the next run is the retry
           statusCode: err.statusCode,
           metadata: {
             recordsFetched: executionLog.recordsFetched,

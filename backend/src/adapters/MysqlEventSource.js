@@ -338,19 +338,27 @@ class MysqlEventSource extends EventSourceAdapter {
       completed: new Set(),
       nextIndex: 0,
       advancePromise: Promise.resolve(),
+      error: null,
     };
     let nextIndex = 0;
     const workerCount = Math.min(this.concurrency, rows.length);
 
     const runWorker = async () => {
-      while (!this.stopped) {
+      while (!this.stopped && !batchState.error) {
         const index = nextIndex++;
         if (index >= rows.length) return;
-        await this._processRow(rows[index], handler, batchState);
+        try {
+          await this._processRow(rows[index], handler, batchState);
+        } catch (error) {
+          batchState.error = batchState.error || error;
+        }
       }
     };
 
+    // A held row ends the batch only when its neighbours have finished, so the
+    // next poll cannot read a row that is still being delivered.
     await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    if (batchState.error) throw batchState.error;
   }
 
   async _processRow(row, handler, batchState = null) {
@@ -610,7 +618,7 @@ class MysqlEventSource extends EventSourceAdapter {
 
     return {
       retryCurrent: async (error) => {
-        // Stop this batch without advancing its checkpoint past unwritten appointment state.
+        // Stop this batch without advancing its checkpoint past an event nothing durable stands for yet.
         const delay = Math.min(60000, Math.max(this.pollIntervalMs, 1000) * 2 ** Math.min(this.consecutiveErrors, 6));
         this.retryBlockedUntil = Date.now() + delay;
         throw error;
@@ -621,9 +629,10 @@ class MysqlEventSource extends EventSourceAdapter {
       },
 
       nack: async (_retryDelayMs = 60000) => {
-        // Advance checkpoint anyway — retry handled by execution_logs DLQ worker
+        // The handler calls this only when the event is durable elsewhere: its delivery rows
+        // retry on their own, or it was recorded as failed for operators.
         await checkpointEvent();
-        log('warn', `[MySQL:${this.orgId}] Nacked event id=${event.id} (retry via DLQ)`);
+        log('warn', `[MySQL:${this.orgId}] Nacked event id=${event.id} (recorded; checkpoint moves on)`);
       },
     };
   }

@@ -9,7 +9,8 @@ async function recoverStaleInFlightDeliveries(db, options = {}) {
   const limit = options.limit ?? 100;
   const leaseExpiryFilter = Object.prototype.hasOwnProperty.call(options, 'now')
     ? { deliveryLeaseUntil: { $lte: now } }
-    : { $expr: { $lte: ['$deliveryLeaseUntil', '$$NOW'] } };
+    // A missing lease sorts before every date: without the type check, rows that never had one fill the batch.
+    : { deliveryLeaseUntil: { $type: 'date' }, $expr: { $lte: ['$deliveryLeaseUntil', '$$NOW'] } };
   const staleBefore = new Date(now.getTime() - staleAfterMs);
   const logs = db.collection('execution_logs');
   const candidates = await logs.find({

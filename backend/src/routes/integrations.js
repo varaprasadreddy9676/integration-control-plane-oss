@@ -39,7 +39,7 @@ require('./route-authorization').authorizeRouter(router, {
   ],
 });
 const { requestAxiosForOrg } = require('../services/destination-http-client');
-const { claimInboundRequest } = require('../services/inbound-deduplication');
+const { claimInboundRequest, settleInboundClaim } = require('../services/inbound-deduplication');
 const multer = require('multer');
 const mongodb = require('../mongodb');
 const data = require('../data');
@@ -1553,20 +1553,31 @@ const handleInboundRuntime = async (req, res) => {
       log('warn', 'Request policy evaluation failed', { error: error.message, correlationId });
     }
 
-    // Claim each accepted delivery once, even when callers omit an integration
-    // idempotency header. Keys are org and integration scoped and expire after
-    // the ten minute request window.
-    const payloadIdPath = config.inboundDedupe?.payloadIdPath || config.idempotency?.payloadIdPath || config.payloadIdPath;
-    const dedupeClaim = await claimInboundRequest(db, {
-      orgId: resolvedOrgId,
-      integrationId: config._id?.toString?.() || config._id,
-      headers: req.headers,
-      body: req.method === 'GET' ? queryParams : requestBody,
-      payloadIdPath,
-      windowMs: config.inboundDedupe?.windowMs,
-    });
-    if (!dedupeClaim.claimed) {
-      return res.status(200).json({ success: true, deduplicated: true, traceId: correlationId });
+    // A repeat of a request the caller identified (idempotency header or configured payload id) is not sent twice.
+    // Reads are always answered by the partner.
+    if (req.method !== 'GET') {
+      const dedupeClaim = await claimInboundRequest(db, {
+        orgId: resolvedOrgId,
+        integrationId: config._id?.toString?.() || config._id,
+        headers: req.headers,
+        body: requestBody,
+        payloadIdPath: config.inboundDedupe?.payloadIdPath || config.idempotency?.payloadIdPath || config.payloadIdPath,
+        windowMs: config.inboundDedupe?.windowMs,
+      });
+      if (!dedupeClaim.claimed) {
+        if (dedupeClaim.completed) return res.status(200).json({ success: true, deduplicated: true, traceId: correlationId });
+        return res.status(409).set('Retry-After', '5').json({
+          error: 'REQUEST_IN_PROGRESS',
+          message: 'The first request with this id is still being processed',
+          traceId: correlationId,
+        });
+      }
+      // 'finish' covers every exit below. If the caller disconnects first, the result is unknown and the claim simply expires.
+      res.once('finish', () => {
+        settleInboundClaim(db, dedupeClaim.key, res.statusCode < 400).catch((error) =>
+          log('warn', 'Could not settle the inbound request claim', { error: error.message, correlationId })
+        );
+      });
     }
 
     // 2.75 Check if this integration has COMMUNICATION actions (async delivery)
@@ -1994,7 +2005,7 @@ const handleInboundRuntime = async (req, res) => {
           timeout: resolvedTimeoutMs,
           responseType: 'stream', // Enable streaming
           validateStatus: null,
-        }, integration.orgId || req.orgId);
+        }, config.orgId || resolvedOrgId);
 
         const httpDuration = Date.now() - httpStart;
 
