@@ -21,7 +21,6 @@ describe('dashboard latency typography', () => {
         />
       </ThemeProvider>
     );
-    expect(container.querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(screen.getByText('Average')).toBeInTheDocument();
     expect(screen.getByText('84 ms')).toBeInTheDocument();
     expect(screen.getByText('240 ms')).toBeInTheDocument();

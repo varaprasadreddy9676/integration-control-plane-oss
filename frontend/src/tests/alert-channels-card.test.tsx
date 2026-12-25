@@ -125,7 +125,6 @@ describe('AlertChannelsCard', () => {
     expect(screen.getByText(/Email service not configured/)).toBeInTheDocument();
     expect(screen.getByText('1 of 2 alerts')).toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
-    expect(document.querySelector('.ant-tag')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send test to On-call' }));
     await waitFor(() => expect(mockApi.testAlertChannel).toHaveBeenCalledWith('c1'));
   });

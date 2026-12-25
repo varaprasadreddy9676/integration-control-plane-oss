@@ -1,4 +1,4 @@
-import { Divider, Form, Input, Space } from '@/components/common/LegacyAntdControls';
+import { Divider, Form, Input, Space } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { Button } from '../../../components/common/LegacyButton';
 

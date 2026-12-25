@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Input, Radio, Space, Switch } from "@/components/common/LegacyAntdControls";
+import { Input, Radio, Space, Switch } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import { useMutation } from '@tanstack/react-query';
 import type { StageConfig, StageRun } from '../../../../services/stages-api';

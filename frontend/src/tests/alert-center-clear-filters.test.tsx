@@ -102,7 +102,6 @@ describe('Alert Center Clear Filters', () => {
     expect(screen.getAllByText('Delivered').length).toBeGreaterThan(0);
     expect(screen.queryByText('SENT')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Alert totals')).toHaveTextContent('Total alerts4Delivered3Failed1Skipped0');
-    expect(container.querySelector('.alert-center-summary .ant-tag')).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('combobox')[0]);
     expect(await screen.findByRole('option', { name: 'Delivered' })).toBeInTheDocument();
   });

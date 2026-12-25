@@ -1,6 +1,6 @@
-import { Col, Collapse, Form, Input, Row, Select, Space, Switch } from '@/components/common/LegacyAntdControls';
+import { Col, Collapse, Form, Input, Row, Select, Space, Switch } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
-import type { FormInstance } from '@/components/common/LegacyAntdControls';
+import type { FormInstance } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { spacingToNumber } from '../../../../../design-system/utils';

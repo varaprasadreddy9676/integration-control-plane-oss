@@ -1,0 +1,11 @@
+.ui-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--color-background-muted);
+  border-radius: var(--radius-full);
+  color: var(--color-text-primary);
+  line-height: 1;
+  white-space: nowrap;
+}

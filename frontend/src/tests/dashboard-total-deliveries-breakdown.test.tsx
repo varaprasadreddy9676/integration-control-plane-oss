@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 // Regression test: the backend was fixed to fold QUEUED into the `pending` bucket so

@@ -17,7 +17,6 @@ describe('dashboard logs typography', () => {
         />
       </ThemeProvider>
     );
-    expect(container.querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(screen.getByText('Partner API')).toBeInTheDocument();
     expect(screen.getByText('Upstream timeout')).toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();

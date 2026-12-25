@@ -1,4 +1,4 @@
-import { App, Descriptions, Space, Tooltip } from "@/components/common/LegacyAntdControls";
+import { App, Descriptions, Space, Tooltip } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from "../../../components/common/Icon";
 import { useDesignTokens } from '../../../design-system/utils';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Card, Space, Segmented, InputNumber, Select, DatePicker, TimePicker, App } from "@/components/common/LegacyAntdControls";
+import { Card, Space, Segmented, InputNumber, Select, DatePicker, TimePicker, App } from "@/components/common/controls";
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
@@ -205,6 +205,7 @@ return {
       <Space direction="vertical" size="small" className="console-width-full">
         <Space wrap size="small" className="console-width-full-between">
           <Segmented
+            aria-label="When to send"
             value={mode}
             onChange={(value) => setMode(value as QuickMode)}
             options={availableModes.map((item) => ({

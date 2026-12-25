@@ -98,7 +98,7 @@ describe('Outbound Integration tabs — read-only summaries instead of disabled 
 
     const panel = container.querySelector('.integration-tab-content');
     expect(panel?.tagName).toBe('FIELDSET');
-    expect(panel?.parentElement).not.toHaveClass('ant-card');
+    expect(panel?.parentElement).not.toHaveClass('ui-card');
   });
 
   it('shows Basic Info as read-only text, not editable inputs, when viewing (not editing)', () => {
@@ -112,14 +112,12 @@ describe('Outbound Integration tabs — read-only summaries instead of disabled 
     expect(screen.getByText('My Rule')).toBeInTheDocument();
     expect(screen.getByText('POST')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /event rule name/i })).not.toBeInTheDocument();
-    expect(container.querySelector('.ant-tag, .ant-alert')).not.toBeInTheDocument();
   });
 
   it('shows the Authentication tab reading outgoingAuthType (not the stale authType field)', () => {
     const { container } = renderTab('authentication', true, { outgoingAuthType: 'OAUTH2' });
 
     expect(screen.getByText('OAUTH2')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag, .ant-alert')).not.toBeInTheDocument();
   });
 
   it('shows Reliability as a read-only summary with no switch or radio controls', () => {

@@ -15,7 +15,6 @@ describe('ModernTable empty state', () => {
 
     expect(screen.getByText('No records found')).toBeInTheDocument();
     expect(container.querySelector('.state-panel')).toBeInTheDocument();
-    expect(container.querySelector('.ant-empty')).not.toBeInTheDocument();
   });
 
   it('preserves route-specific empty-state copy', () => {

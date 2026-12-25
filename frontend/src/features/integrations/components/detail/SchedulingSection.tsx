@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Row, Col, Form, Input, Select, Space, Popover, App } from '@/components/common/LegacyAntdControls';
+import { Row, Col, Form, Input, Select, Space, Popover, App } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import Editor from '@monaco-editor/react';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';

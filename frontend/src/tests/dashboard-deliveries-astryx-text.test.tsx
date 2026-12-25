@@ -89,7 +89,6 @@ describe('dashboard deliveries typography', () => {
     expect(screen.getByRole('heading', { name: 'Delivery performance' })).toBeInTheDocument();
     expect(screen.getByText('96.7%')).toBeInTheDocument();
     expect(screen.getAllByText('scheduler-worker')).toHaveLength(2);
-    expect(container.querySelector('.ant-typography')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Orders API' })[0]);
     expect(props.onNavigate).toHaveBeenCalledWith('/integrations/integration-1');
@@ -105,6 +104,5 @@ describe('dashboard deliveries typography', () => {
     expect(screen.getByText('No activity in the selected period')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create Integration' }));
     expect(props.onCreateNew).toHaveBeenCalledOnce();
-    expect(container.querySelector('.ant-typography')).not.toBeInTheDocument();
   });
 });

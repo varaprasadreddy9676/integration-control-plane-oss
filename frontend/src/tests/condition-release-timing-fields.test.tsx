@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { Form, type ListField as FormListFieldData } from '../components/common/form';
 import { render, screen, waitFor } from '@testing-library/react';
 import { useEffect, useState } from 'react';

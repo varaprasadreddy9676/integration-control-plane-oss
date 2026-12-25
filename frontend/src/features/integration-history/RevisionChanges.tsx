@@ -1,4 +1,5 @@
-import { Segmented, Table } from '@/components/common/LegacyAntdControls';
+import { Segmented } from '@/components/common/controls';
+import { Table } from '@/components/common/controls/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { DiffEditor } from '@monaco-editor/react';

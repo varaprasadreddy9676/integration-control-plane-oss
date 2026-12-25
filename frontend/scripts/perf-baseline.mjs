@@ -104,12 +104,9 @@ function gitSha() {
 // --- what "useful data" means on each route, evaluated inside the page -------------
 // Each predicate returns true once real fixture data is on screen.
 const READY = {
-  dashboard: `(() => {
-    const tile = document.querySelector('[aria-label^="View details for Deliveries"]');
-    return Boolean(tile && /:\\s*[0-9]/.test(tile.getAttribute('aria-label') || ''));
-  })()`,
-  integrations: `document.querySelectorAll('.ant-table-tbody tr.ant-table-row').length >= 10`,
-  logs: `document.querySelectorAll('.ant-table-tbody tr.ant-table-row').length >= 10`,
+  dashboard: `/[1-9]/.test(document.querySelector('.overview-value')?.textContent || '')`,
+  integrations: `document.querySelectorAll('.row-table__row').length >= 10`,
+  logs: `document.querySelectorAll('.ui-table-tbody tr.ui-table-row').length >= 10`,
 };
 const ROUTES = {
   dashboard: `/dashboard${ORG}`,
@@ -349,7 +346,7 @@ async function typingInLogs(browser, baseUrl, state) {
 async function openRowInLogs(browser, baseUrl, state) {
   const session = await loadWarm(browser, baseUrl, state, 'logs');
   const { page } = session;
-  const rows = page.locator('.ant-table-tbody tr.ant-table-row');
+  const rows = page.locator('.ui-table-tbody tr.ui-table-row');
   await rows.first().waitFor({ state: 'visible' });
   await page.evaluate(() => {
     window.__perf.events = [];
@@ -358,20 +355,18 @@ async function openRowInLogs(browser, baseUrl, state) {
   for (let i = 0; i < cfg.warmRuns; i += 1) {
     const index = i % 8;
     const row = rows.nth(index);
-    const label = (await row.locator('td').nth(2).innerText().catch(() => '')) || '';
     const t0 = await page.evaluate(() => performance.now());
     await row.locator('td').nth(1).click();
     await page.waitForFunction(
       () => {
         const panel = document.querySelector('.logs-inspector, .logs-detail-drawer');
-        return Boolean(panel && panel.getBoundingClientRect().width > 0 && !panel.querySelector('.ant-spin-spinning'));
+        return Boolean(panel && panel.getBoundingClientRect().width > 0 && !panel.querySelector('.ui-spin'));
       },
       undefined,
       { timeout: 30000, polling: 'raf' }
     );
     const t1 = await page.evaluate(() => performance.now());
     times.push(t1 - t0);
-    void label;
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.logs-inspector, .logs-detail-drawer'), undefined, { timeout: 10000 }).catch(() => undefined);
   }
@@ -403,7 +398,7 @@ async function dashboardUpdate(browser, baseUrl, state) {
 async function memory(browser, baseUrl, state) {
   const session = await loadWarm(browser, baseUrl, state, 'logs');
   const { page } = session;
-  const rows = page.locator('.ant-table-tbody tr.ant-table-row');
+  const rows = page.locator('.ui-table-tbody tr.ui-table-row');
   await rows.first().waitFor({ state: 'visible' });
   const start = await heap(session);
 

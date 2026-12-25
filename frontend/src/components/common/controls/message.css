@@ -1,0 +1,56 @@
+/* Astryx keeps toasts in a corner; these sit top centre, as a compact pill. */
+[popover]:has(.ui-message) {
+  align-items: center;
+}
+
+.astryx-toast:has(.ui-message) {
+  width: fit-content;
+  margin-inline: auto;
+  max-width: calc(100vw - 2 * var(--spacing-4));
+  padding: var(--spacing-2) var(--spacing-4);
+  color: var(--color-text-inverse);
+  background: var(--color-background-inverted);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-md);
+}
+
+/* Astryx flips the colour scheme inside a toast, and this theme's inverse ink flips with it: take the ink from outside. */
+.astryx-toast > :has(.ui-message),
+.astryx-toast > * > .ui-message {
+  color: inherit;
+}
+
+.ui-message {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+  font-size: var(--font-size-control);
+  line-height: 1.5;
+}
+
+.ui-message__icon {
+  flex: none;
+  margin-top: 0.2em;
+}
+
+.ui-message__content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-message--success .ui-message__icon {
+  color: var(--color-success);
+}
+
+.ui-message--info .ui-message__icon,
+.ui-message--loading .ui-message__icon {
+  color: var(--color-info);
+}
+
+.ui-message--warning .ui-message__icon {
+  color: var(--color-warning);
+}
+
+.ui-message--error .ui-message__icon {
+  color: var(--color-error);
+}

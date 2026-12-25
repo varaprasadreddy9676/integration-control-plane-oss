@@ -234,8 +234,6 @@ describe('StageRunView', () => {
     expect(screen.getByText(/X-Api-Key: \[REDACTED\]/)).toBeInTheDocument();
     expect(screen.getByText(/Shortened for storage/)).toBeInTheDocument();
     expect(screen.getByText('INFO asked')).toBeInTheDocument();
-    expect(container.querySelectorAll('.ant-tag')).toHaveLength(0);
-    expect(container.querySelectorAll('.ant-alert')).toHaveLength(0);
   });
 
   it('labels shadow runs, omitted bodies and errors', () => {
@@ -257,8 +255,6 @@ describe('StageRunView', () => {
     expect(screen.getByText(/recorded for failed calls only/)).toBeInTheDocument();
     expect(screen.getByText('provider down')).toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
-    expect(document.body.querySelectorAll('.ant-tag')).toHaveLength(0);
-    expect(document.body.querySelectorAll('.ant-alert')).toHaveLength(0);
   });
 
   it('writes a runnable-looking cURL with the body quoted', () => {
@@ -445,7 +441,6 @@ describe('the Delivery tab', () => {
     const firstStep = screen.getByTestId('delivery-step-first');
     expect(firstStep).toHaveTextContent(/script/i);
     expect(firstStep).toHaveTextContent('Decides');
-    expect(firstStep.querySelector('.ant-tag')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Move First gate up' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Move First gate down' }));
     expect(values().stages.map((s: StageConfig) => s.id)).toEqual(['second', 'first', 'tell']);
@@ -464,7 +459,6 @@ describe('the Delivery tab', () => {
     const { container } = render(<Harness initial={{ stages: existing }} />);
     expect(await screen.findByText('Steps do not run on this server yet')).toBeInTheDocument();
     expect(container.querySelector('.astryx-banner')).toHaveTextContent('The runtime is not enabled');
-    expect(container.querySelector('.ant-alert')).not.toBeInTheDocument();
   });
 
   it('switches a stage off and on, and removes it after confirming', async () => {

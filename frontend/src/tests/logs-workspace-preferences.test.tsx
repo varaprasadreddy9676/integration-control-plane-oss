@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 const { useBreakpoint, prefsMock, apiMock } = vi.hoisted(() => ({
@@ -25,8 +25,8 @@ const { useBreakpoint, prefsMock, apiMock } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('../components/common/LegacyAntdControls', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../components/common/LegacyAntdControls')>();
+vi.mock('../components/common/controls', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/common/controls')>();
   return { ...actual, Grid: { ...actual.Grid, useBreakpoint } };
 });
 

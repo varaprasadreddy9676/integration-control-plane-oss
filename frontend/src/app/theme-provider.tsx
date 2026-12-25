@@ -1,10 +1,9 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DefinedTheme } from '@astryxdesign/core/theme';
-import { ConfigProvider, App as AntdApp } from '@/components/common/LegacyAntdControls';
+import { App } from '@/components/common/controls';
 import { Theme as AstryxTheme } from '@astryxdesign/core/theme';
 import { useEffect } from 'react';
-import { getAntdTheme } from '../design-system/theme';
 import {
   DEFAULT_PACK,
   THEME_PACKS,
@@ -70,9 +69,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   return (
     <ThemeModeContext.Provider value={value}>
       <AstryxTheme theme={theme} mode={mode}>
-        <ConfigProvider theme={getAntdTheme(mode, theme)} componentSize="middle" variant="outlined">
-          <AntdApp>{children}</AntdApp>
-        </ConfigProvider>
+        <App>{children}</App>
       </AstryxTheme>
     </ThemeModeContext.Provider>
   );

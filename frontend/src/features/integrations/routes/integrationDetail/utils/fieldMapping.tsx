@@ -1,4 +1,4 @@
-import { Space } from "@/components/common/LegacyAntdControls";
+import { Space } from "@/components/common/controls";
 import { Typography } from '@/components/common/LegacyTypography';
 import { cssVar } from '../../../../../design-system/utils';
 

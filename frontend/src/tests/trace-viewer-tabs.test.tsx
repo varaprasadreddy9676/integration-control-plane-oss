@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 import {
   TraceRequestResponseTabs,
@@ -100,7 +100,5 @@ describe('TraceViewer metadata presentation', () => {
     expect(await screen.findByText('Execution Summary')).toBeInTheDocument();
     expect(screen.getAllByText('Delivered').length).toBeGreaterThan(0);
     expect(screen.getByText('202')).toBeInTheDocument();
-    expect(document.body.querySelectorAll('.ant-tag')).toHaveLength(0);
-    expect(document.body.querySelectorAll('.ant-alert')).toHaveLength(0);
   });
 });

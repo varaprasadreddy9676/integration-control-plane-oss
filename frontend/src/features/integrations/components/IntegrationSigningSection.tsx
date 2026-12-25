@@ -14,7 +14,7 @@ import {
   Switch,
   message,
   Tooltip,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Tab, TabList } from '@astryxdesign/core';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text as AstryxText } from '@astryxdesign/core/Text';

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Grid } from "@/components/common/LegacyAntdControls";
+import { Grid } from "@/components/common/controls";
 import { useDesignTokens } from '../../design-system/utils';
 
 interface ConfigGridProps {

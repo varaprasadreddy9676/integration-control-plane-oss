@@ -38,8 +38,11 @@ import { cssVar } from '../../../design-system/utils';
 import { Link } from 'react-router-dom';
 import { buildUrlWithOrgId, useNavigateWithParams } from '../../../utils/navigation';
 import dayjs from 'dayjs';
+import customParseFormat from 'dayjs/plugin/customParseFormat';
 import relativeTime from 'dayjs/plugin/relativeTime';
 
+// Without it a date is read loosely: 2030-13-45 would become a day in 2031.
+dayjs.extend(customParseFormat);
 dayjs.extend(relativeTime);
 
 const PAGE_SIZES = ['10', '20', '50', '100'];

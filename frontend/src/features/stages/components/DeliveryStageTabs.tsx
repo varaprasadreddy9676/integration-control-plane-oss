@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Space, Tooltip } from "@/components/common/LegacyAntdControls";
+import { Space, Tooltip } from "@/components/common/controls";
 import type { StageRun, StageState } from '../../../services/stages-api';
 import type { DeliveryLog } from '../../../mocks/types';
 import { StageRunsList } from './StageRunView';

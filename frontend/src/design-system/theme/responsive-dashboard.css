@@ -51,7 +51,7 @@
   }
 
   /* Card padding - Reduce for more space */
-  .ant-card-body {
+  .ui-card-body {
     padding: var(--space-3) !important;
   }
 
@@ -106,53 +106,42 @@
   }
 
   /* Table actions - Stack on small tablets */
-  .ant-table-cell .ant-space {
+  .ui-table-cell .ui-space {
     flex-wrap: wrap;
     gap: var(--space-1) !important;
   }
 
   /* Table column widths - More flexible */
-  .ant-table-cell {
+  .ui-table-cell {
     min-width: 100px;
     max-width: 300px;
   }
 
   /* Sticky column shadows for scroll indication */
-  .ant-table-cell-fix-left,
-  .ant-table-cell-fix-right {
+  .ui-table-cell-fix-left,
+  .ui-table-cell-fix-right {
     box-shadow: 2px 0 8px rgba(0, 0, 0, 0.08) !important;
   }
 
   /* Hide less important columns on tablets */
-  .ant-table-cell[data-hide-on-tablet="true"] {
+  .ui-table-cell[data-hide-on-tablet="true"] {
     display: none !important;
   }
 }
 
 @media (max-width: 768px) {
   /* Table - Full mobile view */
-  .ant-table-cell {
+  .ui-table-cell {
     font-size: 13px;
     padding: var(--space-2) var(--space-2) !important;
   }
 
   /* Hide more columns on mobile */
-  .ant-table-cell[data-hide-on-mobile="true"] {
+  .ui-table-cell[data-hide-on-mobile="true"] {
     display: none !important;
   }
 
   /* Table pagination - Compact */
-  .ant-pagination {
-    font-size: 12px;
-  }
-
-  .ant-pagination-item,
-  .ant-pagination-prev,
-  .ant-pagination-next {
-    min-width: 28px;
-    height: 28px;
-    line-height: 26px;
-  }
 }
 
 /* ============================================
@@ -230,16 +219,12 @@
   }
 
   /* Date range picker - Full width on tablets */
-  .filter-row .ant-picker-range {
+  .filter-row .ui-date-field {
     width: 100% !important;
     min-width: 200px;
   }
 
   /* Search input - Full width */
-  .filter-row .ant-input-search {
-    width: 100% !important;
-    min-width: 200px;
-  }
 
   /* Action buttons row */
   .action-buttons-row {
@@ -277,19 +262,19 @@
 
 @media (max-width: 1024px) {
   /* Card headers - Better wrapping */
-  .ant-card-head-title {
+  .ui-card-head-title {
     overflow: visible;
     white-space: normal;
   }
 
   /* Card extra actions - Wrap on tablets */
-  .ant-card-extra {
+  .ui-card-extra {
     flex-wrap: wrap;
     gap: var(--space-2);
   }
 
   /* Card body - Comfortable padding */
-  .ant-card-body {
+  .ui-card-body {
     padding: var(--space-3) !important;
   }
 
@@ -302,29 +287,29 @@
 
 @media (max-width: 768px) {
   /* Cards - Minimal padding on mobile */
-  .ant-card {
+  .ui-card {
     border-radius: var(--space-2);
   }
 
-  .ant-card-head {
+  .ui-card-head {
     padding: var(--space-2) var(--space-3);
   }
 
-  .ant-card-head .ant-card-head-wrapper {
+  .ui-card-head .ui-card-head-wrapper {
     flex-wrap: wrap;
   }
 
-  .ant-card-head .ant-card-head-title {
+  .ui-card-head .ui-card-head-title {
     flex: 1 1 100%;
     min-width: 0;
   }
 
-  .ant-card-body {
+  .ui-card-body {
     padding: var(--space-2) !important;
   }
 
   /* Card extra - Stack vertically */
-  .ant-card-head .ant-card-extra {
+  .ui-card-head .ui-card-extra {
     width: 100%;
     margin-top: var(--space-2);
   }
@@ -336,46 +321,16 @@
 
 @media (max-width: 1024px) {
   /* Modals - Better width on tablets */
-  .ant-modal {
-    max-width: 90vw;
-    margin: var(--space-4) auto;
-  }
 
   /* Modal body - Comfortable padding */
-  .ant-modal-body {
-    padding: var(--space-4);
-    max-height: 70vh;
-    overflow-y: auto;
-  }
 
   /* Drawer - Full width on tablets */
-  .ant-drawer-content-wrapper {
-    width: 80% !important;
-    max-width: 600px;
-  }
 }
 
 @media (max-width: 768px) {
   /* Modals - Full screen on mobile */
-  .ant-modal {
-    max-width: 100vw;
-    width: 100% !important;
-    margin: 0;
-    top: 0;
-  }
-
-  .ant-modal-content {
-    border-radius: 0;
-  }
-
-  .ant-modal-body {
-    padding: var(--space-3);
-  }
 
   /* Drawer - Full width on mobile */
-  .ant-drawer-content-wrapper {
-    width: 100% !important;
-  }
 }
 
 /* ============================================
@@ -433,16 +388,9 @@
 /* Touch-friendly targets */
 @media (hover: none) and (pointer: coarse) {
   /* Larger touch targets */
-  .ant-btn,
-  .ant-select-selector,
-  .ant-input,
-  .ant-picker,
-  .ant-switch {
-    min-height: 44px;
-  }
 
   /* Better spacing for touch */
-  .ant-space-item {
+  .ui-space-item {
     min-height: 44px;
     display: flex;
     align-items: center;

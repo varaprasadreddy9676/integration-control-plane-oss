@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Space } from '@/components/common/LegacyAntdControls';
+import { Space } from '@/components/common/controls';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';

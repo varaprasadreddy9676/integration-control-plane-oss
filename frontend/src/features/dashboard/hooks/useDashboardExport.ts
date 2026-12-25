@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { message } from "@/components/common/LegacyAntdControls";
+import { message } from "@/components/common/controls";
 
 export type ExportFormat = 'png' | 'pdf';
 

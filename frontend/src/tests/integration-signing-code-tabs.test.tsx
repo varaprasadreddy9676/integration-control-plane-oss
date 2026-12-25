@@ -6,8 +6,8 @@ import { IntegrationSigningSection } from '../features/integrations/components/I
 
 const { watchValues } = vi.hoisted(() => ({ watchValues: {} as Record<string, unknown> }));
 
-vi.mock('antd', async (importOriginal) => {
-  const antd = await importOriginal<typeof import('antd')>();
+vi.mock('@/components/common/controls', async (importOriginal) => {
+  const antd = await importOriginal<typeof import('@/components/common/controls')>();
   return {
     ...antd,
     Modal: ({ open, children }: { open: boolean; children: ReactNode }) =>
@@ -72,7 +72,6 @@ describe('Integration signing verification code tabs', () => {
       </ThemeProvider>
     );
 
-    expect(container.querySelector('.ant-tag, .ant-alert')).not.toBeInTheDocument();
     expect(screen.getByText(/A signing secret will be generated when you save/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('View Code Examples'));
@@ -122,6 +121,5 @@ describe('Integration signing verification code tabs', () => {
     expect(screen.getByText('Primary', { exact: true })).toBeInTheDocument();
     expect(screen.getByText('2 active secrets')).toBeInTheDocument();
     expect(screen.getByText('Multiple signing secrets are active')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag, .ant-alert')).not.toBeInTheDocument();
   });
 });

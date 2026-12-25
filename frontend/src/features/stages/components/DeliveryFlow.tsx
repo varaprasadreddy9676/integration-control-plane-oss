@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Form } from "@/components/common/LegacyAntdControls";
+import { Form } from "@/components/common/controls";
 import { useQuery } from '@tanstack/react-query';
 import { getIntegrationById } from '../../../services/api';
 import { StatePanel } from '../../../components/common/StatePanel';

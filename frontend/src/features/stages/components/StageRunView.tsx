@@ -1,4 +1,4 @@
-import { Space } from '@/components/common/LegacyAntdControls';
+import { Space } from '@/components/common/controls';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';

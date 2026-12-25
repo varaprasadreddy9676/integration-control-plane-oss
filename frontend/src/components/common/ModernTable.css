@@ -4,13 +4,210 @@
   overflow: auto;
 }
 
-.modern-table-wrapper .react-resizable-handle {
+/* The `div` in these selectors outranks the app-wide table rules regardless of import order. */
+div.modern-table-wrapper {
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+div.modern-table-wrapper .ui-table {
+  min-width: 100%;
+}
+
+div.modern-table-wrapper .ui-table-thead > tr > th {
+  background: var(--color-bg-surface);
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  text-transform: none;
+  letter-spacing: 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+  position: relative;
+}
+
+div.modern-table-wrapper--sticky .ui-table-thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+div.modern-table-wrapper .ui-table-tbody > tr > td {
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  transition: background-color 120ms var(--motion-ease-out);
+}
+
+div.modern-table-wrapper .ui-table-tbody > tr:last-child > td {
+  border-bottom: none;
+}
+
+div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row:hover > td {
+  background: var(--color-row-hover) !important;
+}
+
+/* A thin accent on the hovered row's leading edge marks which row the
+   pointer is on without repainting the whole row in a stronger color. */
+div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row:hover > td:first-child {
+  box-shadow: inset 2px 0 0 var(--color-primary-500);
+}
+
+div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row-selected > td {
+  background: var(--color-row-selected) !important;
+  color: var(--color-text-primary) !important;
+}
+
+div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row-selected:hover > td {
+  background: var(--color-row-active) !important;
+  color: var(--color-text-primary) !important;
+}
+
+div.modern-table-wrapper .ui-table-pagination {
+  margin: 12px;
+}
+
+/* Resizable handle styling */
+div.modern-table-wrapper .react-resizable-handle {
   position: absolute;
-  z-index: 1;
   right: -5px;
   bottom: 0;
+  z-index: 1;
   width: 10px;
   height: 100%;
   background: transparent;
   cursor: col-resize;
+}
+
+div.modern-table-wrapper .react-resizable-handle:hover::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2px;
+  height: 60%;
+  background: var(--color-primary-600);
+  border-radius: 4px;
+  box-shadow: 0 0 4px var(--color-primary-400);
+}
+
+/* Loading state */
+div.modern-table-wrapper .ui-table-placeholder {
+  background: var(--color-bg-surface);
+}
+
+/* Expandable row styling */
+div.modern-table-wrapper .ui-table-expanded-row > td {
+  padding: 0;
+  background: var(--color-row-selected);
+}
+
+/* Selection column */
+div.modern-table-wrapper .ui-table-selection-column {
+  padding-left: 16px;
+}
+
+/* Mobile card mode: each row becomes a stacked card instead of a
+   horizontally-scrolling table row, since sideways-scrolling a
+   table with checkboxes/badges on a phone is unusable. */
+div.modern-table-wrapper.mobile-card-mode .ui-table-thead {
+  display: none;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr {
+  display: block;
+  margin: 0 0 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
+  overflow: hidden;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr:hover {
+  transform: none;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr.ui-table-row:hover {
+  background: var(--color-bg-surface) !important;
+  transition: none;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr.ui-table-row:not(.ui-table-row-selected):hover > td {
+  background: var(--color-bg-surface) !important;
+  color: var(--color-text-primary) !important;
+  transition: none;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr.ui-table-row-selected:hover > td {
+  background: var(--color-row-active) !important;
+  color: var(--color-text-primary) !important;
+  transition: none;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr.ui-table-row:not(.ui-table-row-selected):hover > td:first-child {
+  box-shadow: none !important;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td {
+  display: block;
+  width: 100% !important;
+  max-width: none !important;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  white-space: normal !important;
+  word-break: break-word;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td:last-child {
+  border-bottom: none;
+}
+
+/* Ellipsis/single-line truncation assumes a fixed table
+   column width to clip against; that assumption breaks once the
+   row is no longer a table row, so force full wrapping instead
+   of letting truncated text render at its untruncated intrinsic
+   width (which is what caused the earlier overflow/misalignment). */
+div.modern-table-wrapper.mobile-card-mode .ui-table-cell-ellipsis {
+  white-space: normal !important;
+  text-overflow: clip !important;
+  overflow: visible !important;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td::before {
+  content: attr(data-label);
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0;
+  color: var(--color-text-secondary);
+  text-align: left;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td:not([data-label])::before,
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td[data-label='']::before {
+  content: none;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-selection-column,
+div.modern-table-wrapper.mobile-card-mode .ui-table-row-expand-icon-cell {
+  padding: 6px 12px;
+}
+
+/* Bulk selection is a desktop workflow; on a phone it would be an
+   unexplained checkbox band above every card. This selector matches
+   the td rule above in specificity and comes after it, so it wins. */
+div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td.ui-table-selection-column {
+  display: none;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-expanded-row > td {
+  display: block;
+}
+
+div.modern-table-wrapper.mobile-card-mode .ui-table-pagination {
+  justify-content: center;
 }

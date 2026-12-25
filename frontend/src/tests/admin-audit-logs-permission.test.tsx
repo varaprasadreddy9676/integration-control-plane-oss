@@ -28,6 +28,6 @@ describe('Admin Audit Logs permission state', () => {
     expect(screen.getByText('Admin access required')).toBeInTheDocument();
     expect(screen.getByText('You need an admin account to view audit logs.')).toBeInTheDocument();
     expect(document.querySelector('.state-panel')).toBeInTheDocument();
-    expect(document.querySelector('.astryx-banner, .ant-alert')).not.toBeInTheDocument();
+    expect(document.querySelector('.astryx-banner')).not.toBeInTheDocument();
   });
 });

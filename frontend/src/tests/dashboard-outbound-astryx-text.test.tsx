@@ -47,7 +47,6 @@ describe('dashboard outbound typography', () => {
 
     const table = container.querySelector('.modern-table-wrapper');
     expect(table).toBeInTheDocument();
-    expect(table?.querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(within(table as HTMLElement).getByText('visit.created')).toBeInTheDocument();
     expect(within(table as HTMLElement).getByText('0 ms')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Partner API' }));

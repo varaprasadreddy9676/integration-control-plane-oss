@@ -75,7 +75,6 @@ describe('LogDetailRoute states', () => {
     expect(within(breadcrumb).getByText('Appointment Created to Scheduling')).toBeInTheDocument();
     expect(breadcrumb).not.toHaveTextContent('record-1');
     expect(await screen.findByText('Delivered')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
     expect(screen.getAllByText('202').every((node) => node.tagName === 'CODE')).toBe(true);
   });
 

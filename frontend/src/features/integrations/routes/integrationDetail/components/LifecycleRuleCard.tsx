@@ -1,5 +1,5 @@
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
-import { Col, Form, Row, Select, Space } from '@/components/common/LegacyAntdControls';
+import { Col, Form, Row, Select, Space } from '@/components/common/controls';
 import { useEffect } from 'react';
 import { SingleEventTypeSelectField } from './SingleEventTypeSelectField';
 import { Button } from '../../../../../components/common/LegacyButton';

@@ -21,7 +21,7 @@ import {
   Modal,
   Spin,
   Segmented,
-} from '@/components/common/LegacyAntdControls';
+} from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import Editor from '@monaco-editor/react';
 import { IntegrationHistoryButton } from '../../integration-history';

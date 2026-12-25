@@ -42,10 +42,6 @@
 }
 
 /* ── Press feedback ─────────────────────────────────────────────────────── */
-.ant-btn:not(:disabled):active {
-  transform: scale(0.97);
-  transition-duration: var(--motion-press);
-}
 
 /* ── Page transitions (View Transitions API) ──────────────────────────────
    Only the content area moves between pages; the sidebar and header are the
@@ -100,30 +96,6 @@
 /* ── Toasts ──────────────────────────────────────────────────────────────
    A compact pill that grows open from its centre on a damped spring, the
    way a status island expands, and closes faster than it opened. */
-.ant-message .ant-message-notice-wrapper .ant-message-notice-content {
-  border-radius: 999px !important;
-  padding: 8px 16px;
-  background: var(--color-text-primary);
-  color: var(--color-bg-surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-
-.ant-message .ant-message-notice-wrapper .ant-message-notice-content .ant-message-custom-content > .anticon {
-  filter: saturate(1.2) brightness(1.15);
-}
-
-.ant-message .ant-message-move-up-appear,
-.ant-message .ant-message-move-up-enter {
-  animation-name: motion-island-in !important;
-  animation-duration: 420ms !important;
-  animation-timing-function: var(--motion-spring) !important;
-}
-
-.ant-message .ant-message-move-up-leave {
-  animation-name: motion-island-out !important;
-  animation-duration: 160ms !important;
-  animation-timing-function: var(--motion-ease-in-out) !important;
-}
 
 @keyframes motion-island-in {
   from {
@@ -152,20 +124,5 @@
 @media (prefers-reduced-motion: reduce) {
   .content-stack > * > * {
     animation: none;
-  }
-
-  .ant-btn:not(:disabled):active {
-    transform: none;
-  }
-
-  .ant-message .ant-message-move-up-appear,
-  .ant-message .ant-message-move-up-enter {
-    animation-name: motion-page-in !important;
-    animation-duration: 120ms !important;
-  }
-
-  .ant-message .ant-message-move-up-leave {
-    animation-name: motion-page-out !important;
-    animation-duration: 120ms !important;
   }
 }

@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { Drawer, message, Modal } from '@/components/common/LegacyAntdControls';
+import { Drawer, message, Modal } from '@/components/common/controls';
 import { ReactFlowProvider } from 'reactflow';
 import { cssVar } from '../../../design-system/utils';
 

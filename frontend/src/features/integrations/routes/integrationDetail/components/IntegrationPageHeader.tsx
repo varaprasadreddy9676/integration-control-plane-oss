@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { DropdownMenu, type DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import { Stack } from '@astryxdesign/core/Stack';
-import { Form, Switch } from '@/components/common/LegacyAntdControls';
+import { Form, Switch } from '@/components/common/controls';
 import { useLocation } from 'react-router-dom';
 import { sendLiveTestTo } from '../../../../testing/testLabels';
 import type { IntegrationConfig } from '../../../../../mocks/types';

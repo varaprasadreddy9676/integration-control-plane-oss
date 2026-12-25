@@ -1,24 +1,18 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { auditImports, auditSource } from '../../scripts/antd-burndown';
+import packageJson from '../../package.json';
 
-it('rejects new direct Ant Design imports outside common adapters', () => {
-  const result = auditImports(
-    [
-      ['features/sample.tsx', "import {\n Button as Action\n} from 'antd';"],
-      ['components/common/adapters/Sample.tsx', "import { Button } from 'antd';"],
-    ],
-    0
-  );
-  expect(result.violations).toEqual(['features/sample.tsx']);
-});
+const source = join(import.meta.dirname, '..');
 
-it('counts legacy consumers once per file and fails above the budget', () => {
-  const source = "import { Grid } from './LegacyAntdControls';\nimport type { MenuProps } from './LegacyAntdControls';";
-  const files: [string, string][] = [['features/sample.tsx', source]];
-  expect(auditImports(files, 1)).toMatchObject({ count: 1, overBudget: false });
-  expect(auditImports(files, 0).overBudget).toBe(true);
-});
+// The console moved off Ant Design (issue #40): use components/common/controls or Astryx.
+it('keeps Ant Design out of the console', () => {
+  const packages = Object.keys({ ...packageJson.dependencies, ...packageJson.devDependencies });
+  expect(packages.filter((name) => /^(antd|@ant-design\/|rc-)/.test(name))).toEqual([]);
 
-it('keeps production imports within the legacy boundary and budget', () => {
-  expect(auditSource()).toMatchObject({ violations: [], overBudget: false });
+  const offenders = readdirSync(source, { recursive: true })
+    .map(String)
+    .filter((file) => /\.(css|[jt]sx?)$/.test(file) && !file.endsWith('antd.guard.test.ts'))
+    .filter((file) => /['"](antd|@ant-design|rc-[a-z]+)[/'"]|\.ant-[a-z]/.test(readFileSync(join(source, file), 'utf8')));
+  expect(offenders).toEqual([]);
 });

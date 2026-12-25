@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal } from '@/components/common/LegacyAntdControls';
+import { Modal } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { getDlqReplayEligibility, getReplayEligibility } from '../../../services/api';
 import type { ReplayEligibility } from '../utils/replayEligibility';

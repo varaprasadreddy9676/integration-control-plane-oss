@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Input, Modal, message } from '@/components/common/LegacyAntdControls';
+import { Input, Modal, message } from '@/components/common/controls';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import type { DeliveryLog } from '../../../mocks/types';

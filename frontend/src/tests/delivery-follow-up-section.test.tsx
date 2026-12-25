@@ -166,8 +166,6 @@ describe('DeliveryFollowUpSection', () => {
     expect(await screen.findByText('Delivered')).toBeInTheDocument();
     expect(screen.getByText(/GET https:\/\/p\.example\/v1\/messages\?msgid=m1 → 200/)).toBeInTheDocument();
     expect(container.querySelector('.status-badge')).toHaveTextContent('Delivered');
-    expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
-    expect(container.querySelector('.ant-alert')).not.toBeInTheDocument();
   });
 
   it('shows a script error from the test instead of hiding it', async () => {
@@ -178,7 +176,6 @@ describe('DeliveryFollowUpSection', () => {
     expect(await screen.findByText('HTTP GET failed: ECONNRESET')).toBeInTheDocument();
     expect(api.testFollowUpScript).toHaveBeenCalledWith('new', expect.anything());
     expect(container.querySelector('.astryx-banner')).toHaveTextContent('The script failed');
-    expect(container.querySelector('.ant-alert')).not.toBeInTheDocument();
   });
 
   it('keeps a skipped test informational and compact', async () => {
@@ -187,7 +184,5 @@ describe('DeliveryFollowUpSection', () => {
     await userEvent.click(screen.getByText('Test the script'));
     await userEvent.click(await screen.findByRole('button', { name: /Run test/ }));
     expect(await screen.findByText('The script stopped following up: No message ID')).toBeInTheDocument();
-    expect(container.querySelector('.ant-alert')).not.toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 });

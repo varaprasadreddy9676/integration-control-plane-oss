@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 const user = { role: 'ORG_ADMIN' };
@@ -68,7 +68,6 @@ describe('Scheduled Jobs list — SCRIPT_JOB rows with no dataSource/targetUrl',
     expect(await screen.findByText('Nova Daily Sync Report')).toBeInTheDocument();
     expect(screen.getByText('Script job')).toBeInTheDocument();
     expect(screen.getByText('Every day at 6:00 AM, Asia/Kolkata')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).not.toBeInTheDocument();
   });
 
   it('shows an em-dash for an unknown last change', async () => {

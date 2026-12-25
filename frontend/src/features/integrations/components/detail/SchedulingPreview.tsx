@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Card, Space, Spin, Statistic, Row, Col, Collapse, Modal, App } from '@/components/common/LegacyAntdControls';
+import { Card, Space, Spin, Statistic, Row, Col, Collapse, Modal, App } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import { Banner } from '@astryxdesign/core/Banner';
 import { InlineHint } from '../../../../components/common/InlineHint';

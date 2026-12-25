@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { Checkbox, Input, Modal, Space, message } from "@/components/common/LegacyAntdControls";
-import type { MenuProps } from "@/components/common/LegacyAntdControls";
+import { Checkbox, Input, Modal, Space, message } from "@/components/common/controls";
+import type { MenuProps } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { Card } from '@astryxdesign/core/Card';
 import { Stack } from '@astryxdesign/core/Stack';

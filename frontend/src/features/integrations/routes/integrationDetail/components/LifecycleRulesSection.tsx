@@ -1,6 +1,6 @@
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { useEffect } from 'react';
-import { Card, Form, Space } from '@/components/common/LegacyAntdControls';
+import { Card, Form, Space } from '@/components/common/controls';
 import { RowList } from '../../../../../design-system/primitives';
 import type { LifecyclePanelSurfaceProps } from './LifecyclePanel.types';
 import { LifecycleRuleCard } from './LifecycleRuleCard';

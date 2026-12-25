@@ -5,10 +5,10 @@
  */
 
 import React from 'react';
-import { Space, Dropdown, Input, Switch, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Space, Dropdown, Input, Switch, Tooltip } from '@/components/common/controls';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
-import type { MenuProps } from '@/components/common/LegacyAntdControls';
+import type { MenuProps } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import type { FlowState, FlowValidationResult } from '../state/flowTypes';
 import { Button } from '../../../components/common/LegacyButton';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Spin } from "@/components/common/LegacyAntdControls";
+import { Spin } from "@/components/common/controls";
 import { InlineNotice as Notice } from './InlineNotice';
 import { formatElapsed } from '../../features/logs/utils/liveRun';
 

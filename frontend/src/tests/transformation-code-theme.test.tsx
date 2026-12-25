@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ActionTransformPreview } from '../features/integrations/components/detail/ActionTransformPreview';
@@ -67,6 +67,5 @@ describe('transformation code panels', () => {
       color: 'var(--color-text-primary)',
     });
     expect(sampleInput.closest('.action-transform-preview-grid')).toBeInTheDocument();
-    expect(container.querySelectorAll('.ant-typography')).toHaveLength(0);
   });
 });

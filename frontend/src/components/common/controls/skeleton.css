@@ -1,0 +1,119 @@
+.ui-skeleton {
+  display: flex;
+  gap: var(--spacing-4);
+  width: 100%;
+}
+
+.ui-skeleton-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-skeleton-block {
+  --ui-skeleton-base: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  --ui-skeleton-shine: color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+
+  display: inline-block;
+  vertical-align: top;
+  background: var(--ui-skeleton-base);
+  border-radius: var(--radius-control);
+}
+
+.ui-skeleton-avatar {
+  flex: none;
+  width: calc(var(--console-control-height) * 1.25);
+  height: calc(var(--console-control-height) * 1.25);
+  border-radius: var(--radius-full);
+}
+
+.ui-skeleton-title,
+.ui-skeleton-line {
+  display: block;
+  height: 1rem;
+}
+
+.ui-skeleton-with-avatar .ui-skeleton-title {
+  margin-top: var(--spacing-3);
+}
+
+.ui-skeleton-paragraph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  margin-top: var(--spacing-6);
+}
+
+.ui-skeleton-line:nth-child(n + 3):last-child {
+  width: 61%;
+}
+
+.ui-skeleton-input,
+.ui-skeleton-button {
+  --ui-skeleton-height: var(--console-control-height);
+
+  height: var(--ui-skeleton-height);
+}
+
+.ui-skeleton-small {
+  --ui-skeleton-height: calc(var(--console-control-height) * 0.75);
+}
+
+.ui-skeleton-large {
+  --ui-skeleton-height: calc(var(--console-control-height) * 1.25);
+}
+
+.ui-skeleton-input {
+  width: calc(var(--ui-skeleton-height) * 5);
+  max-width: 100%;
+}
+
+.ui-skeleton-button {
+  width: calc(var(--ui-skeleton-height) * 2);
+}
+
+.ui-skeleton-full {
+  width: 100%;
+}
+
+.ui-skeleton-image {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 6rem;
+  height: 6rem;
+  color: var(--color-text-disabled);
+}
+
+.ui-skeleton-image svg {
+  width: 3rem;
+  height: 3rem;
+}
+
+.ui-skeleton-active.ui-skeleton-block,
+.ui-skeleton-active .ui-skeleton-block {
+  background: linear-gradient(
+      90deg,
+      var(--ui-skeleton-base) 25%,
+      var(--ui-skeleton-shine) 37%,
+      var(--ui-skeleton-base) 63%
+    )
+    0 50% / 400% 100%;
+  animation: ui-skeleton-shimmer 1.4s ease infinite;
+}
+
+@keyframes ui-skeleton-shimmer {
+  from {
+    background-position: 100% 50%;
+  }
+
+  to {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton-active.ui-skeleton-block,
+  .ui-skeleton-active .ui-skeleton-block {
+    animation: none;
+  }
+}

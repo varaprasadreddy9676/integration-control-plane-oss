@@ -1,0 +1,31 @@
+.ui-statistic {
+  color: var(--color-text-primary);
+  font-size: var(--console-type-control);
+  line-height: var(--console-leading-control);
+}
+
+.ui-statistic-title {
+  margin-bottom: var(--spacing-1);
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.ui-statistic-content {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.33;
+  overflow-wrap: anywhere;
+  animation: ui-statistic-in 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-statistic-content-prefix {
+  display: inline-block;
+  margin-inline-end: var(--spacing-1);
+}
+
+@keyframes ui-statistic-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

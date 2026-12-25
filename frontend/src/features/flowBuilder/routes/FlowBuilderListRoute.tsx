@@ -5,10 +5,10 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import { App, Space, Dropdown, Tooltip, Segmented } from "@/components/common/LegacyAntdControls";
+import { App, Space, Dropdown, Tooltip, Segmented } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { StatusBadge } from '../../../components/common/StatusBadge';
-import type { MenuProps, TableColumnsType } from "@/components/common/LegacyAntdControls";
+import type { MenuProps, TableColumnsType } from "@/components/common/controls";
 import { Icon as GatewayIcon } from "../../../components/common/Icon";
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageTemplate } from '../../../components/common/PageTemplate';

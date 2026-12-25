@@ -106,7 +106,6 @@ describe('settings workspaces', () => {
     await renderRoute('providers');
     expect(await screen.findByText('Nova Health')).toBeInTheDocument();
     expect(screen.getByText('Example Diagnostics')).toBeInTheDocument();
-    expect(document.querySelector('.ant-typography')).toBeNull();
 
     fireEvent.change(screen.getByLabelText(/^Search providers/), { target: { value: 'diagnostics' } });
 
@@ -132,8 +131,6 @@ describe('settings workspaces', () => {
     expect(screen.getByText('SMTP · default')).toBeInTheDocument();
 
     expect(screen.getByText('Inactive')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).toBeNull();
-    expect(container.querySelector('.ant-typography')).toBeNull();
   });
 
   it('offers an organization ID filter on the user list', async () => {

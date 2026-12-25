@@ -1,0 +1,18 @@
+.ui-badge {
+  display: inline-block;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-control);
+  line-height: 1.4286;
+}
+
+.ui-badge-status-dot {
+  display: inline-block;
+  width: var(--spacing-1-5);
+  height: var(--spacing-1-5);
+  border-radius: var(--radius-full);
+  vertical-align: middle;
+}
+
+.ui-badge-status-text {
+  margin-inline-start: var(--spacing-2);
+}

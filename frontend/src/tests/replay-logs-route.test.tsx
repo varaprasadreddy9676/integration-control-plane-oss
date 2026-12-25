@@ -3,14 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 // Issue #17: Retry tells the truth. The button is off while the retry is running, and the message is
 // the partner's real answer. Harness copied from characterisation-logs-route.test.tsx.
 const { useBreakpoint, finish } = vi.hoisted(() => ({ useBreakpoint: vi.fn(), finish: vi.fn() }));
-vi.mock('../components/common/LegacyAntdControls', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../components/common/LegacyAntdControls')>();
+vi.mock('../components/common/controls', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/common/controls')>();
   return { ...actual, Grid: { ...actual.Grid, useBreakpoint } };
 });
 const operator = vi.hoisted(() => ({ role: 'ORG_ADMIN' }));
@@ -420,9 +420,9 @@ describe('Delivery logs: Retry reports what happened', () => {
     expect(inspector).toHaveTextContent('Partner b');
     // The rows switch to the narrow layout beside the inspector, so look them up again.
     const rowOf = (name: string) => screen.getAllByRole('button', { name }).find((el) => el.closest('tr'))!;
-    expect(rowOf('Partner a').closest('tr')).toHaveClass('ant-table-row-selected');
+    expect(rowOf('Partner a').closest('tr')).toHaveClass('ui-table-row-selected');
     expect(rowOf('Partner a').closest('tr')).toHaveAttribute('data-inspected', 'false');
-    expect(rowOf('Partner b').closest('tr')).not.toHaveClass('ant-table-row-selected');
+    expect(rowOf('Partner b').closest('tr')).not.toHaveClass('ui-table-row-selected');
     expect(rowOf('Partner b').closest('tr')).toHaveAttribute('data-inspected', 'true');
     expect(rowOf('Partner b')).toHaveAttribute('aria-current', 'true');
     expect(mockApi.retryLog).not.toHaveBeenCalled();
@@ -444,9 +444,9 @@ describe('Delivery logs: Retry reports what happened', () => {
   ])('shows the real outcome: %s', async (_name, response, text) => {
     mockApi.retryLog.mockResolvedValue(response);
     await clickRetry();
-    expect(await screen.findByText(text)).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector('.ui-message')).toHaveTextContent(text));
     // The pop-up message only: the page has an unrelated "Pending (queued)" status filter.
-    expect(document.querySelector('.ant-message')?.textContent ?? '').not.toMatch(/initiated|queued|shortly/i);
+    expect(document.querySelector('.ui-message')?.textContent ?? '').not.toMatch(/initiated|queued|shortly/i);
   });
 
   it('sends a key, and a different one for each action', async () => {

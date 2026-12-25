@@ -29,8 +29,6 @@ describe('Admin rate limit metadata', () => {
     expect(screen.getByText('HTTP')).toBeInTheDocument();
     expect(screen.getByText('Outbound')).toBeInTheDocument();
     expect(screen.getByText('Inactive')).toBeInTheDocument();
-    expect(container.querySelector('.ant-tag')).toBeNull();
-    expect(container.querySelector('.ant-typography')).toBeNull();
   });
 
   it('keeps a retry action in the stale-data warning', async () => {

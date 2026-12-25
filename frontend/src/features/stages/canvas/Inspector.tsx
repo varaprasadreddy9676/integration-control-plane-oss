@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Collapse, Dropdown } from "@/components/common/LegacyAntdControls";
+import { Collapse, Dropdown } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import type { DeliveryLog } from '../../../mocks/types';
 import type {

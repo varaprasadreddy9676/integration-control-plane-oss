@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import type { ReactNode } from 'react';
-import { Checkbox, Collapse, Drawer, Input, InputNumber, Radio, Select, Space } from "@/components/common/LegacyAntdControls";
+import { Checkbox, Collapse, Drawer, Input, InputNumber, Radio, Select, Space } from "@/components/common/controls";
 import { Tab, TabList } from '@astryxdesign/core';
 import './stage-editor-drawer.css';
 import { useMutation, useQuery } from '@tanstack/react-query';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Form, Segmented, Space, Switch } from "@/components/common/LegacyAntdControls";
+import { Form, Segmented, Space, Switch } from "@/components/common/controls";
 import type { StageConfig } from '../../../../services/stages-api';
 import type { DeliveryTarget } from '../../deliveryTargets';
 import { protocolLabel } from '../../deliveryTargets';

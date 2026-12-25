@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Input, Radio, Select, Space } from '@/components/common/LegacyAntdControls';
+import { Input, Radio, Select, Space } from '@/components/common/controls';
 import { Button } from '../../../../components/common/LegacyButton';
 import { Text } from '../../../../components/common/LegacyTypography';
 import type { CredentialOption, StageConfig } from '../../../../services/stages-api';

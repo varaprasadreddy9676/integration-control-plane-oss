@@ -1,0 +1,6 @@
+.ui-dropdown {
+  max-width: min(28rem, calc(100vw - 2 * var(--spacing-3)));
+  background: var(--color-background-popover);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-md);
+}

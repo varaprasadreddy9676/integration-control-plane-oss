@@ -1,4 +1,4 @@
-import { Input, Modal } from 'antd';
+import { Input, Modal } from '@/components/common/controls';
 import type { ReactNode } from 'react';
 
 export interface ConfirmActionOptions {

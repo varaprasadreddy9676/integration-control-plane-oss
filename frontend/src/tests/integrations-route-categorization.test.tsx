@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 // Regression test: the Outbound Integrations tab filtered with `direction !== 'INBOUND'`,
@@ -242,8 +242,6 @@ describe('Outbound Integrations tab — categorization', () => {
       'href',
       '/integrations/out-1?orgId=33'
     );
-    expect(document.querySelector('.ant-tag')).not.toBeInTheDocument();
-    expect(document.querySelector('.ant-typography')).not.toBeInTheDocument();
     window.history.replaceState({}, '', '/');
   });
 
@@ -261,7 +259,6 @@ describe('Outbound Integrations tab — categorization', () => {
 
     expect(await screen.findByText('Failed to load integrations')).toBeInTheDocument();
     expect(screen.getByText('Network unavailable')).toBeInTheDocument();
-    expect(document.querySelector('.ant-alert')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(mockApi.getIntegrations).toHaveBeenCalledTimes(2));

@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { Input, Select } from '@/components/common/LegacyAntdControls';
+import { Input, Select } from '@/components/common/controls';
 import { Icon as GatewayIcon } from './common/Icon';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { Heading } from '@astryxdesign/core/Heading';

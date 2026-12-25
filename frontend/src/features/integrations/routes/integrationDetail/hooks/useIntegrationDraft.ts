@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { FormInstance } from '@/components/common/LegacyAntdControls';
+import type { FormInstance } from '@/components/common/controls';
 import {
   discardIntegrationDraft,
   getIntegrationDraft,

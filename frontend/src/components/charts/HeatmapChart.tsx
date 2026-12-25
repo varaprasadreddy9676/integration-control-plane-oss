@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Tooltip } from "@/components/common/LegacyAntdControls";
+import { Tooltip } from "@/components/common/controls";
 import { cssVar, useDesignTokens, withAlpha } from '../../design-system/utils';
 
 export interface HeatmapData {

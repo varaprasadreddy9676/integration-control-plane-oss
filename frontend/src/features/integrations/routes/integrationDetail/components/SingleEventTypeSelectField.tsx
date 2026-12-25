@@ -1,4 +1,4 @@
-import { Form, Select } from "@/components/common/LegacyAntdControls";
+import { Form, Select } from "@/components/common/controls";
 import { getPrimaryEventType, toSingleEventTypeList } from '../utils/followUpRule';
 
 interface SingleEventTypeSelectFieldProps {

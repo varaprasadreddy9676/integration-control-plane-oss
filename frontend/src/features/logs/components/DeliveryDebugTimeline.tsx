@@ -1,4 +1,4 @@
-import { Descriptions, Space, Timeline } from "@/components/common/LegacyAntdControls";
+import { Descriptions, Space, Timeline } from "@/components/common/controls";
 import { Typography } from '@/components/common/LegacyTypography';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text as AstryxText } from '@astryxdesign/core/Text';

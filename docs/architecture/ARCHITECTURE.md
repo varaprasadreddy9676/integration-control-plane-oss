@@ -119,7 +119,7 @@ Integration Gateway is a bi-directional integration platform for multi-tenant Sa
 
 #### 1. Presentation Layer (Frontend)
 
-**Technology**: React 18.2 + TypeScript + Ant Design
+**Technology**: React 19 + TypeScript + Astryx
 
 **Key Features**:
 - Single-page application (SPA) with React Router

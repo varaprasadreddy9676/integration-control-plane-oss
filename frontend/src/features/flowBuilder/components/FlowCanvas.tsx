@@ -24,7 +24,7 @@ import ReactFlow, {
   MarkerType,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { message } from "@/components/common/LegacyAntdControls";
+import { message } from "@/components/common/controls";
 import { cssVar } from '../../../design-system/utils';
 
 import { nodeTypes } from './nodes';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
-import { Card, Space, Tooltip } from '@/components/common/LegacyAntdControls';
+import { Card, Space, Tooltip } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import { cssVar } from '../../../../design-system/utils';
 import { Button } from '../../../../components/common/LegacyButton';

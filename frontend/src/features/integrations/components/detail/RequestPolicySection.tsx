@@ -1,4 +1,4 @@
-import { Col, Form, Input, InputNumber, Row, Space } from "@/components/common/LegacyAntdControls";
+import { Col, Form, Input, InputNumber, Row, Space } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../../../../components/common/Icon';
 import { cssVar, spacingToNumber } from '../../../../design-system/utils';
 import { InlineHint } from '../../../../components/common/InlineHint';

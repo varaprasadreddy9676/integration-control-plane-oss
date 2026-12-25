@@ -8,8 +8,8 @@ import { ConfigFieldHelp } from '../components/common/ConfigFieldHelp';
 
 const useBreakpointMock = vi.fn();
 
-vi.mock('antd', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('antd')>();
+vi.mock('@/components/common/controls', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/common/controls')>();
   return {
     ...actual,
     Grid: { ...actual.Grid, useBreakpoint: () => useBreakpointMock() },

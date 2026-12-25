@@ -1,4 +1,4 @@
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import type { FormInstance } from "@/components/common/controls";
 import { AuthenticationFields } from '../../../../shared/integration-forms';
 import { SecureLabel } from './shared';
 

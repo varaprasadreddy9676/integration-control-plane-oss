@@ -1,0 +1,131 @@
+.ui-collapse {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-surface);
+  background: color-mix(in srgb, var(--color-text-primary) 2%, var(--color-background-surface));
+  color: var(--color-text-primary);
+  font-size: var(--console-type-control);
+  line-height: var(--console-leading-control);
+}
+
+.ui-collapse-item:not(:last-child) {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ui-collapse-header {
+  display: flex;
+  align-items: center;
+}
+
+.ui-collapse-header:hover {
+  background: var(--color-background-row-hover);
+}
+
+.ui-collapse-trigger {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--console-control-height);
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The rounded container clips its content, so the ring is drawn inside the button. */
+.ui-collapse-trigger:focus-visible {
+  outline-offset: -2px;
+}
+
+.ui-collapse-expand-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline-end: var(--spacing-3);
+}
+
+.ui-collapse--icon-end .ui-collapse-expand-icon {
+  order: 1;
+  padding-inline: var(--spacing-3) 0;
+}
+
+.ui-collapse-header-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-collapse-extra {
+  flex: none;
+  padding-inline-end: var(--spacing-4);
+}
+
+.ui-collapse-content {
+  border-top: 1px solid var(--color-border);
+  background: var(--color-background-surface);
+}
+
+.ui-collapse-content[hidden] {
+  display: none;
+}
+
+.ui-collapse-content-box {
+  padding: var(--spacing-4);
+  animation: ui-collapse-open 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-collapse--small > .ui-collapse-item > .ui-collapse-header > .ui-collapse-trigger {
+  padding-inline: var(--spacing-2);
+}
+
+.ui-collapse--small > .ui-collapse-item > .ui-collapse-header > .ui-collapse-extra {
+  padding-inline-end: var(--spacing-2);
+}
+
+.ui-collapse--small > .ui-collapse-item > .ui-collapse-content > .ui-collapse-content-box {
+  padding: var(--spacing-2);
+}
+
+.ui-collapse--borderless {
+  border: 0;
+}
+
+.ui-collapse--borderless > .ui-collapse-item > .ui-collapse-content {
+  border-top: 0;
+  background: transparent;
+}
+
+.ui-collapse--borderless > .ui-collapse-item > .ui-collapse-content > .ui-collapse-content-box {
+  padding-top: var(--spacing-1);
+}
+
+.ui-collapse--ghost {
+  border: 0;
+  background: transparent;
+}
+
+.ui-collapse--ghost > .ui-collapse-item {
+  border-bottom: 0;
+}
+
+.ui-collapse--ghost > .ui-collapse-item > .ui-collapse-content {
+  border-top: 0;
+  background: transparent;
+}
+
+.ui-collapse--ghost > .ui-collapse-item > .ui-collapse-content > .ui-collapse-content-box {
+  padding-block: var(--spacing-2);
+}
+
+@keyframes ui-collapse-open {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}

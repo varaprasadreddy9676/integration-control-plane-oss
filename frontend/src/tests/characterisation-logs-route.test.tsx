@@ -3,15 +3,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 // First written as characterisation tests in #14 (they pinned the Pending filter and the export
 // label as bugs); issue #20 fixed both, so they now assert the correct behaviour.
 
 const { useBreakpoint, finish } = vi.hoisted(() => ({ useBreakpoint: vi.fn(), finish: vi.fn() }));
-vi.mock('../components/common/LegacyAntdControls', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../components/common/LegacyAntdControls')>();
+vi.mock('../components/common/controls', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/common/controls')>();
   return { ...actual, Grid: { ...actual.Grid, useBreakpoint } };
 });
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN' } }) }));
@@ -113,7 +113,7 @@ describe('Delivery logs: filters and exports agree', () => {
       mockApi.getLogs.mockResolvedValue(pendingPage);
       mockApi.exportLogsToCsv.mockResolvedValue({ written: 40 });
       await renderRoute('/logs?status=PENDING_OR_RETRYING');
-      fireEvent.mouseEnter(await screen.findByRole('button', { name: /Export.*\(40\)/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /Export.*\(40\)/ }));
       fireEvent.click(await screen.findByText('Filtered results (CSV)'));
       await waitFor(() => expect(mockApi.exportLogsToCsv).toHaveBeenCalled());
       expect(mockApi.exportLogsToCsv.mock.calls.at(-1)?.[0].status).toBe('PENDING_OR_RETRYING');
@@ -129,8 +129,7 @@ describe('Delivery logs: filters and exports agree', () => {
     const exportAll = async () => {
       mockApi.getLogs.mockResolvedValue(page);
       await renderRoute('/logs');
-      // The export menu is an antd Dropdown that opens on hover.
-      fireEvent.mouseEnter(await screen.findByRole('button', { name: /Export.*\(4,000\)/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /Export.*\(4,000\)/ }));
       fireEvent.click(await screen.findByText('All logs (CSV)'));
       await waitFor(() => expect(finish).toHaveBeenCalled());
     };

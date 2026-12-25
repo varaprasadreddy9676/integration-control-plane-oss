@@ -1,7 +1,7 @@
 import './canvas.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Dropdown, Form, message } from "@/components/common/LegacyAntdControls";
+import { Dropdown, Form, message } from "@/components/common/controls";
 import { useThemeMode } from '../../../app/theme-provider';
 import type { SendBindings, StageConfig, StageHook } from '../../../services/stages-api';
 import { stageFromTemplate } from '../../../services/stages-api';

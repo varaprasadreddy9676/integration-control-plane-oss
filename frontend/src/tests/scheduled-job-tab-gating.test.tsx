@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App, message, notification } from 'antd';
+import { App, message } from '@/components/common/controls';
 
 vi.mock('../app/theme-provider', () => ({ useThemeMode: () => ({ mode: 'light' }) }));
 
@@ -95,7 +95,6 @@ vi.mock('../services/api', () => mockApi);
 // A toast left open closes on its own timer after this file's environment is gone and crashes the run.
 afterEach(async () => {
   message.destroy();
-  notification.destroy();
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
@@ -386,7 +385,7 @@ describe('Scheduled Job edit — environment variable reveal', () => {
   // button next to it — an earlier version had two differently-styled icons
   // side by side, which looked inconsistent) — so tests click that icon
   // directly rather than a named button.
-  const getEyeIcons = (container: HTMLElement) => Array.from(container.querySelectorAll('.ant-input-password-icon'));
+  const getEyeIcons = (container: HTMLElement) => Array.from(container.querySelectorAll('.ui-input-password__toggle'));
 
   it('fetches and displays the real value when the eye icon is clicked', async () => {
     mockApi.revealScheduledJobEnvVar.mockResolvedValue({ key: 'EMAIL_TO', value: 'ops@example.com' });
@@ -519,7 +518,6 @@ describe('Scheduled Job — Execution History tab', () => {
 
     const failureDetail = await screen.findByText(/\$addToSet used too much memory/);
     expect(failureDetail).toBeInTheDocument();
-    expect(failureDetail.closest('.ant-typography-danger')).toBeNull();
   });
 
   it('shows the empty state only when there genuinely are no runs', async () => {

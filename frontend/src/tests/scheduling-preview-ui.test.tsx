@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../app/theme-provider';
@@ -34,8 +34,6 @@ describe('SchedulingPreview presentation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run preview' }));
 
     expect(await screen.findByText('Sample event data')).toBeInTheDocument();
-    expect(container.querySelectorAll('.ant-tag')).toHaveLength(0);
-    expect(container.querySelectorAll('.ant-alert')).toHaveLength(0);
     expect(screen.getByText(/Actual scheduled time varies with real event data/)).toBeInTheDocument();
   });
 
@@ -46,7 +44,6 @@ describe('SchedulingPreview presentation', () => {
 
     expect(await screen.findByText('Scheduling script execution failed')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Invalid appointment date')).toBeInTheDocument());
-    expect(container.querySelectorAll('.ant-alert')).toHaveLength(0);
     expect(screen.getByText(/test with the fields your script expects/)).toBeInTheDocument();
   });
 });

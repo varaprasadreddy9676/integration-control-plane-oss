@@ -12,8 +12,8 @@ vi.mock('../services/api', () => ({
   getTemplates: getTemplatesMock,
   createIntegrationFromTemplate: vi.fn(),
 }));
-vi.mock('antd', async (importOriginal) => {
-  const antd = await importOriginal<typeof import('antd')>();
+vi.mock('@/components/common/controls', async (importOriginal) => {
+  const antd = await importOriginal<typeof import('@/components/common/controls')>();
   const AppProvider = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
     ...antd,
@@ -75,7 +75,6 @@ describe('Templates route metadata hierarchy', () => {
     expect(screen.getByText('Active').closest('.status-badge')).toBeInTheDocument();
     expect(screen.getByText('Example service').closest('.status-badge')).toBeNull();
     expect(screen.getByText('EVENT_SENT').tagName).toBe('CODE');
-    expect(container.querySelectorAll('.ant-tag')).toHaveLength(0);
   });
 
   it('updates the result count with search and restores results on reset', async () => {

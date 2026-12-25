@@ -1,4 +1,4 @@
-import { Segmented, Select } from "@/components/common/LegacyAntdControls";
+import { Segmented, Select } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { cssVar } from '../../../design-system/utils';
 
@@ -45,6 +45,7 @@ export const DashboardToolbar = ({
           className="console-width-compact-control"
         />
         <Segmented
+          aria-label="Direction"
           value={direction}
           onChange={(value) => setDirection(value as typeof direction)}
           options={[

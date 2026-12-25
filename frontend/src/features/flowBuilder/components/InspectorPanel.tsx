@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { Form, Input, Select, InputNumber, Switch, Space, Divider } from '@/components/common/LegacyAntdControls';
+import { Form, Input, Select, InputNumber, Switch, Space, Divider } from '@/components/common/controls';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Heading } from '@astryxdesign/core/Heading';

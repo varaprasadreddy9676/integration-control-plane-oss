@@ -21,7 +21,6 @@ describe('DashboardHeader actions', () => {
     const iconActions = container.querySelector('.dashboard-icon-actions');
     const titleWrap = container.querySelector('.page-template > .page-header');
     expect(titleWrap).toBeInTheDocument();
-    expect(titleWrap?.querySelector('.ant-typography')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     expect(iconActions).not.toBeNull();
     expect(

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
 // Regression test: expanding a SCRIPT_JOB execution log (e.g. the "Nova Daily Sync
@@ -33,7 +33,7 @@ vi.mock('../components/common/PageHeader', () => ({
 }));
 
 vi.mock('../components/common/ModernTable', async () => {
-  const antd = await import('antd');
+  const antd = await import('@/components/common/controls');
   return {
     ModernTable: (props: any) => <antd.Table {...props} pagination={false} />,
   };
@@ -117,7 +117,7 @@ describe('Delivery Logs list — SCRIPT_JOB detail shows script output, not a br
 
     // Detail moved from an inline expanded row into the delivery drawer, which
     // opens on row click. Same renderer, so what this test asserts is unchanged.
-    const row = document.querySelector('.ant-table-row') as HTMLElement;
+    const row = document.querySelector('.ui-table-row') as HTMLElement;
     expect(row).toBeTruthy();
     fireEvent.click(row);
 
@@ -158,7 +158,7 @@ describe('Delivery Logs list — SCRIPT_JOB detail shows script output, not a br
 
     await renderRoute();
     await screen.findByText('Trace-only delivery');
-    fireEvent.click(document.querySelector('.ant-table-row') as HTMLElement);
+    fireEvent.click(document.querySelector('.ui-table-row') as HTMLElement);
 
     const timelineTab = await screen.findByRole('tab', { name: 'Timeline' });
     expect(timelineTab).toBeInTheDocument();

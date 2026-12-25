@@ -1,5 +1,5 @@
-import { Form } from "@/components/common/LegacyAntdControls";
-import type { FormInstance } from "@/components/common/LegacyAntdControls";
+import { Form } from "@/components/common/controls";
+import type { FormInstance } from "@/components/common/controls";
 import type { ReactNode } from 'react';
 
 interface IntegrationFormContainerProps {

@@ -1,4 +1,4 @@
-import { Popover } from '@/components/common/LegacyAntdControls';
+import { Popover } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 
 interface HelpPopoverProps {
