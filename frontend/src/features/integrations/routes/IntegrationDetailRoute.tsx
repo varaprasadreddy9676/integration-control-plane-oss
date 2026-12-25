@@ -71,6 +71,7 @@ import { useUnsavedChangesWarning } from '../../../hooks/useUnsavedChangesWarnin
 import { IntegrationFormBody } from './integrationDetail/components/IntegrationFormBody';
 import { buildFollowUpStep } from '../../../services/stages-api';
 import { getAuthUser } from '../../../utils/auth-storage';
+import { isFeatureEnabled } from '../../../utils/featureFlags';
 import { ActionsToStepsPreview } from './integrationDetail/components/ActionsToStepsPreview';
 import { applyClassicToSteps, classicFromSteps } from './integrationDetail/utils/classicSteps';
 import type { ClassicSteps } from './integrationDetail/utils/classicSteps';
@@ -1371,7 +1372,7 @@ const firstTime = addHours(now(), 1);
               onDuplicate={handleDuplicate}
               onExport={handleExport}
               onImport={handleImport}
-              onOpenFlowBuilder={!isCreate && id ? handleOpenFlowBuilder : undefined}
+              onOpenFlowBuilder={!isCreate && id && isFeatureEnabled('integrationFlowBuilderEnabled') ? handleOpenFlowBuilder : undefined}
               flowBuilderBlocked={flowIssues.length > 0}
               canRevealCredentials={!isCreate && user?.role === 'SUPER_ADMIN'}
               onRevealCredentials={!isCreate && user?.role === 'SUPER_ADMIN' ? () => void handleRevealCredentialsFromMenu() : undefined}

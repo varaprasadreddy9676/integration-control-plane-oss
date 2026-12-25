@@ -23,4 +23,4 @@ Ant Design was removed from the console in December 2026 (issue #40). `frontend/
 | Styles | 651 kB (126 kB compressed) | 675 kB (131 kB compressed) |
 | Files the first page asks for, compressed | 719 kB | 656 kB |
 
-Measured on production builds of the commit before the removal and the removal itself. The timed baseline in `docs/perf` was not repeated for this change.
+Measured on production builds of the commit before the removal and the removal itself. Timings: [ant-design-removal-2026-12.md](perf/ant-design-removal-2026-12.md).
