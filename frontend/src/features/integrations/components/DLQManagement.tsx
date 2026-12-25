@@ -6,6 +6,7 @@ import { Dialog } from '@astryxdesign/core/Dialog';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Drawer } from '@astryxdesign/core/Drawer';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
@@ -30,6 +31,7 @@ import { RowTable } from '../../../components/common/RowTable';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { ListActions } from '../../../components/common/ListControls';
+import { useIsMobile } from '../../../hooks/use-mobile';
 import { useNotify } from '../../../hooks/useNotify';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { ReplayConfirmModal } from '../../logs/components/ReplayConfirmModal';
@@ -38,6 +40,9 @@ interface DLQManagementProps {
   integrationConfigId?: string;
 }
 
+/** One label column for both lists in the details drawer, so their values line up. */
+const DETAIL_LABELS = { position: 'start', width: 'var(--console-label-min-width)' } as const;
+const NARROW_DETAIL_LABELS = { position: 'top' } as const;
 const PAGE_SIZES = ['10', '20', '50', '100'];
 const ERROR_CATEGORIES = ['TIMEOUT', 'NETWORK', 'SERVER_ERROR', 'RATE_LIMIT', 'CLIENT_ERROR', 'AUTH_ERROR', 'DATA_ERROR', 'VALIDATION_ERROR', 'UNKNOWN'];
 
@@ -73,6 +78,7 @@ type BulkAction = 'abandon' | 'delete' | null;
 export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   const { retryDLQ, deleteDLQ } = usePermissions();
   const notify = useNotify();
+  const detailLabels = useIsMobile() ? NARROW_DETAIL_LABELS : DETAIL_LABELS;
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [entries, setEntries] = useState<DLQEntry[]>([]);
@@ -202,10 +208,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   const lastPage = Math.max(1, Math.ceil(total / filters.limit));
 
   const field = (name: string, value: React.ReactNode) => (
-    <Stack direction="horizontal" gap={2} align="start" wrap="wrap">
-      <Text type="supporting" color="secondary">{name}</Text>
-      {typeof value === 'string' ? <Text>{value}</Text> : value}
-    </Stack>
+    <MetadataListItem label={name}>{typeof value === 'string' ? <Text>{value}</Text> : value}</MetadataListItem>
   );
 
   return (
@@ -327,11 +330,11 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
         )}
       </div>
 
-      <Drawer label="DLQ entry details" isOpen={detailsDrawerOpen} onOpenChange={setDetailsDrawerOpen} width={700}>
+      <Drawer label="Dead letter details" isOpen={detailsDrawerOpen} onOpenChange={setDetailsDrawerOpen} width={700}>
         {selectedEntry && (
           <Stack gap={4} padding={4}>
-            <Text type="large">DLQ entry details</Text>
-            <Stack gap={2}>
+            <Text type="large">Dead letter details</Text>
+            <MetadataList label={detailLabels}>
               {field('Outcome', <Stack direction="horizontal" gap={2} align="center">{statusBadge(selectedEntry.status)}<Text color="secondary">{resolutionSummary(selectedEntry)}</Text></Stack>)}
               {selectedEntry.resolutionMethod && field('Resolution method', <Text type="code">{pretty(selectedEntry.resolutionMethod)}</Text>)}
               {selectedEntry.resolvedAt && field('Resolved at', new Date(selectedEntry.resolvedAt).toLocaleString())}
@@ -350,17 +353,19 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
               {field('Retry strategy', selectedEntry.retryStrategy)}
               {selectedEntry.nextRetryAt && field('Next retry at', new Date(selectedEntry.nextRetryAt).toLocaleString())}
               {field('Failed at', new Date(selectedEntry.failedAt).toLocaleString())}
-            </Stack>
+            </MetadataList>
 
             <Divider />
 
             <Card padding={3}>
               <Stack gap={2}>
                 <Text weight="semibold">Error details</Text>
-                {field('Category', <Text type="code">{pretty(selectedEntry.error.category)}</Text>)}
-                {field('Code', <Text type="code">{selectedEntry.error.code}</Text>)}
-                {field('Message', selectedEntry.error.message)}
-                {selectedEntry.error.statusCode && field('HTTP status', <Text type="code">{String(selectedEntry.error.statusCode)}</Text>)}
+                <MetadataList label={detailLabels}>
+                  {field('Category', <Text type="code">{pretty(selectedEntry.error.category)}</Text>)}
+                  {field('Code', <Text type="code">{selectedEntry.error.code}</Text>)}
+                  {field('Message', selectedEntry.error.message)}
+                  {selectedEntry.error.statusCode && field('HTTP status', <Text type="code">{String(selectedEntry.error.statusCode)}</Text>)}
+                </MetadataList>
                 {selectedEntry.error.stack && (
                   <Stack gap={1}>
                     <Text type="supporting" color="secondary">Stack trace</Text>

@@ -135,7 +135,8 @@ function DocsPageContent() {
         <div className="ui-extracted-ad0bfe38ad">
           <Link
             to="/"
-            className="flex items-center gap-2 text-sm transition-colors console-link-muted"
+            aria-label="Home"
+            className="docs-home-link flex items-center gap-2 text-sm transition-colors console-link-muted"
             onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
             onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
           >

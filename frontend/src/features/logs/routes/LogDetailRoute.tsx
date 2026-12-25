@@ -413,151 +413,146 @@ export const LogDetailRoute = () => {
     integrationConfig?: any;
     isFirstAttempt: boolean;
   }) => (
-    <Timeline.Item
-      dot={getAttemptIcon(attempt)}
-      color={attempt.status === 'SUCCESS' ? 'green' : attempt.status === 'FAILED' ? 'red' : 'blue'}
-    >
-      <Space direction="vertical" className="console-width-full" size="small">
-        <div className="console-flex-between-center">
-          <Space>
-            <Title level={5} style={{ margin: 'var(--spacing-0)', color: getAttemptColor(attempt) }}>
-              Attempt {attempt.attemptNumber}
-            </Title>
-            <StatusBadge status={attempt.status} />
-          </Space>
-          <Text type="secondary">{attempt.attemptedAt ? formatDateTime(attempt.attemptedAt) : '—'}</Text>
-        </div>
+    <Space direction="vertical" className="console-width-full" size="small">
+      <div className="console-flex-between-center">
+        <Space>
+          <Title level={5} style={{ margin: 'var(--spacing-0)', color: getAttemptColor(attempt) }}>
+            Attempt {attempt.attemptNumber}
+          </Title>
+          <StatusBadge status={attempt.status} />
+        </Space>
+        <Text type="secondary">{attempt.attemptedAt ? formatDateTime(attempt.attemptedAt) : '—'}</Text>
+      </div>
 
-        {attempt.retryReason && (
-          <Text type="secondary" className="ui-extracted-e9b019cefa">
-            Reason: {attempt.retryReason}
+      {attempt.retryReason && (
+        <Text type="secondary" className="ui-extracted-e9b019cefa">
+          Reason: {attempt.retryReason}
+        </Text>
+      )}
+
+      <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3, lg: 3, xl: 3, xxl: 3 }}>
+        {typeof attempt.responseStatus === 'number' && (
+          <Descriptions.Item label="HTTP Status">{renderHttpStatus(attempt.responseStatus)}</Descriptions.Item>
+        )}
+        {typeof attempt.responseTimeMs === 'number' && (
+          <Descriptions.Item label="Response Time">{attempt.responseTimeMs} ms</Descriptions.Item>
+        )}
+        {attempt.targetUrl && (
+          <Descriptions.Item label="Target">
+            <Text code className="console-type-caption">
+              {attempt.targetUrl}
+            </Text>
+          </Descriptions.Item>
+        )}
+      </Descriptions>
+
+      {attempt.errorMessage && (
+        <div className="console-margin-top-1">
+          <Text type="danger" strong>
+            Error:
           </Text>
-        )}
+          <Text code style={{ display: 'block', marginTop: spacing[0.5], fontSize: 'var(--console-type-caption)' }}>
+            {attempt.errorMessage}
+          </Text>
+        </div>
+      )}
 
-        <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3, lg: 3, xl: 3, xxl: 3 }}>
-          {typeof attempt.responseStatus === 'number' && (
-            <Descriptions.Item label="HTTP Status">{renderHttpStatus(attempt.responseStatus)}</Descriptions.Item>
-          )}
-          {typeof attempt.responseTimeMs === 'number' && (
-            <Descriptions.Item label="Response Time">{attempt.responseTimeMs} ms</Descriptions.Item>
-          )}
-          {attempt.targetUrl && (
-            <Descriptions.Item label="Target">
-              <Text code className="console-type-caption">
-                {attempt.targetUrl}
-              </Text>
-            </Descriptions.Item>
-          )}
-        </Descriptions>
-
-        {attempt.errorMessage && (
-          <div className="console-margin-top-1">
-            <Text type="danger" strong>
-              Error:
-            </Text>
-            <Text code style={{ display: 'block', marginTop: spacing[0.5], fontSize: 'var(--console-type-caption)' }}>
-              {attempt.errorMessage}
-            </Text>
-          </div>
-        )}
-
-        <Collapse
-          size="small"
-          ghost
-          {...(isFirstAttempt
-            ? { activeKey: firstAttemptPanels, onChange: handleFirstAttemptPanelsChange }
-            : {})}
+      <Collapse
+        size="small"
+        ghost
+        {...(isFirstAttempt
+          ? { activeKey: firstAttemptPanels, onChange: handleFirstAttemptPanelsChange }
+          : {})}
+      >
+        <Panel
+          header={<Text strong>Request Details</Text>}
+          extra={
+            <Button
+              size="small"
+              icon={<GatewayIcon name="CopyOutlined" />}
+              aria-label={`Copy attempt ${attempt.attemptNumber} cURL`}
+              onClick={() => copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig))}
+            >
+              Copy cURL
+            </Button>
+          }
+          key="request"
         >
-          <Panel
-            header={<Text strong>Request Details</Text>}
-            extra={
-              <Button
-                size="small"
-                icon={<GatewayIcon name="CopyOutlined" />}
-                aria-label={`Copy attempt ${attempt.attemptNumber} cURL`}
-                onClick={() => copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig))}
-              >
-                Copy cURL
-              </Button>
-            }
-            key="request"
-          >
-            <Space direction="vertical" className="console-width-full" size="middle">
-              <div>
-                <Text strong>cURL Command:</Text>
-                <div className="console-position-relative">
-                  <Button
-                    size="small"
-                    icon={<GatewayIcon name="CopyOutlined" />}
-                    aria-label={`Copy attempt ${attempt.attemptNumber} cURL command`}
-                    onClick={() => copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig))}
-                    className="console-position-absolute-inset-1"
-                  />
-                  <pre className="log-detail-code-preview log-detail-code-preview--curl log-detail-code-preview--compact">
-                    {generateCurlCommandForAttempt(attempt, integrationConfig)}
-                  </pre>
-                </div>
-              </div>
-
-              <div>
-                <Space>
-                  <Text strong>Request Payload:</Text>
-                  <Button
-                    size="small"
-                    icon={<GatewayIcon name="CopyOutlined" />}
-                    aria-label={`Copy attempt ${attempt.attemptNumber} request JSON`}
-                    onClick={() => copyToClipboard(JSON.stringify(attempt.requestPayload, null, 2))}
-                  >
-                    Copy JSON
-                  </Button>
-                </Space>
-                <pre className="log-detail-code-preview log-detail-code-preview--compact">
-                  {JSON.stringify(attempt.requestPayload, null, 2)}
-                </pre>
-              </div>
-            </Space>
-          </Panel>
-
-          <Panel
-            header={<Text strong>Response Details</Text>}
-            extra={
-              attempt.responseBody && (
+          <Space direction="vertical" className="console-width-full" size="middle">
+            <div>
+              <Text strong>cURL Command:</Text>
+              <div className="console-position-relative">
                 <Button
                   size="small"
                   icon={<GatewayIcon name="CopyOutlined" />}
-                  aria-label={`Copy attempt ${attempt.attemptNumber} response`}
-                  onClick={() => copyToClipboard(formatResponseBody(attempt.responseBody))}
-                >
-                  Copy Response
-                </Button>
-              )
-            }
-            key="response"
-          >
-            <div>
-              <Text strong>Response Body:</Text>
-              <div className="console-position-relative">
-                {attempt.responseBody && (
-                  <Button
-                    size="small"
-                    icon={<GatewayIcon name="CopyOutlined" />}
-                    aria-label={`Copy attempt ${attempt.attemptNumber} response body`}
-                    onClick={() => copyToClipboard(formatResponseBody(attempt.responseBody))}
-                    className="console-position-absolute-inset-1"
-                  />
-                )}
-                <pre
-                  className="log-detail-code-preview log-detail-code-preview--compact"
-                  data-copyable={Boolean(attempt.responseBody)}
-                >
-                  {formatResponseBody(attempt.responseBody) || 'No response captured'}
+                  aria-label={`Copy attempt ${attempt.attemptNumber} cURL command`}
+                  onClick={() => copyToClipboard(generateCurlCommandForAttempt(attempt, integrationConfig))}
+                  className="console-position-absolute-inset-1"
+                />
+                <pre className="log-detail-code-preview log-detail-code-preview--curl log-detail-code-preview--compact">
+                  {generateCurlCommandForAttempt(attempt, integrationConfig)}
                 </pre>
               </div>
             </div>
-          </Panel>
-        </Collapse>
-      </Space>
-    </Timeline.Item>
+
+            <div>
+              <Space>
+                <Text strong>Request Payload:</Text>
+                <Button
+                  size="small"
+                  icon={<GatewayIcon name="CopyOutlined" />}
+                  aria-label={`Copy attempt ${attempt.attemptNumber} request JSON`}
+                  onClick={() => copyToClipboard(JSON.stringify(attempt.requestPayload, null, 2))}
+                >
+                  Copy JSON
+                </Button>
+              </Space>
+              <pre className="log-detail-code-preview log-detail-code-preview--compact">
+                {JSON.stringify(attempt.requestPayload, null, 2) ?? 'No request captured'}
+              </pre>
+            </div>
+          </Space>
+        </Panel>
+
+        <Panel
+          header={<Text strong>Response Details</Text>}
+          extra={
+            attempt.responseBody && (
+              <Button
+                size="small"
+                icon={<GatewayIcon name="CopyOutlined" />}
+                aria-label={`Copy attempt ${attempt.attemptNumber} response`}
+                onClick={() => copyToClipboard(formatResponseBody(attempt.responseBody))}
+              >
+                Copy Response
+              </Button>
+            )
+          }
+          key="response"
+        >
+          <div>
+            <Text strong>Response Body:</Text>
+            <div className="console-position-relative">
+              {attempt.responseBody && (
+                <Button
+                  size="small"
+                  icon={<GatewayIcon name="CopyOutlined" />}
+                  aria-label={`Copy attempt ${attempt.attemptNumber} response body`}
+                  onClick={() => copyToClipboard(formatResponseBody(attempt.responseBody))}
+                  className="console-position-absolute-inset-1"
+                />
+              )}
+              <pre
+                className="log-detail-code-preview log-detail-code-preview--compact"
+                data-copyable={Boolean(attempt.responseBody)}
+              >
+                {formatResponseBody(attempt.responseBody) || 'No response captured'}
+              </pre>
+            </div>
+          </div>
+        </Panel>
+      </Collapse>
+    </Space>
   );
 
   const renderHttpStatus = (status: unknown) => {
@@ -1167,7 +1162,7 @@ export const LogDetailRoute = () => {
                       className="console-position-absolute-inset-1"
                     />
                     <pre className="clamped-code-block log-detail-code-preview log-detail-code-preview--large log-detail-code-preview--copyable">
-                      {JSON.stringify(data.requestPayload, null, 2)}
+                      {JSON.stringify(data.requestPayload, null, 2) ?? 'No request captured'}
                     </pre>
                   </div>
                 </div>
@@ -1398,6 +1393,8 @@ export const LogDetailRoute = () => {
                   className="console-margin-top-3"
                   items={allAttempts.map((attempt, index) => ({
                     key: attempt.attemptNumber,
+                    dot: getAttemptIcon(attempt),
+                    color: attempt.status === 'SUCCESS' ? 'green' : attempt.status === 'FAILED' ? 'red' : 'blue',
                     children: (
                       <AttemptTimelineItem
                         attempt={attempt}

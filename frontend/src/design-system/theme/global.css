@@ -673,14 +673,19 @@ html[data-theme="dark"] .dashboard-section-title {
     white-space: nowrap;
   }
 
-  /* Four filters in a 390px column: give each an equal share instead of letting
-     the last one run past the card edge. */
+  /* Four filters in a 390px column: whole labels, scrolled inside the control,
+     instead of letting the last one run past the card edge. */
   .dashboard-filters .ui-segmented {
     width: 100%;
   }
 
+  .dashboard-filters {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .dashboard-filters [role="radio"] {
-    flex: 1;
+    flex: 1 0 auto;
     text-align: center;
   }
 }

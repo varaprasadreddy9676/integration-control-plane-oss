@@ -129,7 +129,7 @@ export const integrationConsoleTheme = {
     "--color-text-secondary": "light-dark(#545E70, #B0B9C9)",
     "--color-text-disabled": "light-dark(#908F9D, #5A5E6B)",
     "--color-text-accent": "light-dark(#204FC5, #AFC6FF)",
-    "--color-on-dark": "light-dark(#FFFFFF, #111B36)",
+    "--color-on-dark": "#FFFFFF",
     "--color-on-light": "#111111",
     "--color-on-accent": "light-dark(#FFFFFF, #111B36)",
     "--color-on-success": "light-dark(#ffffff, #111111)",

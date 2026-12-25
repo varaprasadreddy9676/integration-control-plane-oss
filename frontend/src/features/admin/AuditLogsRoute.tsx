@@ -215,6 +215,7 @@ export const AuditLogsRoute = () => {
                 {
                   key: 'user',
                   header: 'User',
+                  width: 'minmax(0, 1.5fr)',
                   render: (row) => (
                     <Stack gap={0}>
                       <Text>{row.userEmail == null ? 'System' : safeStr(row.userEmail)}</Text>

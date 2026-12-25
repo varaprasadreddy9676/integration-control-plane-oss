@@ -60,7 +60,7 @@ describe('accents', () => {
       .map((line) => line.trim())
       .filter((line) => line.startsWith('--'));
 
-    expect(propertyLines).toHaveLength(6);
+    expect(propertyLines).toHaveLength(5);
     for (const line of propertyLines) {
       expect(line).toMatch(/light-dark\([^,]+,\s*[^)]+\);$/);
     }

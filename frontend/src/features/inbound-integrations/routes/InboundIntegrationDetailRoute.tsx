@@ -1604,7 +1604,7 @@ return {
                       >
                         <Input placeholder="order-updates" />
                       </Form.Item>
-                      <div style={{ gridColumn: '1 / -1' }}>
+                      <div style={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
                         <ConfigFieldHelp>
                           Callers will use this URL: <code>{runtimeUrlPreview}</code>
                         </ConfigFieldHelp>

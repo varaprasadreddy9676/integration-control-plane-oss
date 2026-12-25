@@ -63,7 +63,7 @@ describe('ConfigGrid', () => {
     );
 
     const grid = screen.getByText('Field A').parentElement as HTMLElement;
-    expect(grid.style.gridTemplateColumns).toBe('repeat(2, 1fr)');
+    expect(grid.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
   });
 
   it('collapses to a single column below the md breakpoint', () => {
@@ -79,7 +79,7 @@ describe('ConfigGrid', () => {
     );
 
     const grid = screen.getByText('Field A').parentElement as HTMLElement;
-    expect(grid.style.gridTemplateColumns).toBe('1fr');
+    expect(grid.style.gridTemplateColumns).toBe('minmax(0, 1fr)');
   });
 });
 

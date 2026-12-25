@@ -105,7 +105,6 @@ export const accentCss = (choice: AccentChoice): string | null => {
     '[data-astryx-theme] {',
     `  --color-accent: light-dark(${entry.light}, ${entry.dark});`,
     `  --color-on-accent: light-dark(${onLight}, ${onDark});`,
-    `  --color-on-dark: light-dark(${onLight}, ${onDark});`,
     `  --color-app-chrome-accent: light-dark(${entry.light}, ${entry.dark});`,
     `  --color-app-chrome-accent-hover: light-dark(${entry.lightHover}, ${entry.darkHover});`,
     `  --color-text-sidebar-active: light-dark(${onLight}, ${onDark});`,

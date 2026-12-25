@@ -9,6 +9,8 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Drawer } from '@astryxdesign/core/Drawer';
 import { Selector } from '@astryxdesign/core/Selector';
+import { LoadingState } from '../../components/common/ConsoleStates';
+import { StatePanel } from '../../components/common/StatePanel';
 import { useIsMobile } from '../../hooks/use-mobile';
 import { SignInProvidersSection } from './SignInProvidersSection';
 import { useAuth } from '../../app/auth-context';
@@ -42,6 +44,7 @@ export const InstanceSettingsRoute = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [settings, setSettings] = useState<InstanceSetting[]>([]);
+  const [load, setLoad] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [drafts, setDrafts] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -64,7 +67,9 @@ export const InstanceSettingsRoute = () => {
 
   useEffect(() => {
     if (user?.role !== 'SUPER_ADMIN') return;
-    void loadSettings().catch(() => setNotice('Instance settings could not be loaded.'));
+    void loadSettings()
+      .then(() => setLoad('ready'))
+      .catch(() => setLoad('failed'));
   }, [user?.role]);
 
   useEffect(() => {
@@ -172,6 +177,9 @@ export const InstanceSettingsRoute = () => {
         {isMobile && <Selector label="Section" options={pages.map((page) => ({ value: page.id, label: page.label }))} value={current.id} onChange={(next) => next && navigate(`/admin/instance/${next}`)} />}
         <Heading level={2}>{current.label}</Heading>
         {notice && <Text type="supporting">{notice}</Text>}
+        {current.keys.length > 0 && load === 'loading' && <LoadingState />}
+        {current.keys.length > 0 && load === 'failed' && <StatePanel size="compact" title="Could not load instance settings" description="Reload the page to try again." />}
+        {current.keys.length > 0 && load === 'ready' && visible.length === 0 && <StatePanel size="compact" title="No settings in this section" />}
         {visible.map((setting) => {
           const value = drafts[setting.key];
           const isBool = setting.type === 'boolean';

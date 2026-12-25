@@ -185,7 +185,7 @@ export const ProvidersRoute = () => {
                     state={provider.isActive ? 'Active' : 'Inactive'}
                     tone={provider.isActive ? 'success' : 'neutral'}
                   />
-                  <Stack direction="horizontal" gap={2}>
+                  <Stack direction="horizontal" gap={2} wrap="wrap">
                     <Button label={`Edit ${provider.name}`} variant="secondary" size="sm" onClick={() => openEdit(provider)} />
                     <Button label={`Delete ${provider.name}`} variant="destructive" size="sm" onClick={() => setDeleting(provider)} />
                   </Stack>

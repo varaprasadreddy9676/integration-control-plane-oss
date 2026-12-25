@@ -134,4 +134,17 @@ describe('Dead letter queue workspace', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Abandon' }));
     await waitFor(() => expect(mockApi.bulkAbandonDLQ).toHaveBeenCalledWith(['dlq-a'], 'Duplicate'));
   });
+
+  it('lists the details as labels with their values', async () => {
+    const user = userEvent.setup();
+    const entry = { dlqId: 'dlq-a', traceId: 'trace-a', status: 'pending', direction: 'OUTBOUND', retryStrategy: 'exponential', error: { category: 'TIMEOUT', code: 'E_SLOW', message: 'slow' }, retryCount: 1, maxRetries: 3, failedAt: '2026-01-01T00:00:00Z', payload: {} };
+    mockApi.listDLQEntries.mockResolvedValue({ data: [entry], pagination: { total: 1, limit: 50, offset: 0, hasMore: false } });
+    mockApi.getDLQEntry.mockResolvedValue(entry);
+    await renderManagement();
+    await user.click(await screen.findByRole('button', { name: 'View details for dlq-a' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Dead letter details' });
+    const valueFor = (label: string) => within(drawer).getByText(label, { selector: 'dt, dt *' }).closest('dt')?.nextElementSibling;
+    expect(valueFor('Retry count')).toHaveTextContent('1 / 3');
+    expect(valueFor('Code')).toHaveTextContent('E_SLOW');
+  });
 });

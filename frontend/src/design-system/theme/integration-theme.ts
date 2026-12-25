@@ -213,7 +213,8 @@ export function studioOptions(colors: typeof studio, contrast: 'standard' | 'hig
       '--color-border-emphasized': colors.outline,
       '--color-accent': colors.action,
       '--color-on-accent': colors.onAction,
-      '--color-on-dark': colors.onAction,
+      // Ink on a surface that is dark in either page mode, such as a message: always the light one.
+      '--color-on-dark': colors.onAction[0],
       '--color-icon-accent': colors.selected,
       '--color-text-accent': colors.selected,
       '--color-accent-muted': colors.selection,

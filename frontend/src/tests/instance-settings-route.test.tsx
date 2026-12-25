@@ -81,4 +81,19 @@ describe('InstanceSettingsRoute', () => {
     expect(await screen.findByText('Each join rule needs an email domain such as example.com, an organization and a role.')).toBeInTheDocument();
     expect(api.saveSignInProvider).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['No settings in this section', () => Promise.resolve({ settings: [] })],
+    ['Could not load instance settings', () => Promise.reject(new Error('offline'))],
+  ])('says "%s" instead of leaving the section blank', async (text, answer) => {
+    vi.mocked(api.getInstanceSettings).mockImplementationOnce(answer);
+    render(
+      <MemoryRouter initialEntries={['/admin/instance/general']}>
+        <Routes>
+          <Route path="/admin/instance/:section?" element={<InstanceSettingsRoute />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
 });

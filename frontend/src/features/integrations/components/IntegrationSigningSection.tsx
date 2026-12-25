@@ -376,6 +376,7 @@ err := VerifyIntegration(secret, headers, requestBody)`;
                           <Button
                             type="text"
                             size="small"
+                            aria-label={showSecrets[signingSecret] ? 'Hide secret' : 'Show secret'}
                             icon={
                               showSecrets[signingSecret] ? (
                                 <GatewayIcon name="EyeInvisibleOutlined" />
@@ -388,6 +389,7 @@ err := VerifyIntegration(secret, headers, requestBody)`;
                           <Button
                             type="text"
                             size="small"
+                            aria-label="Copy secret"
                             icon={<GatewayIcon name="CopyOutlined" />}
                             onClick={() => copyToClipboard(signingSecret, 'Signing secret')}
                           />
@@ -444,6 +446,7 @@ err := VerifyIntegration(secret, headers, requestBody)`;
                           <Button
                             type="text"
                             size="small"
+                            aria-label={showSecrets[secret] ? 'Hide secret' : 'Show secret'}
                             icon={
                               showSecrets[secret] ? (
                                 <GatewayIcon name="EyeInvisibleOutlined" />
@@ -456,6 +459,7 @@ err := VerifyIntegration(secret, headers, requestBody)`;
                           <Button
                             type="text"
                             size="small"
+                            aria-label="Copy secret"
                             icon={<GatewayIcon name="CopyOutlined" />}
                             onClick={() => copyToClipboard(secret, 'Secret')}
                           />
@@ -464,6 +468,7 @@ err := VerifyIntegration(secret, headers, requestBody)`;
                               type="text"
                               size="small"
                               danger
+                              aria-label="Remove secret"
                               icon={<GatewayIcon name="DeleteOutlined" />}
                               onClick={() => onRemoveSecret(secret)}
                             />

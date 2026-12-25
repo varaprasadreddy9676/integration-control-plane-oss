@@ -141,6 +141,7 @@ export const LookupConfigSection = ({ value = [], onChange }: LookupConfigSectio
                 type="text"
                 danger
                 size="small"
+                aria-label={`Delete mapping ${lookup.type || index + 1}`}
                 icon={<GatewayIcon name="DeleteOutlined" />}
                 onClick={(e) => {
                   e.stopPropagation();

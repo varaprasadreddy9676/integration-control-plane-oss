@@ -23,4 +23,23 @@ describe('Flow Builder node palette', () => {
 
     expect(onAddNode).toHaveBeenCalledWith('transform');
   });
+
+  it('adds a node from the keyboard, but not one that is already used up', async () => {
+    const user = userEvent.setup();
+    const onAddNode = vi.fn();
+    render(
+      <ThemeProvider>
+        <NodePalette mode="INBOUND" onAddNode={onAddNode} existingNodeTypes={['trigger']} />
+      </ThemeProvider>
+    );
+    screen.getByRole('button', { name: /^Transform/ }).focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(onAddNode.mock.calls).toEqual([['transform'], ['transform']]);
+
+    const used = screen.getAllByRole('button').find((node) => node.getAttribute('aria-disabled') === 'true');
+    used?.focus();
+    await user.keyboard('{Enter}');
+    expect(onAddNode).toHaveBeenCalledTimes(2);
+  });
 });

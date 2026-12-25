@@ -366,9 +366,11 @@ export const AlertCenterRoute = () => {
         <Selector label="Filter by type" isLabelHidden placeholder="Type" hasClear value={typeFilter ?? null} onChange={(value) => setTypeFilter(value || undefined)} options={typeOptions} />
         <TextInput label="From day" isLabelHidden placeholder="From YYYY-MM-DD" value={fromDay} status={badDay(fromDay)} onChange={(value) => typeDay(value, toDay)} />
         <TextInput label="To day" isLabelHidden placeholder="To YYYY-MM-DD" value={toDay} status={badDay(toDay)} onChange={(value) => typeDay(fromDay, value)} />
-        <Button label="Last 24h" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(1))} />
-        <Button label="Last 7d" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(7))} />
-        <Button label="Last 30d" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(30))} />
+        <Stack direction="horizontal" gap={1}>
+          <Button label="Last 24h" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(1))} />
+          <Button label="Last 7d" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(7))} />
+          <Button label="Last 30d" variant="ghost" size="sm" onClick={() => chooseRange(lastDays(30))} />
+        </Stack>
       </FilterBar>
 
       <div className="full-bleed-table">

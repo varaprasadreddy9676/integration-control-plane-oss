@@ -22,7 +22,7 @@ export const ConfigGrid = ({ columns = 2, children }: ConfigGridProps) => {
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: isNarrow ? '1fr' : `repeat(${columns}, 1fr)`,
+        gridTemplateColumns: isNarrow ? 'minmax(0, 1fr)' : `repeat(${columns}, minmax(0, 1fr))`,
         columnGap: spacing[4],
         rowGap: 0,
       }}

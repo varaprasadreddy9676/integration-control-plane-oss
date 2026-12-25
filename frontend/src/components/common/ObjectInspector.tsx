@@ -1,6 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
-import type { KeyboardEvent, ReactNode, Ref } from 'react';
+import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon as GatewayIcon } from './Icon';
 import { RetainedTabs, type RetainedTabItem } from './RetainedTabs';
@@ -28,11 +28,22 @@ export interface ObjectInspectorProps {
   inspectorRef?: Ref<HTMLElement>;
 }
 
+const TEXT_ENTRY =
+  'textarea, select, [contenteditable="true"], input:not([readonly], [type="checkbox"], [type="radio"], [type="range"], [type="button"])';
+
+/** A dialog, menu, list or date picker is open and has first use of Escape. Tooltips and messages do not. */
+const hasOpenOverlay = () =>
+  document.querySelector('dialog[open]') !== null ||
+  [...document.querySelectorAll('[popover] :is([role="menu"], [role="listbox"], [role="dialog"])')].some(
+    // A closed layer is not drawn.
+    (layer) => layer.getClientRects().length > 0
+  );
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
  * Shared side-panel inspector with keyboard-resizable width, full-page link,
- * Escape-to-close, and optional object tabs.
+ * Escape-to-close from anywhere on the page, and optional object tabs.
  */
 export function ObjectInspector({
   ariaLabel,
@@ -55,12 +66,37 @@ export function ObjectInspector({
   className,
   inspectorRef,
 }: ObjectInspectorProps) {
-  const handleAsideKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented) return;
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      onClose();
-    }
+  const panelRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  // The page may hold focus (a click on the list, or on empty space), so Escape is heard on the window.
+  useEffect(() => {
+    let overlayUsesKey = false;
+    // Looked up before anything else handles the key: by the time it bubbles here the overlay has closed.
+    const beforeKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') overlayUsesKey = hasOpenOverlay();
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || overlayUsesKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.matches(TEXT_ENTRY) && !panelRef.current?.contains(target)) return;
+      onCloseRef.current();
+    };
+    window.addEventListener('keydown', beforeKey, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', beforeKey, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  const setPanel = (node: HTMLElement | null) => {
+    panelRef.current = node;
+    if (typeof inspectorRef === 'function') inspectorRef(node);
+    else if (inspectorRef) inspectorRef.current = node;
   };
 
   const handleSliderKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -83,8 +119,7 @@ export function ObjectInspector({
       className={['object-inspector', 'logs-inspector', className].filter(Boolean).join(' ')}
       aria-label={ariaLabel}
       tabIndex={-1}
-      ref={inspectorRef}
-      onKeyDown={handleAsideKeyDown}
+      ref={setPanel}
     >
       <header className="object-inspector__header logs-inspector-header">
         <Button

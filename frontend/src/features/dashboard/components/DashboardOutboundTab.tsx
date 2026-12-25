@@ -193,7 +193,19 @@ export const DashboardOutboundTab = ({
                   width: 280,
                   ellipsis: true,
                   sorter: (a: any, b: any) => a.eventType.localeCompare(b.eventType),
-                  render: (name: string) => <Text weight="semibold">{name}</Text>,
+                  render: (name: string) => (
+                    <Button
+                      type="link"
+                      style={{ paddingInline: 'var(--spacing-0)' }}
+                      aria-label={`Deliveries for ${name}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onNavigate(`/logs?eventType=${encodeURIComponent(name)}`);
+                      }}
+                    >
+                      {name}
+                    </Button>
+                  ),
                 },
                 {
                   title: 'Total Deliveries',

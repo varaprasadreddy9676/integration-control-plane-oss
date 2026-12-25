@@ -314,7 +314,7 @@ html[data-theme="dark"] body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-surface);
   background: var(--color-background-sidebar);
-  color: var(--color-on-dark);
+  color: var(--color-text-primary);
   font-family: var(--font-mono);
   font-size: var(--console-type-caption);
   line-height: 1.7;
@@ -350,9 +350,9 @@ html[data-theme="dark"] body {
   position: sticky;
   left: 0;
   padding: 0 var(--spacing-2);
-  border-right: 1px solid color-mix(in srgb, var(--color-on-dark) 16%, transparent);
+  border-right: 1px solid var(--color-border);
   background: var(--color-background-sidebar);
-  color: var(--color-text-disabled);
+  color: var(--color-text-secondary);
   text-align: right;
   user-select: none;
 }
@@ -2433,6 +2433,7 @@ html[data-theme="dark"] body {
 .lookup-guide-info-panel {
   /* Explanatory panel, not a status callout: secondary ink on a 14% info tint
      measured 4.29:1, so it keeps the hairline and drops the tint. */
+  margin-block-start: var(--spacing-2);
   padding: var(--spacing-4);
   border: 1px solid var(--color-border);
   border-left: 3px solid var(--color-border);
@@ -4026,7 +4027,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .app-sidebar__brand-mark {
-  color: var(--color-on-dark);
+  color: var(--color-on-accent);
   padding: var(--spacing-1);
   width: var(--spacing-8);
   height: var(--spacing-8);
@@ -4097,7 +4098,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .app-sidebar:not(.app-sidebar--collapsed) .astryx-side-nav-section + .astryx-side-nav-section {
-  border-block-start: 1px solid color-mix(in srgb, var(--color-on-dark) 13%, transparent);
   padding-block-start: var(--spacing-2);
 }
 
@@ -4132,7 +4132,7 @@ html[data-theme="dark"] .dashboard-metric-tile {
 
 .product-mobile-nav [tabindex="-1"]:has(> nav) > :first-child {
   color: var(--color-sidebar-active-text);
-  border-color: color-mix(in srgb, var(--color-on-dark) 13%, transparent);
+  border-color: transparent;
 }
 
 .product-mobile-nav [tabindex="-1"]:has(> nav) > :first-child :is(h2, button) {
@@ -6142,5 +6142,50 @@ button[aria-label^="Clear "] {
     --console-control-height: 2.75rem;
     --size-element-sm: 2.75rem;
     --size-element-md: 2.75rem;
+  }
+
+  .astryx-collapsible-trigger,
+  .event-catalog-view-button,
+  .delivery-logs-workspace .logs-open-delivery,
+  .create-choices a,
+  .row-table__row > [data-label='Name'] a {
+    min-height: 2.75rem;
+  }
+
+  .create-choices a,
+  .row-table__row > [data-label='Name'] a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .create-choices,
+  .create-choices > * {
+    row-gap: var(--spacing-1);
+  }
+
+  /* A long action label wraps instead of running off the page. */
+  .page-header-actions-inner > .astryx-stack {
+    max-width: 100%;
+  }
+
+  .page-header-actions-inner > .astryx-stack > .astryx-button {
+    height: auto;
+    min-height: 2.75rem;
+    white-space: normal;
+  }
+
+  /* Help marks keep their size. The target grows upwards, off the field below. */
+  :is(.icp-form-item__tip, button.console-cursor-help) {
+    position: relative;
+  }
+
+  :is(.icp-form-item__tip, button.console-cursor-help)::after {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 2.75rem;
+    height: 2.75rem;
+    content: "";
+    transform: translateX(-50%);
   }
 }

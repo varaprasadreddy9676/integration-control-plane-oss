@@ -212,7 +212,15 @@ export const NodePalette: React.FC<NodePaletteProps> = ({ mode, onAddNode, exist
                         size="small"
                         draggable={!disabled}
                         onDragStart={(e) => onDragStart(e, node.type)}
+                        role="button"
+                        tabIndex={0}
+                        aria-disabled={disabled}
                         onClick={() => handleNodeClick(node.type)}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter' && event.key !== ' ') return;
+                          event.preventDefault();
+                          handleNodeClick(node.type);
+                        }}
                         hoverable={!disabled}
                         styles={{
                           body: {
