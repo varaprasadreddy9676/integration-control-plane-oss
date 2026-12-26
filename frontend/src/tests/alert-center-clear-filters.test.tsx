@@ -28,7 +28,7 @@ vi.mock('../utils/auth-storage', async (original) => ({ ...(await original<typeo
 
 const renderRoute = async () => {
   const { AlertCenterRoute } = await import('../features/alert-center/routes/AlertCenterRoute');
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 1 } } });
 
   return render(
     <ThemeProvider>
@@ -52,6 +52,22 @@ describe('Alert Center Clear Filters', () => {
     mockApi.getAlertCenterStatus.mockResolvedValue({});
     mockApi.getUIConfig.mockResolvedValue({});
     mockApi.getTenantInfo.mockResolvedValue({});
+  });
+
+  it('says so when the person may not see alerts, instead of showing an empty list', async () => {
+    mockApi.getAlertCenterLogs.mockRejectedValue(Object.assign(new Error('Forbidden'), { statusCode: 403 }));
+    await renderRoute();
+    expect(await screen.findByText("You don't have access to alerts")).toBeInTheDocument();
+    expect(screen.queryByText(/No alerts/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    expect(mockApi.getAlertCenterLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the alerts could not be loaded', async () => {
+    mockApi.getAlertCenterLogs.mockRejectedValue(Object.assign(new Error('Broken'), { statusCode: 500 }));
+    await renderRoute();
+    expect(await screen.findByText('The alerts could not be loaded')).toBeInTheDocument();
+    expect(screen.queryByText(/No alerts/)).toBeNull();
   });
 
   it('defaults the status filter to problems on first load', async () => {

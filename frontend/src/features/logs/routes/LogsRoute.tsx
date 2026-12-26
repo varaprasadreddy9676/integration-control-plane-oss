@@ -406,6 +406,8 @@ const DeliveryWorkspace = () => {
   const colors = cssVar.legacy;
   const { user } = useAuth();
   const isPortalSession = !!(user as any)?.isPortalSession || user?.role === 'VIEWER';
+  // The public demo holds only made-up data, so its visitors may read what was sent and answered. They still cannot act.
+  const bodiesHidden = isPortalSession && user?.isDemo !== true;
   const { message: msgApi, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
   const [topNavHeight, setTopNavHeight] = useState(64);
@@ -1354,7 +1356,7 @@ const DeliveryWorkspace = () => {
         const [fullLog, stages] = await Promise.all([
           getLogById(record.id),
           // Stage runs are extra detail: a failure here must not hide the log.
-          isPortalSession ? null : getDeliveryStages(record.id).catch(() => null),
+          bodiesHidden ? null : getDeliveryStages(record.id).catch(() => null),
         ]);
         if (fullLog) {
           setExpandedLogDetails((prev) => ({ ...prev, [record.id]: fullLog }));
@@ -1683,9 +1685,9 @@ const DeliveryWorkspace = () => {
       {notice === 'Outcome unknown' && loaded.status !== 'SUCCESS' && loaded.partnerOutcome !== 'accepted'
         ? <UnknownOutcomeState onCheckStatus={() => refreshRecord(record)} />
         : notice && notice !== 'Outcome unknown' && <Text role="status">{notice}</Text>}
-      <DeliveryRecord log={loaded} orgId={orgId} runs={stageDetails[record.id]?.runs} restricted={isPortalSession}
+      <DeliveryRecord log={loaded} orgId={orgId} runs={stageDetails[record.id]?.runs} restricted={bodiesHidden}
         revision={matchedInspectorRevision?.revision ?? (typeof inspectedRevisionStamp === 'number' ? inspectedRevisionStamp : undefined)}
-        hasRevisionLink={Boolean(!isPortalSession && matchedInspectorRevision && loaded.integrationConfigId)}
+        hasRevisionLink={Boolean(!bodiesHidden && matchedInspectorRevision && loaded.integrationConfigId)}
         attempt={urlAttempt}
         onCopy={() => void copyToClipboard(new URL(objectLink({ type: 'delivery', id: record.id, attempt: urlAttempt }), window.location.href).href)} />
       {canOperate && replayCandidate(loaded) && !isScriptJobLogLike(loaded) && !checkLocked(record.id) && (
@@ -1695,7 +1697,7 @@ const DeliveryWorkspace = () => {
           : null
       )}
     </>;
-    if (isPortalSession) return summary;
+    if (bodiesHidden) return summary;
     const fullLog = loaded;
     const isLoading = loadingDetails[record.id];
     const integrationConfig = fullLog.integrationConfig;
