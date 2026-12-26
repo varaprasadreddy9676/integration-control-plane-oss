@@ -207,6 +207,14 @@ export function getRoleFeatures(role: string | undefined): RoleFeatures {
  * Only global admin roles (or users with explicit system:config permission)
  * can call GET /config/ui and /config/ui/entity without triggering 403.
  */
+/**
+ * Whether deliveries come without what was sent and answered. The server leaves it out for the same people
+ * (hide-delivery-bodies.js); the public demo holds only made-up data, so its visitors do see it.
+ */
+export function bodiesHiddenFor(user?: { role?: string; isPortalSession?: boolean; isDemo?: boolean } | null): boolean {
+  return Boolean(user && (user.isPortalSession || user.role === 'VIEWER') && user.isDemo !== true);
+}
+
 export function canReadUiConfig(
   user?: { role?: string; permissions?: string[]; isPortalSession?: boolean } | null
 ): boolean {

@@ -4,6 +4,7 @@ const { getDb } = require('../mongodb');
 const { log } = require('../logger');
 const { MongoClient } = require('mongodb');
 const { requestForOrg } = require('./destination-http-client');
+const { handleDemoRequest } = require('../examples/demo-target');
 const { decrypt } = require('../utils/secret-crypto');
 const config = require('../config');
 
@@ -356,7 +357,9 @@ const executeApiCall = async (dataSourceConfig, context) => {
       orgId: context.config.orgId,
     });
 
-    const response = await requestForOrg({ method, url, headers, body: requestBody, timeoutMs: 30000 }, context.config.orgId);
+    // The demo's sample address exists only inside the gateway.
+    const response = await handleDemoRequest({ method, url, headers, body: requestBody })
+      || await requestForOrg({ method, url, headers, body: requestBody, timeoutMs: 30000 }, context.config.orgId);
     if (response.bodyTruncated) throw new Error('API response exceeded the 1 MiB data source limit');
     if (response.status < 200 || response.status >= 300) {
       throw new Error(`HTTP ${response.status}: ${String(response.body || '').slice(0, 500)}`);

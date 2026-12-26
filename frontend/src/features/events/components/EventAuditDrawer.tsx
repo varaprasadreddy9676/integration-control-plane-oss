@@ -10,7 +10,9 @@ import { Link } from 'react-router-dom';
 import type { EventAuditRecord } from '../../../mocks/types';
 import { formatDateTime, formatDateTimeWithSeconds } from '../../../utils/format';
 import { useObjectLink } from '../../../utils/object-links';
+import { getAuthUser } from '../../../utils/auth-storage';
 import { copyTextToClipboard } from '../../../utils/clipboard';
+import { bodiesHiddenFor } from '../../../utils/permissions';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { deliverySummary, eventStatusLabel, skipReasonText } from '../eventWording';
 
@@ -160,7 +162,7 @@ export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps
                 <pre className="clamped-code-block console-type-caption event-audit-payload-code">{payloadText}</pre>
               </Stack>
             ) : (
-              <Text color="secondary">No payload captured for this event.</Text>
+              <Text color="secondary">{bodiesHiddenFor(getAuthUser()) ? 'Your role cannot see what events contain.' : 'No payload captured for this event.'}</Text>
             )}
           </Card>
         </Stack>

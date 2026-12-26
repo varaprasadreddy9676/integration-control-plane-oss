@@ -103,7 +103,9 @@ export const DeadLetterDetails = ({ entry, mayRetry, mayStop, onRetry, onStop, o
       <Card padding={3}>
         <Stack gap={2}>
           <Text weight="semibold">Message that was not delivered</Text>
-          <pre className="clamped-code-block" style={{ ...CODE_BLOCK, maxHeight: 400 }}>{JSON.stringify(entry.payload, null, 2)}</pre>
+          {entry.payload === undefined
+            ? <Text color="secondary">Your role cannot see what messages contain.</Text>
+            : <pre className="clamped-code-block" style={{ ...CODE_BLOCK, maxHeight: 400 }}>{JSON.stringify(entry.payload, null, 2)}</pre>}
         </Stack>
       </Card>
     </Stack>

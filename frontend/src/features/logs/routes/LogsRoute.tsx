@@ -89,6 +89,7 @@ import { createSavedView, deleteSavedView, listSavedViews, type SavedView } from
 import { applyColumnPreferences, type WorkspaceFilters } from '../../../services/workspace-preferences';
 import { ColumnPreferencesButton, type ColumnPreferenceOption } from '../../../components/common/ColumnPreferencesButton';
 import { useAuth } from '../../../app/auth-context';
+import { bodiesHiddenFor } from '../../../utils/permissions';
 import { useTenant } from '../../../app/tenant-context';
 import { Hl7LogPanel, isHl7LogLike } from '../components/Hl7LogPanel';
 import { LogCodeViewer } from '../components/LogCodeViewer';
@@ -119,9 +120,10 @@ const getRangeForLastDays = (days: number): [string, string] => [
 
 const formatForCodeBlock = (value: unknown): string => {
   if (value === null || value === undefined) return 'No response body';
-  if (typeof value === 'string') return value;
   try {
-    return JSON.stringify(value, null, 2);
+    // Partners often answer JSON on one long line: lay it out like any other JSON.
+    const parsed = typeof value === 'string' && /^\s*[{[]/.test(value) ? JSON.parse(value) : value;
+    return typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2);
   } catch (err) {
     return String(value);
   }
@@ -406,8 +408,7 @@ const DeliveryWorkspace = () => {
   const colors = cssVar.legacy;
   const { user } = useAuth();
   const isPortalSession = !!(user as any)?.isPortalSession || user?.role === 'VIEWER';
-  // The public demo holds only made-up data, so its visitors may read what was sent and answered. They still cannot act.
-  const bodiesHidden = isPortalSession && user?.isDemo !== true;
+  const bodiesHidden = bodiesHiddenFor(user);
   const { message: msgApi, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
   const [topNavHeight, setTopNavHeight] = useState(64);
@@ -1962,10 +1963,18 @@ const DeliveryWorkspace = () => {
             <details key={record.id} open={showScriptTab || isSkippedLog}>
               <summary>{showScriptTab || isSkippedLog ? 'Delivery details' : 'Request and response'}</summary>
               {!showScriptTab && !isSkippedLog && <>
-              <Text weight="semibold">Request</Text>
-              <pre className="console-code-wrap">{formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body)}</pre>
-              <Text weight="semibold">Response</Text>
-              <pre className="console-code-wrap">{formattedResponseBody}</pre>
+              <div className="logs-body-heading">
+                <Text weight="semibold">Request</Text>
+                <Button size="small" icon={<GatewayIcon name="CopyOutlined" />} aria-label="Copy request body"
+                  onClick={() => copyToClipboard(formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body))} />
+              </div>
+              <LogCodeViewer value={formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body)} language="json" label="Request body" />
+              <div className="logs-body-heading">
+                <Text weight="semibold">Response</Text>
+                <Button size="small" icon={<GatewayIcon name="CopyOutlined" />} aria-label="Copy response body"
+                  onClick={() => copyToClipboard(formattedResponseBody)} />
+              </div>
+              <LogCodeViewer value={formattedResponseBody} language="json" label="Response" />
               </>}
             {(curlCommand ||
               hasResponseBody ||
@@ -2223,23 +2232,28 @@ const DeliveryWorkspace = () => {
                           },
                         ]
                       : []),
-                    {
-                      key: 'response',
-                      label: 'Response',
-                      children: (
-                        <div className="console-position-relative logs-code-viewer-host">
-                          <Button
-                            size="small"
-                            icon={<GatewayIcon name="CopyOutlined" />}
-                            aria-label="Copy response body"
-                            disabled={!formattedResponseBody}
-                            onClick={() => copyToClipboard(formattedResponseBody)}
-                            className="logs-code-copy-actions"
-                          />
-                          <LogCodeViewer value={formattedResponseBody} language="json" label="Response body" />
-                        </div>
-                      ),
-                    },
+                    // Shown above for every other delivery: once is enough.
+                    ...(showScriptTab || isSkippedLog
+                      ? [
+                        {
+                          key: 'response',
+                          label: 'Response',
+                          children: (
+                            <div className="console-position-relative logs-code-viewer-host">
+                              <Button
+                                size="small"
+                                icon={<GatewayIcon name="CopyOutlined" />}
+                                aria-label="Copy response body"
+                                disabled={!formattedResponseBody}
+                                onClick={() => copyToClipboard(formattedResponseBody)}
+                                className="logs-code-copy-actions"
+                              />
+                              <LogCodeViewer value={formattedResponseBody} language="json" label="Response body" />
+                            </div>
+                          ),
+                        },
+                        ]
+                      : []),
                     // The gateway records an execution trace per
                     // delivery and never showed it. Only offered when
                     // the record actually carries a traceId. Inbound calls that
