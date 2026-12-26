@@ -27,6 +27,8 @@ export function useWorkspacePreferences(view: string) {
 
   const userId = user?.id ? String(user.id) : '';
   const enabled = Boolean(isAuthenticated && userId && orgId > 0);
+  // Every visitor of the public demo is the same user, so what one of them picks stays in their browser.
+  const persisted = enabled && user?.isDemo !== true;
   const scopeKey = `${userId || 'anonymous'}:${orgId || 0}:${view}`;
   const queryKey = useMemo(
     () => ['workspace-preferences', userId || 'anonymous', orgId || 0, view] as const,
@@ -42,7 +44,7 @@ export function useWorkspacePreferences(view: string) {
   const { data, isLoading, isFetched } = useQuery({
     queryKey,
     queryFn: () => fetchWorkspacePreferences(view, { userId, orgId }),
-    enabled,
+    enabled: persisted,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -102,14 +104,14 @@ export function useWorkspacePreferences(view: string) {
       if (!enabled) return;
       const sanitized = sanitizeWorkspaceFilters(nextFilters);
       applyOptimistic((current) => ({ ...current, filters: sanitized }));
-      patchMutation.mutate({
+      if (persisted) patchMutation.mutate({
         patch: { filters: sanitized },
         targetScopeKey: scopeKey,
         targetOrgId: orgId,
         targetUserId: userId,
       });
     },
-    [applyOptimistic, enabled, orgId, patchMutation, scopeKey, userId]
+    [applyOptimistic, enabled, orgId, patchMutation, persisted, scopeKey, userId]
   );
 
   const updateColumns = useCallback(
@@ -129,14 +131,14 @@ export function useWorkspacePreferences(view: string) {
           widths: patchColumns.widths ?? current.columns.widths,
         },
       }));
-      patchMutation.mutate({
+      if (persisted) patchMutation.mutate({
         patch: { columns: patchColumns as ColumnPreferences },
         targetScopeKey: scopeKey,
         targetOrgId: orgId,
         targetUserId: userId,
       });
     },
-    [applyOptimistic, enabled, orgId, patchMutation, scopeKey, userId]
+    [applyOptimistic, enabled, orgId, patchMutation, persisted, scopeKey, userId]
   );
 
   const setColumnVisibility = useCallback(
@@ -170,14 +172,14 @@ export function useWorkspacePreferences(view: string) {
         ...current,
         inspector: { ...current.inspector, ...sanitized },
       }));
-      patchMutation.mutate({
+      if (persisted) patchMutation.mutate({
         patch: { inspector: sanitized },
         targetScopeKey: scopeKey,
         targetOrgId: orgId,
         targetUserId: userId,
       });
     },
-    [applyOptimistic, enabled, orgId, patchMutation, scopeKey, userId]
+    [applyOptimistic, enabled, orgId, patchMutation, persisted, scopeKey, userId]
   );
 
   const recordRecentlyViewed = useCallback(
@@ -195,14 +197,14 @@ export function useWorkspacePreferences(view: string) {
           ].slice(0, 20),
         };
       });
-      recentMutation.mutate({
+      if (persisted) recentMutation.mutate({
         item: sanitized,
         targetScopeKey: scopeKey,
         targetOrgId: orgId,
         targetUserId: userId,
       });
     },
-    [applyOptimistic, enabled, orgId, recentMutation, scopeKey, userId]
+    [applyOptimistic, enabled, orgId, persisted, recentMutation, scopeKey, userId]
   );
 
   const resetPreferences = useCallback(async () => {
@@ -210,13 +212,13 @@ export function useWorkspacePreferences(view: string) {
     const empty = createEmptyWorkspacePreferences();
     setScopedOverride({ scopeKey, preferences: empty });
     queryClient.setQueryData(queryKey, empty);
-    await deleteWorkspacePreferences(view, { userId, orgId });
-  }, [enabled, orgId, queryClient, queryKey, scopeKey, userId, view]);
+    if (persisted) await deleteWorkspacePreferences(view, { userId, orgId });
+  }, [enabled, orgId, persisted, queryClient, queryKey, scopeKey, userId, view]);
 
   return {
     preferences,
     isLoading: enabled && isLoading,
-    isReady: enabled && !isLoading && isFetched,
+    isReady: enabled && (!persisted || (!isLoading && isFetched)),
     updateFilters,
     updateColumns,
     setColumnVisibility,

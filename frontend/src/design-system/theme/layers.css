@@ -1,0 +1,9 @@
+/*
+ * The order of every style layer, lowest first. It has to be the first style the app loads.
+ *
+ * The public pages (features/landing) use Tailwind, and their styles stay loaded after someone signs in from
+ * them. Layers not named here rank in the order they load, so Tailwind's basics (theme, base) would outrank the
+ * console's own and wipe its spacing, weights and button colours. Its classes (components, utilities) only
+ * touch elements that carry them, and stay on top.
+ */
+@layer theme, base, reset, astryx-base, astryx-theme, components, utilities;
