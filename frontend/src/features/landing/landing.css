@@ -1,6 +1,6 @@
-/* Full Tailwind import (including preflight/reset + utilities).
-   Safe because the landing page and the Ant Design app shell are never
-   rendered at the same time — unauthenticated users only see this. */
+/* Full Tailwind import (including preflight/reset + utilities). These styles stay loaded
+   after someone signs in from the public pages, so design-system/theme/layers.css ranks
+   their basics below the console's own. */
 @import "tailwindcss";
 
 /* Public landing design tokens. Components consume these instead of raw colors. */
@@ -27,8 +27,6 @@
 
 /* ─── Tailwind v4 theme tokens ────────────────────────────────────────────
    Variables must be at :root for @theme inline to resolve them.
-   Conflicts with Ant Design are harmless since both layers are mutually
-   exclusive in the DOM.
    ────────────────────────────────────────────────────────────────────────── */
 @theme inline {
   --color-border: hsl(var(--border));
@@ -115,8 +113,8 @@
 }
 
 /* ─── CSS variables at :root (light theme) ────────────────────────────────
-   At :root so @theme inline can resolve them. Safe because the landing
-   page and app shell are never rendered simultaneously.
+   At :root so @theme inline can resolve them. They also reach the console, which
+   must not use these names.
    ────────────────────────────────────────────────────────────────────────── */
 :root {
   --background: 0 0% 100%;
