@@ -43,4 +43,12 @@ describe('error handler stack exposure', () => {
     const err = Object.assign(new Error('Validation failed'), { name: 'ValidationError', details: [{ field: 'url' }] });
     expect(respond(undefined, err).details).toEqual([{ field: 'url' }]);
   });
+
+  it("logs ClickHouse's reason without sending it to the caller", () => {
+    const { logError } = require('../../src/logger');
+    logError.mockClear();
+    const err = Object.assign(new Error('ClickHouse answered 500'), { name: 'ClickHouseError', body: 'Code: 241. Memory limit exceeded' });
+    expect(JSON.stringify(respond(undefined, err))).not.toContain('Memory limit');
+    expect(logError.mock.calls[0][1].reason).toContain('Memory limit exceeded');
+  });
 });
