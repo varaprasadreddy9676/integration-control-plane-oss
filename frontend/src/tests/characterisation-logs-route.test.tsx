@@ -130,7 +130,7 @@ describe('Delivery logs: filters and exports agree', () => {
       mockApi.getLogs.mockResolvedValue(page);
       await renderRoute('/logs');
       fireEvent.click(await screen.findByRole('button', { name: /Export.*\(4,000\)/ }));
-      fireEvent.click(await screen.findByText('All logs (CSV)'));
+      fireEvent.click(await screen.findByText('All deliveries (CSV)'));
       await waitFor(() => expect(finish).toHaveBeenCalled());
     };
 
@@ -143,7 +143,7 @@ describe('Delivery logs: filters and exports agree', () => {
     it('the completion label reports what the server wrote, not the page length', async () => {
       mockApi.exportLogsToCsv.mockResolvedValue({ written: 4000 });
       await exportAll();
-      expect(finish).toHaveBeenCalledWith('Downloaded 4,000 logs');
+      expect(finish).toHaveBeenCalledWith('Downloaded 4,000 deliveries');
     });
 
     it('says only "Downloaded" until the server supplies a number', async () => {

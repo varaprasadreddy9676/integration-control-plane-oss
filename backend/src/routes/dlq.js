@@ -74,10 +74,12 @@ router.get(
 router.get(
   '/stats',
   asyncHandler(async (req, res) => {
-    const { integrationConfigId, startDate, endDate } = req.query;
+    const { integrationConfigId, direction, errorCategory, startDate, endDate } = req.query;
 
     const filters = {
       integrationConfigId,
+      direction,
+      errorCategory,
       startDate,
       endDate,
     };

@@ -17,8 +17,8 @@ describe('units (issue #20)', () => {
 
 describe('what an export says when it finishes', () => {
   it('quotes the server count', () => {
-    expect(exportDoneMessage(4000, 'logs')).toBe('Downloaded 4,000 logs');
-    expect(exportDoneMessage(1, 'logs')).toBe('Downloaded 1 log');
+    expect(exportDoneMessage(4000, 'deliveries')).toBe('Downloaded 4,000 deliveries');
+    expect(exportDoneMessage(1, 'deliveries')).toBe('Downloaded 1 delivery');
     expect(exportDoneMessage(0, 'mappings')).toBe('Downloaded 0 mappings');
   });
   it('says only "Downloaded" until the server supplies a number', () => {

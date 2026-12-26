@@ -14,7 +14,6 @@ export const HelpRoute = () => {
     <PageTemplate
       title="Help & documentation"
       description="Reference material for configuring and operating the integration gateway."
-      breadcrumb={[{ label: 'Help' }]}
       compact
       contentClassName="help-page-content"
     >

@@ -192,7 +192,6 @@ export const MysqlPoolSettingsRoute = () => {
     return (
       <PageTemplate
         title="MySQL shared pool"
-        breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL shared pool' }]}
         compact
       >
         <StatePanel
@@ -211,7 +210,6 @@ export const MysqlPoolSettingsRoute = () => {
         className="mysql-pool-settings-template"
         contentClassName="mysql-pool-settings-template__content"
         title="MySQL shared pool"
-        breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL shared pool' }]}
         compact
       >
         <StatePanel
@@ -231,7 +229,6 @@ export const MysqlPoolSettingsRoute = () => {
       contentClassName="mysql-pool-settings-template__content"
       title="MySQL shared pool"
       description="Configure the server-wide MySQL connection pool used by orgs with 'Use shared pool' enabled."
-      breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'MySQL shared pool' }]}
       compact
       actions={
         isConfigured ? (

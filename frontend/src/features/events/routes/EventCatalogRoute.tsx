@@ -217,7 +217,6 @@ export const EventCatalogRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Events', path: '/events' }]}
       className="event-catalog-workspace"
       title="Event catalog"
       description="Browse shared event templates and organization-specific event types."
@@ -239,7 +238,7 @@ export const EventCatalogRoute = () => {
           onChange={setSearchQuery}
           isNarrow={isMobile}
           label="Search event catalog"
-          placeholder="Search name, event type, description, or category"
+          placeholder="Search event types"
           width={360}
         />
       </FilterBar>

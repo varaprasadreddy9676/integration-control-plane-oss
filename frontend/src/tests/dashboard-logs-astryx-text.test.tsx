@@ -20,7 +20,7 @@ describe('dashboard logs typography', () => {
     expect(screen.getByText('Partner API')).toBeInTheDocument();
     expect(screen.getByText('Upstream timeout')).toBeInTheDocument();
     expect(screen.getByText('Failed')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'View Logs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All deliveries' }));
     expect(onViewAll).toHaveBeenCalledOnce();
   });
 });

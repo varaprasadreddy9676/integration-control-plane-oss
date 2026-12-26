@@ -26,6 +26,7 @@ import {
   updateSenderProfile,
   type SenderProfile,
 } from '../../services/api';
+import { formatDateTime } from '../../utils/format';
 
 const splitLines = (value?: string) =>
   String(value || '')
@@ -87,10 +88,7 @@ const formFor = (profile: SenderProfile): ProfileForm => ({
   secure: profile.providerConfig?.secure === true,
 });
 
-const whenText = (value?: string | null) => {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'Not recorded';
-};
+const whenText = (value?: string | null) => (value ? formatDateTime(value) : 'Not recorded');
 
 export const SenderProfilesRoute = () => {
   const { orgId } = useTenant();
@@ -181,7 +179,6 @@ export const SenderProfilesRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Settings', path: '/settings' }]}
       className="sender-profile-workspace"
       contentClassName="sender-profile-workspace__content"
       title="Sender profiles"

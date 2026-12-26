@@ -530,7 +530,7 @@ export const ScheduledIntegrationsRoute = () => {
         isOpen={reschedule !== null}
         onClose={() => setReschedule(null)}
         title="Confirm reschedule"
-        description={reschedule ? `New time: ${reschedule.when.format('YYYY-MM-DD HH:mm')}. Fires ${rescheduleDiffMs < 0 ? 'in the past (will be OVERDUE immediately)' : `in ${reschedule.when.fromNow(true)}`}.` : ''}
+        description={reschedule ? `New time: ${formatDateTime(reschedule.when)}. Fires ${rescheduleDiffMs < 0 ? 'in the past (will be OVERDUE immediately)' : `in ${reschedule.when.fromNow(true)}`}.` : ''}
         actionLabel="Reschedule"
         onConfirm={confirmReschedule}
       />

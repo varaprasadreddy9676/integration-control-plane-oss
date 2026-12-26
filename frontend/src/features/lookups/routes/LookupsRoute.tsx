@@ -37,6 +37,7 @@ import { createExportProgress } from '../../../utils/export-progress';
 import { celebrateActivation } from '../../../design-system/delight';
 import { useAuth } from '../../../app/auth-context';
 import { exportDoneMessage } from '../../logs/utils/countUnits';
+import { RelativeTime } from '../../../components/common/RelativeTime';
 
 interface ImportResult {
   imported: number;
@@ -273,7 +274,7 @@ export const LookupsRoute = () => {
     {
       key: 'lastUsed',
       header: 'Last used',
-      render: (row: Lookup) => (row.lastUsedAt ? <Text>{formatDateTime(row.lastUsedAt)}</Text> : <Text type="supporting" color="secondary">Never</Text>),
+      render: (row: Lookup) => (row.lastUsedAt ? <Text><RelativeTime value={row.lastUsedAt} /></Text> : <Text type="supporting" color="secondary">Never</Text>),
     },
     { key: 'created', header: 'Created', render: (row: Lookup) => <Text>{formatDateTime(row.createdAt)}</Text> },
     {

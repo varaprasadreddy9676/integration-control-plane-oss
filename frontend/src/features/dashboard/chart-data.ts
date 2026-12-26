@@ -1,3 +1,5 @@
+import { formatDate, formatShortDate } from '../../utils/format';
+
 export interface DailyDeliveryTrendPoint {
   date: string;
   Successful: number;
@@ -38,17 +40,12 @@ export function aggregateDailyDeliveryTrend(series: Array<Record<string, unknown
   const ordered = Array.from(buckets.values()).sort((left, right) => left.date.getTime() - right.date.getTime());
   const labelCounts = new Map<string, number>();
   ordered.forEach(({ date }) => {
-    const label = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const label = formatShortDate(date);
     labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
   });
 
   return ordered.map(({ date, successful, failed, skipped, total }) => ({
-    date: date.toLocaleDateString(
-      'en-US',
-      (labelCounts.get(date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) || 0) > 1
-        ? { month: 'short', day: 'numeric', year: 'numeric' }
-        : { month: 'short', day: 'numeric' }
-    ),
+    date: (labelCounts.get(formatShortDate(date)) || 0) > 1 ? formatDate(date) : formatShortDate(date),
     Successful: successful,
     Failed: failed,
     Skipped: skipped,

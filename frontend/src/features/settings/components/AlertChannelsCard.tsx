@@ -30,6 +30,7 @@ import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { useNotify } from '../../../hooks/useNotify';
+import { RelativeTime } from '../../../components/common/RelativeTime';
 
 const CHANNELS_KEY = ['alert-channels'];
 
@@ -90,7 +91,7 @@ const IntegrationSelect = ({ field, value, error, onPicked }: { field: AlertChan
 
 const LastResult = ({ result }: { result: AlertChannel['lastResult'] }) => {
   if (!result) return <Text color="secondary">Nothing sent yet</Text>;
-  const when = dayjs(result.at).format('MMM D, HH:mm');
+  const when = <RelativeTime value={result.at} />;
   return result.ok ? (
     <Stack direction="horizontal" gap={2} align="center">
       <StatusBadge status="SUCCESS" size="small" />

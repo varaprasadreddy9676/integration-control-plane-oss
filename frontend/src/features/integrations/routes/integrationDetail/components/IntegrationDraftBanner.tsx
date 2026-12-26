@@ -4,6 +4,7 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import dayjs from 'dayjs';
 import type { IntegrationDraft } from '../../../../../services/api';
+import { formatDateTime } from '../../../../../utils/format';
 
 interface IntegrationDraftBannerProps {
   liveRevision: number;
@@ -34,7 +35,7 @@ export const IntegrationDraftBanner = ({
 }: IntegrationDraftBannerProps) => {
   if (!draft) return null;
 
-  const savedTime = draft.lastSavedAt ? dayjs(draft.lastSavedAt).format('HH:mm') : null;
+  const savedTime = draft.lastSavedAt ? formatDateTime(draft.lastSavedAt) : null;
   const label = savedTime ? `Unpublished changes from ${savedTime}` : 'Unpublished changes';
 
   return (

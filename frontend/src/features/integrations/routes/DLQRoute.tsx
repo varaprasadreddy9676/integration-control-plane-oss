@@ -5,8 +5,8 @@ export const DLQRoute = () => {
   return (
     <PageTemplate
       className="dlq-workspace"
-      title="Dead letter queue"
-      description="Review failed deliveries, inspect the trace, and choose a safe recovery action."
+      title="Dead letters"
+      description="Deliveries that failed: why each one failed, whether it is tried again, and what you can do."
       compact
     >
       <DLQManagement />

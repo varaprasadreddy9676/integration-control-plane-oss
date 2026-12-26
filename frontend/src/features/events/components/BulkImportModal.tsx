@@ -165,7 +165,7 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
   const clean = result && result.summary.failed === 0 && result.summary.duplicates === 0;
 
   return (
-    <Dialog isOpen={open} onOpenChange={(next) => { if (!next && !importing) handleClose(); }} aria-label="Bulk Import Events" purpose="form" width={900}>
+    <Dialog isOpen={open} onOpenChange={(next) => { if (!next && !importing) handleClose(); }} aria-label="Import events" purpose="form" width={900}>
       <Stack gap={4} padding={4}>
         <Text type="large">Bulk import events</Text>
         <Banner
@@ -230,7 +230,7 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
             )}
 
             {result.summary.successful > 0 && clean && (
-              <Banner status="success" title="All events imported successfully" description="Events are now being processed through OUTBOUND integrations." />
+              <Banner status="success" title="All events imported successfully" description="They are now processed and sent to the integrations that listen for them." />
             )}
           </Stack>
         )}

@@ -165,7 +165,7 @@ export const StageTestPanel = ({ stage, integrationId, protocol = 'http', eventS
             aria-label="Delivery ID"
             value={deliveryId}
             onChange={(e) => setDeliveryId(e.target.value)}
-            placeholder="From the delivery logs"
+            placeholder="From All deliveries"
           />
         </div>
       )}

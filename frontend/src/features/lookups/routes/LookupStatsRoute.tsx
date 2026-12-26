@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { getLookupStats } from '../../../services/api';
-import { formatDateTime } from '../../../utils/format';
+import { RelativeTime } from '../../../components/common/RelativeTime';
 import { useTenant } from '../../../app/tenant-context';
 import { BarChart } from '../../../components/charts/BarChart';
 import { RowTable } from '../../../components/common/RowTable';
@@ -118,7 +118,7 @@ export const LookupStatsRoute = () => {
                       columns={[
                         { key: 'type', header: 'Type', render: (row) => <MetaTag variant="event" size="small">{row.type}</MetaTag> },
                         { key: 'count', header: 'Mappings', render: (row) => <Text>{row.count.toLocaleString()}</Text> },
-                        { key: 'last', header: 'Last used', render: (row) => <Text>{row.lastUsedAt ? formatDateTime(row.lastUsedAt) : 'Never'}</Text> },
+                        { key: 'last', header: 'Last used', render: (row) => <Text>{row.lastUsedAt ? <RelativeTime value={row.lastUsedAt} /> : 'Never'}</Text> },
                       ]}
                     />
                   )}
@@ -145,7 +145,7 @@ export const LookupStatsRoute = () => {
                         { key: 'source', header: 'Source code', render: (row) => <Text type="code">{row.sourceId}</Text> },
                         { key: 'target', header: 'Target code', render: (row) => <Text type="code">{row.targetId}</Text> },
                         { key: 'usage', header: 'Usage count', render: (row) => <Text>{row.usageCount.toLocaleString()}</Text> },
-                        { key: 'last', header: 'Last used', render: (row) => <Text>{formatDateTime(row.lastUsedAt)}</Text> },
+                        { key: 'last', header: 'Last used', render: (row) => <Text><RelativeTime value={row.lastUsedAt} /></Text> },
                       ]}
                     />
                     <Text type="supporting" color="secondary">{(stats?.recentlyUsed || []).length} mappings</Text>

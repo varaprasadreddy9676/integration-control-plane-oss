@@ -17,6 +17,7 @@ import { PageTemplate } from '../../../components/common/PageTemplate';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 
 import { getAllScheduledJobs } from '../../../services/api';
+import { RelativeTime } from '../../../components/common/RelativeTime';
 import { formatDateTime } from '../../../utils/format';
 import { markMorphSource } from '../../../design-system/view-transition';
 import { prefetchDetailRoute } from '../../../app/route-prefetch';
@@ -142,7 +143,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
               label={run.status === 'SUCCESS' ? 'Succeeded' : run.status === 'RUNNING' ? 'Running' : undefined}
               size="small"
             />
-            <div>{formatDateTime(run.startedAt)}</div>
+            <div><RelativeTime value={run.startedAt} /></div>
           </>
         ) : (
           'Never run'
@@ -178,7 +179,6 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
       className="scheduled-jobs-template"
       {...(hideHeader ? {} : { title: 'Scheduled jobs' })}
       description="Jobs that run on a schedule or at fixed intervals"
-      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Scheduled jobs' }]}
       compact
       actions={create}
     >

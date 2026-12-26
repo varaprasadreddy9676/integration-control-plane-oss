@@ -23,6 +23,7 @@ import { Button } from '../../../../components/common/LegacyButton';
 import { InlineNotice as Notice } from '../../../../components/common';
 import { nextWaitOccurrences } from './waitPreview';
 import { splitGetValueFields } from './getValueMode';
+import { formatDateTimeInZone } from '../../../../utils/format';
 
 const { Text } = Typography;
 
@@ -34,7 +35,7 @@ const WaitOccurrencePreview = ({ config }: { config: Record<string, any> }) => {
       <Text strong>Next 5 occurrences</Text>
       {occurrences.length ? occurrences.map((date) => (
         <Text key={date.toISOString()} type="secondary">
-          {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone }).format(date)}
+          {formatDateTimeInZone(date, timezone)}
         </Text>
       )) : (
         <Text type="secondary">

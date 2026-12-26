@@ -11,6 +11,7 @@ import { testSchedulingScript, type SchedulingTestResult } from '../../../../ser
 import { useThemeMode } from '../../../../app/theme-provider';
 import { Button } from '../../../../components/common/LegacyButton';
 import { editorFontSize } from '../../../../design-system/utils';
+import { formatDate, formatDateTime } from '../../../../utils/format';
 
 dayjs.extend(relativeTime);
 
@@ -395,7 +396,7 @@ export const SchedulingPreview = ({
                 </Text>
                 {sampleApptDateTime && (
                   <Text type="secondary">
-                    Sample appointment: {sampleApptDateTime.format('MMM D, YYYY [at] h:mm A')}
+                    Sample appointment: {formatDateTime(sampleApptDateTime)}
                   </Text>
                 )}
               </Space>
@@ -405,12 +406,12 @@ export const SchedulingPreview = ({
               <Col xs={24} sm={12}>
                 <Statistic
                   title="Calculated schedule time"
-                  value={scheduledTime.format('MMM D, YYYY')}
+                  value={formatDate(scheduledTime)}
                   className="schedule-statistic-value schedule-statistic-value--section schedule-statistic-value--info"
                   prefix={<GatewayIcon name="CalendarOutlined" />}
                 />
                 <Text type="secondary" className="console-type-caption">
-                  {scheduledTime.format('dddd')} at {scheduledTime.format('h:mm A')}
+                  {scheduledTime.format('dddd')} at {scheduledTime.format('HH:mm')}
                 </Text>
               </Col>
               <Col xs={24} sm={12}>
@@ -543,12 +544,12 @@ export const SchedulingPreview = ({
               <Col xs={24} sm={12}>
                 <Statistic
                   title="First occurrence"
-                  value={firstTime.format('MMM D, YYYY')}
+                  value={formatDate(firstTime)}
                   className="schedule-statistic-value schedule-statistic-value--control schedule-statistic-value--info"
                   prefix={<GatewayIcon name="CalendarOutlined" />}
                 />
                 <Text type="secondary" className="console-type-caption">
-                  {firstTime.format('dddd')} at {firstTime.format('h:mm A')} ({fromNow})
+                  {firstTime.format('dddd')} at {firstTime.format('HH:mm')} ({fromNow})
                 </Text>
               </Col>
               <Col xs={24} sm={12}>
@@ -575,11 +576,11 @@ export const SchedulingPreview = ({
                 <Col xs={24} sm={12}>
                   <Statistic
                     title="End date"
-                    value={dayjs(preview.result.endDateFormatted).format('MMM D, YYYY')}
+                    value={formatDate(preview.result.endDateFormatted)}
                     className="schedule-statistic-value schedule-statistic-value--control"
                   />
                   <Text type="secondary" className="console-type-caption">
-                    {dayjs(preview.result.endDateFormatted).format('h:mm A')}
+                    {dayjs(preview.result.endDateFormatted).format('HH:mm')}
                   </Text>
                 </Col>
               )}
@@ -603,7 +604,7 @@ export const SchedulingPreview = ({
                         <Text type="secondary" className="font-mono">
                           #{occurrence.occurrence}
                         </Text>
-                        <Text type="secondary">{dayjs(occurrence.scheduledFor).format('MMM D, YYYY [at] h:mm A')}</Text>
+                        <Text type="secondary">{formatDateTime(occurrence.scheduledFor)}</Text>
                       </Space>
                     ))}
                   </div>

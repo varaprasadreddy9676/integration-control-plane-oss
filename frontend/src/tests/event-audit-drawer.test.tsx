@@ -67,7 +67,7 @@ describe('EventAuditDrawer', () => {
       </BrowserRouter>
     );
 
-    const link = screen.getByRole('link', { name: 'View log 69c4bd092600558b7f988a42' });
+    const link = screen.getByRole('link', { name: 'Open the delivery' });
     expect(link).toHaveAttribute('href', `${import.meta.env.BASE_URL}logs/69c4bd092600558b7f988a42?orgId=648`);
     expect(link).toHaveAttribute('target', '_blank');
   });
@@ -93,10 +93,10 @@ describe('EventAuditDrawer', () => {
     );
 
     expect(
-      within(screen.getAllByTestId('event-audit-timeline-item')[0]).getByText('Pending')
+      within(screen.getAllByTestId('event-audit-timeline-item')[0]).getByText('Received')
     ).toBeInTheDocument();
     expect(
-      within(screen.getAllByTestId('event-audit-timeline-item')[1]).getByText('Pending')
+      within(screen.getAllByTestId('event-audit-timeline-item')[1]).getByText('Processing')
     ).toBeInTheDocument();
     expect(screen.getByText('+2s')).toBeInTheDocument();
   });

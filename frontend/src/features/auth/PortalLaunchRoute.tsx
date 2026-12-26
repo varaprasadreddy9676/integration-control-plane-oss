@@ -113,7 +113,7 @@ export const PortalLaunchRoute = () => {
   if (isLoading) {
     return (
       <PageTemplate className="portal-launch-page" contentClassName="portal-launch-page__content"
-        title="Portal session" breadcrumb={[{ label: 'Portal' }]}>
+        title="Portal session">
         <StatePanel
           glyph="connecting"
           tone="busy"
@@ -128,7 +128,7 @@ export const PortalLaunchRoute = () => {
   if (error) {
     return (
       <PageTemplate className="portal-launch-page" contentClassName="portal-launch-page__content"
-        title="Portal access unavailable" breadcrumb={[{ label: 'Portal' }]}>
+        title="Portal access unavailable">
         <StatePanel
           glyph="disrupted"
           tone="critical"

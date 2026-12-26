@@ -31,6 +31,7 @@ import {
   type UpdateStep,
   type UpdateVersion,
 } from '../../services/api';
+import { formatDate, formatDateTime } from '../../utils/format';
 
 const STEP_LABELS: Record<UpdateStep['name'], string> = {
   fetch: 'Download the new version',
@@ -47,7 +48,7 @@ const short = (sha?: string | null) => (sha ? sha.slice(0, 8) : 'unknown');
 
 function describe(version?: UpdateVersion | null): string {
   if (!version?.sha) return 'Not known yet';
-  const date = version.date ? ` (${new Date(version.date).toLocaleDateString()})` : '';
+  const date = version.date ? ` (${formatDate(version.date)})` : '';
   return `${short(version.sha)}${version.subject ? `: ${version.subject}` : ''}${date}`;
 }
 
@@ -88,7 +89,6 @@ export const UpdatesRoute = () => {
   const header = {
     title: 'Updates',
     description: 'Install a newer version of the gateway, or restart it, from here.',
-    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Updates' }],
     compact: true,
   };
 
@@ -159,41 +159,41 @@ export const UpdatesRoute = () => {
 
   return (
     <PageTemplate {...header}>
-      {data?.stalled && (
-        <Banner
-          status="error"
-          title="The updater stopped reporting"
-          description="An update may have been interrupted. Look at the server before trying again."
-        />
-      )}
-      {unreachable && (
-        <Banner status="info" title="Could not reach the gateway" description="It may be restarting for the update. Press Refresh in a moment." />
-      )}
-      {working && !unreachable && (
-        <Banner
-          status="info"
-          title={data?.state === 'restarting' ? 'A restart is running' : 'An update is running'}
-          description="The gateway is unavailable for a short while. Press Refresh to see how far it got."
-        />
-      )}
-      {!working && data?.state === 'succeeded' && (
-        <Banner status="success" title={data.action === 'restart' ? 'Restarted' : 'Update installed'} description={data.message ?? undefined} />
-      )}
-      {!working && data?.state === 'rolled_back' && (
-        <Banner
-          status="warning"
-          title="The update failed, so the previous version is running again"
-          description={data.error ?? undefined}
-        />
-      )}
-      {!working && data?.state === 'failed' && (
-        <Banner status="error" title={data.message ?? 'The update failed'} description={data.error ?? undefined} />
-      )}
-      {data?.checkError && !working && (
-        <Banner status="warning" title="Could not look for updates" description={data.checkError} />
-      )}
-
       <Stack gap={4}>
+        {data?.stalled && (
+          <Banner
+            status="error"
+            title="The updater stopped reporting"
+            description="An update may have been interrupted. Look at the server before trying again."
+          />
+        )}
+        {unreachable && (
+          <Banner status="info" title="Could not reach the gateway" description="It may be restarting for the update. Press Refresh in a moment." />
+        )}
+        {working && !unreachable && (
+          <Banner
+            status="info"
+            title={data?.state === 'restarting' ? 'A restart is running' : 'An update is running'}
+            description="The gateway is unavailable for a short while. Press Refresh to see how far it got."
+          />
+        )}
+        {!working && data?.state === 'succeeded' && (
+          <Banner status="success" title={data.action === 'restart' ? 'Restarted' : 'Update installed'} description={data.message ?? undefined} />
+        )}
+        {!working && data?.state === 'rolled_back' && (
+          <Banner
+            status="warning"
+            title="The update failed, so the previous version is running again"
+            description={data.error ?? undefined}
+          />
+        )}
+        {!working && data?.state === 'failed' && (
+          <Banner status="error" title={data.message ?? 'The update failed'} description={data.error ?? undefined} />
+        )}
+        {data?.checkError && !working && (
+          <Banner status="warning" title="Could not look for updates" description={data.checkError} />
+        )}
+
         <TitledCard title="Version">
           {isLoading && <Text color="secondary">Loading version information</Text>}
           <Text>Running now: {describe(data?.current)}</Text>
@@ -204,7 +204,7 @@ export const UpdatesRoute = () => {
               <StatusBadge label={`${behind} new ${behind === 1 ? 'change' : 'changes'}`} variant="info" size="small" showIcon={false} />
             )}
           </Stack>
-          {data?.checkedAt && <Text>Last checked: {new Date(data.checkedAt).toLocaleString()}</Text>}
+          {data?.checkedAt && <Text>Last checked: {formatDateTime(data.checkedAt)}</Text>}
           <Stack direction="horizontal" gap={2} wrap="wrap">
             <AstryxButton label="Check for updates" variant="secondary" isLoading={asking || data?.state === 'checking'} isDisabled={working} onClick={() => void handleCheck()} />
             <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />

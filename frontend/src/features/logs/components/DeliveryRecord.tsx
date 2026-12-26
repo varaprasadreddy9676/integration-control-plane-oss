@@ -13,12 +13,16 @@ import { outcomeLabel, recipientLabel } from '../utils/outcomeLabel';
 import { reconcileAttempts } from './DeliveryTrace';
 import './delivery-record.css';
 
+/** The integration tab that holds its sign-in details. */
+export const signInTab = (log: Pick<DeliveryLog, 'integrationConfig'>) =>
+  (log.integrationConfig?.actions?.length ? 'authentication' : 'whatHappens');
+
 function settingFor(log: DeliveryLog) {
   if (log.direction === 'INBOUND') return null;
   const category = log.errorCategory?.toUpperCase() ?? '';
   if (category.includes('TRANSFORM')) return ['transformation', 'Review transformation'];
   if (category.includes('AUTH') || [401, 403].includes(log.responseStatus ?? 0)) {
-    return [log.integrationConfig?.actions?.length ? 'authentication' : 'whatHappens', 'Review authentication'];
+    return [signInTab(log), 'Check the sign-in details'];
   }
   if (category.includes('CONFIG') || category.includes('DESTINATION')) return ['whatHappens', 'Review destination'];
   return null;

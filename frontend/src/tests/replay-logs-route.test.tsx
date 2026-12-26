@@ -121,7 +121,7 @@ describe('Delivery logs: Retry reports what happened', () => {
     mockApi.getIntegrationRevisions.mockResolvedValue({ revisions: [{ revision: 4 }] });
     stages.mockResolvedValue({ states: [], runs: [] });
     await renderRoute('/logs?logId=a');
-    const link = await screen.findByRole('link', { name: 'Review authentication' });
+    const link = await screen.findByRole('link', { name: 'Check the sign-in details' });
     expect(link.getAttribute('href')).toContain('revision=4');
     expect(link.getAttribute('href')).toContain('tab=');
     expect(screen.getByText(/Next retry/)).toBeVisible();
@@ -300,7 +300,7 @@ describe('Delivery logs: Retry reports what happened', () => {
         </Routes>
       </MemoryRouter>
     </App></QueryClientProvider></ThemeProvider>);
-    fireEvent.click(screen.getByRole('link', { name: 'All logs' }));
+    fireEvent.click(screen.getByRole('link', { name: 'All deliveries' }));
     const attempt = await screen.findByRole('link', { name: 'Attempt 1' });
     expect(attempt.getAttribute('href')).toContain('orgId=33');
     expect(attempt.getAttribute('href')).toContain('integrationId=cfg-a');

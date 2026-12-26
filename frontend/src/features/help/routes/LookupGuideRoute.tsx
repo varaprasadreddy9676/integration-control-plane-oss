@@ -643,7 +643,7 @@ return {
               Use <strong>Stats</strong> to see which mappings are used most
             </li>
             <li>
-              Review <strong>Delivery Logs</strong> to verify lookup results
+              Review <strong>All deliveries</strong> to verify lookup results
             </li>
           </ul>
         </div>

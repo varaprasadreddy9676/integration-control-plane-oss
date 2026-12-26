@@ -52,10 +52,10 @@ function RailContent({
                   ) : (
                     <span className="icr-mono icr-run-time">{formatDateTime(run.createdAt)}</span>
                   )}
-                  <StatusBadge status={run.status} />
                   <span className="icr-mono icr-run-latency">
                     {run.responseTimeMs ? `${run.responseTimeMs} ms` : (run.responseStatus ?? '—')}
                   </span>
+                  <StatusBadge status={run.status} />
                 </li>
               ))}
             </ul>
@@ -77,11 +77,11 @@ function RoutedRail({ integration, onOpenLogs }: IntegrationContextRailProps) {
 
   const allLogsAction = onOpenLogs ? (
     <button type="button" className="icr-link" onClick={onOpenLogs}>
-      All logs
+      All deliveries
     </button>
   ) : (
     <Link className="icr-link" to={objectLink({ type: 'deliveries', integrationId: integration.id })}>
-      All logs
+      All deliveries
     </Link>
   );
 
@@ -133,7 +133,7 @@ export const IntegrationContextRail = ({ integration, onOpenLogs }: IntegrationC
       integration={integration}
       allLogsAction={
         <button type="button" className="icr-link" onClick={onOpenLogs}>
-          All logs
+          All deliveries
         </button>
       }
     />

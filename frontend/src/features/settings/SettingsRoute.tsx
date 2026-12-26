@@ -14,7 +14,6 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
 import { useTenant } from '../../app/tenant-context';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
@@ -73,11 +72,9 @@ export const buildConfigDiff = (before: Record<string, unknown> | undefined, aft
 export const SettingsRoute = () => {
   const { tenant, orgId, setManualOrgId } = useTenant();
   const { user, impersonate } = useAuth();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const notify = useNotify();
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
-  const isSuper = user?.role === 'SUPER_ADMIN';
 
   const [branchesShown, setBranchesShown] = useState(BRANCH_PAGE);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -212,19 +209,6 @@ export const SettingsRoute = () => {
       },
     });
   };
-
-  const related: Array<{ label: string; path: string; show: boolean }> = [
-    { label: 'Event source configuration', path: '/settings/event-source', show: true },
-    { label: 'Sender profiles', path: '/settings/sender-profiles', show: true },
-    { label: 'Providers', path: '/settings/providers', show: true },
-    { label: 'MySQL shared pool', path: '/settings/mysql-pool', show: isAdmin },
-    { label: 'Backups', path: '/settings/backups', show: isSuper },
-    { label: 'Updates', path: '/settings/updates', show: isSuper },
-    { label: 'Sending', path: '/settings/sending', show: isSuper },
-    { label: 'Health check', path: '/settings/health-check', show: isSuper },
-    { label: 'User management', path: '/admin/users', show: true },
-    { label: 'Audit logs', path: '/admin/audit-logs', show: isAdmin },
-  ];
 
   const requireOrg = (then: (id: number) => void) => {
     if (!adminOrgId) { notify.error('Select or enter an org ID'); return; }
@@ -430,14 +414,6 @@ export const SettingsRoute = () => {
               </Stack>
             </Panel>
           )}
-
-          <Panel title="Related settings">
-            <Stack gap={2}>
-              {related.filter((item) => item.show).map((item) => (
-                <div key={item.path}><Button label={item.label} variant="ghost" size="sm" endContent={<span aria-hidden="true">→</span>} onClick={() => navigate(item.path)} /></div>
-              ))}
-            </Stack>
-          </Panel>
         </Stack>
       </Grid>
 

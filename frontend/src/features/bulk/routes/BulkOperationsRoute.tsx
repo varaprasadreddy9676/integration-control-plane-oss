@@ -399,7 +399,7 @@ export const BulkOperationsRoute = () => {
             <Banner
               status="error"
               title="Deletion cannot be undone"
-              description="Future deliveries stop immediately. Historical delivery logs are retained."
+              description="Future deliveries stop immediately. Past deliveries are kept."
             />
           )}
         </Space>

@@ -48,12 +48,7 @@ export function formatAgeLabel(timestamp?: string | null, now = Date.now()): str
   return `${Math.floor(diffSeconds / 86400)}d ago`;
 }
 
-export function formatDateTime(value?: string | null): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString();
-}
+export { formatDateTime } from '../../utils/format';
 
 export function formatDuration(ms?: number | null): string {
   if (ms === null || ms === undefined) return '—';

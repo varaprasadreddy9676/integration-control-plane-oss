@@ -4,11 +4,9 @@ import type { StageRun } from '../../../services/stages-api';
 import { Icon } from './CanvasNode';
 import type { Flow } from './model';
 import type { Trace } from './execution';
+import { formatDateTime } from '../../../utils/format';
 
-const stamp = (value?: string) =>
-  value
-    ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : '';
+const stamp = (value?: string) => (value ? formatDateTime(value) : '');
 
 interface TraceRow {
   id: string;

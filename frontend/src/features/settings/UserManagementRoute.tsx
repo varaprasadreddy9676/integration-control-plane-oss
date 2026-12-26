@@ -19,12 +19,9 @@ import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { useNotify } from '../../hooks/useNotify';
 import { createAdminUser, listAdminUsers, resetAdminUserPassword, setAdminUserActive, updateAdminUser } from '../../services/api';
+import { roleLabel } from '../../utils/labels';
 
-const ROLE_OPTIONS = [
-  { label: 'Admin', value: 'ADMIN' },
-  { label: 'Organization admin', value: 'ORG_ADMIN' },
-  { label: 'Organization user', value: 'ORG_USER' },
-];
+const ROLE_OPTIONS = ['ADMIN', 'ORG_ADMIN', 'ORG_USER'].map((value) => ({ label: roleLabel(value), value }));
 const STATUS_OPTIONS = [
   { label: 'Active', value: 'active' },
   { label: 'Disabled', value: 'disabled' },
@@ -177,7 +174,6 @@ export const UserManagementRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]}
       className="user-management-page"
       contentClassName="user-management-page__content"
       title="Team"
@@ -231,7 +227,7 @@ export const UserManagementRoute = () => {
                 rowKey={(row) => String(row.id)}
                 columns={[
                   { key: 'email', header: 'Email', width: 'minmax(0, 2fr)', render: (row) => <Text>{row.email}</Text> },
-                  { key: 'role', header: 'Role', render: (row) => <Text>{row.role}</Text> },
+                  { key: 'role', header: 'Role', render: (row) => <Text>{roleLabel(row.role)}</Text> },
                   { key: 'org', header: 'Org ID', width: '6rem', render: (row) => <Text>{row.orgId ?? '—'}</Text> },
                   { key: 'status', header: 'Status', width: '7rem', render: (row) => <StatusBadge label={row.isActive ? 'Active' : 'Disabled'} variant={row.isActive ? 'success' : 'neutral'} size="small" /> },
                   {

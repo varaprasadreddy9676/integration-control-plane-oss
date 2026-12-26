@@ -17,15 +17,8 @@ import { StatePanel } from '../../components/common/StatePanel';
 import { useNotify } from '../../hooks/useNotify';
 import { type AdminAuditLog, exportAdminAuditLogs, exportAdminAuditTrend, listAdminAuditLogs } from '../../services/api';
 import { createExportProgress } from '../../utils/export-progress';
-
-const formatDate = (value?: string | null) => {
-  if (!value) return '—';
-  try {
-    return new Date(value).toLocaleString();
-  } catch {
-    return value;
-  }
-};
+import { formatDateTime } from '../../utils/format';
+import { codeLabel, roleLabel } from '../../utils/labels';
 
 const buildSummary = (record: AdminAuditLog) => {
   if (record.matched !== null || record.modified !== null) return `Matched ${record.matched ?? 0}, Updated ${record.modified ?? 0}`;
@@ -34,8 +27,8 @@ const buildSummary = (record: AdminAuditLog) => {
   return '—';
 };
 
-const ACTIONS = ['RATE_LIMITS_BULK_APPLY', 'RATE_LIMITS_BULK_RESET', 'RATE_LIMITS_EXPORT'].map((value) => ({ label: value, value }));
-const ROLES = ['ADMIN', 'ORG_ADMIN'].map((value) => ({ label: value, value }));
+const ACTIONS = ['RATE_LIMITS_BULK_APPLY', 'RATE_LIMITS_BULK_RESET', 'RATE_LIMITS_EXPORT'].map((value) => ({ label: codeLabel(value), value }));
+const ROLES = ['ADMIN', 'ORG_ADMIN'].map((value) => ({ label: roleLabel(value), value }));
 const RANGES = [
   { label: 'Last 7 days', value: '7' },
   { label: 'Last 30 days', value: '30' },
@@ -113,7 +106,7 @@ export const AdminAuditLogsRoute = () => {
   };
 
   return (
-    <PageTemplate title="Admin audit logs" description="Track admin changes and bulk operations." breadcrumb={[{ label: 'Administration' }]}>
+    <PageTemplate title="Admin audit logs" description="Track admin changes and bulk operations.">
       {!isAdmin ? (
         <StatePanel title="Admin access required" description="You need an admin account to view audit logs." size="compact" />
       ) : (
@@ -221,8 +214,8 @@ export const AdminAuditLogsRoute = () => {
                     rows={items}
                     rowKey={(row) => String(row.id)}
                     columns={[
-                      { key: 'time', header: 'Timestamp', render: (row) => <Text>{formatDate(row.createdAt)}</Text> },
-                      { key: 'action', header: 'Action', render: (row) => <Text type="code">{row.action}</Text> },
+                      { key: 'time', header: 'Timestamp', render: (row) => <Text>{formatDateTime(row.createdAt)}</Text> },
+                      { key: 'action', header: 'Action', render: (row) => <Text>{codeLabel(row.action)}</Text> },
                       {
                         key: 'admin',
                         header: 'Admin',
@@ -233,7 +226,7 @@ export const AdminAuditLogsRoute = () => {
                           </Stack>
                         ),
                       },
-                      { key: 'role', header: 'Role', width: '8rem', render: (row) => <Text>{row.adminRole || '—'}</Text> },
+                      { key: 'role', header: 'Role', width: '8rem', render: (row) => <Text>{roleLabel(row.adminRole)}</Text> },
                       { key: 'summary', header: 'Summary', render: (row) => <Text>{buildSummary(row)}</Text> },
                       {
                         key: 'details',

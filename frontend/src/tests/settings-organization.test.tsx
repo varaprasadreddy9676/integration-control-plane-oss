@@ -90,13 +90,11 @@ describe('Organization settings (Astryx)', () => {
     await waitFor(() => expect(api.updateAdminUiConfig).toHaveBeenCalledWith({ a: 2 }));
   });
 
-  it('hides platform-only links and settings from other roles', async () => {
+  it('hides platform-only settings from other roles', async () => {
     auth.role = 'ORG_ADMIN';
     await renderRoute();
     await screen.findByText('Example Clinic');
     expect(screen.queryByText('Platform admin settings')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Backups' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sender profiles' })).toBeInTheDocument();
   });
 
   it('computes what changed between two configs', async () => {

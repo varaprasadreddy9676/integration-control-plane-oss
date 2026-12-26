@@ -90,7 +90,6 @@ export const AppearanceRoute = () => {
     <PageTemplate
       title="Appearance"
       description="Your theme and mode apply to you in this browser only. Organization branding is set further down."
-      breadcrumb={[{ label: 'Settings' }, { label: 'Appearance' }]}
       contentClassName="appearance-page"
     >
       <Panel

@@ -56,21 +56,21 @@ describe('HL7 log detail tabs', () => {
     expect(requestPanel).toBeVisible();
     expect(requestPanel).toHaveTextContent('MSG123');
 
-    const fieldsTab = screen.getByRole('tab', { name: /Request Fields/ });
+    const fieldsTab = screen.getByRole('tab', { name: /Request fields/ });
     fireEvent.click(fieldsTab);
     expect(fieldsTab).toHaveAttribute('aria-selected', 'true');
     expect(document.getElementById('hl7-request-fields-panel')).toBeVisible();
     expect(screen.getByText('PID-3: 12345^^^MRN')).toBeVisible();
     expect(requestPanel).not.toBeVisible();
 
-    const ackFieldsTab = screen.getByRole('tab', { name: /ACK Fields/ });
+    const ackFieldsTab = screen.getByRole('tab', { name: /ACK fields/ });
     fireEvent.click(ackFieldsTab);
     expect(ackFieldsTab).toHaveAttribute('aria-selected', 'true');
     expect(document.getElementById('hl7-ack-fields-panel')).toBeVisible();
     expect(screen.getByText('MSA-1: AA')).toBeVisible();
 
     fireEvent.change(screen.getByPlaceholderText(/Search MSH-10/), { target: { value: 'no-match' } });
-    expect(screen.queryByRole('tab', { name: /ACK Fields/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /ACK fields/ })).not.toBeInTheDocument();
     expect(requestTab).toHaveAttribute('aria-selected', 'true');
   });
 

@@ -4,7 +4,8 @@ import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { BarChart, FunnelChart, FunnelData } from '../../../components/charts';
 import { ModernTable } from '../../../components/common/ModernTable';
-import { formatDateTime, formatNumber } from '../../../utils/format';
+import { RelativeTime } from '../../../components/common/RelativeTime';
+import { formatNumber } from '../../../utils/format';
 import { cssVar, useDesignTokens, spacingToNumber } from '../../../design-system/utils';
 import {
   DashboardEmptyState,
@@ -424,7 +425,7 @@ export const DashboardDeliveriesTab = ({
                         onNavigate(`/logs?integrationId=${encodeURIComponent(item.integrationId)}&status=FAILED`)
                       }
                     >
-                      Open Logs
+                      View failures
                     </Button>,
                   ]}
                 >
@@ -474,7 +475,7 @@ export const DashboardDeliveriesTab = ({
                       </Text>
                       {item.lastSeen ? (
                         <Text type="supporting" color="secondary">
-                          Last activity {formatDateTime(item.lastSeen)}
+                          Last activity <RelativeTime value={item.lastSeen} />
                         </Text>
                       ) : null}
                     </Space>

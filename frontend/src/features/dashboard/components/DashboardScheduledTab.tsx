@@ -6,7 +6,7 @@ import { BarChart, ComposedChart, LineChart } from '../../../components/charts';
 import { ModernTable } from '../../../components/common/ModernTable';
 import { Button } from '../../../components/common/LegacyButton';
 import { CountdownTo } from '../../../components/common/RefreshCountdown';
-import { formatNumber, formatDateTime, formatDuration } from '../../../utils/format';
+import { formatNumber, formatDateTime, formatDuration, formatShortDate } from '../../../utils/format';
 import { cssVar, useDesignTokens, spacingToNumber } from '../../../design-system/utils';
 import {
   DashboardEmptyState,
@@ -178,7 +178,7 @@ export const DashboardScheduledTab = ({
     return dailyData.map((point: any) => {
       return {
         date: point.timestamp
-          ? new Date(point.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+          ? formatShortDate(point.timestamp)
           : 'Unknown',
         avgResponseTime: point.avgResponseTime || 0,
       };
@@ -196,7 +196,7 @@ export const DashboardScheduledTab = ({
 
       return {
         date: point.timestamp
-          ? new Date(point.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+          ? formatShortDate(point.timestamp)
           : 'Unknown',
         successful,
         failed,

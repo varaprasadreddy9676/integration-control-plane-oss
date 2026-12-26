@@ -5,6 +5,8 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { changeFor, comparisonNote, formatChange, type PeriodComparison } from './trend';
 import './message-overview.css';
+import { RelativeTime } from '../../components/common/RelativeTime';
+import { formatDateTime, formatShortDate } from '../../utils/format';
 
 type Receipt = { actor: string; at: string };
 type Contributor = {
@@ -34,7 +36,6 @@ interface Props {
 function safeLabel(value: string, fallback: string) {
   return value && !/[.:/@\\]|localhost/i.test(value) ? value : fallback;
 }
-const time = (value: string) => new Date(value).toLocaleString();
 const plural = (count: number, noun: string) => count + ' ' + noun + (count === 1 ? '' : 's');
 
 function Acknowledgement({ row, acknowledge }: { row: Contributor; acknowledge: Props['acknowledge'] }) {
@@ -45,7 +46,7 @@ function Acknowledgement({ row, acknowledge }: { row: Contributor; acknowledge: 
   if (seen)
     return (
       <Text type="supporting">
-        Seen by {safeLabel(seen.actor, 'a team member')} · {time(seen.at)}
+        Seen by {safeLabel(seen.actor, 'a team member')} · <RelativeTime value={seen.at} />
       </Text>
     );
   return (
@@ -117,7 +118,7 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
                 <Text weight="semibold">{row.name}</Text>
                 <Text type="supporting">
                   {row.scheduled ? 'Scheduled job' : 'Integration'} · Last failure{' '}
-                  {row.lastFailure && time(row.lastFailure)}
+                  {row.lastFailure && <RelativeTime value={row.lastFailure} />}
                 </Text>
               </Stack>
               <Button
@@ -157,7 +158,7 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
           ) : (
             <Text type="supporting">{comparisonNote(data.comparison)}</Text>
           )}
-          <Text type="supporting">Updated {time(data.asOf)}</Text>
+          <Text type="supporting">Updated {formatDateTime(data.asOf)}</Text>
         </Stack>
         <Text as="p" type="supporting">
           A message can have different outcomes at different destinations.
@@ -173,7 +174,7 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
               const date = new Date(key + 'T00:00:00');
               const label = hourly
                 ? key + ':00'
-                : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+                : formatShortDate(date);
               const bucket: Record<string, string> = hourly
                 ? { hour: String(Number(key)) }
                 : { startDate: date.toISOString(), endDate: new Date(date.setHours(23, 59, 59, 999)).toISOString() };

@@ -59,8 +59,11 @@ it.each([...routes, ...creationRoutes])('$path renders one page header with the 
   expect(header.querySelectorAll('h1')).toHaveLength(1);
   expect(header.querySelector('h1')?.textContent?.trim()).toBeTruthy();
   expect(header.querySelectorAll('[data-variant="primary"]').length).toBeLessThanOrEqual(1);
-  if (route.path.split('/').length > 2)
-    expect(header.querySelector('.page-header-breadcrumb')?.textContent?.trim()).toBeTruthy();
+  // A breadcrumb leads back to a list, so only pages below one have it.
+  const breadcrumb = header.querySelector('.page-header-breadcrumb');
+  const belowList = /\/(:\w+|new|stats|lookup-guide)$/.test(route.path);
+  if (belowList) expect(breadcrumb?.querySelector('a')?.textContent?.trim()).toBeTruthy();
+  else expect(breadcrumb).toBeNull();
   if (['/settings', '/integrations/:id'].includes(route.path)) {
     expect(header.querySelector('.page-header-summary')?.textContent?.trim()).toBeTruthy();
   }

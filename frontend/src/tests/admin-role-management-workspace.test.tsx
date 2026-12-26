@@ -51,7 +51,7 @@ describe('Admin role management workspace', () => {
     );
 
     expect(screen.getByTestId('page-template')).toBeInTheDocument();
-    expect((await screen.findAllByText('Organization Admin')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Organization admin')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Support Operator').length).toBeGreaterThan(0);
     expect(screen.getByText('Permission matrix')).toBeInTheDocument();
     expect(screen.getAllByText('No access').length).toBeGreaterThan(0);
@@ -63,7 +63,7 @@ describe('Admin role management workspace', () => {
 
     await waitFor(() => expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument());
     expect(screen.getAllByText('Support Operator').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Organization Admin')).not.toBeInTheDocument();
+    expect(screen.queryByText('Organization admin')).not.toBeInTheDocument();
   });
 
   it('uses the shared empty state and offers role creation when the list is empty', async () => {

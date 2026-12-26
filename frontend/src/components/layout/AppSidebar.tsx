@@ -11,6 +11,7 @@ interface AppSidebarProps {
   isMobile: boolean;
   navGroups: Array<{
     label: string;
+    icon?: React.ReactNode;
     items: Array<{ key: string; icon: React.ReactNode; label: string; section?: string }>;
   }>;
   activeKey: string;
@@ -34,10 +35,10 @@ export const AppSidebar = ({
   const { branding } = useBranding();
   const menuId = useId();
   const current = navGroups.find(group => isRouteInGroup(activeKey, group.items))?.label;
-  const [open, setOpen] = useState(current ?? (isMobile ? navGroups[0]?.label : undefined));
+  const [open, setOpen] = useState(current);
   useEffect(() => {
-    setOpen(current ?? (isMobile ? navGroups[0]?.label : undefined));
-  }, [current, activeKey, isMobile, navGroups]);
+    setOpen(current);
+  }, [current, activeKey, navGroups]);
 
   const isCollapsed = collapsed && !isMobile;
   const collapseConfig = useMemo(
@@ -115,22 +116,35 @@ export const AppSidebar = ({
     >
       {navGroups.map((group, index) => {
         const expanded = open === group.label;
+        const link = (item: (typeof group.items)[number], showIcon = false) => (
+          <SideNavItem
+            label={item.label}
+            icon={showIcon ? item.icon : undefined}
+            href={buildUrlWithOrgId(item.key)}
+            isSelected={activeKey === item.key}
+            onClick={event => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              onNavigate(item.key);
+            }}
+          />
+        );
+        // A group with one page is a link to that page, not a menu to open first.
+        if (group.items.length === 1) {
+          if (isCollapsed) return <Fragment key={group.label}>{link(group.items[0], true)}</Fragment>;
+          return (
+            <div key={group.label} className="app-sidebar__destination app-sidebar__direct">
+              {link(group.items[0], true)}
+            </div>
+          );
+        }
         const links = group.items.map(item => (
           <Fragment key={item.key}>
             {item.section && <div className="app-sidebar__section">{item.section}</div>}
-            <SideNavItem
-              label={item.label}
-              href={buildUrlWithOrgId(item.key)}
-              isSelected={activeKey === item.key}
-              onClick={event => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                event.preventDefault();
-                onNavigate(item.key);
-              }}
-            />
+            {link(item)}
           </Fragment>
         ));
-        const icon = group.items[0]?.icon;
+        const icon = group.icon ?? group.items[0]?.icon;
         if (isCollapsed) {
           return (
             <SideNavItem key={group.label} label={group.label} icon={icon} isSelected={current === group.label}

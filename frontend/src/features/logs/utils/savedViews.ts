@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import type { SavedView, ViewRange } from '../../../services/saved-views';
+import { formatDate } from '../../../utils/format';
 
 /**
  * Saved views for the delivery logs list (issue #38). A view stores the same filters the list
@@ -65,8 +66,8 @@ export const resolveViewRange = (range: ViewRange, now: Date = new Date()): [str
 export const rangeSummary = (range: ViewRange, now: Date = new Date()): string => {
   const resolved = resolveViewRange(range, now);
   if (!resolved) return 'All time';
-  const start = dayjs(resolved[0]).format('D MMM YYYY');
-  const end = dayjs(resolved[1]).format('D MMM YYYY');
+  const start = formatDate(resolved[0]);
+  const end = formatDate(resolved[1]);
   const span = start === end ? start : `${start} to ${end}`;
   return range.kind === 'relative' ? `${PRESET_LABELS[range.preset]} (${span})` : span;
 };

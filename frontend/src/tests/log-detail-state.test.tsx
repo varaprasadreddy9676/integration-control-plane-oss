@@ -49,7 +49,7 @@ describe('LogDetailRoute states', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Retry/ }));
 
-    expect(await screen.findByRole('heading', { name: 'Delivery log not found' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Delivery not found' })).toBeInTheDocument();
     expect(getLogByIdMock).toHaveBeenCalledTimes(2);
   });
 
@@ -173,5 +173,49 @@ describe('LogDetailRoute states', () => {
     const list = (await screen.findByText('Attempt 1', { selector: 'ol *' })).closest('ol') as HTMLElement;
     expect(list.querySelectorAll('li')).toHaveLength(2);
     expect([...list.querySelectorAll('.ui-timeline-item-head')].map((dot) => dot.getAttribute('data-tone'))).toEqual(['red', 'green']);
+  });
+
+  it('starts a failed delivery with the reason in plain words and the next steps', async () => {
+    getLogByIdMock.mockResolvedValue({
+      id: 'record-1', integrationConfigId: 'integration-1', integrationName: 'Orders to billing', eventType: 'ORDER_PLACED',
+      direction: 'OUTBOUND', status: 'FAILED', responseStatus: 401, responseTimeMs: 90, attemptCount: 3, errorMessage: 'Partner returned 401',
+      createdAt: '2026-11-22T10:00:00.000Z', requestPayload: { orderId: 'o-1' }, targetUrl: 'https://billing.example.test/orders',
+    });
+    const { container } = renderRoute();
+
+    const notice = await screen.findByRole('region', { name: 'Why this delivery failed' });
+    expect(within(notice).getByText('Refused: sign-in failed (401)')).toBeInTheDocument();
+    expect(within(notice).getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(within(notice).getByRole('link', { name: 'Check the sign-in details' })).toHaveAttribute('href', expect.stringContaining('tab=whatHappens'));
+    expect(within(notice).getByRole('link', { name: 'Open the integration' })).toBeInTheDocument();
+
+    // Did it arrive, where did it go, what was sent, what came back.
+    const text = container.textContent ?? '';
+    const order = ['Refused: sign-in failed', 'Status', 'Sent to', 'What was sent', 'What came back', 'Delivery trace'].map((words) => text.indexOf(words));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+    expect(text).toContain('Outbound');
+    expect(text).not.toContain('OUTBOUND');
+  });
+
+  it('does not offer a retry that this page refuses, and says why', async () => {
+    getLogByIdMock.mockResolvedValue({
+      id: 'record-1', integrationName: 'Orders to billing', eventType: 'ORDER_PLACED', direction: 'OUTBOUND', status: 'FAILED', responseStatus: 503,
+      attemptCount: 1, createdAt: '2026-11-22T10:00:00.000Z', originalPayload: { phone: '[REDACTED]' },
+    });
+    renderRoute();
+    const notice = await screen.findByRole('region', { name: 'Why this delivery failed' });
+    expect(notice).toHaveTextContent('Some values in this delivery are hidden for security');
+    expect(within(notice).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('offers a retry although the sign-in header is shown hidden: a retry signs in again', async () => {
+    getLogByIdMock.mockResolvedValue({
+      id: 'record-1', integrationName: 'Orders to billing', eventType: 'ORDER_PLACED', direction: 'OUTBOUND', status: 'FAILED', responseStatus: 503,
+      attemptCount: 1, createdAt: '2026-11-22T10:00:00.000Z', originalPayload: { order: 1 }, requestHeaders: { Authorization: '[REDACTED]' },
+    });
+    renderRoute();
+    const notice = await screen.findByRole('region', { name: 'Why this delivery failed' });
+    expect(within(notice).getByRole('button', { name: 'Retry' })).toBeEnabled();
   });
 });

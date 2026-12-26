@@ -3314,13 +3314,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
   padding-right: var(--spacing-5);
 }
 
-.log-detail-retry-summary {
-  margin-bottom: var(--spacing-3);
-  padding: var(--spacing-3);
-  border-radius: var(--radius-surface);
-  background: color-mix(in srgb, var(--color-background-blue) 30%, transparent);
-}
-
 .multi-action-collapse.ui-collapse {
   border: 0;
   background: transparent;
@@ -4153,6 +4146,16 @@ html[data-theme="dark"] .dashboard-metric-tile {
 .app-sidebar__destination .app-sidebar__group-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--color-sidebar-hover-text) !important;
   background: var(--color-sidebar-hover) !important;
+}
+
+/* A one-page destination lines up with the menu buttons around it. The phone menu keeps its own touch height. */
+.app-sidebar__direct:not(.product-mobile-nav *) .astryx-side-nav-item {
+  min-height: var(--console-row-height);
+}
+
+.app-sidebar__direct .astryx-side-nav-item {
+  padding-inline-start: var(--spacing-3);
+  font-weight: var(--font-weight-medium);
 }
 
 .app-sidebar__section {
@@ -5073,40 +5076,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
   gap: 12px;
 }
 
-.dlq-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  overflow: hidden;
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-control);
-}
-
-.dlq-summary-item {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-  padding: 12px 16px;
-  border-inline-end: 1px solid var(--color-border-subtle);
-}
-
-.dlq-summary-item:last-child {
-  border-inline-end: 0;
-}
-
-.dlq-summary-label {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
-.dlq-summary-value {
-  color: var(--color-text-primary);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-
 .dlq-bulk-actions {
   display: flex;
   flex-wrap: wrap;
@@ -5400,21 +5369,10 @@ html[data-theme="dark"] .dashboard-metric-tile {
 }
 
 .event-catalog-categories {
+  display: grid;
   min-width: 0;
-}
-
-.event-catalog-categories > .ui-collapse-item {
-  margin-bottom: 10px;
-  overflow: hidden;
-  border: 1px solid var(--color-border-subtle) !important;
-  border-radius: var(--radius-control) !important;
-  background: var(--color-bg-surface);
-}
-
-.event-catalog-categories .ui-collapse-header {
-  min-height: 48px;
-  align-items: center !important;
-  padding: 10px 14px !important;
+  gap: var(--spacing-4);
+  margin-top: var(--spacing-4);
 }
 
 .event-catalog-category-heading,
@@ -5750,18 +5708,6 @@ html[data-theme="dark"] .dashboard-metric-tile {
   .list-actions {
     width: 100%;
     margin-inline-start: 0;
-  }
-
-  .dlq-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dlq-summary-item:nth-child(2) {
-    border-inline-end: 0;
-  }
-
-  .dlq-summary-item:nth-child(-n + 2) {
-    border-bottom: 1px solid var(--color-border-subtle);
   }
 
   .dlq-table-heading {

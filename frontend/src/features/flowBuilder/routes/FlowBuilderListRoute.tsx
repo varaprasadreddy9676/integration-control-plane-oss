@@ -289,7 +289,6 @@ export const FlowBuilderListRoute: React.FC = () => {
       contentClassName="flow-builder-list-workspace__content"
       title="Flows"
       description="Design inbound, event and scheduled integrations by drag and drop."
-      breadcrumb={[{ label: 'Configuration' }, { label: 'Flows' }]}
       actions={
         <Dropdown menu={{ items: createMenuItems }} placement="bottomRight">
           <Button type="primary" size="large" icon={<GatewayIcon name="PlusOutlined" />}>

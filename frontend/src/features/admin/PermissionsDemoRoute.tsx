@@ -10,6 +10,7 @@ import { RowTable, type RowTableColumn } from '../../components/common/RowTable'
 import { TitledCard } from '../../components/common/TitledCard';
 import { usePermissions } from '../../hooks/usePermissions';
 import { FEATURES, OPERATIONS } from '../../utils/permissions';
+import { featureLabel, roleLabel } from '../../utils/labels';
 
 type Operation = 'read' | 'write' | 'delete' | 'execute' | 'configure' | 'export';
 
@@ -36,20 +37,20 @@ const hasAny = (row: PermissionRow) => OPERATION_COLUMNS.some(({ key }) => row[k
 
 const ROLES: [string, string][] = [
   ['SUPER_ADMIN', 'Global access'],
-  ['ADMIN', 'Organization admin'],
-  ['ORG_ADMIN', 'Organization admin'],
+  ['ADMIN', 'Manages every organization'],
+  ['ORG_ADMIN', 'Manages one organization'],
   ['INTEGRATION_EDITOR', 'Can edit integrations'],
   ['VIEWER', 'Read-only access'],
   ['ORG_USER', 'Basic user'],
 ];
 
 const OPERATION_HELP: [string, string][] = [
-  ['READ', 'View and list items'],
-  ['WRITE', 'Create and edit items'],
-  ['DELETE', 'Remove items'],
-  ['EXECUTE', 'Run operations (test, retry, and so on)'],
-  ['CONFIGURE', 'Change settings and configuration'],
-  ['EXPORT', 'Export data to files'],
+  ['Read', 'View and list items'],
+  ['Write', 'Create and edit items'],
+  ['Delete', 'Remove items'],
+  ['Execute', 'Run operations (test, retry, and so on)'],
+  ['Configure', 'Change settings and configuration'],
+  ['Export', 'Export data to files'],
 ];
 
 export const PermissionsDemoRoute = () => {
@@ -70,7 +71,7 @@ export const PermissionsDemoRoute = () => {
       width: 'minmax(0, 2fr)',
       render: (row) => (
         <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
-          <Text weight="semibold">{row.feature.replace(/_/g, ' ')}</Text>
+          <Text weight="semibold">{featureLabel(row.feature)}</Text>
           {!hasAny(row) && <Text type="supporting" color="secondary">No access</Text>}
         </Stack>
       ),
@@ -85,7 +86,7 @@ export const PermissionsDemoRoute = () => {
   ];
 
   return (
-    <PageTemplate breadcrumb={[{ label: 'Administration' }]} title="Permissions & RBAC" description="View your role-based access control permissions">
+    <PageTemplate title="My permissions" description="What your role lets you see and do.">
       <Stack gap={4}>
         <TitledCard title="Your account">
           <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
@@ -99,7 +100,7 @@ export const PermissionsDemoRoute = () => {
             </Stack>
             <Stack gap={0}>
               <Text type="supporting" color="secondary">Role</Text>
-              <Text weight="semibold">{user?.role}</Text>
+              <Text weight="semibold">{roleLabel(user?.role)}</Text>
             </Stack>
             <Stack gap={0}>
               <Text type="supporting" color="secondary">Organization ID</Text>
@@ -131,7 +132,7 @@ export const PermissionsDemoRoute = () => {
             <Stack gap={1}>
               <Heading level={5} accessibilityLevel={2}>Available roles</Heading>
               {ROLES.map(([name, meaning]) => (
-                <Text key={name}>{`${name} - ${meaning}`}</Text>
+                <Text key={name}>{`${roleLabel(name)}: ${meaning}`}</Text>
               ))}
             </Stack>
             <Stack gap={1}>

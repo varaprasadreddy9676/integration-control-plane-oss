@@ -192,7 +192,7 @@ function DocsPageContent() {
       </aside>
 
       {/* ── Main content — offset right so it's never under the sidebar ───── */}
-      <PageTemplate className="docs-main py-10" title={currentDoc.title} breadcrumb={[{ label: 'Documentation', path: '/docs' }]}>
+      <PageTemplate className="docs-main py-10" title={currentDoc.title} breadcrumb={slug ? [{ label: 'Documentation', path: '/docs' }] : undefined}>
         <div className="docs-main-content">
           <div className="docs-content">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{currentDoc.content.replace(/^# .+$/m, '')}</ReactMarkdown>

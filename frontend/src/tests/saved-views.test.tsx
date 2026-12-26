@@ -31,8 +31,8 @@ describe('saved view date ranges', () => {
   });
 
   it('shows the resolved range next to a relative one', () => {
-    expect(rangeSummary({ kind: 'relative', preset: 'last_7d' }, NOW)).toBe('Last 7 days (12 Dec 2026 to 18 Dec 2026)');
-    expect(rangeSummary({ kind: 'relative', preset: 'today' }, NOW)).toBe('Today (18 Dec 2026)');
+    expect(rangeSummary({ kind: 'relative', preset: 'last_7d' }, NOW)).toBe('Last 7 days (Dec 12, 2026 to Dec 18, 2026)');
+    expect(rangeSummary({ kind: 'relative', preset: 'today' }, NOW)).toBe('Today (Dec 18, 2026)');
     expect(rangeSummary({ kind: 'all' }, NOW)).toBe('All time');
   });
 

@@ -20,13 +20,11 @@ import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { useNotify } from '../../hooks/useNotify';
 import { createProvider, deleteProvider, listProviders, updateProvider, type Provider } from '../../services/api';
+import { formatDateTime } from '../../utils/format';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
-const whenText = (value?: string | null) => {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'Not recorded';
-};
+const whenText = (value?: string | null) => (value ? formatDateTime(value) : 'Not recorded');
 
 export const ProvidersRoute = () => {
   const { orgId } = useTenant();
@@ -113,7 +111,6 @@ export const ProvidersRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Settings', path: '/settings' }]}
       className="provider-workspace"
       title="Providers"
       description="Manage the list of provider names used to tag and filter integrations."

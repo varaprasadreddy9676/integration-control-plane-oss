@@ -1,7 +1,7 @@
 import { Card, List, Space } from '@/components/common/controls';
 import { Text } from '@astryxdesign/core/Text';
 import { PieChart } from '../../../components/charts';
-import { formatDateTime } from '../../../utils/format';
+import { RelativeTime } from '../../../components/common/RelativeTime';
 import { cssVar, spacingToNumber, useDesignTokens } from '../../../design-system/utils';
 import {
   DashboardEmptyState,
@@ -104,7 +104,7 @@ export const DashboardErrorsTab = ({
                     </Text>
                   </Space>
                   <Text type="supporting" color="secondary">
-                    Last seen {formatDateTime(error.lastSeen)}
+                    Last seen <RelativeTime value={error.lastSeen} />
                   </Text>
                 </Space>
               </List.Item>

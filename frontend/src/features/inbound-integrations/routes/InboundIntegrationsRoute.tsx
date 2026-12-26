@@ -549,7 +549,6 @@ export const InboundIntegrationsRoute = ({
     <PageTemplate
       {...(hideHeader ? {} : { title: 'Inbound integrations' })}
       description="Forward incoming requests to a service or send a message."
-      breadcrumb={[{ label: 'Configuration', path: '/integrations' }, { label: 'Inbound integrations' }]}
       compact
       actions={
         !readOnly && (

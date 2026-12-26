@@ -11,6 +11,7 @@ import { useGatewayHealth } from '../system-status/useGatewayHealth';
 import type { ComponentAction, ComponentsAvailability } from '../../services/api';
 import { downloadComponentBackup, getComponentsAvailability, runComponentAction } from '../../services/api';
 import { confirmAction } from '../../utils/confirm-action';
+import { formatDateTime } from '../../utils/format';
 
 type Backup = { name: string; sizeBytes: number; modifiedAt: string };
 type AgentService = { Service?: string; State?: string; Health?: string };
@@ -77,8 +78,8 @@ export function ComponentsRoute() {
 
   if (user?.role !== 'SUPER_ADMIN') {
     return (
-      <PageTemplate title="Components" breadcrumb={[{ label: 'Administration' }]}>
-        <Text>Components are available to super admins only.</Text>
+      <PageTemplate title="Components">
+        <Text>Only a platform administrator can manage components.</Text>
       </PageTemplate>
     );
   }
@@ -124,7 +125,7 @@ export function ComponentsRoute() {
   const serviceLabel = (service: string) => service === 'stage-runner' ? 'Step runner' : service === 'mongodb' ? 'MongoDB' : service === 'clickhouse' ? 'ClickHouse' : 'Backend';
 
   return (
-    <PageTemplate title="Components" description="Check services, backups, updates, and recovery actions for this install." breadcrumb={[{ label: 'Administration' }]}>
+    <PageTemplate title="Components" description="Check services, backups, updates, and recovery actions for this install.">
     <Stack gap={4} className="components-route">
       {availability && !availability.enabled && <Card padding={3} variant="default"><Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}><Text>Actions are turned off on this install. Each action has a command you can run on the server instead.</Text><Button label={showManual ? 'Hide the manual commands' : 'Show the manual commands'} variant="ghost" onClick={() => setShowManual((value) => !value)} /></Stack></Card>}
       {notice && <Text role="status" aria-live="polite">{notice}</Text>}
@@ -148,7 +149,7 @@ export function ComponentsRoute() {
           {actionButton('backups.run', 'Back up now', 'Create and verify a compressed MongoDB archive. This uses CPU and disk space.')}
           {actionButton('backups.list', 'Refresh backup list', 'Read the available backup names and sizes.')}
         </Stack>
-        {backups.length ? <ul aria-label="Recent backups">{backups.map((backup) => <li key={backup.name}><Text>{backup.name} · {formatBytes(backup.sizeBytes)} · {new Date(backup.modifiedAt).toLocaleString()}</Text><Button label={`Download ${backup.name}`} variant="ghost" isLoading={busy === 'backups.download'} onClick={() => void download(backup)} /></li>)}</ul> : <Text>No recent backups are listed.</Text>}
+        {backups.length ? <ul aria-label="Recent backups">{backups.map((backup) => <li key={backup.name}><Text>{backup.name} · {formatBytes(backup.sizeBytes)} · {formatDateTime(backup.modifiedAt)}</Text><Button label={`Download ${backup.name}`} variant="ghost" isLoading={busy === 'backups.download'} onClick={() => void download(backup)} /></li>)}</ul> : <Text>No recent backups are listed.</Text>}
         {!availability?.enabled && showManual && <Text type="supporting">Manual download: ls -lh /opt/icp/backups && sudo cp /opt/icp/backups/&lt;backup-file&gt; .</Text>}
       </Stack></Card>
 
