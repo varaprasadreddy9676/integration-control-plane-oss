@@ -69,6 +69,8 @@ function errorHandler(err, req, res, _next) {
     body: req.method !== 'GET' ? sanitizeBody(req.body) : undefined,
     userAgent: req.headers['user-agent'],
     ip: req.ip || req.connection.remoteAddress,
+    // ClickHouse's own reason (out of memory, bad query): for our log only, never the caller.
+    ...(err.name === 'ClickHouseError' && err.body ? { reason: String(err.body).slice(0, 500) } : {}),
   });
 
   // Build error response
