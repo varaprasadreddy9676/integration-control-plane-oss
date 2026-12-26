@@ -1,3 +1,4 @@
+const vm = require('vm');
 const { log } = require('../logger');
 const config = require('../config');
 const { applyLookups, resolveLookup } = require('./lookup-service');
@@ -73,6 +74,21 @@ function validateScript(script) {
   }
 }
 
+/** Where and why a script cannot be read, to end an error message with: ": line 46, Invalid or unexpected token". */
+function scriptMistake(script) {
+  if (typeof script !== 'string' || !script.trim()) return ': it is empty';
+  try {
+    // Only read, never run. The script starts on the second line.
+    // eslint-disable-next-line no-new
+    new vm.Script(`async function __transform(payload, context) {\n${script}\n}`, { filename: 'script' });
+    return '';
+  } catch (error) {
+    const line = Number(/^script:(\d+)/.exec(String(error.stack))?.[1]) - 1;
+    const last = script.split('\n').length;
+    return line >= 1 ? `: line ${Math.min(line, last)}, ${error.message}` : `: ${error.message}`;
+  }
+}
+
 const FIELD_MAPPINGS_REMOVED =
   'This transformation uses field mappings, which were removed. Rewrite it as a script (Transformation > JavaScript).';
 
@@ -113,7 +129,7 @@ async function applyTransform(integration, payload, context = {}, _spansOut = nu
       break;
     case 'SCRIPT':
       if (!validateScript(integration.transformation?.script)) {
-        throw new Error('Invalid script transformation');
+        throw new Error(`Invalid script transformation${scriptMistake(integration.transformation?.script)}`);
       }
       transformed = await applyScriptTransform(
         integration.transformation.script,
@@ -481,7 +497,7 @@ async function applyResponseTransform(integration, response, context = {}, _span
       break;
     case 'SCRIPT':
       if (!validateScript(integration.responseTransformation?.script)) {
-        throw new Error('Invalid response transformation script');
+        throw new Error(`Invalid response transformation script${scriptMistake(integration.responseTransformation?.script)}`);
       }
       transformed = await applyScriptTransform(
         integration.responseTransformation.script,
@@ -510,6 +526,7 @@ module.exports = {
   getTransformationSkipReason,
   isTransformationSkipped,
   validateScript,
+  scriptMistake,
   applyScriptTransform,
   applyTransform,
   usesFieldMappings,

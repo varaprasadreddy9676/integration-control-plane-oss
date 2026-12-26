@@ -47,7 +47,7 @@ const { captureRevision } = require('../data/integration-revisions');
 const { isInternalCall } = require('../utils/internal-call');
 const runtimeConfig = require('../config');
 const { buildAuthHeaders, clearCachedToken } = require('../processor/auth-helper');
-const { applyTransform, applyResponseTransform, hasResponseTransform, truncateForTrace } = require('../services/transformer');
+const { applyTransform, applyResponseTransform, hasResponseTransform, truncateForTrace, validateScript, scriptMistake } = require('../services/transformer');
 const { maskSensitiveData } = require('../utils/mask');
 const { maskIntegrationSecrets, restoreMaskedSecrets, containsSecretMask } = require('../utils/integration-secrets');
 const { withoutIdentityFields } = require('../utils/identity-fields');
@@ -361,6 +361,12 @@ function validateInboundPayload(payload) {
   for (const action of communicationActions) {
     const err = validateCommunicationAction(action);
     if (err) return err;
+  }
+
+  for (const [name, transformation] of [['request', payload.requestTransformation], ['response', payload.responseTransformation]]) {
+    if (transformation?.mode === 'SCRIPT' && transformation.script && !validateScript(transformation.script)) {
+      return `Invalid ${name} transformation script${scriptMistake(transformation.script)}`;
+    }
   }
 
   return null;

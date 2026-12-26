@@ -16,7 +16,7 @@ const revisions = require('../data/integration-revisions');
 const drafts = require('../data/integration-drafts');
 const { validateTargetUrl } = require('../utils/url-check');
 const { getOrgDestinationPolicy } = require('../services/destination-http-client');
-const { validateScript, applyTransform } = require('../services/transformer');
+const { validateScript, scriptMistake, applyTransform } = require('../services/transformer');
 const { validatePreDeliveryChecks } = require('../services/pre-delivery-checks');
 const { validateResponseRules } = require('../services/response-rules');
 const { validateDeliveryFollowUp } = require('../services/delivery-follow-up-config');
@@ -124,10 +124,10 @@ async function validateCandidate(orgId, candidate, { existing, user } = {}) {
       if (!urlCheck.valid) addError('targetUrl', urlCheck.reason, 'TARGET_URL_INVALID');
     }
     if (candidate.requestTransformation?.mode === 'SCRIPT' && candidate.requestTransformation?.script && !validateScript(candidate.requestTransformation.script)) {
-      addError('requestTransformation.script', 'Invalid request transformation script', 'SCRIPT_INVALID');
+      addError('requestTransformation.script', `Invalid request transformation script${scriptMistake(candidate.requestTransformation.script)}`, 'SCRIPT_INVALID');
     }
     if (candidate.responseTransformation?.mode === 'SCRIPT' && candidate.responseTransformation?.script && !validateScript(candidate.responseTransformation.script)) {
-      addError('responseTransformation.script', 'Invalid response transformation script', 'SCRIPT_INVALID');
+      addError('responseTransformation.script', `Invalid response transformation script${scriptMistake(candidate.responseTransformation.script)}`, 'SCRIPT_INVALID');
     }
   } else if (SCHEDULED_DIRECTIONS.has(direction)) {
     const schedule = candidate.schedule;
@@ -187,7 +187,7 @@ async function validateCandidate(orgId, candidate, { existing, user } = {}) {
         addError(`actions[${i}].targetUrl`, `Action ${i + 1}: Target URL is required`, 'TARGET_URL_INVALID');
       }
       if (action.transformationMode === 'SCRIPT' && action.transformation?.script && !validateScript(action.transformation.script)) {
-        addError(`actions[${i}].transformation.script`, `Action ${i + 1}: Invalid transformation script`, 'SCRIPT_INVALID');
+        addError(`actions[${i}].transformation.script`, `Action ${i + 1}: Invalid transformation script${scriptMistake(action.transformation.script)}`, 'SCRIPT_INVALID');
       }
       const actionCheckErr = validatePreDeliveryChecks(action.preDeliveryChecks);
       if (actionCheckErr) addError(`actions[${i}].preDeliveryChecks`, actionCheckErr);
@@ -208,7 +208,7 @@ async function validateCandidate(orgId, candidate, { existing, user } = {}) {
 
   if (candidate.transformationMode === 'SCRIPT' && candidate.transformation?.script) {
     if (!validateScript(candidate.transformation.script)) {
-      addError('transformation.script', 'Invalid transformation script', 'SCRIPT_INVALID');
+      addError('transformation.script', `Invalid transformation script${scriptMistake(candidate.transformation.script)}`, 'SCRIPT_INVALID');
     }
   }
 
