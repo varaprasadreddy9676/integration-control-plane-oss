@@ -138,7 +138,8 @@ describe('running a job', () => {
     expect(jobs.start(job, async () => {
       throw new Error('boom');
     })).toBe(job);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The job ends on its own time: wait for it, up to 5 seconds, instead of guessing how long it takes.
+    for (let i = 0; i < 100 && mockDocs[0].status !== 'FAILED'; i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(mockDocs[0]).toMatchObject({ status: 'FAILED', errorMessage: 'boom' });
   });
 });
