@@ -8,6 +8,7 @@ const { armForcedExit } = require('./utils/forced-exit');
 const errorHandler = require('./middleware/error-handler');
 const auth = require('./middleware/auth');
 const rateLimit = require('./middleware/rate-limit');
+const { hideDeliveryBodies, refuseBodyExport } = require('./middleware/hide-delivery-bodies');
 const requestIdMiddleware = require('./middleware/request-id');
 const data = require('./data');
 const config = require('./config');
@@ -469,17 +470,20 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/examples`, auth, require('./routes/examples'));
   app.use(`${config.api.basePrefix}/inbound-integrations`, auth, inboundIntegrationsRouter);
   app.use(`${config.api.basePrefix}/integrations`, auth, inboundIntegrationsRouter); // Runtime proxy endpoint
-  app.use(`${config.api.basePrefix}/logs`, auth, logsRouter);
+  app.use(`${config.api.basePrefix}/logs/export`, auth, refuseBodyExport);
+  app.use(`${config.api.basePrefix}/logs`, auth, hideDeliveryBodies, logsRouter);
   app.use(`${config.api.basePrefix}/operations`, auth, require('./routes/operations'));
+  // Only what the steps did: testing a step has to show its editor the result.
+  app.use([`${config.api.basePrefix}/stages/deliveries`, `${config.api.basePrefix}/stages/runs`], auth, hideDeliveryBodies);
   app.use(`${config.api.basePrefix}/stages`, auth, stagesRouter);
   app.use(`${config.api.basePrefix}/system-status`, auth, systemStatusRouter);
-  app.use(`${config.api.basePrefix}/events`, auth, eventsRouter);
+  app.use(`${config.api.basePrefix}/events`, auth, hideDeliveryBodies, eventsRouter);
   app.use(`${config.api.basePrefix}/event-sources`, auth, eventSourcesRouter);
   app.use(`${config.api.basePrefix}/system-logs`, auth, systemLogsRouter);
   app.use(`${config.api.basePrefix}/client-errors`, auth, clientErrorsRouter);
-  app.use(`${config.api.basePrefix}/dashboard`, auth, dashboardRouter);
+  app.use(`${config.api.basePrefix}/dashboard`, auth, hideDeliveryBodies, dashboardRouter);
   app.use(`${config.api.basePrefix}/tenant`, auth, tenantRouter);
-  app.use(`${config.api.basePrefix}/analytics`, auth, analyticsRouter);
+  app.use(`${config.api.basePrefix}/analytics`, auth, hideDeliveryBodies, analyticsRouter);
   app.use(`${config.api.basePrefix}/templates`, auth, templatesRouter);
   app.use(`${config.api.basePrefix}/bulk`, auth, bulkRouter);
   app.use(`${config.api.basePrefix}/import-export`, auth, importExportRouter);
@@ -488,17 +492,20 @@ async function bootstrap() {
   app.use(`${config.api.basePrefix}/alert-channels`, auth, alertChannelsRouter);
   app.use(`${config.api.basePrefix}/field-schemas`, auth, fieldSchemasRouter);
   app.use(`${config.api.basePrefix}/config`, auth, configRouter);
-  app.use(`${config.api.basePrefix}/scheduled-integrations`, auth, scheduledIntegrationsRouter);
+  app.use(`${config.api.basePrefix}/scheduled-integrations/export`, auth, refuseBodyExport);
+  app.use(`${config.api.basePrefix}/scheduled-integrations`, auth, hideDeliveryBodies, scheduledIntegrationsRouter);
+  // Only the runs: a job's own settings use some of the same names.
+  app.use(`${config.api.basePrefix}/scheduled-jobs/:id/logs`, auth, hideDeliveryBodies);
   app.use(`${config.api.basePrefix}/scheduled-jobs`, auth, scheduledJobsRouter);
   app.use(`${config.api.basePrefix}/alert-center`, auth, alertCenterRouter);
   app.use(`${config.api.basePrefix}/lookups`, auth, lookupsRouter);
   app.use(`${config.api.basePrefix}/sender-profiles`, auth, senderProfilesRouter);
   app.use(`${config.api.basePrefix}/providers`, auth, providersRouter);
   app.use(`${config.api.basePrefix}/credentials`, auth, credentialsRouter);
-  app.use(`${config.api.basePrefix}/ops`, auth, opsRouter);
+  app.use(`${config.api.basePrefix}/ops`, auth, hideDeliveryBodies, opsRouter);
   app.use(`${config.api.basePrefix}/daily-reports`, auth, dailyReportsRouter);
-  app.use(`${config.api.basePrefix}/execution-logs`, auth, executionLogsRouter);
-  app.use(`${config.api.basePrefix}/dlq`, auth, dlqRouter);
+  app.use(`${config.api.basePrefix}/execution-logs`, auth, hideDeliveryBodies, executionLogsRouter);
+  app.use(`${config.api.basePrefix}/dlq`, auth, hideDeliveryBodies, dlqRouter);
   // Portal Access Profile management (auth inside routes, supports SUPER_ADMIN / ADMIN / ORG_ADMIN)
   app.use(`${config.api.basePrefix}/portal-profiles`, portalProfilesRouter);
   app.use(`${config.api.basePrefix}/connection-profiles`, auth, connectionProfilesRouter);

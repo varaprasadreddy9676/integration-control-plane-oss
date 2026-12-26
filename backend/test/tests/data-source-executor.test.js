@@ -38,6 +38,19 @@ describe('data-source-executor', () => {
     expect(mockQuery).toHaveBeenCalledWith('SELECT id FROM users');
   });
 
+  it("answers the demo's sample address inside the gateway, without a network call", async () => {
+    process.env.DEMO_TARGET_ENABLED = 'true';
+    try {
+      const { executeDataSource } = require('../../src/services/data-source-executor');
+      await expect(executeDataSource(
+        { type: 'API', url: 'http://demo.invalid/demo-target/echo', method: 'POST' },
+        { orgId: 1, _id: 'job-1', name: 'Daily Job' }
+      )).resolves.toMatchObject({ ok: true, endpoint: 'echo' });
+    } finally {
+      delete process.env.DEMO_TARGET_ENABLED;
+    }
+  });
+
   it('rejects mutating SQL data-source queries by default', async () => {
     const { executeDataSource } = require('../../src/services/data-source-executor');
 

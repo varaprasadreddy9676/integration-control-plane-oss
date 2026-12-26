@@ -307,7 +307,6 @@ html[data-theme="dark"] body {
 
 .log-code-viewer {
   max-height: min(62vh, 42rem);
-  min-height: 12rem;
   overflow: auto;
   margin: 0;
   padding: var(--spacing-2) 0;
@@ -341,9 +340,9 @@ html[data-theme="dark"] body {
 
 .log-code-viewer__line {
   display: grid;
-  grid-template-columns: 3.25rem max-content;
-  min-width: 100%;
-  white-space: pre;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .log-code-viewer__number {
@@ -377,6 +376,18 @@ html[data-theme="dark"] body {
 
 .logs-code-viewer-host {
   padding-top: var(--spacing-1);
+}
+
+/* Keeps the text clear of the copy button laid over the corner. */
+.logs-code-viewer-host .log-code-viewer__content {
+  padding-right: calc(var(--spacing-6) * 3);
+}
+
+.logs-body-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--spacing-2) 0 var(--spacing-1);
 }
 
 .logs-code-copy-actions {
