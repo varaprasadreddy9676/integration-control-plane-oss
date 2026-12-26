@@ -45,7 +45,7 @@ const {
 const { evaluateRuleConditions } = require('../services/condition-predicates');
 const { evaluateRuleScript } = require('../services/follow-up-rule-scripts');
 const { normalizeEventSubject } = require('../processor/event-normalizer');
-const { validateScript, applyTransform } = transformer;
+const { validateScript, scriptMistake, applyTransform } = transformer;
 const getTransformationSkipReason = transformer.getTransformationSkipReason || (() => null);
 const isTransformationSkipped = transformer.isTransformationSkipped || (() => false);
 
@@ -671,7 +671,7 @@ router.post(
         if (action.transformationMode === 'SCRIPT' && action.transformation?.script) {
           if (!validateScript(action.transformation.script)) {
             return res.status(400).json({
-              error: `Action ${i + 1}: Invalid transformation script`,
+              error: `Action ${i + 1}: Invalid transformation script${scriptMistake(action.transformation.script)}`,
               code: 'SCRIPT_INVALID',
             });
           }
@@ -711,7 +711,7 @@ router.post(
     // Validate integration-level transformation script if present
     if (req.body.transformationMode === 'SCRIPT' && req.body.transformation?.script) {
       if (!validateScript(req.body.transformation.script)) {
-        return res.status(400).json({ error: 'Invalid transformation script', code: 'SCRIPT_INVALID' });
+        return res.status(400).json({ error: `Invalid transformation script${scriptMistake(req.body.transformation.script)}`, code: 'SCRIPT_INVALID' });
       }
     }
 
@@ -834,7 +834,7 @@ router.put(
     }
     if (req.body.transformationMode === 'SCRIPT' && req.body.transformation?.script) {
       if (!validateScript(req.body.transformation.script)) {
-        return res.status(400).json({ error: 'Invalid transformation script', code: 'SCRIPT_INVALID' });
+        return res.status(400).json({ error: `Invalid transformation script${scriptMistake(req.body.transformation.script)}`, code: 'SCRIPT_INVALID' });
       }
     }
 
@@ -1673,7 +1673,7 @@ router.post(
     }
     const settings = contract.legacy;
     if (settings.transformationMode === 'SCRIPT' && settings.transformation?.script && !validateScript(settings.transformation.script)) {
-      return res.status(400).json({ error: 'Invalid transformation script', code: 'SCRIPT_INVALID' });
+      return res.status(400).json({ error: `Invalid transformation script${scriptMistake(settings.transformation.script)}`, code: 'SCRIPT_INVALID' });
     }
     const integration = { ...settings, id: null, orgId: req.orgId, type: settings.type || settings.eventType, enableSigning: false };
     return runIntegrationTest(req, res, integration, async () => {});

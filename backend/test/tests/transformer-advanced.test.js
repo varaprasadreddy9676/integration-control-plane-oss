@@ -625,6 +625,15 @@ describe('Advanced Transformer Tests', () => {
       expect(validateScript({})).toBe(false);
       expect(validateScript([])).toBe(false);
     });
+
+    it('says on which line a script cannot be read, and why', async () => {
+      const { scriptMistake } = require('../../src/services/transformer');
+      const script = 'const a = 1;\nconst b = 2;\\nconst c = 3;\nreturn { a, b, c };';
+      expect(scriptMistake(script)).toBe(': line 2, Invalid or unexpected token');
+      expect(scriptMistake('return payload;')).toBe('');
+      expect(scriptMistake('if (payload.a) {')).toMatch(/^: line 1, Unexpected/);
+      await expect(applyTransform({ transformationMode: 'SCRIPT', transformation: { script } }, {})).rejects.toThrow('Invalid script transformation: line 2, Invalid or unexpected token');
+    });
   });
 
   describe('Complex Async Workflows', () => {
