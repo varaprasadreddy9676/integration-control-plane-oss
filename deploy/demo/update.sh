@@ -12,8 +12,6 @@ DEMO_GIT_REF=${requested_ref:-${DEMO_GIT_REF:-main}}
 git fetch --depth 1 origin "$DEMO_GIT_REF"
 previous=$(git rev-parse HEAD)
 target=$(git rev-parse FETCH_HEAD)
-# The revision whose ClickHouse settings are running now (a rollback compares against the target, not itself).
-applied=$previous
 
 deploy_revision() {
   local revision=$1
@@ -35,8 +33,7 @@ deploy_revision() {
   docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec -T stage-runner test -S /run/stage-runner/runner.sock
   # shellcheck source=deploy/demo/clickhouse-refresh.sh
   . deploy/demo/clickhouse-refresh.sh
-  refresh_clickhouse "$applied" "$revision"
-  applied=$revision
+  refresh_clickhouse
   docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps backend frontend
   docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d caddy
   deploy/demo/healthcheck.sh
