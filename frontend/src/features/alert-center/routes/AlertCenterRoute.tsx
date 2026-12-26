@@ -57,7 +57,11 @@ const CHANNEL_OPTIONS = [
   { value: 'SYSTEM', label: 'Noticed by the gateway' },
 ];
 
+const DESCRIPTION = 'Problems the gateway noticed, and the failure emails it sent about them.';
 const PAGE_SIZE = 25;
+const isForbidden = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode === 403;
+// Being refused will not change on another try, so say it at once.
+const retry = (failures: number, error: Error) => !isForbidden(error) && failures < 3;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The last `days` days as a typed day range. */
@@ -146,6 +150,7 @@ export const AlertCenterRoute = () => {
 
   const {
     data: logs = [],
+    error,
     isFetching,
     refetch,
   } = useQuery<AlertCenterLog[]>({
@@ -160,11 +165,13 @@ export const AlertCenterRoute = () => {
         endDate: dateRange?.[1],
         limit: 100,
       }),
+    retry,
     staleTime: 30_000, // treat data as fresh for 30s — prevents re-fetch on every sidebar navigation
   });
   const { data: alertStatus } = useQuery({
     queryKey: ['alert-center-status'],
     queryFn: getAlertCenterStatus,
+    retry,
     staleTime: 60 * 1000,
   });
   const objectLink = useObjectLink();
@@ -193,6 +200,7 @@ export const AlertCenterRoute = () => {
         startDate: dateRange?.[0],
         endDate: dateRange?.[1],
       }),
+    retry,
     staleTime: 30 * 1000,
   });
 
@@ -306,10 +314,18 @@ export const AlertCenterRoute = () => {
     </div>
   );
 
+  if (isForbidden(error)) {
+    return (
+      <PageTemplate title="Alerts" description={DESCRIPTION} compact>
+        <StatePanel title="You don't have access to alerts" description="Only administrators can see them." />
+      </PageTemplate>
+    );
+  }
+
   return (
     <PageTemplate
       title="Alerts"
-      description="Problems the gateway noticed, and the failure emails it sent about them."
+      description={DESCRIPTION}
       compact
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">
@@ -374,7 +390,13 @@ export const AlertCenterRoute = () => {
 
       <div className="full-bleed-table">
         <Card padding={3}>
-          {logs.length === 0 && !isFetching ? (
+          {error && !isFetching ? (
+            <StatePanel
+              size="compact"
+              title="The alerts could not be loaded"
+              description="Choose Refresh to try again."
+            />
+          ) : logs.length === 0 && !isFetching ? (
             // The filter bar already carries Clear filters; the empty state only explains.
             <StatePanel
               size="compact"
@@ -388,6 +410,7 @@ export const AlertCenterRoute = () => {
                 label="Alerts"
                 rows={shown}
                 rowKey={(row) => row.id}
+                emptyText="Loading alerts…"
                 columns={[
                   { key: 'time', header: 'Time', render: (row) => <Text>{formatDateTime(row.createdAt)}</Text> },
                   { key: 'status', header: 'Status', render: (row) => <AlertStatus log={row} /> },

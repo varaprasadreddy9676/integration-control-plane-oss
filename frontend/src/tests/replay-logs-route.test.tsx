@@ -13,7 +13,7 @@ vi.mock('../components/common/controls', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/common/controls')>();
   return { ...actual, Grid: { ...actual.Grid, useBreakpoint } };
 });
-const operator = vi.hoisted(() => ({ role: 'ORG_ADMIN' }));
+const operator = vi.hoisted(() => ({ role: 'ORG_ADMIN', isDemo: false }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: operator }) }));
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 33 }) }));
 vi.mock('../components/common/PageHeader', () => ({
@@ -110,6 +110,23 @@ describe('Delivery logs: Retry reports what happened', () => {
       expect(mockApi.getDeliveryTrace).not.toHaveBeenCalled();
     } finally {
       operator.role = 'ORG_ADMIN';
+    }
+  });
+
+  it('shows a demo visitor what was sent and answered, but no way to act', async () => {
+    Object.assign(operator, { role: 'VIEWER', isDemo: true });
+    try {
+      mockApi.getLogById.mockResolvedValue({ ...row('a', 'FAILED'), requestPayload: { value: 'demo-request' }, responseBody: 'demo-reply' });
+      stages.mockResolvedValue({ states: [], runs: [] });
+      await renderRoute('/logs?logId=a');
+      expect(await screen.findByText('Request and response')).toBeVisible();
+      expect(document.body).toHaveTextContent(/demo-request/);
+      expect(document.body).toHaveTextContent(/demo-reply/);
+      expect(screen.queryByText('Request and response hidden for this role.')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(mockApi.getReplayEligibility).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(operator, { role: 'ORG_ADMIN', isDemo: false });
     }
   });
 
