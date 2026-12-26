@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
+import { formatDateTime } from '../../../utils/format';
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
@@ -125,12 +126,12 @@ export function scheduleText(schedule?: JobSchedule) {
 }
 
 export function nextRun(job: { schedule?: JobSchedule; nextRunAt?: string }) {
-  if (job.nextRunAt && Date.parse(job.nextRunAt) > Date.now()) return new Date(job.nextRunAt).toLocaleString();
+  if (job.nextRunAt && Date.parse(job.nextRunAt) > Date.now()) return formatDateTime(job.nextRunAt);
   if (job.schedule?.type !== 'CRON' || !job.schedule.expression) return;
   const zone = job.schedule.timezone || 'UTC';
   try {
     const next = getNextExecutions(job.schedule.expression, zone, 1)[0];
-    if (next) return `${next.format('MMM D, YYYY h:mm A')}, ${zone}`;
+    if (next) return `${formatDateTime(next)}, ${zone}`;
   } catch {
     // Unknown time zones have no reliable preview.
   }

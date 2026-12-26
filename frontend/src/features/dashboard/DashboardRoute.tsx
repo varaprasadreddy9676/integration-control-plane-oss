@@ -930,7 +930,7 @@ export const DashboardRoute = () => {
     { key: 'errors', label: 'Errors' },
     { key: 'latency', label: 'Latency' },
     { key: 'deliveries', label: 'Deliveries' },
-    { key: 'logs', label: 'Logs' },
+    { key: 'logs', label: 'Recent failures' },
   ];
 
   const scopeMeta = useMemo(() => {

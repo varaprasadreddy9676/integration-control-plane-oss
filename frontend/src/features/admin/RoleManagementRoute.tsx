@@ -22,6 +22,7 @@ import { Panel, Row as ListRow, RowList } from '../../design-system/primitives';
 import { useNotify } from '../../hooks/useNotify';
 import { createRole, deleteRole, getRoles, type RoleConfig, updateRole } from '../../services/api';
 import { FEATURES, OPERATIONS } from '../../utils/permissions';
+import { codeLabel, featureLabel, roleLabel } from '../../utils/labels';
 
 interface PermissionMatrixRow {
   feature: string;
@@ -49,6 +50,9 @@ export function validateRole(form: { name: string; description: string; scope: s
   if (!form.scope) errors.scope = 'Please select a scope';
   return errors;
 }
+
+/** Built-in roles read the same here as everywhere else; custom roles keep the name they were given. */
+const roleName = (role: RoleConfig) => (role.isCustom ? role.name : roleLabel(role.role));
 
 export const RoleManagementRoute = () => {
   const queryClient = useQueryClient();
@@ -127,7 +131,7 @@ export const RoleManagementRoute = () => {
     () =>
       roles.filter((role) => {
         const q = searchText.toLowerCase();
-        const matchesSearch = !q || role.name.toLowerCase().includes(q) || role.role.toLowerCase().includes(q) || role.description.toLowerCase().includes(q);
+        const matchesSearch = !q || roleName(role).toLowerCase().includes(q) || role.role.toLowerCase().includes(q) || role.description.toLowerCase().includes(q);
         return matchesSearch && (scopeFilter === 'all' || role.scope === scopeFilter);
       }),
     [roles, searchText, scopeFilter]
@@ -135,8 +139,8 @@ export const RoleManagementRoute = () => {
 
   const matrixData: PermissionMatrixRow[] = useMemo(
     () =>
-      Object.entries(FEATURES).map(([key, value]) => {
-        const row: PermissionMatrixRow = { feature: value, featureName: key.replace(/_/g, ' ') };
+      Object.values(FEATURES).map((value) => {
+        const row: PermissionMatrixRow = { feature: value, featureName: featureLabel(value) };
         for (const role of filteredRoles) row[role.role] = role.features[value] || [];
         return row;
       }),
@@ -148,7 +152,7 @@ export const RoleManagementRoute = () => {
       { key: 'feature', header: 'Feature', width: '12rem', render: (row) => <Text weight="semibold">{row.featureName}</Text> },
       ...filteredRoles.map((role) => ({
         key: role.role,
-        header: `${role.name}${role.isCustom ? ' (custom)' : ''} · ${role.scope}`,
+        header: `${roleName(role)}${role.isCustom ? ' (custom)' : ''} · ${role.scope}`,
         width: '9rem',
         render: (row: PermissionMatrixRow) => {
           const operations: string[] = row[role.role] || [];
@@ -156,7 +160,7 @@ export const RoleManagementRoute = () => {
           if (allOps.length > 0 && allOps.every((op) => operations.includes(op))) return <StatusBadge label="Full access" variant="success" size="small" />;
           if (operations.length === 0) return <StatusBadge label="No access" variant="neutral" showIcon={false} size="small" />;
           return (
-            <Stack direction="horizontal" gap={1} wrap="wrap" aria-label={operations.map((op) => op.toUpperCase()).join(', ')}>
+            <Stack direction="horizontal" gap={1} wrap="wrap" aria-label={operations.map((op) => codeLabel(op)).join(', ')}>
               {operations.map((op) => (
                 <MetaTag key={op} variant="method" size="small">
                   {op.charAt(0).toUpperCase()}
@@ -174,7 +178,6 @@ export const RoleManagementRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]}
       title="Roles"
       description="Define roles and assign feature permissions"
       actions={<Button label="Create Role" variant="primary" onClick={openCreate} />}
@@ -211,15 +214,15 @@ export const RoleManagementRoute = () => {
                     key={role.role}
                     title={
                       <>
-                        <Text as="span" weight="semibold">{role.name}</Text>
+                        <Text as="span" weight="semibold">{roleName(role)}</Text>
                         {role.isCustom && <MetaTag variant="category" size="small">Custom</MetaTag>}
-                        <StatusBadge label={role.scope.toUpperCase()} variant={role.scope === 'global' ? 'info' : 'neutral'} size="small" showIcon={false} />
+                        <StatusBadge label={codeLabel(role.scope)} variant={role.scope === 'global' ? 'info' : 'neutral'} size="small" showIcon={false} />
                       </>
                     }
                     actions={
                       <Stack direction="horizontal" gap={2} wrap="wrap">
-                        <Button label="Edit permissions" variant="secondary" size="sm" aria-label={`Edit permissions for ${role.name}`} isDisabled={role.role === 'SUPER_ADMIN'} onClick={() => openEdit(role)} />
-                        {role.isCustom && <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${role.name}`} onClick={() => setDeleting(role)} />}
+                        <Button label="Edit permissions" variant="secondary" size="sm" aria-label={`Edit permissions for ${roleName(role)}`} isDisabled={role.role === 'SUPER_ADMIN'} onClick={() => openEdit(role)} />
+                        {role.isCustom && <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${roleName(role)}`} onClick={() => setDeleting(role)} />}
                       </Stack>
                     }
                   >
@@ -259,19 +262,18 @@ export const RoleManagementRoute = () => {
       <Dialog isOpen={Boolean(editingRole)} onOpenChange={(open) => { if (!open) setEditingRole(null); }} aria-label="Edit permissions" purpose="form" width={800}>
         <Stack gap={3} padding={4}>
           <Stack direction="horizontal" gap={2} align="center">
-            <Text type="large">{`Edit permissions: ${editingRole?.name ?? ''}`}</Text>
+            <Text type="large">{`Edit permissions: ${editingRole ? roleName(editingRole) : ''}`}</Text>
             {editingRole?.isCustom && <MetaTag variant="category" size="small">Custom</MetaTag>}
           </Stack>
           <Stack direction="horizontal" gap={4} wrap="wrap">
-            <Text color="secondary">Role: <Text as="span" weight="semibold">{editingRole?.role}</Text></Text>
-            <Text color="secondary">Scope: <Text as="span" weight="semibold">{editingRole?.scope?.toUpperCase()}</Text></Text>
+            <Text color="secondary">Scope: <Text as="span" weight="semibold">{editingRole?.scope && codeLabel(editingRole.scope)}</Text></Text>
           </Stack>
           {editingRole?.description && <Text color="secondary">{editingRole.description}</Text>}
           <Stack gap={3}>
-            {Object.entries(FEATURES).map(([key, value]) => (
-              <CheckboxList key={value} label={key.replace(/_/g, ' ')} value={permissions[value] ?? []} onChange={(next) => setPermissions((prev) => ({ ...prev, [value]: next }))}>
-                {Object.entries(OPERATIONS).map(([opKey, opValue]) => (
-                  <CheckboxListItem key={opValue} value={opValue} label={opKey.replace(/_/g, ' ')} />
+            {Object.values(FEATURES).map((value) => (
+              <CheckboxList key={value} label={featureLabel(value)} value={permissions[value] ?? []} onChange={(next) => setPermissions((prev) => ({ ...prev, [value]: next }))}>
+                {Object.values(OPERATIONS).map((opValue) => (
+                  <CheckboxListItem key={opValue} value={opValue} label={codeLabel(opValue)} />
                 ))}
               </CheckboxList>
             ))}

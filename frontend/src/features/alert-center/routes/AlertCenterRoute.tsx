@@ -1,19 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Divider } from '@astryxdesign/core/Divider';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Drawer } from '@astryxdesign/core/Drawer';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { FilterBar } from '../../../components/common/FilterBar';
-import { Metric, MetricStrip } from '../../../design-system/primitives';
 import { SearchInput } from '../../../components/common/ListControls';
 import { RowTable } from '../../../components/common/RowTable';
 import {
@@ -31,46 +31,31 @@ import { copyTextToClipboard } from '../../../utils/clipboard';
 import { createExportProgress } from '../../../utils/export-progress';
 import { cssVar } from '../../../design-system/utils';
 import { StatePanel } from '../../../components/common/StatePanel';
+import { StatPillRow } from '../../../components/common/StatPillRow';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { useNotify } from '../../../hooks/useNotify';
 import { getAuthUser } from '../../../utils/auth-storage';
+import { buildUrlWithOrgId } from '../../../utils/navigation';
+import { useObjectLink } from '../../../utils/object-links';
 import { canReadUiConfig } from '../../../utils/permissions';
+import { ALERT_TYPE_NAMES, alertFacts, alertStatusWord, alertTypeName } from '../alertWording';
 
-const alertStatusCopy: Record<string, { label: string; status: string }> = {
-  SENT: { label: 'Delivered', status: 'SUCCESS' },
-  FAILED: { label: 'Failed', status: 'FAILED' },
-  SKIPPED: { label: 'Skipped', status: 'SKIPPED' },
-  RESOLVED: { label: 'Resolved', status: 'SUCCESS' },
-};
-
-const AlertStatus = ({ status }: { status?: string }) => {
-  const normalizedStatus = String(status || '').toUpperCase();
-  const copy = alertStatusCopy[normalizedStatus];
-  return <StatusBadge status={copy?.status || normalizedStatus} label={copy?.label || status || 'Unknown'} size="small" />;
+const AlertStatus = ({ log }: { log: Pick<AlertCenterLog, 'status' | 'channel'> }) => {
+  const word = alertStatusWord(log);
+  return <StatusBadge status={word.status} label={word.label} size="small" />;
 };
 
 const STATUS_OPTIONS = [
-  { value: 'SENT', label: 'Delivered' },
-  { value: 'FAILED', label: 'Failed' },
+  { value: 'SENT', label: 'Sent' },
+  { value: 'FAILED', label: 'Problems' },
   { value: 'SKIPPED', label: 'Skipped' },
   { value: 'RESOLVED', label: 'Resolved' },
 ];
 
 const CHANNEL_OPTIONS = [
   { value: 'EMAIL', label: 'Email' },
-  { value: 'SYSTEM', label: 'System' },
+  { value: 'SYSTEM', label: 'Noticed by the gateway' },
 ];
-
-const TYPE_LABELS: Record<string, string> = {
-  DELIVERY_FAILURE_REPORT: 'Delivery Failure Report',
-  EVENT_SOURCE_DOWN: 'Event Source Down',
-  EVENT_SOURCE_RECOVERED: 'Event Source Recovered',
-  INTEGRATION_DELIVERY_FAILING: 'Integration Deliveries Failing',
-  INTEGRATION_DELIVERY_RECOVERED: 'Integration Deliveries Recovered',
-  SCHEDULED_JOB_MISSED: 'Scheduled Job Missed a Run',
-  WORKER_DOWN: 'Background Worker Down',
-  WORKER_RECOVERED: 'Background Worker Recovered',
-};
 
 const PAGE_SIZE = 25;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -182,14 +167,15 @@ export const AlertCenterRoute = () => {
     queryFn: getAlertCenterStatus,
     staleTime: 60 * 1000,
   });
+  const objectLink = useObjectLink();
   const allowUiConfig = canReadUiConfig(getAuthUser());
-  const { data: uiConfig } = useQuery({
+  const { data: uiConfig, isSuccess: uiConfigLoaded } = useQuery({
     queryKey: ['uiConfig'],
     queryFn: getUIConfig,
     enabled: allowUiConfig,
     staleTime: 5 * 60 * 1000,
   });
-  const { data: tenantInfo } = useQuery({
+  const { data: tenantInfo, isSuccess: tenantLoaded } = useQuery({
     queryKey: ['tenant-info'],
     queryFn: getTenantInfo,
     staleTime: 5 * 60 * 1000,
@@ -212,8 +198,8 @@ export const AlertCenterRoute = () => {
 
   const typeOptions = useMemo(() => {
     const values = Array.from(new Set(logs.map((log) => log.type).filter(Boolean)));
-    const merged = values.length ? values : Object.keys(TYPE_LABELS);
-    return merged.map((value) => ({ value, label: TYPE_LABELS[value] || value }));
+    const merged = values.length ? values : Object.keys(ALERT_TYPE_NAMES);
+    return merged.map((value) => ({ value, label: alertTypeName(value) }));
   }, [logs]);
 
   const jsonColors = {
@@ -269,9 +255,9 @@ export const AlertCenterRoute = () => {
   const handleRefresh = async () => {
     try {
       await refetch();
-      notify.success('Alert logs refreshed');
+      notify.success('Alerts refreshed');
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Failed to refresh logs');
+      notify.error(error instanceof Error ? error.message : 'Could not refresh the alerts');
     }
   };
 
@@ -292,15 +278,17 @@ export const AlertCenterRoute = () => {
       else await exportAlertCenterLogsToJson(filters, { onProgress });
       finish('Export complete');
     } catch (error) {
-      finish(error instanceof Error ? error.message : 'Failed to export logs', true);
+      finish(error instanceof Error ? error.message : 'Could not export the alerts', true);
     } finally {
       setExportLoading(false);
     }
   };
 
+  const reportRecipient = uiConfig?.notifications?.failureEmailReports?.email || tenantInfo?.tenantEmail;
+  const lastRun = alertStatus?.lastRunLog;
   const lastPage = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
   const shown = logs.slice((Math.min(page, lastPage) - 1) * PAGE_SIZE, Math.min(page, lastPage) * PAGE_SIZE);
-  const hasFilters = Boolean(statusFilter || channelFilter || typeFilter || dateRange);
+  const hasFilters = Boolean(statusFilter || channelFilter || typeFilter || search || dateRange);
   const badDay = (value: string) => (value && !DAY.test(value) ? { type: 'error' as const, message: 'Use YYYY-MM-DD' } : undefined);
 
   const field = (name: string, value: React.ReactNode) => (
@@ -321,46 +309,57 @@ export const AlertCenterRoute = () => {
   return (
     <PageTemplate
       title="Alerts"
-      description="Monitor outbound alerting activity across channels."
+      description="Problems the gateway noticed, and the failure emails it sent about them."
       compact
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">
-          <Button label="Export CSV" variant="secondary" size="sm" isDisabled={exportLoading} onClick={() => void handleExport('csv')} />
-          <Button label="Export JSON" variant="secondary" size="sm" isDisabled={exportLoading} onClick={() => void handleExport('json')} />
           <Button label="Refresh" variant="secondary" size="sm" isLoading={isFetching} onClick={() => void handleRefresh()} />
-          <Button label="Clear filters" variant="secondary" size="sm" onClick={handleClearFilters} />
+          <DropdownMenu button={{ label: 'More', size: 'sm', variant: 'secondary' }}>
+            <DropdownMenuItem label="Export as CSV" isDisabled={exportLoading} onClick={() => void handleExport('csv')} />
+            <DropdownMenuItem label="Export as JSON" isDisabled={exportLoading} onClick={() => void handleExport('json')} />
+          </DropdownMenu>
         </Stack>
       }
     >
       <section className="alert-center-summary" aria-label="Alert totals">
-        <MetricStrip className="ds-metrics--four">
-          <Metric label="Total alerts" value={stats.total} />
-          <Metric label="Delivered" value={stats.sent} />
-          <Metric label="Failed" value={stats.failed} tone={stats.failed > 0 ? 'bad' : 'neutral'} />
-          <Metric label="Skipped" value={stats.skipped} />
-        </MetricStrip>
-        <dl className="alert-center-metadata" aria-label="Alert configuration status">
+        <StatPillRow
+          activeFilter={statusFilter}
+          onFilterChange={setStatusFilter}
+          items={[
+            { title: 'All', value: stats.total, tone: cssVar.text.secondary, filterValue: null },
+            { title: 'Problems', value: stats.failed, tone: colors.error[600], filterValue: 'FAILED' },
+            { title: 'Sent', value: stats.sent, tone: colors.success[600], filterValue: 'SENT' },
+            { title: 'Skipped', value: stats.skipped, tone: colors.warning[700], filterValue: 'SKIPPED' },
+          ]}
+        />
+        <dl className="alert-center-metadata" aria-label="Failure report emails">
           <div>
-            <dt>Next run</dt>
-            <dd>{alertStatus?.nextRunAt ? formatDateTime(alertStatus.nextRunAt) : alertStatus?.enabled ? '—' : 'Disabled'}</dd>
+            <dt>Failure report goes to</dt>
+            <dd>
+              {reportRecipient
+                || (!allowUiConfig && 'Only administrators can see this')
+                || (uiConfigLoaded && tenantLoaded
+                  ? <>Nobody yet. <Link to={buildUrlWithOrgId('/settings')}>Set up alert channels</Link></>
+                  : '—')}
+            </dd>
           </div>
           <div>
-            <dt>Last run</dt>
-            <dd>{alertStatus?.lastRunLog?.status ? <AlertStatus status={alertStatus.lastRunLog.status} /> : '—'}</dd>
+            <dt>Next check for failures</dt>
+            <dd>{alertStatus?.nextRunAt ? formatDateTime(alertStatus.nextRunAt) : alertStatus?.enabled ? '—' : 'Turned off'}</dd>
           </div>
           <div>
-            <dt>Last run failures</dt>
-            <dd>{typeof alertStatus?.lastRunLog?.totalFailures === 'number' ? alertStatus.lastRunLog.totalFailures : '—'}</dd>
+            <dt>Last report</dt>
+            <dd>{lastRun?.status ? <AlertStatus log={{ status: lastRun.status, channel: 'EMAIL' }} /> : 'None yet'}</dd>
           </div>
           <div>
-            <dt>Recipient</dt>
-            <dd>{uiConfig?.notifications?.failureEmailReports?.email || tenantInfo?.tenantEmail || 'Not configured'}</dd>
+            <dt>Failures in the last report</dt>
+            <dd>{typeof lastRun?.totalFailures === 'number' ? lastRun.totalFailures : '—'}</dd>
           </div>
         </dl>
       </section>
 
-      <FilterBar>
-        <SearchInput value={search} onChange={setSearch} isNarrow={false} label="Search alert logs" placeholder="Search alerts" width={200} />
+      <FilterBar rightSlot={<Button label="Clear filters" variant="ghost" size="sm" onClick={handleClearFilters} />}>
+        <SearchInput value={search} onChange={setSearch} isNarrow={false} label="Search alerts" placeholder="Search alerts" width={200} />
         <Selector label="Filter by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} onChange={(value) => setStatusFilter(value || undefined)} options={STATUS_OPTIONS} />
         <Selector label="Filter by channel" isLabelHidden placeholder="Channel" hasClear value={channelFilter ?? null} onChange={(value) => setChannelFilter(value || undefined)} options={CHANNEL_OPTIONS} />
         <Selector label="Filter by type" isLabelHidden placeholder="Type" hasClear value={typeFilter ?? null} onChange={(value) => setTypeFilter(value || undefined)} options={typeOptions} />
@@ -376,30 +375,40 @@ export const AlertCenterRoute = () => {
       <div className="full-bleed-table">
         <Card padding={3}>
           {logs.length === 0 && !isFetching ? (
-            // The toolbar already carries Clear filters; the empty state only explains.
+            // The filter bar already carries Clear filters; the empty state only explains.
             <StatePanel
               size="compact"
               glyph="searching"
               title={hasFilters ? 'No alerts match these filters' : 'No alerts yet'}
-              description={hasFilters ? 'Change or clear a filter to see more.' : 'Alerts appear here when a failure notification is sent.'}
+              description={hasFilters ? 'Change or clear a filter to see more.' : 'Alerts appear here when the gateway notices a problem or sends a failure email.'}
             />
           ) : (
             <Stack gap={2}>
               <RowTable<AlertCenterLog>
-                label="Alert logs"
+                label="Alerts"
                 rows={shown}
                 rowKey={(row) => row.id}
                 columns={[
                   { key: 'time', header: 'Time', render: (row) => <Text>{formatDateTime(row.createdAt)}</Text> },
-                  { key: 'status', header: 'Status', render: (row) => (row.status ? <AlertStatus status={row.status} /> : <Text>—</Text>) },
-                  { key: 'subject', header: 'Subject', width: 'minmax(0, 2fr)', render: (row) => <Text maxLines={1} hasTruncateTooltip>{row.subject || '—'}</Text> },
-                  { key: 'recipients', header: 'Recipients', width: 'minmax(0, 1.5fr)', render: (row) => <Text maxLines={1} hasTruncateTooltip>{formatRecipients(row.recipients)}</Text> },
+                  { key: 'status', header: 'Status', render: (row) => <AlertStatus log={row} /> },
+                  {
+                    key: 'subject',
+                    header: 'What happened',
+                    width: 'minmax(0, 2.5fr)',
+                    render: (row) => (
+                      <Stack gap={0}>
+                        <Text>{alertTypeName(row.type)}</Text>
+                        {row.subject && <Text type="supporting" color="secondary" maxLines={2} hasTruncateTooltip>{row.subject}</Text>}
+                      </Stack>
+                    ),
+                  },
+                  { key: 'recipients', header: 'Sent to', width: 'minmax(0, 1.2fr)', render: (row) => <Text maxLines={1} hasTruncateTooltip>{formatRecipients(row.recipients)}</Text> },
                   { key: 'failures', header: 'Failures', render: (row) => <Text>{typeof row.totalFailures === 'number' ? String(row.totalFailures) : '—'}</Text> },
-                  { key: 'details', header: 'Details', render: (row) => <Button label="View" variant="ghost" size="sm" aria-label={`View ${row.subject || row.id}`} onClick={() => setSelectedLog(row)} /> },
+                  { key: 'details', header: 'Details', render: (row) => <Button label="View" variant="ghost" size="sm" aria-label={`View ${row.subject || alertTypeName(row.type)}`} onClick={() => setSelectedLog(row)} /> },
                 ]}
               />
               <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap">
-                <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${logs.length} alerts`}</Text>
+                <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${logs.length} ${logs.length === 1 ? 'alert' : 'alerts'}`}</Text>
                 <Stack direction="horizontal" gap={2}>
                   <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
                   <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
@@ -413,17 +422,20 @@ export const AlertCenterRoute = () => {
       <Drawer label="Alert details" isOpen={selectedLog !== null} onOpenChange={(open) => { if (!open) setSelectedLog(null); }} width={720}>
         {selectedLog ? (
           <Stack gap={3} padding={4} className="alert-center-detail-stack" key={selectedLog.id}>
-            <Text type="large">Alert details</Text>
+            <Text type="large">{alertTypeName(selectedLog.type)}</Text>
+            {selectedLog.subject && <Text>{selectedLog.subject}</Text>}
             <Stack gap={2}>
-              {field('Status', <AlertStatus status={selectedLog.status} />)}
-              {field('Channel', selectedLog.channel || '—')}
-              {field('Type', TYPE_LABELS[selectedLog.type] || selectedLog.type || '—')}
-              {field('Subject', selectedLog.subject || '—')}
-              {field('Recipients', (selectedLog.recipients || []).join(', ') || '—')}
-              {field('Total failures', typeof selectedLog.totalFailures === 'number' ? String(selectedLog.totalFailures) : '—')}
-              {field('Window', selectedLog.windowStart && selectedLog.windowEnd ? `${formatDateTime(selectedLog.windowStart)} → ${formatDateTime(selectedLog.windowEnd)}` : '—')}
-              {field('Created at', formatDateTime(selectedLog.createdAt))}
-              {selectedLog.providerUrl && field('Provider URL', <Text type="code" className="console-word-break-all">{selectedLog.providerUrl}</Text>)}
+              {field('Status', <AlertStatus log={selectedLog} />)}
+              {alertFacts(selectedLog).map((fact) => (
+                <Fragment key={fact.label}>
+                  {field(fact.label, fact.link ? <Link to={'path' in fact.link ? buildUrlWithOrgId(fact.link.path) : objectLink(fact.link)}>{fact.value}</Link> : fact.value)}
+                </Fragment>
+              ))}
+              {selectedLog.windowStart && selectedLog.windowEnd && field('Period', `${formatDateTime(selectedLog.windowStart)} to ${formatDateTime(selectedLog.windowEnd)}`)}
+              {typeof selectedLog.totalFailures === 'number' && field('Failures', String(selectedLog.totalFailures))}
+              {(selectedLog.recipients || []).length > 0 && field('Sent to', (selectedLog.recipients || []).join(', '))}
+              {field('Recorded at', formatDateTime(selectedLog.createdAt))}
+              {selectedLog.providerUrl && field('Email service', <Text type="code" className="console-word-break-all">{selectedLog.providerUrl}</Text>)}
             </Stack>
 
             <Divider />
@@ -431,7 +443,7 @@ export const AlertCenterRoute = () => {
             {selectedLog.errorMessage && (
               <Stack gap={1}>
                 <Stack direction="horizontal" gap={2} align="center" justify="between">
-                  <Text weight="semibold">Error message</Text>
+                  <Text weight="semibold">{selectedLog.channel === 'EMAIL' ? 'Why' : 'What the gateway found'}</Text>
                   <Button label="Copy" variant="secondary" size="sm" aria-label="Copy error message" onClick={() => void copyToClipboard(selectedLog.errorMessage || '', 'Error message')} />
                 </Stack>
                 <div className="alert-center-error-detail">
@@ -443,7 +455,7 @@ export const AlertCenterRoute = () => {
             {selectedLog.errorStack && (
               <Stack gap={1}>
                 <Stack direction="horizontal" gap={2} align="center" justify="between">
-                  <Text weight="semibold">Error stack</Text>
+                  <Text weight="semibold">Stack trace</Text>
                   <Button label="Copy" variant="secondary" size="sm" aria-label="Copy error stack" onClick={() => void copyToClipboard(selectedLog.errorStack || '', 'Error stack')} />
                 </Stack>
                 <div className="alert-center-detail-surface alert-center-detail-surface--spaced">
@@ -455,10 +467,10 @@ export const AlertCenterRoute = () => {
             {selectedLog.payload && (
               <Stack gap={1}>
                 <Stack direction="horizontal" gap={2} align="center" justify="between">
-                  <Text weight="semibold">Payload</Text>
-                  <Button label="Copy JSON" variant="secondary" size="sm" onClick={() => void copyToClipboard(JSON.stringify(selectedLog.payload, null, 2), 'Payload')} />
+                  <Text weight="semibold">Technical details</Text>
+                  <Button label="Copy JSON" variant="secondary" size="sm" onClick={() => void copyToClipboard(JSON.stringify(selectedLog.payload, null, 2), 'Technical details')} />
                 </Stack>
-                <Collapsible defaultIsOpen trigger={<Text type="supporting" color="secondary">Show or hide payload</Text>}>
+                <Collapsible defaultIsOpen={false} trigger={<Text type="supporting" color="secondary">Show or hide technical details</Text>}>
                   {codeBlock(formatJsonForDisplay(selectedLog.payload))}
                 </Collapsible>
               </Stack>
@@ -468,12 +480,12 @@ export const AlertCenterRoute = () => {
               <Stack gap={1}>
                 <Stack direction="horizontal" gap={2} align="center" justify="between">
                   <Stack direction="horizontal" gap={2} align="center">
-                    <Text weight="semibold">Provider response</Text>
+                    <Text weight="semibold">Email service response</Text>
                     <Text type="supporting" color="secondary">HTTP {selectedLog.providerResponse.status}</Text>
                   </Stack>
                   <Button label="Copy" variant="secondary" size="sm" aria-label="Copy provider response" onClick={() => void copyToClipboard(selectedLog.providerResponse?.body || '', 'Provider response')} />
                 </Stack>
-                <Collapsible defaultIsOpen trigger={<Text type="supporting" color="secondary">Show or hide provider response</Text>}>
+                <Collapsible defaultIsOpen trigger={<Text type="supporting" color="secondary">Show or hide the response</Text>}>
                   {codeBlock(formatTextOrJsonForDisplay(selectedLog.providerResponse.body) || '(empty)')}
                 </Collapsible>
               </Stack>
@@ -481,7 +493,7 @@ export const AlertCenterRoute = () => {
 
             {!selectedLog.errorMessage && !selectedLog.errorStack && !selectedLog.payload && !selectedLog.providerResponse && (
               <div className="alert-center-empty-detail">
-                <Text type="supporting" color="secondary">No additional details available for this alert.</Text>
+                <Text type="supporting" color="secondary">There is nothing more to show for this alert.</Text>
               </div>
             )}
           </Stack>

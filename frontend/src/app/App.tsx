@@ -13,6 +13,7 @@ import { Icon as GatewayIcon } from '../components/common/Icon';
 import { useLocation, Routes, Route, Navigate } from 'react-router-dom';
 import { ErrorBoundary } from '../components/common/ErrorBoundary';
 import { getOrgSwitchDestination, shouldConfirmOrgSwitch, useNavigateWithParams } from '../utils/navigation';
+import { roleLabel } from '../utils/labels';
 import { shortTenantName } from '../utils/tenant-display';
 import { useTenant } from './tenant-context';
 import { useThemeMode } from './theme-provider';
@@ -34,7 +35,7 @@ const CommandPalette = lazy(() =>
   import('../components/layout/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
 import { AppSidebar } from '../components/layout/AppSidebar';
-import { getActiveNavigationKey } from './navigation-state';
+import { getActiveNavigationKey, isGlobalPage } from './navigation-state';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { MobileNav } from '@astryxdesign/core/MobileNav';
 import { SideNavRenderContext } from '@astryxdesign/core/SideNav';
@@ -367,7 +368,7 @@ export const App = () => {
   const isSystemStatusStandaloneRoute = location.pathname.startsWith('/status/system');
   const isAdminRoute = location.pathname.startsWith('/admin');
   // Portal launch route should bypass tenant checks (orgId set after auth)
-  const canSkipTenant = ((isSuperAdmin || isAdmin) && isAdminRoute) || isPortalLaunchRoute;
+  const canSkipTenant = ((isSuperAdmin || isAdmin) && (isAdminRoute || isGlobalPage(location.pathname))) || isPortalLaunchRoute;
 
   // On initial login, redirect SUPER_ADMIN to admin dashboard
   useEffect(() => {
@@ -551,7 +552,7 @@ export const App = () => {
             {user?.email}
           </Typography.Text>
           <Typography.Text type="secondary" className="console-type-caption">
-            {user?.role?.replace(/_/g, ' ')}
+            {roleLabel(user?.role)}
           </Typography.Text>
         </div>
       ),
@@ -836,7 +837,7 @@ export const App = () => {
                   <div>
                     <Typography.Text strong>Impersonation active</Typography.Text>
                     <Typography.Paragraph className="console-margin-none">
-                      You are acting as org {user?.orgId ?? 'unknown'} ({user?.role}).
+                      You are acting as org {user?.orgId ?? 'unknown'} ({roleLabel(user?.role)}).
                     </Typography.Paragraph>
                   </div>
                   <Button onClick={exitImpersonation}>Exit impersonation</Button>

@@ -619,7 +619,7 @@ export const FlowBuilderRoute: React.FC = () => {
       className="flow-builder-template"
       contentClassName="flow-builder-template__content"
       title="Flow editor"
-      breadcrumb={[{ label: 'Flow builder', path: '/flow-builder' }]}
+      breadcrumb={[{ label: 'Flows', path: '/flow-builder' }]}
       dense
     >
       <div className="flow-builder-editor">

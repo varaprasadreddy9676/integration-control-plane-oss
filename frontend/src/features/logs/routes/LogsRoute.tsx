@@ -70,7 +70,7 @@ import {
   getInboundIntegrationCredentials,
 } from '../../../services/api';
 import type { DeliveryLog } from '../../../mocks/types';
-import { formatDateTimeWithSeconds } from '../../../utils/format';
+import { formatDate, formatDateTimeWithSeconds, formatTime } from '../../../utils/format';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { getCallerInfo } from '../../../utils/caller';
 import { CallerCard } from '../components/CallerCard';
@@ -1025,8 +1025,8 @@ const DeliveryWorkspace = () => {
       });
     }
     if (dateRange?.[0] && dateRange?.[1]) {
-      const startLabel = dayjs(dateRange[0]).format('YYYY-MM-DD');
-      const endLabel = dayjs(dateRange[1]).format('YYYY-MM-DD');
+      const startLabel = formatDate(dateRange[0]);
+      const endLabel = formatDate(dateRange[1]);
       chips.push({
         key: 'date',
         label: `Date: ${startLabel} → ${endLabel}`,
@@ -1114,9 +1114,9 @@ const DeliveryWorkspace = () => {
         },
         { onProgress }
       );
-      finish(exportDoneMessage(result?.written, 'logs'));
+      finish(exportDoneMessage(result?.written, 'deliveries'));
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to export logs';
+      const errorMessage = error instanceof Error ? error.message : 'Failed to export deliveries';
       finish(errorMessage, true);
     }
   };
@@ -1444,13 +1444,13 @@ const DeliveryWorkspace = () => {
   // Bulk retry handler
   const handleBulkRetry = () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select logs to retry.');
+      msgApi.warning('Please select deliveries to retry.');
       return;
     }
 
     modal.confirm({
-      title: 'Bulk Retry Logs',
-      content: `Retry ${selectedRowKeys.length} selected deliveries? Only FAILED logs will be retried.`,
+      title: 'Retry selected deliveries',
+      content: `Retry ${selectedRowKeys.length} selected deliveries? Only failed deliveries are retried.`,
       okText: 'Retry',
       cancelText: 'Cancel',
       onOk: async () => {
@@ -1469,7 +1469,7 @@ const DeliveryWorkspace = () => {
           }
           setSelectedRowKeys([]);
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to retry logs';
+          const errorMessage = error instanceof Error ? error.message : 'Failed to retry deliveries';
           msgApi.error(errorMessage);
         }
       },
@@ -1478,13 +1478,13 @@ const DeliveryWorkspace = () => {
 
   const handleBulkForceRetry = () => {
     if (selectedRowKeys.length === 0) {
-      msgApi.warning('Please select logs to force retry.');
+      msgApi.warning('Please select deliveries to force retry.');
       return;
     }
 
     modal.confirm({
-      title: 'Force retry logs?',
-      content: `Force retry ${selectedRowKeys.length} selected deliveries? This bypasses the circuit breaker and sends immediately. Only FAILED logs will be retried.`,
+      title: 'Force retry deliveries?',
+      content: `Force retry ${selectedRowKeys.length} selected deliveries? This bypasses the circuit breaker and sends immediately. Only failed deliveries are retried.`,
       okText: 'Force retry',
       okType: 'danger',
       cancelText: 'Cancel',
@@ -1523,8 +1523,8 @@ const DeliveryWorkspace = () => {
   // Bulk delete handler
   const handleBulkDelete = () => {
     modal.confirm({
-      title: 'Delete Selected Logs',
-      content: `Permanently delete ${selectedRowKeys.length} delivery log(s)? This action cannot be undone.`,
+      title: 'Delete selected deliveries',
+      content: `Permanently delete ${selectedRowKeys.length} deliveries? This action cannot be undone.`,
       okText: 'Delete',
       okType: 'danger',
       cancelText: 'Cancel',
@@ -1535,7 +1535,7 @@ const DeliveryWorkspace = () => {
           setSelectedRowKeys([]);
           refetchLogs();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to delete logs';
+          const errorMessage = error instanceof Error ? error.message : 'Failed to delete deliveries';
           msgApi.error(errorMessage);
         }
       },
@@ -1566,7 +1566,7 @@ const DeliveryWorkspace = () => {
     let count = 0;
     if (exportType === 'selected') {
       if (selectedRowKeys.length === 0) {
-        msgApi.warning('Please select logs to export');
+        msgApi.warning('Please select deliveries to export');
         return;
       }
       count = selectedRowKeys.length;
@@ -1578,7 +1578,7 @@ const DeliveryWorkspace = () => {
     if (count > 10000) {
       modal.confirm({
         title: 'Large Export Warning',
-        content: `You're about to export ${count.toLocaleString()} logs. This may take several minutes and could result in a very large file. Continue?`,
+        content: `You're about to export ${count.toLocaleString()} deliveries. This may take several minutes and could result in a very large file. Continue?`,
         okText: 'Yes, Export',
         cancelText: 'Cancel',
         onOk: async () => {
@@ -1607,17 +1607,17 @@ const DeliveryWorkspace = () => {
         const result = await exportSelectedLogs(selectedRowKeys as string[], format, {
           onProgress,
         });
-        finish(exportDoneMessage(result?.written, 'logs'));
+        finish(exportDoneMessage(result?.written, 'deliveries'));
       } else {
         // For all/filtered, use backend export
         const result =
           format === 'csv'
             ? await exportLogsToCsv(exportType === 'all' ? {} : filters, { onProgress })
             : await exportLogsToJson(exportType === 'all' ? {} : filters, { onProgress });
-        finish(exportDoneMessage(result?.written, 'logs'));
+        finish(exportDoneMessage(result?.written, 'deliveries'));
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to export logs';
+      const errorMessage = error instanceof Error ? error.message : 'Failed to export deliveries';
       finish(errorMessage, true);
     } finally {
       setExportLoading(false);
@@ -2035,7 +2035,7 @@ const DeliveryWorkspace = () => {
                                       scriptLogs
                                         .map(
                                           (l: any) =>
-                                            `[${new Date(l.ts).toLocaleTimeString()}] ${String(l.level).toUpperCase()} ${l.message}`
+                                            `[${formatTime(l.ts)}] ${String(l.level).toUpperCase()} ${l.message}`
                                         )
                                         .join('\n')
                                     )
@@ -2055,7 +2055,7 @@ const DeliveryWorkspace = () => {
                                   {scriptLogs.map((entry: any, i: number) => (
                                     <div key={i} className="console-script-output__line">
                                       <span className="console-script-output__time">
-                                        {new Date(entry.ts).toLocaleTimeString()}
+                                        {formatTime(entry.ts)}
                                       </span>
                                       <span
                                         className="console-script-output__level"
@@ -2394,7 +2394,7 @@ const DeliveryWorkspace = () => {
   return (
     <PageTemplate
       className="delivery-logs-workspace"
-      title="Deliveries"
+      title={flowFilter === 'SCHEDULED' ? 'Scheduled job runs' : 'All deliveries'}
       description={
         <>
           {logsCountLabel({
@@ -2419,14 +2419,14 @@ const DeliveryWorkspace = () => {
               },
               {
                 key: 'csv-all',
-                label: 'All logs (CSV)',
+                label: 'All deliveries (CSV)',
                 icon: <GatewayIcon name="DownloadOutlined" />,
                 onClick: () => handleExport('all', 'csv'),
                 disabled: exportLoading,
               },
               {
                 key: 'json-all',
-                label: 'All logs (JSON)',
+                label: 'All deliveries (JSON)',
                 icon: <GatewayIcon name="DownloadOutlined" />,
                 onClick: () => handleExport('all', 'json'),
                 disabled: exportLoading,
@@ -2458,7 +2458,7 @@ const DeliveryWorkspace = () => {
       {(isInitialLogsLoading || stats) && (
         <div className="logs-summary-strip">
           {isInitialLogsLoading ? (
-            <StatePanel glyph="connecting" tone="busy" title="Loading delivery logs" size="compact" />
+            <StatePanel glyph="connecting" tone="busy" title="Loading deliveries" size="compact" />
           ) : stats ? (
             <>
               <StatPillRow
@@ -2573,9 +2573,9 @@ const DeliveryWorkspace = () => {
         </>
       )}
       {/* Always visible so users can apply the first filter. */}
-      <section className="logs-query-toolbar" aria-label="Delivery log filters">
-        <SearchInput value={searchInput} onChange={updateSearch} label="Search delivery logs"
-          placeholder="Search delivery logs" width="100%" />
+      <section className="logs-query-toolbar" aria-label="Delivery filters">
+        <SearchInput value={searchInput} onChange={updateSearch} label="Search deliveries"
+          placeholder="Search deliveries" width="100%" />
         <Select
           aria-label="Delivery status"
           placeholder="Status"
@@ -2641,8 +2641,8 @@ const DeliveryWorkspace = () => {
           />
           </>
         )}
-        <Tooltip title={manualRefreshPending ? 'Refreshing' : 'Refresh delivery logs'}>
-          <Button size="small" aria-label="Refresh delivery logs"
+        <Tooltip title={manualRefreshPending ? 'Refreshing' : 'Refresh deliveries'}>
+          <Button size="small" aria-label="Refresh deliveries"
             icon={<GatewayIcon name="ReloadOutlined" spin={manualRefreshPending} />}
             disabled={manualRefreshPending} onClick={handleManualRefresh} />
         </Tooltip>
@@ -2796,7 +2796,7 @@ const DeliveryWorkspace = () => {
       <div className="logs-table-wrapper">
         <div className={`logs-table-surface${monitoring ? ' logs-monitoring' : ''}`}>
           {logsError && !logsResponse ? (
-            <StatePanel title="Could not load delivery logs" actions={
+            <StatePanel title="Could not load deliveries" actions={
               <Button onClick={handleManualRefresh}>Try again</Button>
             } />
           ) : !isInitialLogsLoading && filtered.length === 0 ? (
@@ -2846,7 +2846,7 @@ const DeliveryWorkspace = () => {
               pagination={{
                 ...getPaginationConfig(pagination?.total || 0),
                 showTotal: (total, range) =>
-                  `${range[0]}-${range[1]} of ${total.toLocaleString()} ${logsResponse?.unit ? unitLabel(logsResponse.unit).toLowerCase() : 'delivery logs'}`,
+                  `${range[0]}-${range[1]} of ${total.toLocaleString()} ${logsResponse?.unit ? unitLabel(logsResponse.unit).toLowerCase() : 'deliveries'}`,
                 showQuickJumper: pagination && pagination.totalPages > 10,
               }}
               onRow={(record) => ({

@@ -78,7 +78,7 @@ export const StorageStatsRoute = () => {
   if (!isAdmin) {
     return (
       <PageTemplate
-        breadcrumb={[{ label: 'Administration' }]} title="Storage and usage">
+        title="Storage and usage">
         <StatePanel
           title="Admin access required"
           description="Your account does not have access to storage and usage."
@@ -95,7 +95,7 @@ export const StorageStatsRoute = () => {
   if (error && !data) {
     return (
       <PageTemplate
-        breadcrumb={[{ label: 'Administration' }]} title="Storage and usage">
+        title="Storage and usage">
         <StatePanel
           title="Unable to load storage statistics"
           description="Check your connection and try again."
@@ -133,7 +133,6 @@ export const StorageStatsRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]}
       title="Storage and usage"
       description={dataUpdatedAt ? <SecondsAgo since={dataUpdatedAt} /> : undefined}
       actions={

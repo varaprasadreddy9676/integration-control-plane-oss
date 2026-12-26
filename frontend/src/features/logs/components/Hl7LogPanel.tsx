@@ -288,7 +288,7 @@ export function Hl7LogPanel({
     { key: 'ack', label: 'ACK', content: renderRawMessage(rawResponse, 'No ACK captured') },
     {
       key: 'request-fields',
-      label: `Request Fields (${filteredRequestRows.length})`,
+      label: `Request fields (${filteredRequestRows.length})`,
       content: filteredRequestRows.length ? (
         <ModernTable
           size="small"
@@ -314,7 +314,7 @@ export function Hl7LogPanel({
       ? [
           {
             key: 'ack-fields' as const,
-            label: `ACK Fields (${filteredResponseRows.length})`,
+            label: `ACK fields (${filteredResponseRows.length})`,
             content: (
               <ModernTable
                 size="small"
@@ -349,7 +349,7 @@ export function Hl7LogPanel({
       <Banner
         status={accepted === false ? 'warning' : 'info'}
         title={classification}
-        description="Debug timeline, parsed message fields, raw HL7 request, and ACK details from this delivery log."
+        description="The steps, the fields of the message, the raw message and the partner's acknowledgement (ACK)."
       />
 
       <DeliveryDebugTimeline
@@ -371,14 +371,14 @@ export function Hl7LogPanel({
             HL7 MLLP
           </Text>
         </Descriptions.Item>
-        <Descriptions.Item label="Message Type">
+        <Descriptions.Item label="Message type">
           <Text code>
             {hl7Meta.messageType?.code
               ? `${hl7Meta.messageType.code}^${hl7Meta.messageType.trigger || ''}`
               : request?.messageType || '-'}
           </Text>
         </Descriptions.Item>
-        <Descriptions.Item label="MSH-10">
+        <Descriptions.Item label="Message ID (MSH-10)">
           <Text code>{hl7Meta.messageControlId || request?.messageControlId || '-'}</Text>
         </Descriptions.Item>
         <Descriptions.Item label="Transport result">
@@ -410,7 +410,7 @@ export function Hl7LogPanel({
           </Descriptions.Item>
         )}
         {(hl7Meta.ackReason || response?.ackReason) && (
-          <Descriptions.Item label="ACK Reason">
+          <Descriptions.Item label="ACK reason">
             <Text>{hl7Meta.ackReason || response?.ackReason}</Text>
           </Descriptions.Item>
         )}
@@ -432,8 +432,8 @@ export function Hl7LogPanel({
             onClick={() => setReplayOpen(true)}
             title={
               canReplay
-                ? 'Replay this delivery with an edited source payload'
-                : 'Only failed or abandoned logs can be replayed'
+                ? 'Edit the message and send this delivery again'
+                : 'Only a delivery that failed can be sent again'
             }
           >
             Replay edited payload

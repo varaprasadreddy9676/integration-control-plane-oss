@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { App } from '@/components/common/controls';
 import { ThemeProvider } from '../app/theme-provider';
 
@@ -47,7 +48,7 @@ describe('DLQManagement direction filter', () => {
     render(
       <ThemeProvider>
         <App>
-          <DLQManagement />
+          <MemoryRouter><DLQManagement /></MemoryRouter>
         </App>
       </ThemeProvider>
     );
@@ -65,7 +66,7 @@ describe('DLQManagement direction filter', () => {
     render(
       <ThemeProvider>
         <App>
-          <DLQManagement />
+          <MemoryRouter><DLQManagement /></MemoryRouter>
         </App>
       </ThemeProvider>
     );

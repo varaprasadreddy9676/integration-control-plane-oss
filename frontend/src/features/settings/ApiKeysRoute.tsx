@@ -31,6 +31,8 @@ import {
 } from '../../services/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { formatDateTime } from '../../utils/format';
+import { roleLabel } from '../../utils/labels';
+import { RelativeTime } from '../../components/common/RelativeTime';
 
 /** Ready-to-paste .mcp.json using the key that was just created. */
 const buildMcpConfigSnippet = (rawKey: string): string => {
@@ -145,7 +147,6 @@ export const ApiKeysRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]}
       className="api-key-workspace"
       contentClassName="api-key-workspace__content"
       title="API keys"
@@ -225,14 +226,14 @@ export const ApiKeysRoute = () => {
                     key.role === 'API_KEY' ? (
                       <StatusBadge label="Integrations only" variant="info" showIcon={false} size="small" />
                     ) : (
-                      <MetaTag variant="neutral">{key.role}</MetaTag>
+                      <MetaTag variant="neutral">{roleLabel(key.role)}</MetaTag>
                     ),
                 },
                 { key: 'created', header: 'Created', render: (key) => <Text>{formatDateTime(key.createdAt)}</Text> },
                 {
                   key: 'used',
                   header: 'Last used',
-                  render: (key) => (key.lastUsedAt ? <Text>{formatDateTime(key.lastUsedAt)}</Text> : <Text type="supporting" color="secondary">Never</Text>),
+                  render: (key) => (key.lastUsedAt ? <Text><RelativeTime value={key.lastUsedAt} /></Text> : <Text type="supporting" color="secondary">Never</Text>),
                 },
                 {
                   key: 'status',

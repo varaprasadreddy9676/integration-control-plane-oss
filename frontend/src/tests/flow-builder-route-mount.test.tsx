@@ -37,7 +37,7 @@ describe('Flow Builder route', () => {
     );
 
     expect(await screen.findByText('New Integration')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Flow builder' })).toHaveAttribute('href', '/flow-builder');
+    expect(screen.getByRole('link', { name: 'Flows' })).toHaveAttribute('href', '/flow-builder');
     expect(screen.getByText('Flow canvas')).toBeInTheDocument();
   });
 });

@@ -1303,7 +1303,7 @@ const firstTime = addHours(now(), 1);
         className="integration-detail-template"
         contentClassName="integration-detail-template__content"
         title={loadFailed ? 'Integration unavailable' : 'Integration not found'}
-        breadcrumb={[{ label: 'Configuration' }, { label: 'Integrations', path: '/integrations' }]}
+        breadcrumb={[{ label: 'Outbound integrations', path: '/integrations' }]}
         compact
       >
         <div className="ui-extracted-d77a9b9b67">

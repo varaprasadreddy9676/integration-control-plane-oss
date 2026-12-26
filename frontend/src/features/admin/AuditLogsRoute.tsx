@@ -7,7 +7,6 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery } from '@tanstack/react-query';
-import dayjs from 'dayjs';
 import { useState } from 'react';
 import { LoadingState } from '../../components/common/ConsoleStates';
 import { FilterBar } from '../../components/common/FilterBar';
@@ -26,6 +25,8 @@ import {
   getAdminAuditStats,
 } from '../../services/api';
 import { createExportProgress } from '../../utils/export-progress';
+import { formatDate, formatDateTimeWithSeconds, formatTime } from '../../utils/format';
+import { codeLabel, roleLabel } from '../../utils/labels';
 
 const safeStr = (val: unknown): string => {
   if (val == null) return '-';
@@ -123,7 +124,6 @@ export const AuditLogsRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]}
       title="Audit logs"
       description="Track all system activities and user actions"
       actions={
@@ -165,8 +165,8 @@ export const AuditLogsRoute = () => {
             <TextInput label="From day" placeholder="YYYY-MM-DD" value={fromDay} status={fromDay && !DATE.test(fromDay) ? { type: 'error', message: 'Use YYYY-MM-DD' } : undefined} onChange={(value) => { setFromDay(value); setFilters((c) => ({ ...c, page: 1 })); }} />
             <TextInput label="To day" placeholder="YYYY-MM-DD" value={toDay} status={toDay && !DATE.test(toDay) ? { type: 'error', message: 'Use YYYY-MM-DD' } : undefined} onChange={(value) => { setToDay(value); setFilters((c) => ({ ...c, page: 1 })); }} />
             <TextInput label="Search" placeholder="Search user, action, resource..." value={searchInput} onChange={(value) => { setSearchInput(value); setFilters((c) => ({ ...c, page: 1 })); }} />
-            <Selector label="Action" placeholder="All actions" hasClear value={filters.action ?? null} options={actionTypes.map((action) => ({ value: action, label: action.replace(/_/g, ' ') }))} onChange={(value) => change({ action: value || undefined })} />
-            <Selector label="Resource" placeholder="All resources" hasClear value={filters.resourceType ?? null} options={resourceTypes.map((resource) => ({ value: resource, label: resource }))} onChange={(value) => change({ resourceType: value || undefined })} />
+            <Selector label="Action" placeholder="All actions" hasClear value={filters.action ?? null} options={actionTypes.map((action) => ({ value: action, label: codeLabel(action) }))} onChange={(value) => change({ action: value || undefined })} />
+            <Selector label="Resource" placeholder="All resources" hasClear value={filters.resourceType ?? null} options={resourceTypes.map((resource) => ({ value: resource, label: codeLabel(resource) }))} onChange={(value) => change({ resourceType: value || undefined })} />
             <Selector label="Status" placeholder="All statuses" hasClear value={filters.success === undefined ? null : String(filters.success)} options={STATUS_OPTIONS} onChange={(value) => change({ success: value ? value === 'true' : undefined })} />
           </Grid>
         </FilterBar>
@@ -196,18 +196,18 @@ export const AuditLogsRoute = () => {
                   header: 'Timestamp',
                   render: (row) => (
                     <Stack gap={0}>
-                      <Text>{dayjs(row.timestamp).format('MMM DD, YYYY')}</Text>
-                      <Text color="secondary" className="console-type-caption">{dayjs(row.timestamp).format('HH:mm:ss')}</Text>
+                      <Text>{formatDate(row.timestamp)}</Text>
+                      <Text color="secondary" className="console-type-caption">{formatTime(row.timestamp)}</Text>
                     </Stack>
                   ),
                 },
-                { key: 'action', header: 'Action', render: (row) => <StatusBadge label={row.action.replace(/_/g, ' ').toUpperCase()} variant={getActionVariant(row.action)} showIcon={false} size="small" /> },
+                { key: 'action', header: 'Action', render: (row) => <StatusBadge label={codeLabel(row.action)} variant={getActionVariant(row.action)} showIcon={false} size="small" /> },
                 {
                   key: 'resource',
                   header: 'Resource',
                   render: (row) => (
                     <Stack gap={0}>
-                      <Text weight="semibold">{safeStr(row.resourceType)}</Text>
+                      <Text weight="semibold">{row.resourceType ? codeLabel(row.resourceType) : '-'}</Text>
                       {row.resourceId && <Text color="secondary" className="console-type-caption">ID: {safeStr(row.resourceId)}</Text>}
                     </Stack>
                   ),
@@ -219,7 +219,7 @@ export const AuditLogsRoute = () => {
                   render: (row) => (
                     <Stack gap={0}>
                       <Text>{row.userEmail == null ? 'System' : safeStr(row.userEmail)}</Text>
-                      {row.userRole && <MetaTag size="small">{safeStr(row.userRole)}</MetaTag>}
+                      {row.userRole && <MetaTag size="small">{roleLabel(row.userRole)}</MetaTag>}
                     </Stack>
                   ),
                 },
@@ -247,17 +247,17 @@ export const AuditLogsRoute = () => {
           <Stack gap={3} padding={4}>
             <Text type="large">Audit log details</Text>
             <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
-              <Field label="Timestamp">{dayjs(selectedLog.timestamp).format('YYYY-MM-DD HH:mm:ss')}</Field>
+              <Field label="Timestamp">{formatDateTimeWithSeconds(selectedLog.timestamp)}</Field>
               <Field label="Action">
-                <StatusBadge label={selectedLog.action.replace(/_/g, ' ').toUpperCase()} variant={getActionVariant(selectedLog.action)} showIcon={false} />
+                <StatusBadge label={codeLabel(selectedLog.action)} variant={getActionVariant(selectedLog.action)} showIcon={false} />
               </Field>
               <Field label="Status">
                 <StatusBadge status={selectedLog.success ? 'SUCCESS' : 'FAILED'} label={selectedLog.success ? 'Success' : 'Failed'} />
               </Field>
-              <Field label="Resource type">{safeStr(selectedLog.resourceType)}</Field>
+              <Field label="Resource type">{selectedLog.resourceType ? codeLabel(selectedLog.resourceType) : '-'}</Field>
               <Field label="Resource ID">{safeStr(selectedLog.resourceId)}</Field>
               <Field label="User email">{safeStr(selectedLog.userEmail) || 'System'}</Field>
-              <Field label="User role">{safeStr(selectedLog.userRole)}</Field>
+              <Field label="User role">{roleLabel(selectedLog.userRole)}</Field>
               <Field label="Organization ID">{safeStr(selectedLog.orgId)}</Field>
               <Field label="User ID">{safeStr(selectedLog.userId)}</Field>
               <Field label="IP address">{safeStr(selectedLog.ipAddress)}</Field>

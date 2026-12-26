@@ -83,7 +83,7 @@ describe('IntegrationContextRail', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(screen.getByText('503')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'All logs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All deliveries' }));
     expect(onOpenLogs).toHaveBeenCalledTimes(1);
   });
 

@@ -136,6 +136,11 @@ describe('DLQ Routes', () => {
       expect(res.body).toHaveProperty('success', true);
       expect(res.body.data).toHaveProperty('totalEntries');
     });
+
+    it('counts with the same direction and error filters as the list', async () => {
+      await request(app).get('/api/v1/dlq/stats?direction=INBOUND&errorCategory=TIMEOUT');
+      expect(mockDlqData.getDLQStats).toHaveBeenCalledWith(1, { direction: 'INBOUND', errorCategory: 'TIMEOUT' });
+    });
   });
 
   describe('GET /api/v1/dlq/:dlqId', () => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from '../app/theme-provider';
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }) }));
@@ -10,6 +11,7 @@ const mockApi = vi.hoisted(() => ({
   listDLQEntries: vi.fn(),
   getDLQEntry: vi.fn(),
   getDLQStats: vi.fn(),
+  getDlqReplayEligibility: vi.fn(),
   retryDLQEntry: vi.fn(),
   abandonDLQEntry: vi.fn(),
   deleteDLQEntry: vi.fn(),
@@ -19,6 +21,12 @@ const mockApi = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/api', () => mockApi);
+
+const openEntry = {
+  dlqId: 'dlq-a', traceId: 'trace-a', integrationConfigId: 'integration-1', integrationName: 'Orders to billing', direction: 'OUTBOUND', payload: {},
+  error: { category: 'SERVER_ERROR', code: 'E_503', message: 'Service unavailable', statusCode: 503 },
+  status: 'pending', retryCount: 1, maxRetries: 3, retryStrategy: 'exponential', failedAt: '2026-01-01T00:00:00Z',
+};
 
 describe('Dead letter queue workspace', () => {
   beforeEach(() => {
@@ -38,7 +46,7 @@ describe('Dead letter queue workspace', () => {
     const { DLQManagement } = await import('../features/integrations/components/DLQManagement');
     return render(
       <ThemeProvider>
-        <DLQManagement />
+        <MemoryRouter><DLQManagement /></MemoryRouter>
       </ThemeProvider>
     );
   };
@@ -48,8 +56,8 @@ describe('Dead letter queue workspace', () => {
     await renderManagement();
     await waitFor(() => expect(mockApi.listDLQEntries).toHaveBeenCalled());
 
-    await user.click(screen.getByRole('combobox', { name: 'Error category' }));
-    await user.click(await screen.findByRole('option', { name: 'TIMEOUT' }));
+    await user.click(screen.getByRole('combobox', { name: 'Reason' }));
+    await user.click(await screen.findByRole('option', { name: 'No answer in time' }));
 
     await waitFor(() => {
       expect(mockApi.listDLQEntries.mock.calls.at(-1)?.[0]).toEqual(
@@ -59,14 +67,14 @@ describe('Dead letter queue workspace', () => {
         })
       );
     });
-    expect(screen.getByText('No entries match these filters')).toBeInTheDocument();
+    expect(screen.getByText('No dead letters match these filters')).toBeInTheDocument();
   });
 
   it('keeps a failed load visible and offers an inline retry', async () => {
     mockApi.listDLQEntries.mockRejectedValueOnce(new Error('Service unavailable'));
     await renderManagement();
 
-    expect(await screen.findByText('Entries are temporarily unavailable')).toBeVisible();
+    expect(await screen.findByText('The dead letters could not be loaded')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
   });
@@ -80,6 +88,7 @@ describe('Dead letter queue workspace', () => {
           dlqId: 'review-dlq-1',
           traceId: 'review-trace-1',
           integrationConfigId: 'integration-1',
+          integrationName: 'Visits to analytics',
           orgId: 33,
           direction: 'OUTBOUND',
           payload: { eventType: 'VISIT_COMPLETED' },
@@ -103,23 +112,61 @@ describe('Dead letter queue workspace', () => {
     mockApi.deleteDLQEntry.mockResolvedValue({ success: true });
     const { container } = await renderManagement();
 
-    await user.click(await screen.findByRole('button', { name: 'More actions for review-dlq-1' }));
+    await user.click(await screen.findByRole('button', { name: /^More actions for Visits to analytics/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    expect(await screen.findByText('Delete this entry?', { exact: true })).toBeInTheDocument();
+    expect(await screen.findByText('Delete this dead letter?', { exact: true })).toBeInTheDocument();
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(mockApi.deleteDLQEntry).toHaveBeenCalledWith('review-dlq-1'));
   });
 
-  it('says how an entry ended, in one sentence', async () => {
-    const { resolutionSummary } = await import('../features/integrations/components/DLQManagement');
-    expect(resolutionSummary({ status: 'resolved', resolutionMethod: 'manual_retry' })).toBe('Succeeded after manual retry');
-    expect(resolutionSummary({ status: 'abandoned', resolutionMethod: 'max_retries_exceeded' })).toBe('Abandoned after max retries');
-    expect(resolutionSummary({ status: 'retrying' })).toBe('Retry in progress');
-    expect(resolutionSummary({ status: 'pending' })).toBe('Pending retry');
+  it('shows the integration, what happened, when, and what comes next, without the internal id', async () => {
+    const entry = { ...openEntry, nextRetryAt: '2099-12-26T08:40:00' };
+    mockApi.listDLQEntries.mockResolvedValue({ data: [entry], pagination: { total: 1, limit: 50, offset: 0, hasMore: false } });
+    await renderManagement();
+    const table = await screen.findByRole('table', { name: 'Dead letters' });
+    expect(within(table).getByRole('link', { name: 'Orders to billing' })).toHaveAttribute('href', expect.stringContaining('/integrations/integration-1'));
+    expect(within(table).getByText("The partner's server had an error (503)")).toBeInTheDocument();
+    expect(within(table).getByText('Tries again Dec 26 at 08:40 · 2 tries left')).toBeInTheDocument();
+    expect(table).not.toHaveTextContent('dlq-a');
   });
 
-  it('asks before abandoning, then sends the reason with the selected entries', async () => {
+  it('counts with the list filters, and a count filters the list', async () => {
+    const user = userEvent.setup();
+    mockApi.getDLQStats.mockResolvedValue({ statusBreakdown: { pending: 2, abandoned: 1 } });
+    await renderManagement();
+    expect(await screen.findByRole('button', { name: 'All 3, filter' })).toHaveAttribute('aria-pressed', 'true');
+    expect(mockApi.listDLQEntries.mock.calls[0][0].direction).toBeUndefined();
+    await user.click(screen.getByRole('button', { name: 'Stopped 1, filter' }));
+    await waitFor(() => expect(mockApi.listDLQEntries.mock.calls.at(-1)?.[0]).toMatchObject({ status: 'abandoned' }));
+    await user.click(screen.getByRole('combobox', { name: 'Direction' }));
+    await user.click(await screen.findByRole('option', { name: 'Inbound' }));
+    await waitFor(() => expect(mockApi.getDLQStats.mock.calls.at(-1)?.[0]).toMatchObject({ direction: 'INBOUND' }));
+  });
+
+  it.each(['list', 'details'])('retry from the %s asks the same question, reports the same result and shows the row as queued', async (from) => {
+    const user = userEvent.setup();
+    mockApi.listDLQEntries.mockResolvedValue({ data: [openEntry], pagination: { total: 1, limit: 50, offset: 0, hasMore: false } });
+    mockApi.getDLQEntry.mockResolvedValue(openEntry);
+    mockApi.getDlqReplayEligibility.mockResolvedValue({ eligible: true, verdict: 'safe', reasons: [], requires: [], original: null, current: null });
+    mockApi.retryDLQEntry.mockResolvedValue(undefined);
+    await renderManagement();
+    if (from === 'details') {
+      await user.click(await screen.findByRole('button', { name: /^Details of Orders to billing/ }));
+      await user.click(within(await screen.findByRole('dialog', { name: 'Dead letter details' })).getByRole('button', { name: 'Retry' }));
+    } else {
+      await user.click(await screen.findByRole('button', { name: /^Retry Orders to billing/ }));
+    }
+    const question = (await screen.findByText('Retry this dead letter?')).closest('[role="dialog"], dialog') as HTMLElement;
+    await within(question).findByText('Safe to send again');
+    await user.click(within(question).getByRole('button', { name: 'Retry' }));
+    expect((await screen.findAllByText('Queued: it is sent next')).length).toBeGreaterThan(0);
+    const table = screen.getByRole('table', { name: 'Dead letters', hidden: true });
+    expect(await within(table).findByText('Queued')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: /^Retry Orders to billing/, hidden: true })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('asks before stopping, then sends the reason with the selected entries', async () => {
     const user = userEvent.setup();
     mockApi.listDLQEntries.mockResolvedValue({
       data: [{ dlqId: 'dlq-a', status: 'pending', direction: 'OUTBOUND', error: { category: 'TIMEOUT', code: 'E', message: 'slow' }, retryCount: 1, maxRetries: 3, failedAt: '2026-01-01T00:00:00Z', payload: {} }],
@@ -127,11 +174,11 @@ describe('Dead letter queue workspace', () => {
     });
     mockApi.bulkAbandonDLQ.mockResolvedValue({ success: ['dlq-a'], failed: [] });
     await renderManagement();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select dlq-a' }));
-    await user.click(await screen.findByRole('button', { name: 'Abandon (1)' }));
+    await user.click(await screen.findByRole('checkbox', { name: /^Select deleted integration/ }));
+    await user.click(await screen.findByRole('button', { name: 'Stop trying (1)' }));
     expect(mockApi.bulkAbandonDLQ).not.toHaveBeenCalled();
-    fireEvent.change(await screen.findByLabelText(/^Reason for abandonment/), { target: { value: 'Duplicate' } });
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Abandon' }));
+    fireEvent.change(await screen.findByLabelText(/^Why are you stopping/), { target: { value: 'Duplicate' } });
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop trying' }));
     await waitFor(() => expect(mockApi.bulkAbandonDLQ).toHaveBeenCalledWith(['dlq-a'], 'Duplicate'));
   });
 
@@ -141,10 +188,11 @@ describe('Dead letter queue workspace', () => {
     mockApi.listDLQEntries.mockResolvedValue({ data: [entry], pagination: { total: 1, limit: 50, offset: 0, hasMore: false } });
     mockApi.getDLQEntry.mockResolvedValue(entry);
     await renderManagement();
-    await user.click(await screen.findByRole('button', { name: 'View details for dlq-a' }));
+    await user.click(await screen.findByRole('button', { name: /^Details of/ }));
     const drawer = await screen.findByRole('dialog', { name: 'Dead letter details' });
     const valueFor = (label: string) => within(drawer).getByText(label, { selector: 'dt, dt *' }).closest('dt')?.nextElementSibling;
-    expect(valueFor('Retry count')).toHaveTextContent('1 / 3');
-    expect(valueFor('Code')).toHaveTextContent('E_SLOW');
+    expect(valueFor('Tries used')).toHaveTextContent('1 of 3');
+    expect(valueFor('Error code')).toHaveTextContent('E_SLOW');
+    expect(within(drawer).getByRole('button', { name: 'Copy Dead letter ID' })).toBeInTheDocument();
   });
 });

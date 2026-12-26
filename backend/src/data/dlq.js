@@ -144,16 +144,22 @@ function categorizeError(error) {
   // HTTP errors
   if (statusCode >= 500) return 'SERVER_ERROR';
   if (statusCode === 429) return 'RATE_LIMIT';
-  if (statusCode >= 400 && statusCode < 500) return 'CLIENT_ERROR';
-
-  // Auth errors
   if (statusCode === 401 || statusCode === 403) return 'AUTH_ERROR';
+  if (statusCode >= 400 && statusCode < 500) return 'CLIENT_ERROR';
 
   // Data errors
   if (message.includes('parse') || message.includes('JSON')) return 'DATA_ERROR';
   if (message.includes('validation') || message.includes('invalid')) return 'VALIDATION_ERROR';
 
   return 'UNKNOWN';
+}
+
+const SIGN_IN_STATUSES = [401, 403];
+/** Entries of one category. Failed sign-ins used to be stored as CLIENT_ERROR, so the status decides for those two. */
+function categoryQuery(category) {
+  if (category === 'AUTH_ERROR') return { 'error.category': { $in: ['AUTH_ERROR', 'CLIENT_ERROR'] }, 'error.statusCode': { $in: SIGN_IN_STATUSES } };
+  if (category === 'CLIENT_ERROR') return { 'error.category': category, 'error.statusCode': { $nin: SIGN_IN_STATUSES } };
+  return { 'error.category': category };
 }
 
 /**
@@ -202,6 +208,15 @@ async function getDLQEntry(dlqId, orgId) {
   });
 }
 
+/** The entries with the name of the integration each belongs to (null when it no longer exists). */
+async function withIntegrationNames(db, entries) {
+  const ids = [...new Map(entries.filter((entry) => entry.integrationConfigId).map((entry) => [String(entry.integrationConfigId), entry.integrationConfigId])).values()];
+  if (ids.length === 0) return entries;
+  const integrations = await db.collection('integration_configs').find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray();
+  const names = new Map(integrations.map((integration) => [String(integration._id), integration.name]));
+  return entries.map((entry) => ({ ...entry, integrationName: names.get(String(entry.integrationConfigId)) || null }));
+}
+
 /**
  * List DLQ entries with filters and pagination
  * @param {number} orgId - Organization ID
@@ -223,7 +238,7 @@ async function listDLQEntries(orgId, filters = {}, pagination = {}) {
     query.integrationConfigId = toObjectId(filters.integrationConfigId);
   }
   if (filters.errorCategory) {
-    query['error.category'] = filters.errorCategory;
+    Object.assign(query, categoryQuery(filters.errorCategory));
   }
   if (filters.errorCode) {
     query['error.code'] = filters.errorCode;
@@ -257,7 +272,7 @@ async function listDLQEntries(orgId, filters = {}, pagination = {}) {
   ]);
 
   return {
-    entries,
+    entries: await withIntegrationNames(db, entries),
     total,
     hasMore: offset + entries.length < total,
     limit,
@@ -600,6 +615,9 @@ async function getDLQStats(orgId, filters = {}) {
   if (filters.integrationConfigId) {
     matchStage.integrationConfigId = toObjectId(filters.integrationConfigId);
   }
+  // The same filters as the list, so the counts and the rows agree.
+  if (filters.direction) matchStage.direction = filters.direction;
+  if (filters.errorCategory) Object.assign(matchStage, categoryQuery(filters.errorCategory));
   if (filters.startDate || filters.endDate) {
     matchStage.failedAt = {};
     if (filters.startDate) matchStage.failedAt.$gte = new Date(filters.startDate);

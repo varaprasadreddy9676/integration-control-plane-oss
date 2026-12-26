@@ -28,7 +28,7 @@ export const DashboardLogsTab = ({ logsLoading, logs, noDataHint, onViewAll }: D
         title={<DashboardSectionTitle title="Recent Failures" subtitle="Most recent failed deliveries" />}
         extra={
           <Button type="text" size="small" onClick={onViewAll}>
-            View Logs
+            All deliveries
           </Button>
         }
         styles={{ body: { padding: spacing[4] } }}
@@ -42,7 +42,7 @@ export const DashboardLogsTab = ({ logsLoading, logs, noDataHint, onViewAll }: D
               pageSize: 10,
               showSizeChanger: true,
               pageSizeOptions: ['10', '25', '50'],
-              showTotal: (total, range) => `${range[0]}-${range[1]} of ${total} logs`,
+              showTotal: (total, range) => `${range[0]}-${range[1]} of ${total} deliveries`,
               size: 'small',
             }}
             renderItem={(log: any) => (

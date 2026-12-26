@@ -59,7 +59,7 @@ describe('Admin audit workspace', () => {
     expect(screen.getByRole('combobox', { name: /^Status/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('combobox', { name: /^Action/ }));
-    expect(await screen.findByText('integration update')).toBeInTheDocument();
+    expect(await screen.findByText('Integration update')).toBeInTheDocument();
   });
 
   it('applies the selected action to server pagination and exposes clear filters', async () => {
@@ -67,7 +67,7 @@ describe('Admin audit workspace', () => {
     await waitFor(() => expect(mockApi.getAdminAuditLogs).toHaveBeenCalled());
 
     fireEvent.click(screen.getByRole('combobox', { name: /^Action/ }));
-    fireEvent.click(await screen.findByText('integration update'));
+    fireEvent.click(await screen.findByText('Integration update'));
 
     await waitFor(() => {
       const latest = mockApi.getAdminAuditLogs.mock.calls.at(-1)?.[0];

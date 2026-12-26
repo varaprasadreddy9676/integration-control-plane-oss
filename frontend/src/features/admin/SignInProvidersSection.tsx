@@ -33,7 +33,7 @@ const TYPE_OPTIONS: Array<{ value: ProviderType; label: string }> = [
 // Organization roles only: the backend refuses SUPER_ADMIN and ADMIN, which reach every organization.
 const ROLE_OPTIONS = [
   { value: 'VIEWER', label: 'Viewer (read-only)' },
-  { value: 'ORG_USER', label: 'Member' },
+  { value: 'ORG_USER', label: 'Organization user' },
   { value: 'INTEGRATION_EDITOR', label: 'Integration editor' },
   { value: 'ORG_ADMIN', label: 'Organization admin' },
 ];

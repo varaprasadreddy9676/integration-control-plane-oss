@@ -2,9 +2,10 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Text } from '@astryxdesign/core/Text';
 import type { ReplayEligibility } from '../utils/replayEligibility';
+import { formatDateTime } from '../../../utils/format';
 import { showsChange, verdictTitle } from '../utils/replayEligibility';
 
-const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : 'Not recorded');
+const when = (value: string | null | undefined) => (value ? formatDateTime(value) : 'Not recorded');
 
 /** The verdict in words, with what changed when the destination moved. */
 export const ReplayVerdict = ({

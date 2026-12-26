@@ -11,6 +11,7 @@ import { LoadingState } from '../../components/common/ConsoleStates';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import * as api from '../../services/api';
 import { describeOperation, isActive, KIND_LABEL, type OperationRecord } from './activityState';
+import { formatDateTime } from '../../utils/format';
 
 export const ACTIVITY_QUERY_KEY = ['operations'];
 
@@ -21,8 +22,7 @@ export function useActivity(enabled = true) {
 
 function whenText(op: OperationRecord) {
   const at = op.finishedAt || op.startedAt || op.createdAt;
-  const date = at ? new Date(at) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : '';
+  return at ? formatDateTime(at) : '';
 }
 
 function OperationRow({ op }: { op: OperationRecord }) {

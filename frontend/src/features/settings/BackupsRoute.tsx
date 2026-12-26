@@ -37,6 +37,7 @@ import {
   type BackupRun,
   type LogCleanupPreview,
 } from '../../services/api';
+import { formatDateTime } from '../../utils/format';
 
 export interface BackupForm {
   enabled: boolean;
@@ -116,7 +117,6 @@ export const BackupsRoute = () => {
   const header = {
     title: 'Backups',
     description: 'Back up settings and logs every day, to a place you choose.',
-    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Backups' }],
     compact: true,
   };
 
@@ -235,34 +235,34 @@ export const BackupsRoute = () => {
 
   const settings = data?.settings;
   const lastRestore: BackupRestore | undefined = data?.restores?.[0];
-  const nextRun = data?.nextRunAt ? new Date(data.nextRunAt).toLocaleString() : null;
+  const nextRun = data?.nextRunAt ? formatDateTime(data.nextRunAt) : null;
 
   return (
     <PageTemplate {...header}>
-      {settings && !settings.enabled && (
-        <Banner
-          status="warning"
-          title="Backups are off"
-          description="Nothing is being backed up. Turn on automatic backups below and save."
-        />
-      )}
-      {settings?.enabled && nextRun && (
-        <Banner status="info" title={`Next backup: ${nextRun}`} description="Server time." />
-      )}
-
-      {settings?.enabled && (
-        <Banner
-          status={data?.alertOrgId ? 'info' : 'warning'}
-          title={data?.alertOrgId ? 'You are alerted if a backup fails' : 'No one would be alerted if a backup fails'}
-          description={
-            data?.alertOrgId
-              ? `A failed backup, or a copy that cannot be proven good, goes to the Alert Center and alert channels of organization ${data.alertOrgId}. Change it in Instance settings.`
-              : 'No organization was found to send backup alerts to. Choose one in Instance settings.'
-          }
-        />
-      )}
-
       <Stack gap={4}>
+        {settings && !settings.enabled && (
+          <Banner
+            status="warning"
+            title="Backups are off"
+            description="Nothing is being backed up. Turn on automatic backups below and save."
+          />
+        )}
+        {settings?.enabled && nextRun && (
+          <Banner status="info" title={`Next backup: ${nextRun}`} description="Server time." />
+        )}
+
+        {settings?.enabled && (
+          <Banner
+            status={data?.alertOrgId ? 'info' : 'warning'}
+            title={data?.alertOrgId ? 'You are alerted if a backup fails' : 'No one would be alerted if a backup fails'}
+            description={
+              data?.alertOrgId
+                ? `A failed backup, or a copy that cannot be proven good, goes to the Alert Center and alert channels of organization ${data.alertOrgId}. Change it in Instance settings.`
+                : 'No organization was found to send backup alerts to. Choose one in Instance settings.'
+            }
+          />
+        )}
+
         <TitledCard title="When and where">
           {isLoading && <Text color="secondary">Loading backup settings</Text>}
           <Switch label="Back up automatically every day" value={form.enabled} onChange={(value) => patch({ enabled: value })} />
@@ -341,7 +341,7 @@ export const BackupsRoute = () => {
             <Banner
               status={lastRestore.status === 'ok' ? 'success' : lastRestore.status === 'running' ? 'info' : 'error'}
               title={`${lastRestore.live ? 'Live restore' : 'Preview restore'}: ${lastRestore.status === 'ok' ? 'finished' : lastRestore.status === 'running' ? 'running' : 'failed'}`}
-              description={lastRestore.error ?? new Date(lastRestore.startedAt).toLocaleString()}
+              description={lastRestore.error ?? formatDateTime(lastRestore.startedAt)}
             />
           )}
         </TitledCard>
@@ -361,7 +361,7 @@ export const BackupsRoute = () => {
             rows={data?.runs ?? []}
             emptyText="No backups yet"
             columns={[
-              { key: 'started', header: 'Started', render: (run) => <Text>{new Date(run.startedAt).toLocaleString()}</Text> },
+              { key: 'started', header: 'Started', render: (run) => <Text>{formatDateTime(run.startedAt)}</Text> },
               { key: 'result', header: 'Result', width: '9rem', render: (run) => resultBadge(run) },
               { key: 'size', header: 'Size', width: '6rem', render: (run) => <Text>{run.items.length ? size(run.items.reduce((sum, item) => sum + item.bytes, 0)) : ''}</Text> },
               { key: 'check', header: 'Restore check', render: (run) => <Text>{checkText(run)}</Text> },

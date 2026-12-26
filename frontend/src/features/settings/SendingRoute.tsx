@@ -57,7 +57,6 @@ export const SendingRoute = () => {
   const header = {
     title: 'Sending',
     description: 'Pause or resume everything the gateway sends.',
-    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Sending' }],
     compact: true,
   };
 
@@ -128,18 +127,18 @@ export const SendingRoute = () => {
 
   return (
     <PageTemplate {...header}>
-      {restarting && (
-        <Banner status="info" title="The gateway is restarting" description="Press Refresh in a moment to see the result." />
-      )}
-      {!restarting && restartPending && (
-        <Banner
-          status="warning"
-          title={wanted ? 'Pausing is saved but not in effect yet' : 'Resuming is saved but not in effect yet'}
-          description={canRestart ? 'It applies when the gateway restarts.' : 'Restart the gateway to apply it. The host updater is not installed, so this has to be done on the server.'}
-        />
-      )}
-
       <Stack gap={4}>
+        {restarting && (
+          <Banner status="info" title="The gateway is restarting" description="Press Refresh in a moment to see the result." />
+        )}
+        {!restarting && restartPending && (
+          <Banner
+            status="warning"
+            title={wanted ? 'Pausing is saved but not in effect yet' : 'Resuming is saved but not in effect yet'}
+            description={canRestart ? 'It applies when the gateway restarts.' : 'Restart the gateway to apply it. The host updater is not installed, so this has to be done on the server.'}
+          />
+        )}
+
         <Card padding={4}>
           <Stack gap={3}>
             <Text weight="semibold">Sending</Text>

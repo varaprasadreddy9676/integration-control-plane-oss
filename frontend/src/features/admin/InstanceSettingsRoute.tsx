@@ -79,8 +79,8 @@ export const InstanceSettingsRoute = () => {
   const visible = useMemo(() => settings.filter((setting) => current.keys.includes(setting.key)), [settings, current]);
   if (user?.role !== 'SUPER_ADMIN') {
     return (
-      <PageTemplate title="Instance settings" breadcrumb={[{ label: 'Administration' }]}>
-        <Text>Instance settings are available to super admins only.</Text>
+      <PageTemplate title="Instance settings">
+        <Text>Only a platform administrator can change instance settings.</Text>
       </PageTemplate>
     );
   }
@@ -166,7 +166,7 @@ export const InstanceSettingsRoute = () => {
   };
 
   return (
-    <PageTemplate title="Instance settings" breadcrumb={[{ label: 'Administration' }]}
+    <PageTemplate title="Instance settings"
       description="Runtime configuration for this gateway instance.">
     <Layout
       height="fill"

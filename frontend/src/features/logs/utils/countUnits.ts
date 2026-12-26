@@ -23,5 +23,5 @@ export const groupingUnit = (groupBy: 'message' | 'destination' | 'attempt'): Co
  */
 export const exportDoneMessage = (written: number | null | undefined, noun = 'rows'): string =>
   typeof written === 'number' && Number.isFinite(written) && written >= 0
-    ? `Downloaded ${written.toLocaleString('en-US')} ${written === 1 ? noun.replace(/s$/, '') : noun}`
+    ? `Downloaded ${written.toLocaleString('en-US')} ${written === 1 ? noun.replace(/ies$/, 'y').replace(/s$/, '') : noun}`
     : 'Downloaded';

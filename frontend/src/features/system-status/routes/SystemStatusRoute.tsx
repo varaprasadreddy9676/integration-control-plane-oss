@@ -660,7 +660,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
 
   if (isPortalSession && !canViewPortalStatus) {
     return (
-      <PageTemplate title="System status" breadcrumb={[{ label: isStandalone ? 'Status' : 'Administration' }]}>
+      <PageTemplate title="System status">
         <StatePanel
           size="regular"
           title="System Status is unavailable"
@@ -1145,7 +1145,6 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   return (
     <div style={{ padding: isStandalone ? spacing[4] : spacing[6] }}>
       <PageTemplate
-        breadcrumb={[{ label: isStandalone ? 'Status' : 'Administration' }]}
         title="System diagnostics"
         description={`${viewingLabel} · ${dataUpdatedAt ? `Updated ${lastUpdatedAge}s ago` : 'Live diagnostics'}`}
         titleSuffix={isPortalSession ? <PortalScopeBadge /> : undefined}

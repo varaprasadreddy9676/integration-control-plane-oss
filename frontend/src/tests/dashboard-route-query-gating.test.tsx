@@ -241,7 +241,7 @@ describe('DashboardRoute query gating', () => {
       expect(mockApi.getEventAuditStats).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Logs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Recent failures' }));
     await waitFor(() => {
       expect(mockApi.getLogs).toHaveBeenCalledTimes(1);
     });

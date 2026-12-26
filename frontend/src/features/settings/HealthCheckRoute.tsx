@@ -21,6 +21,7 @@ import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { useAuth } from '../../app/auth-context';
 import { getHealthCheckRuns, runHealthCheck, type HealthCheckLine, type HealthCheckRun } from '../../services/api';
+import { formatDateTime } from '../../utils/format';
 
 const LABELS: Record<string, string> = {
   workers: 'Background workers are running',
@@ -53,7 +54,6 @@ export const HealthCheckRoute = () => {
   const header = {
     title: 'Health check',
     description: 'Check that the gateway really works after a restart, an update or resuming sending.',
-    breadcrumb: [{ label: 'Settings', path: '/settings' }, { label: 'Health check' }],
     compact: true,
   };
 
@@ -101,16 +101,16 @@ export const HealthCheckRoute = () => {
 
   return (
     <PageTemplate {...header}>
-      {stillRunning && <Banner status="info" title="The check is still running" description="Press Refresh in a moment to see the result." />}
-      {latest && !busy && (
-        <Banner
-          status={latest.status === 'passed' ? 'success' : 'error'}
-          title={latest.status === 'passed' ? 'All checks passed' : `${failed} ${failed === 1 ? 'check' : 'checks'} failed`}
-          description={latest.paused ? 'Sending is paused, so the checks that need sending were skipped.' : undefined}
-        />
-      )}
-
       <Stack gap={4}>
+        {stillRunning && <Banner status="info" title="The check is still running" description="Press Refresh in a moment to see the result." />}
+        {latest && !busy && (
+          <Banner
+            status={latest.status === 'passed' ? 'success' : 'error'}
+            title={latest.status === 'passed' ? 'All checks passed' : `${failed} ${failed === 1 ? 'check' : 'checks'} failed`}
+            description={latest.paused ? 'Sending is paused, so the checks that need sending were skipped.' : undefined}
+          />
+        )}
+
         <Card padding={4}>
           <Stack gap={3}>
             <Text weight="semibold">Run the check</Text>
@@ -126,7 +126,7 @@ export const HealthCheckRoute = () => {
         {latest && (
           <Card padding={4}>
             <Stack gap={3}>
-              <Text weight="semibold">{`Result of ${new Date(latest.startedAt).toLocaleString()}`}</Text>
+              <Text weight="semibold">{`Result of ${formatDateTime(latest.startedAt)}`}</Text>
               <RowTable<HealthCheckLine>
                 label="Latest health check result"
                 rows={latest.checks}
@@ -150,7 +150,7 @@ export const HealthCheckRoute = () => {
               rowKey={(run) => run._id}
               emptyText="No checks yet"
               columns={[
-                { key: 'started', header: 'Started', render: (run) => <Text>{new Date(run.startedAt).toLocaleString()}</Text> },
+                { key: 'started', header: 'Started', render: (run) => <Text>{formatDateTime(run.startedAt)}</Text> },
                 { key: 'result', header: 'Result', width: '7rem', render: (run) => resultBadge(run.status === 'passed') },
                 { key: 'by', header: 'Asked by', render: (run) => <Text>{run.by || 'Unknown'}</Text> },
               ]}

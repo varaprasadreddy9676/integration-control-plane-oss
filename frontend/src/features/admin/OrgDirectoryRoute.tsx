@@ -275,7 +275,6 @@ export const OrgDirectoryRoute = () => {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]}
       title="Organization directory"
       description="Manage organizations, units, and portal access."
       actions={

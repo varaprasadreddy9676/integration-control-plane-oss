@@ -122,7 +122,6 @@ describe('EventCatalogRoute', () => {
       expect(screen.getByText('Bill Created')).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('href', '/events');
     expect(mockApi.getAllEventTypes).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Billing')).toBeInTheDocument();
   });

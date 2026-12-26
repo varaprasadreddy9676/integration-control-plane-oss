@@ -33,6 +33,7 @@ import {
 } from '../../services/api';
 import { useNavigateWithParams } from '../../utils/navigation';
 import { RequestPolicySummary } from '../integrations/components/detail/shared/RequestPolicySummary';
+import { formatDateTime } from '../../utils/format';
 
 export const RateLimitIntegrationMetadata = ({ record }: { record: AdminRateLimitItem }) => (
   <Stack gap={1}>
@@ -54,15 +55,6 @@ export const RateLimitRefreshNotice = ({ onRetry }: { onRetry: () => void }) => 
     endContent={<Button label="Retry" variant="secondary" size="sm" onClick={onRetry} />}
   />
 );
-
-const formatResetAt = (value?: string | null) => {
-  if (!value) return '—';
-  try {
-    return new Date(value).toLocaleString();
-  } catch {
-    return value;
-  }
-};
 
 const buildLimitLabel = (item: AdminRateLimitItem) => {
   if (!item.rateLimits?.enabled) return 'Disabled';
@@ -304,7 +296,7 @@ export const AdminRateLimitsRoute = () => {
   const current = ask?.steps[step];
 
   return (
-    <PageTemplate breadcrumb={[{ label: 'Administration' }]} title="Rate limits" description="Monitor and manage per-integration rate limits across all orgs.">
+    <PageTemplate title="Rate limits" description="Monitor and manage per-integration rate limits across all orgs.">
       {!isAdmin ? (
         <StatePanel title="Admin access required" description="You need an admin account to manage rate limits." size="compact" />
       ) : (
@@ -364,7 +356,7 @@ export const AdminRateLimitsRoute = () => {
                         );
                       },
                     },
-                    { key: 'reset', header: 'Reset at', render: (row) => <Text>{formatResetAt(row.status?.resetAt)}</Text> },
+                    { key: 'reset', header: 'Reset at', render: (row) => <Text>{formatDateTime(row.status?.resetAt)}</Text> },
                     {
                       key: 'actions',
                       header: 'Actions',

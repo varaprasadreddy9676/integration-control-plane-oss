@@ -299,7 +299,7 @@ describe('Issue #82 Part A — item 5: Draft banner only when a draft exists', (
       />
     );
 
-    expect(screen.getByText(/Unpublished changes from 14:20/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unpublished changes from Dec 22, 2026 14:20/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue editing' }));
     expect(onContinueEdit).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));

@@ -1320,7 +1320,6 @@ const ScheduledJobFullForm = () => {
       title={isCreate ? 'Create scheduled job' : job?.name || passedTitle || 'Scheduled job'}
       morphTitle={!isCreate}
       breadcrumb={[
-        { label: 'Configuration', path: '/integrations' },
         { label: 'Scheduled jobs', path: `/scheduled-jobs?orgId=${orgId}` },
         { label: isCreate ? 'New' : job?.name || 'Details' },
       ]}
@@ -2453,7 +2452,7 @@ const ScheduledJobFullForm = () => {
                                 render: (_: unknown, log: any) => {
                                   // Surface the failure reason inline — the whole
                                   // point of this tab is answering "did it work?"
-                                  // without a trip to Delivery Logs.
+                                  // without a trip to All deliveries.
                                   const detail = log?.error?.message || log?.errorMessage || log?.message || null;
                                   if (detail) {
                                     return <Text className="console-type-caption">{String(detail).slice(0, 200)}</Text>;
@@ -2479,7 +2478,7 @@ const ScheduledJobFullForm = () => {
                             className="console-type-caption console-display-block console-margin-top-2"
                           >
                             Showing the {Math.min((executions || []).length, 20)} most recent run(s). Full console
-                            output for each run is available in Delivery Logs.
+                            output for each run is under Scheduled jobs, Runs.
                           </Text>
                         </Card>
                       ),

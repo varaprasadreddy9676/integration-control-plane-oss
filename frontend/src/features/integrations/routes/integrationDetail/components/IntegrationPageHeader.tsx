@@ -131,7 +131,6 @@ export const IntegrationPageHeader = ({
       }
       morphTitle={!isCreate}
       breadcrumb={[
-        { label: 'Configuration', path: '/integrations' },
         { label: 'Outbound integrations', path: '/integrations' },
         { label: isCreate ? 'New' : (existingIntegration?.name ?? 'Details') },
       ]}

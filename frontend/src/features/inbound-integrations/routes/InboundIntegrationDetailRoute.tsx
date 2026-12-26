@@ -1405,7 +1405,6 @@ return {
       }
       morphTitle={!isCreate}
       breadcrumb={[
-        { label: 'Configuration', path: '/integrations' },
         { label: 'Inbound integrations', path: '/inbound-integrations' },
         { label: isCreate ? 'New' : integration?.name || 'Details' },
       ]}

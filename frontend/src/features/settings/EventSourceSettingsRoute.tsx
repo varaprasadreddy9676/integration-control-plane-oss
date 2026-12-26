@@ -52,6 +52,7 @@ import {
   testEventSourceConnection,
   upsertEventSourceConfig,
 } from '../../services/api';
+import { formatDateTime } from '../../utils/format';
 
 const TEST_CONNECTION_HINTS: Record<string, string> = {
   mysql: 'Checks database credentials, table access, and column mappings. Nothing is saved.',
@@ -659,7 +660,7 @@ export const EventSourceSettingsRoute = () => {
 
   if (isLoading) {
     return (
-      <PageTemplate title="Event source" breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event source' }]} compact>
+      <PageTemplate title="Event source" compact>
         <StatePanel glyph="connecting" tone="busy" size="compact" title="Loading event source settings" />
       </PageTemplate>
     );
@@ -674,7 +675,7 @@ export const EventSourceSettingsRoute = () => {
       feature="event_source"
       operation="read"
       fallback={
-        <PageTemplate title="Event source" description="Configure how this organization's events are ingested." breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event source' }]} compact>
+        <PageTemplate title="Event source" description="Configure how this organization's events are ingested." compact>
           <StatePanel
             glyph="searching"
             tone="neutral"
@@ -689,7 +690,6 @@ export const EventSourceSettingsRoute = () => {
         contentClassName="event-source-settings-template__content"
         title="Event source"
         description="Choose how this organization's events reach the gateway."
-        breadcrumb={[{ label: 'Settings', path: '/settings' }, { label: 'Event source' }]}
         compact
         actions={statusBadge}
       >
@@ -710,7 +710,7 @@ export const EventSourceSettingsRoute = () => {
                 {currentConfig.updatedAt && (
                   <Stack direction="horizontal" gap={1}>
                     <Text color="secondary">Last updated:</Text>
-                    <Text>{new Date(currentConfig.updatedAt).toLocaleString()}</Text>
+                    <Text>{formatDateTime(currentConfig.updatedAt)}</Text>
                   </Stack>
                 )}
               </Stack>

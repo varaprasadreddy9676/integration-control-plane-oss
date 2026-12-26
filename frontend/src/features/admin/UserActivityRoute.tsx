@@ -24,6 +24,8 @@ import {
   type UserActivity,
   type UserActivityStats,
 } from '../../services/api';
+import { formatDate, formatDateTimeWithSeconds, formatTime } from '../../utils/format';
+import { codeLabel, roleLabel } from '../../utils/labels';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 'YYYY-MM-DD';
@@ -114,7 +116,6 @@ export function UserActivityRoute() {
 
   return (
     <PageTemplate
-      breadcrumb={[{ label: 'Administration' }]}
       title="User activity"
       description="Audit user actions across the integration gateway"
       actions={<Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />}
@@ -124,8 +125,8 @@ export function UserActivityRoute() {
           <Grid columns={{ minWidth: 200, max: 4 }} gap={3} width="100%" aria-label="Activity summary">
             <Stat title="Activities in period" value={stats.totalActivities} />
             <Stat title="Unique users" value={stats.uniqueUsers} />
-            <Stat title="Most common event" value={stats.eventsByType[0]?.event?.replace(/[._]+/g, ' ') || '—'} note={`${stats.eventsByType[0]?.count || 0} occurrences`} />
-            <Stat title="Most common category" value={stats.activitiesByCategory[0]?.category?.replace(/_/g, ' ') || '—'} note={`${stats.activitiesByCategory[0]?.count || 0} activities`} />
+            <Stat title="Most common event" value={stats.eventsByType[0]?.event ? codeLabel(stats.eventsByType[0].event) : '—'} note={`${stats.eventsByType[0]?.count || 0} occurrences`} />
+            <Stat title="Most common category" value={stats.activitiesByCategory[0]?.category ? codeLabel(stats.activitiesByCategory[0].category) : '—'} note={`${stats.activitiesByCategory[0]?.count || 0} activities`} />
           </Grid>
         )}
 
@@ -153,8 +154,8 @@ export function UserActivityRoute() {
             <TextInput label="From day" placeholder={DAY} value={fromDay} status={!DATE.test(fromDay) ? { type: 'error', message: 'Use YYYY-MM-DD' } : undefined} onChange={touch(setFromDay)} />
             <TextInput label="To day" placeholder={DAY} value={toDay} status={!DATE.test(toDay) ? { type: 'error', message: 'Use YYYY-MM-DD' } : undefined} onChange={touch(setToDay)} />
             <TextInput label="Search activity" placeholder="Email, event, page, or feature" value={searchInput} onChange={touch(setSearchInput)} />
-            <Selector label="Event" placeholder="All events" hasClear value={selectedEvent ?? null} options={(eventTypesData?.events ?? []).map((event) => ({ label: event, value: event }))} onChange={(value) => { setSelectedEvent(value || undefined); setPage(1); }} />
-            <Selector label="Category" placeholder="All categories" hasClear value={selectedCategory ?? null} options={(categoriesData?.categories ?? []).map((category) => ({ label: category.replace(/_/g, ' '), value: category }))} onChange={(value) => { setSelectedCategory(value || undefined); setPage(1); }} />
+            <Selector label="Event" placeholder="All events" hasClear value={selectedEvent ?? null} options={(eventTypesData?.events ?? []).map((event) => ({ label: codeLabel(event), value: event }))} onChange={(value) => { setSelectedEvent(value || undefined); setPage(1); }} />
+            <Selector label="Category" placeholder="All categories" hasClear value={selectedCategory ?? null} options={(categoriesData?.categories ?? []).map((category) => ({ label: codeLabel(category), value: category }))} onChange={(value) => { setSelectedCategory(value || undefined); setPage(1); }} />
             <TextInput label="User ID" placeholder="Exact user ID" value={userIdInput} onChange={touch(setUserIdInput)} />
           </Grid>
         </FilterBar>
@@ -188,8 +189,8 @@ export function UserActivityRoute() {
                   header: 'Timestamp',
                   render: (row) => (
                     <Stack gap={0}>
-                      <Text>{dayjs(row.timestamp).format('MMM DD, YYYY')}</Text>
-                      <Text color="secondary" className="console-type-caption">{dayjs(row.timestamp).format('HH:mm:ss')}</Text>
+                      <Text>{formatDate(row.timestamp)}</Text>
+                      <Text color="secondary" className="console-type-caption">{formatTime(row.timestamp)}</Text>
                     </Stack>
                   ),
                 },
@@ -199,7 +200,7 @@ export function UserActivityRoute() {
                   render: (row) => (
                     <Stack gap={0}>
                       <Text weight="semibold">{row.userEmail}</Text>
-                      <Text color="secondary" className="console-type-caption">{row.userRole}</Text>
+                      <Text color="secondary" className="console-type-caption">{roleLabel(row.userRole)}</Text>
                     </Stack>
                   ),
                 },
@@ -208,8 +209,8 @@ export function UserActivityRoute() {
                   header: 'Event',
                   render: (row) => (
                     <Stack gap={0}>
-                      <Text>{row.event}</Text>
-                      <StatusBadge label={row.category.replace(/_/g, ' ')} variant={getCategoryVariant(row.category)} showIcon={false} size="small" />
+                      <Text>{codeLabel(row.event)}</Text>
+                      <StatusBadge label={codeLabel(row.category)} variant={getCategoryVariant(row.category)} showIcon={false} size="small" />
                     </Stack>
                   ),
                 },
@@ -250,9 +251,9 @@ export function UserActivityRoute() {
               <Text type="large">Activity details</Text>
               <Panel title="Event information">
                 <Stack gap={2}>
-                  <Item label="Event">{a.event}</Item>
-                  <Item label="Category"><StatusBadge label={a.category.replace(/_/g, ' ')} variant={getCategoryVariant(a.category)} showIcon={false} /></Item>
-                  <Item label="Timestamp">{dayjs(a.timestamp).format('MMM DD, YYYY HH:mm:ss')}</Item>
+                  <Item label="Event">{codeLabel(a.event)}</Item>
+                  <Item label="Category"><StatusBadge label={codeLabel(a.category)} variant={getCategoryVariant(a.category)} showIcon={false} /></Item>
+                  <Item label="Timestamp">{formatDateTimeWithSeconds(a.timestamp)}</Item>
                   <Item label="Status"><StatusBadge status={a.success === false ? 'FAILED' : 'SUCCESS'} label={a.success === false ? 'Failed' : 'Success'} /></Item>
                   {a.errorMessage && <Item label="Error">{a.errorMessage}</Item>}
                 </Stack>
@@ -260,7 +261,7 @@ export function UserActivityRoute() {
               <Panel title="User information">
                 <Stack gap={2}>
                   <Item label="Email">{a.userEmail}</Item>
-                  <Item label="Role">{a.userRole}</Item>
+                  <Item label="Role">{roleLabel(a.userRole)}</Item>
                   <Item label="User ID">{a.userId}</Item>
                   <Item label="Organization ID">{String(a.orgId ?? '-')}</Item>
                 </Stack>

@@ -8,7 +8,6 @@ import {
   Modal,
   message,
   Timeline,
-  Divider,
 } from '@/components/common/controls';
 import { Banner } from '@astryxdesign/core/Banner';
 import { useParams, Link, useNavigate } from 'react-router-dom';
@@ -18,7 +17,8 @@ import { PageTemplate } from '../../../components/common/PageTemplate';
 import { getLogById, retryLog, getApiBaseUrl, getIntegrationRevisions } from '../../../services/api';
 import { getDeliveryStages } from '../../../services/stages-api';
 import { DeliveryTrace } from '../components/DeliveryTrace';
-import { formatDateTime } from '../../../utils/format';
+import { DeliveryFailureNotice } from '../components/DeliveryFailureNotice';
+import { formatDateTime, formatDateTimeWithSeconds, formatDuration } from '../../../utils/format';
 import { resolveGatewayUrl, isCredentialField } from '../../../utils/curl';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useDesignTokens, spacingToNumber, withAlpha, cssVar } from '../../../design-system/utils';
@@ -65,6 +65,15 @@ const writeStoredPanels = (storageKey: string, keys: string[]) => {
   }
 };
 
+const DIRECTIONS: Record<string, string> = {
+  OUTBOUND: 'Outbound',
+  INBOUND: 'Inbound',
+  SCHEDULED: 'Scheduled',
+  SCRIPT_JOB: 'Scheduled job',
+  COMMUNICATION: 'Message',
+};
+const directionWord = (direction?: string) => DIRECTIONS[direction || 'OUTBOUND'] ?? direction;
+
 export const LogDetailRoute = () => {
   const { spacing, token } = useDesignTokens();
   const colors = cssVar.legacy;
@@ -73,7 +82,7 @@ export const LogDetailRoute = () => {
   const queryClient = useQueryClient();
   const { orgId } = useTenant();
   const objectLink = useObjectLink(orgId);
-  const backToLogsUrl = objectLink({ type: 'deliveries' }, { preserveFilters: true });
+  const backToDeliveriesUrl = objectLink({ type: 'deliveries' }, { preserveFilters: true });
   const isPortalSession = Boolean((getAuthUser() as { isPortalSession?: boolean } | null)?.isPortalSession);
   const [replayConfirmOpen, setReplayConfirmOpen] = useState(false);
   const [replayPayloadOpen, setReplayPayloadOpen] = useState(false);
@@ -157,7 +166,7 @@ export const LogDetailRoute = () => {
         queryClient.invalidateQueries({ queryKey: ['delivery-stages', id] }),
       ]);
     } catch (error: any) {
-      message.error(error?.message || 'Failed to replay delivery');
+      message.error(error?.message || 'Could not retry this delivery');
     } finally {
       setReplaying(false);
     }
@@ -178,7 +187,7 @@ export const LogDetailRoute = () => {
         queryClient.invalidateQueries({ queryKey: ['delivery-stages', id] }),
       ]);
     } catch (error: any) {
-      message.error(error?.message || 'Failed to replay delivery');
+      message.error(error?.message || 'Could not retry this delivery');
       throw error;
     } finally {
       setReplaying(false);
@@ -192,6 +201,7 @@ export const LogDetailRoute = () => {
   const responseOk = hasResponseStatus && responseStatus >= 200 && responseStatus < 300;
   const displayStatus = data?.status === 'SKIPPED' && responseOk ? 'SUCCESS' : data?.status;
   const metadata = data?.metadata;
+  const sentTo = data?.targetUrl || (data?.direction === 'INBOUND' ? null : integration?.targetUrl);
   const dataFetched = metadata?.dataFetched;
   const transformedPayload = metadata?.transformedPayload;
   const curlCommand = metadata?.curlCommand;
@@ -430,15 +440,15 @@ export const LogDetailRoute = () => {
         </Text>
       )}
 
-      <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3, lg: 3, xl: 3, xxl: 3 }}>
+      <Descriptions colon={false} size="small" column={{ xs: 1, sm: 2, md: 3, lg: 3, xl: 3, xxl: 3 }}>
         {typeof attempt.responseStatus === 'number' && (
-          <Descriptions.Item label="HTTP Status">{renderHttpStatus(attempt.responseStatus)}</Descriptions.Item>
+          <Descriptions.Item label="HTTP status">{renderHttpStatus(attempt.responseStatus)}</Descriptions.Item>
         )}
         {typeof attempt.responseTimeMs === 'number' && (
-          <Descriptions.Item label="Response Time">{attempt.responseTimeMs} ms</Descriptions.Item>
+          <Descriptions.Item label="Response time">{attempt.responseTimeMs} ms</Descriptions.Item>
         )}
         {attempt.targetUrl && (
-          <Descriptions.Item label="Target">
+          <Descriptions.Item label="Sent to">
             <Text code className="console-type-caption">
               {attempt.targetUrl}
             </Text>
@@ -449,7 +459,7 @@ export const LogDetailRoute = () => {
       {attempt.errorMessage && (
         <div className="console-margin-top-1">
           <Text type="danger" strong>
-            Error:
+            Error message
           </Text>
           <Text code style={{ display: 'block', marginTop: spacing[0.5], fontSize: 'var(--console-type-caption)' }}>
             {attempt.errorMessage}
@@ -465,7 +475,7 @@ export const LogDetailRoute = () => {
           : {})}
       >
         <Panel
-          header={<Text strong>Request Details</Text>}
+          header={<Text strong>What was sent</Text>}
           extra={
             <Button
               size="small"
@@ -480,7 +490,7 @@ export const LogDetailRoute = () => {
         >
           <Space direction="vertical" className="console-width-full" size="middle">
             <div>
-              <Text strong>cURL Command:</Text>
+              <Text strong>Command to send it yourself (cURL)</Text>
               <div className="console-position-relative">
                 <Button
                   size="small"
@@ -497,7 +507,7 @@ export const LogDetailRoute = () => {
 
             <div>
               <Space>
-                <Text strong>Request Payload:</Text>
+                <Text strong>Message</Text>
                 <Button
                   size="small"
                   icon={<GatewayIcon name="CopyOutlined" />}
@@ -508,14 +518,14 @@ export const LogDetailRoute = () => {
                 </Button>
               </Space>
               <pre className="log-detail-code-preview log-detail-code-preview--compact">
-                {JSON.stringify(attempt.requestPayload, null, 2) ?? 'No request captured'}
+                {JSON.stringify(attempt.requestPayload, null, 2) ?? 'No message was recorded'}
               </pre>
             </div>
           </Space>
         </Panel>
 
         <Panel
-          header={<Text strong>Response Details</Text>}
+          header={<Text strong>What came back</Text>}
           extra={
             attempt.responseBody && (
               <Button
@@ -524,14 +534,14 @@ export const LogDetailRoute = () => {
                 aria-label={`Copy attempt ${attempt.attemptNumber} response`}
                 onClick={() => copyToClipboard(formatResponseBody(attempt.responseBody))}
               >
-                Copy Response
+                Copy answer
               </Button>
             )
           }
           key="response"
         >
           <div>
-            <Text strong>Response Body:</Text>
+            <Text strong>Answer</Text>
             <div className="console-position-relative">
               {attempt.responseBody && (
                 <Button
@@ -546,7 +556,7 @@ export const LogDetailRoute = () => {
                 className="log-detail-code-preview log-detail-code-preview--compact"
                 data-copyable={Boolean(attempt.responseBody)}
               >
-                {formatResponseBody(attempt.responseBody) || 'No response captured'}
+                {formatResponseBody(attempt.responseBody) || 'No answer was recorded'}
               </pre>
             </div>
           </div>
@@ -556,7 +566,7 @@ export const LogDetailRoute = () => {
   );
 
   const renderHttpStatus = (status: unknown) => {
-    if (typeof status !== 'number') return <Text type="secondary">N/A</Text>;
+    if (typeof status !== 'number') return <Text type="secondary">—</Text>;
     return (
       <code className={`console-text-secondary font-tabular${status >= 400 ? ' console-text-error' : ''}`}>
         {status}
@@ -564,10 +574,10 @@ export const LogDetailRoute = () => {
     );
   };
 
+  // Only what would be sent matters: sign-in headers are always shown hidden, and are made anew for a retry.
   const isRedacted = Boolean(
     (data as { redaction?: { applied?: boolean } } | undefined)?.redaction?.applied ||
-      (data && /\[REDACTED(?::|\])/i.test(JSON.stringify(data))) ||
-      (integration?.outgoingAuthType && integration.outgoingAuthType !== 'NONE')
+      /\[REDACTED(?::|\])/i.test(JSON.stringify((data as { originalPayload?: unknown } | undefined)?.originalPayload ?? null))
   );
   const canReplay = Boolean(
     data && ['FAILED', 'ABANDONED'].includes(data.status) && !isScriptJob && !isPortalSession
@@ -610,12 +620,17 @@ export const LogDetailRoute = () => {
     return list;
   })();
 
+  const firstAt = allAttempts[0]?.attemptedAt;
+  const lastAt = allAttempts[allAttempts.length - 1]?.attemptedAt;
+  const attemptsTook =
+    allAttempts.length > 1 && firstAt && lastAt ? formatDuration(new Date(lastAt).getTime() - new Date(firstAt).getTime()) : null;
+
   return (
     <PageTemplate
-      title="Delivery log"
+      title="Delivery"
       breadcrumb={[
-        { label: 'Logs', path: '/logs' },
-        { label: integration?.name || data?.integrationName || data?.eventType || 'Delivery log' },
+        { label: 'Deliveries', path: '/logs' },
+        { label: integration?.name || data?.integrationName || data?.eventType || 'Delivery' },
       ]}
       compact
       actions={
@@ -625,20 +640,7 @@ export const LogDetailRoute = () => {
               Edit payload
             </Button>
           ) : null}
-          {canReplay && (
-            <Button
-              size="small"
-              type="primary"
-              icon={<GatewayIcon name="ReloadOutlined" />}
-              disabled={isRedacted || replaying}
-              loading={replaying}
-              title={isRedacted ? 'Cannot replay: this delivery contains protected values' : 'Replay this delivery'}
-              onClick={() => setReplayConfirmOpen(true)}
-            >
-              Replay
-            </Button>
-          )}
-          <Link to={backToLogsUrl}>Back to logs</Link>
+          <Link to={backToDeliveriesUrl}>Back to deliveries</Link>
         </Space>
       }
     >
@@ -646,15 +648,14 @@ export const LogDetailRoute = () => {
         <StatePanel
           glyph="connecting"
           size="regular"
-          title="Loading delivery log"
-          description="Fetching delivery details."
+          title="Loading the delivery"
         />
       ) : isError && !data ? (
         <StatePanel
           glyph="disrupted"
           tone="critical"
-          title="Could not load delivery log"
-          description="The request failed."
+          title="Could not load the delivery"
+          description="Nothing was changed. Try again."
           actions={
             <Button size="small" icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => void refetch()}>
               Retry
@@ -664,11 +665,11 @@ export const LogDetailRoute = () => {
       ) : !data ? (
         <StatePanel
           glyph="searching"
-          title="Delivery log not found"
-          description="This record may have been removed."
+          title="Delivery not found"
+          description="It may have been removed because it is old."
           actions={
-            <Button size="small" type="primary" onClick={() => navigate(backToLogsUrl)}>
-              Back to logs
+            <Button size="small" type="primary" onClick={() => navigate(backToDeliveriesUrl)}>
+              Back to deliveries
             </Button>
           }
         />
@@ -689,17 +690,29 @@ export const LogDetailRoute = () => {
                 ))}
             </div>
           )}
-          {canReplay && isRedacted && (
-            <Banner
-              status="warning"
-              title="Cannot replay protected delivery"
-              description="This delivery contains protected or redacted values and cannot be replayed from its stored trace."
+          {['FAILED', 'ABANDONED'].includes(String(displayStatus)) && (
+            <DeliveryFailureNotice
+              log={data}
+              isJob={isScriptJob}
+              mayRetry={canReplay && !isRedacted}
+              retryRefusedBecause={canReplay && isRedacted ? 'Some values in this delivery are hidden for security, so it cannot be sent again from here.' : null}
+              isRetrying={replaying}
+              integrationLink={data.integrationConfigId && !isPortalSession ? (tab) => isScriptJob
+                ? objectLink({ type: 'job', id: String(data.integrationConfigId) })
+                : objectLink({ type: 'integration', id: String(data.integrationConfigId), direction: data.direction, tab }) : null}
+              onRetry={() => setReplayConfirmOpen(true)}
             />
           )}
 
           {/* Overview Card */}
           <Card title="Overview" size="small">
-            <Descriptions column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }} size="small">
+            <Descriptions colon={false} column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }} size="small">
+              <Descriptions.Item label="Status">
+                <StatusBadge status={displayStatus} />
+              </Descriptions.Item>
+              <Descriptions.Item label="Started">{formatDateTime(data.createdAt)}</Descriptions.Item>
+              {outcomeLabel(data) && <Descriptions.Item label="Partner's answer">{outcomeLabel(data)}</Descriptions.Item>}
+              {recipientLabel(data) && <Descriptions.Item label="Recipient">{recipientLabel(data)}</Descriptions.Item>}
               <Descriptions.Item label="Integration">
                 {data.integrationConfigId ? (
                   <Link
@@ -715,6 +728,23 @@ export const LogDetailRoute = () => {
                   data.integrationName
                 )}
               </Descriptions.Item>
+              {sentTo && (
+                <Descriptions.Item label={data.direction === 'INBOUND' ? 'Address called' : 'Sent to'}>
+                  <span className="console-word-break-all">{sentTo}</span>
+                </Descriptions.Item>
+              )}
+              <Descriptions.Item label="Event type">{data.eventType}</Descriptions.Item>
+              <Descriptions.Item label="Direction">
+                {directionWord(data.direction === 'OUTBOUND' && data.triggerType === 'SCHEDULED' ? 'SCHEDULED' : data.direction)}
+              </Descriptions.Item>
+              <Descriptions.Item label="HTTP status">
+                {hasResponseStatus ? renderHttpStatus(responseStatus) : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Response time">
+                {data.responseTimeMs ? `${data.responseTimeMs} ms` : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Attempts">{data.attemptCount ?? '—'}</Descriptions.Item>
+              {data.nextRetryAt && <Descriptions.Item label="Next attempt">{formatDateTime(data.nextRetryAt)}</Descriptions.Item>}
               {matchedRevision && data.integrationConfigId ? (
                 <Descriptions.Item label="Revision">
                   <Link
@@ -729,108 +759,17 @@ export const LogDetailRoute = () => {
                   </Link>
                 </Descriptions.Item>
               ) : null}
-              <Descriptions.Item label="Event type">{data.eventType}</Descriptions.Item>
-              <Descriptions.Item label="Flow">
-                {data.direction === 'OUTBOUND' && data.triggerType === 'SCHEDULED'
-                  ? 'SCHEDULED'
-                  : data.direction || 'OUTBOUND'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Status">
-                <StatusBadge status={displayStatus} />
-              </Descriptions.Item>
-              <Descriptions.Item label="Attempt Count">
-                <Text type="secondary">
-                  {data.attemptCount} {data.attemptCount === 1 ? 'attempt' : 'attempts'}
-                </Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="Created">{formatDateTime(data.createdAt)}</Descriptions.Item>
-              <Descriptions.Item label="Response status">
-                {hasResponseStatus ? renderHttpStatus(responseStatus) : '—'}
-              </Descriptions.Item>
-              {outcomeLabel(data) && <Descriptions.Item label="Outcome">{outcomeLabel(data)}</Descriptions.Item>}
-              {recipientLabel(data) && <Descriptions.Item label="Recipient">{recipientLabel(data)}</Descriptions.Item>}
-              <Descriptions.Item label="Response time">
-                {data.responseTimeMs ? `${data.responseTimeMs} ms` : '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Error Message">
-                {data.errorMessage ? (
-                  <Space direction="vertical" size={8} className="console-width-full">
-                    <Text type="danger">{data.errorMessage}</Text>
-                  </Space>
-                ) : (
-                  '—'
-                )}
-              </Descriptions.Item>
+              {data.errorMessage && (
+                <Descriptions.Item label="Error message" span={2}>
+                  <Text type="danger">{data.errorMessage}</Text>
+                </Descriptions.Item>
+              )}
             </Descriptions>
           </Card>
 
-          <DeliveryTrace logId={String(data.id)} log={data} stageRuns={stageDetails?.runs} />
-
-          {/* Integration Configuration Details */}
-          {integration && (
-            <Card
-              title="Integration Configuration"
-              size="small"
-              extra={
-                <Link
-                  to={objectLink({
-                    type: 'integration',
-                    id: String(integration.id),
-                    direction: data.direction,
-                  })}
-                >
-                  View Integration
-                </Link>
-              }
-            >
-              <Descriptions column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }} size="small">
-                <Descriptions.Item label="Target URL">{integration.targetUrl}</Descriptions.Item>
-                <Descriptions.Item label="HTTP Method">
-                  <Text code>{integration.httpMethod}</Text>
-                </Descriptions.Item>
-                <Descriptions.Item label="Authentication">
-                  <Text code>{integration.outgoingAuthType}</Text>
-                </Descriptions.Item>
-                <Descriptions.Item label="Timeout">{integration.timeoutMs} ms</Descriptions.Item>
-                <Descriptions.Item label="Max Retries">{integration.retryCount}</Descriptions.Item>
-                <Descriptions.Item label="Active">
-                  <StatusBadge
-                    label={integration.isActive ? 'Active' : 'Inactive'}
-                    variant={integration.isActive ? 'success' : 'neutral'}
-                  />
-                </Descriptions.Item>
-                {data.direction === 'INBOUND' && (
-                  <Descriptions.Item label="Request Policy" span={2}>
-                    <RequestPolicySummary
-                      policy={integration.requestPolicy || null}
-                      emptyLabel="No inbound request policy configured"
-                    />
-                  </Descriptions.Item>
-                )}
-                {senderRoutingMetadata && (
-                  <Descriptions.Item label="Sender Routing" span={2}>
-                    <Space size={[6, 6]} wrap>
-                      <Text type="secondary">Decision: {senderRoutingMetadata.routingDecision || 'resolved'}</Text>
-                      {senderRoutingMetadata.requestedFrom && (
-                        <Text type="secondary">Requested: {senderRoutingMetadata.requestedFrom}</Text>
-                      )}
-                      {senderRoutingMetadata.senderProfile?.fromEmail && (
-                        <Text type="secondary">Resolved: {senderRoutingMetadata.senderProfile.fromEmail}</Text>
-                      )}
-                      {senderRoutingMetadata.senderProfile?.provider && (
-                        <Text type="secondary">Provider: {senderRoutingMetadata.senderProfile.provider}</Text>
-                      )}
-                      {senderRoutingMetadata.senderProfile?.isDefault && <Text type="secondary">Default profile</Text>}
-                    </Space>
-                  </Descriptions.Item>
-                )}
-              </Descriptions>
-            </Card>
-          )}
-
           {/* Scheduled Job Execution Details */}
           {hasScheduledJobFlow && metadata && (
-            <Card title={isScriptJob ? 'Script Job Execution' : 'Scheduled Job Execution Flow'} size="small">
+            <Card title={isScriptJob ? 'What the script did' : 'What the scheduled job did'} size="small">
               <Timeline>
                 {scriptSkipReason && (
                   <Timeline.Item
@@ -859,7 +798,7 @@ export const LogDetailRoute = () => {
                     <Space direction="vertical" className="console-width-full" size="small">
                       <div className="console-flex-between-center">
                         <Text strong className="console-type-control">
-                          Script Console Output
+                          Script output
                         </Text>
                         <Button
                           size="small"
@@ -869,7 +808,7 @@ export const LogDetailRoute = () => {
                               scriptLogs
                                 .map(
                                   (l: any) =>
-                                    `[${new Date(l.ts).toLocaleTimeString()}] ${l.level.toUpperCase()} ${l.message}`
+                                    `[${formatDateTimeWithSeconds(l.ts)}] ${l.level.toUpperCase()} ${l.message}`
                                 )
                                 .join('\n')
                             )
@@ -878,7 +817,7 @@ export const LogDetailRoute = () => {
                           Copy
                         </Button>
                       </div>
-                      <Text type="secondary">{scriptLogs.length} log line(s) captured during execution</Text>
+                      <Text type="secondary">{scriptLogs.length} {scriptLogs.length === 1 ? 'line' : 'lines'} written while it ran</Text>
                       <div
                         className="console-script-output console-script-output--detail"
                       >
@@ -890,7 +829,7 @@ export const LogDetailRoute = () => {
                             <span
                               className="console-script-output__time"
                             >
-                              {new Date(entry.ts).toLocaleTimeString()}
+                              {formatDateTimeWithSeconds(entry.ts)}
                             </span>
                             <span
                               className="console-script-output__level console-script-output__level--detail"
@@ -915,12 +854,12 @@ export const LogDetailRoute = () => {
                   >
                     <Space direction="vertical" className="console-width-full" size="small">
                       <Text strong className="console-type-control">
-                        Step 1: Data Fetched from Source
+                        Step 1: Read the data
                       </Text>
-                      <Text type="secondary">Retrieved {metadata.recordsFetched} record(s) from data source</Text>
+                      <Text type="secondary">{metadata.recordsFetched} {metadata.recordsFetched === 1 ? 'record' : 'records'} read</Text>
                       {hasDataFetched && (
                         <Collapse size="small" ghost>
-                          <Panel header={<Text strong>View Data</Text>} key="dataFetched">
+                          <Panel header={<Text strong>Show the data</Text>} key="dataFetched">
                             <div className="console-position-relative">
                               <Button
                                 size="small"
@@ -947,11 +886,11 @@ export const LogDetailRoute = () => {
                   >
                     <Space direction="vertical" className="console-width-full" size="small">
                       <Text strong className="console-type-control">
-                        Step 2: Data Transformed
+                        Step 2: Prepared the message
                       </Text>
-                      <Text type="secondary">Applied transformation script to prepare payload for delivery</Text>
+                      <Text type="secondary">The transformation turned the data into the message to send</Text>
                       <Collapse size="small" ghost>
-                        <Panel header={<Text strong>View Transformed Payload</Text>} key="transformed">
+                        <Panel header={<Text strong>Show the message</Text>} key="transformed">
                           <div className="console-position-relative">
                             <Button
                               size="small"
@@ -983,29 +922,29 @@ export const LogDetailRoute = () => {
                   >
                     <Space direction="vertical" className="console-width-full" size="small">
                       <Text strong className="console-type-control">
-                        Step 3: HTTP Request Sent
+                        Step 3: Sent the request
                       </Text>
-                      <Descriptions size="small" column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }}>
-                        <Descriptions.Item label="Method">
+                      <Descriptions colon={false} size="small" column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }}>
+                        <Descriptions.Item label="HTTP method">
                           <Text code>{metadata.httpRequest.method}</Text>
                         </Descriptions.Item>
-                        <Descriptions.Item label="URL">
+                        <Descriptions.Item label="Address">
                           <Text code className="console-type-caption">
                             {metadata.httpRequest.url}
                           </Text>
                         </Descriptions.Item>
-                        <Descriptions.Item label="Response Status">
-                          {hasResponseStatus ? renderHttpStatus(responseStatus) : <Text type="secondary">N/A</Text>}
+                        <Descriptions.Item label="HTTP status">
+                          {hasResponseStatus ? renderHttpStatus(responseStatus) : <Text type="secondary">—</Text>}
                         </Descriptions.Item>
-                        <Descriptions.Item label="Response Time">
-                          {data.responseTimeMs ? `${data.responseTimeMs} ms` : 'N/A'}
+                        <Descriptions.Item label="Response time">
+                          {data.responseTimeMs ? `${data.responseTimeMs} ms` : '—'}
                         </Descriptions.Item>
                       </Descriptions>
 
                       <Collapse size="small" ghost>
                         {hasCurlCommand && (
                           <Panel
-                            header={<Text strong>cURL Command</Text>}
+                            header={<Text strong>Command to send it yourself (cURL)</Text>}
                             extra={
                               <Button
                                 size="small"
@@ -1022,12 +961,12 @@ export const LogDetailRoute = () => {
                             </pre>
                           </Panel>
                         )}
-                        <Panel header={<Text strong>Request Headers</Text>} key="headers">
+                        <Panel header={<Text strong>Request headers</Text>} key="headers">
                           <pre className="log-detail-code-preview log-detail-code-preview--compact">
                             {JSON.stringify(metadata.httpRequest.headers, null, 2)}
                           </pre>
                         </Panel>
-                        <Panel header={<Text strong>Request Body</Text>} key="body">
+                        <Panel header={<Text strong>Request body</Text>} key="body">
                           <pre className="log-detail-code-preview log-detail-code-preview--compact">
                             {JSON.stringify(metadata.httpRequest.body, null, 2)}
                           </pre>
@@ -1041,11 +980,11 @@ export const LogDetailRoute = () => {
                   <Timeline.Item color={responseOk ? 'green' : 'red'}>
                     <Space direction="vertical" className="console-width-full" size="small">
                       <Text strong className="console-type-control">
-                        Step 4: Response Received
+                        Step 4: Got an answer
                       </Text>
                       <Collapse size="small" ghost>
                         <Panel
-                          header={<Text strong>View Response</Text>}
+                          header={<Text strong>Show the answer</Text>}
                           extra={
                             <Button
                               size="small"
@@ -1058,7 +997,7 @@ export const LogDetailRoute = () => {
                           key="response"
                         >
                           <pre className="log-detail-code-preview log-detail-code-preview--compact log-detail-code-preview--response">
-                            {formatResponseBody(data.responseBody) || 'No response captured'}
+                            {formatResponseBody(data.responseBody) || 'No answer was recorded'}
                           </pre>
                         </Panel>
                       </Collapse>
@@ -1073,7 +1012,7 @@ export const LogDetailRoute = () => {
                   >
                     <Space direction="vertical" className="console-width-full" size="small">
                       <Text strong style={{ fontSize: 'var(--console-type-control)', color: colors.error[600] }}>
-                        Error Occurred
+                        It failed
                       </Text>
                       <div
                         style={{
@@ -1105,7 +1044,7 @@ export const LogDetailRoute = () => {
               <Panel
                 header={
                   <Title level={5} accessibilityLevel={2} className="console-margin-none">
-                    HL7 Message Details
+                    HL7 message
                   </Title>
                 }
                 key="hl7"
@@ -1132,7 +1071,7 @@ export const LogDetailRoute = () => {
               collapsible="header"
               header={
                   <Title level={5} accessibilityLevel={2} className="console-margin-none">
-                    Request Details
+                    What was sent
                   </Title>
               }
               extra={
@@ -1152,7 +1091,7 @@ export const LogDetailRoute = () => {
             >
               <Space direction="vertical" className="console-width-full" size="middle">
                 <div>
-                  <Title level={5} accessibilityLevel={3}>Request Payload</Title>
+                  <Title level={5} accessibilityLevel={3}>Message</Title>
                   <div className="console-position-relative">
                     <Button
                       size="small"
@@ -1162,14 +1101,14 @@ export const LogDetailRoute = () => {
                       className="console-position-absolute-inset-1"
                     />
                     <pre className="clamped-code-block log-detail-code-preview log-detail-code-preview--large log-detail-code-preview--copyable">
-                      {JSON.stringify(data.requestPayload, null, 2) ?? 'No request captured'}
+                      {JSON.stringify(data.requestPayload, null, 2) ?? 'No message was recorded'}
                     </pre>
                   </div>
                 </div>
 
                 {integration && data.direction === 'COMMUNICATION' ? (
                   <div>
-                    <Title level={5} accessibilityLevel={3}>Email Test cURL</Title>
+                    <Title level={5} accessibilityLevel={3}>Command to send a test email (cURL)</Title>
                     <div className="console-position-relative">
                       <Button
                         size="small"
@@ -1252,7 +1191,7 @@ export const LogDetailRoute = () => {
                 ) : (
                   integration && (
                     <div>
-                      <Title level={5} accessibilityLevel={3}>cURL Command</Title>
+                      <Title level={5} accessibilityLevel={3}>Command to send it yourself (cURL)</Title>
                       <div className="console-position-relative">
                         <Button
                           size="small"
@@ -1292,7 +1231,7 @@ export const LogDetailRoute = () => {
               collapsible="header"
               header={
                   <Title level={5} accessibilityLevel={2} className="console-margin-none">
-                    Response Details
+                    What came back
                   </Title>
               }
               extra={
@@ -1306,22 +1245,22 @@ export const LogDetailRoute = () => {
                         copyToClipboard(formatResponseBody(data.responseBody));
                       }}
                     >
-                      Copy Response
+                      Copy answer
                     </Button>
                   )
               }
               key="response"
             >
               <Space direction="vertical" className="console-width-full" size="middle">
-                <Descriptions column={1} size="small">
+                <Descriptions colon={false} column={1} size="small">
                   {hasResponseStatus && (
-                    <Descriptions.Item label="HTTP Status">{renderHttpStatus(responseStatus)}</Descriptions.Item>
+                    <Descriptions.Item label="HTTP status">{renderHttpStatus(responseStatus)}</Descriptions.Item>
                   )}
                   {data.responseTimeMs && (
-                    <Descriptions.Item label="Response Time">{data.responseTimeMs} ms</Descriptions.Item>
+                    <Descriptions.Item label="Response time">{data.responseTimeMs} ms</Descriptions.Item>
                   )}
                   {data.errorMessage && (
-                    <Descriptions.Item label="Error Message">
+                    <Descriptions.Item label="Error message">
                       <Text type="danger" code>
                         {data.errorMessage}
                       </Text>
@@ -1330,7 +1269,7 @@ export const LogDetailRoute = () => {
                 </Descriptions>
 
                 <div>
-                  <Title level={5} accessibilityLevel={3}>Response Body</Title>
+                  <Title level={5} accessibilityLevel={3}>Answer</Title>
                   <div className="console-position-relative">
                     {data.responseBody && (
                       <Button
@@ -1345,7 +1284,7 @@ export const LogDetailRoute = () => {
                       className="clamped-code-block log-detail-code-preview log-detail-code-preview--large log-detail-code-preview--response"
                       data-copyable={Boolean(data.responseBody)}
                     >
-                      {formatResponseBody(data.responseBody) || 'No response captured'}
+                      {formatResponseBody(data.responseBody) || 'No answer was recorded'}
                     </pre>
                   </div>
                 </div>
@@ -1358,7 +1297,7 @@ export const LogDetailRoute = () => {
                 header={
                   <div className="console-flex-center-gap-2">
                     <Title level={5} accessibilityLevel={2} className="console-margin-none">
-                      Delivery Attempts Timeline
+                      Every attempt
                     </Title>
                     <Text type="secondary">
                       {allAttempts.length} {allAttempts.length === 1 ? 'attempt' : 'attempts'}
@@ -1368,25 +1307,7 @@ export const LogDetailRoute = () => {
                 }
                 key="retry-timeline"
               >
-                <div className="log-detail-retry-summary">
-                  <Space direction="vertical" size="small">
-                    <Text strong>Delivery Summary:</Text>
-                    <Space split={<Divider type="vertical" />}>
-                      <Text>
-                        Total Attempts: <Text>{Math.max(Number(data.attemptCount) || 0, allAttempts.length)}</Text>
-                      </Text>
-                      <Text>
-                        Duration:{' '}
-                        {allAttempts.length > 1 && allAttempts[0].attemptedAt && allAttempts[allAttempts.length - 1].attemptedAt
-                          ? `${Math.round((new Date(allAttempts[allAttempts.length - 1].attemptedAt).getTime() - new Date(allAttempts[0].attemptedAt).getTime()) / 1000)}s`
-                          : 'N/A'}
-                      </Text>
-                      <Text>
-                        Final Status: <StatusBadge status={displayStatus} />
-                      </Text>
-                    </Space>
-                  </Space>
-                </div>
+                {attemptsTook && <Text type="secondary">{`From the first to the last attempt: ${attemptsTook}`}</Text>}
 
                 <Timeline
                   mode="left"
@@ -1413,46 +1334,108 @@ export const LogDetailRoute = () => {
                 header={
                   <div className="console-flex-center-gap-2">
                     <Title level={5} accessibilityLevel={2} className="console-margin-none">
-                      Retry Information
+                      Attempts
                     </Title>
                     <Text type="secondary">{data.attemptCount} total attempts</Text>
-                    <Text type="secondary">Legacy view</Text>
                   </div>
                 }
                 key="retries"
               >
-                <Descriptions column={1} size="small">
-                  <Descriptions.Item label="Total Attempts">
+                <Descriptions colon={false} column={1} size="small">
+                  <Descriptions.Item label="Attempts">
                     <Text>{data.attemptCount}</Text>
                   </Descriptions.Item>
-                  <Descriptions.Item label="Final Status">
+                  <Descriptions.Item label="Status">
                     <StatusBadge status={displayStatus} />
                   </Descriptions.Item>
-                  <Descriptions.Item label="Integration Max Retries">
-                    {integration?.retryCount || 'N/A'}
+                  <Descriptions.Item label="Automatic retries">
+                    {integration?.retryCount ?? '—'}
                   </Descriptions.Item>
-                  <Descriptions.Item label="Retry Strategy">
-                    <Text code>Exponential backoff with jitter</Text>
+                  <Descriptions.Item label="Time between attempts">
+                    Longer each time
                   </Descriptions.Item>
                 </Descriptions>
 
                 <div className="console-margin-top-3">
                   <Text type="secondary">
-                    <strong>Note:</strong> This log shows aggregated retry information. New logs will include detailed
-                    information for each individual attempt with request/response details.
+                    The separate attempts of this older delivery were not recorded.
                   </Text>
                 </div>
               </Panel>
             )}
           </Collapse>
+
+          <DeliveryTrace logId={String(data.id)} log={data} stageRuns={stageDetails?.runs} />
+
+          {/* Integration Configuration Details */}
+          {integration && (
+            <Card
+              title="Integration settings"
+              size="small"
+              extra={
+                <Link
+                  to={objectLink({
+                    type: 'integration',
+                    id: String(integration.id),
+                    direction: data.direction,
+                  })}
+                >
+                  Open the integration
+                </Link>
+              }
+            >
+              <Descriptions colon={false} column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }} size="small">
+                <Descriptions.Item label="Address">{integration.targetUrl}</Descriptions.Item>
+                <Descriptions.Item label="HTTP method">
+                  <Text code>{integration.httpMethod}</Text>
+                </Descriptions.Item>
+                <Descriptions.Item label="Sign-in">
+                  <Text code>{integration.outgoingAuthType}</Text>
+                </Descriptions.Item>
+                <Descriptions.Item label="Timeout">{integration.timeoutMs} ms</Descriptions.Item>
+                <Descriptions.Item label="Automatic retries">{integration.retryCount}</Descriptions.Item>
+                <Descriptions.Item label="Active">
+                  <StatusBadge
+                    label={integration.isActive ? 'Active' : 'Inactive'}
+                    variant={integration.isActive ? 'success' : 'neutral'}
+                  />
+                </Descriptions.Item>
+                {data.direction === 'INBOUND' && (
+                  <Descriptions.Item label="Who may call it" span={2}>
+                    <RequestPolicySummary
+                      policy={integration.requestPolicy || null}
+                      emptyLabel="No inbound request policy configured"
+                    />
+                  </Descriptions.Item>
+                )}
+                {senderRoutingMetadata && (
+                  <Descriptions.Item label="Sender" span={2}>
+                    <Space size={[6, 6]} wrap>
+                      <Text type="secondary">Chosen by: {senderRoutingMetadata.routingDecision || 'resolved'}</Text>
+                      {senderRoutingMetadata.requestedFrom && (
+                        <Text type="secondary">Requested: {senderRoutingMetadata.requestedFrom}</Text>
+                      )}
+                      {senderRoutingMetadata.senderProfile?.fromEmail && (
+                        <Text type="secondary">Resolved: {senderRoutingMetadata.senderProfile.fromEmail}</Text>
+                      )}
+                      {senderRoutingMetadata.senderProfile?.provider && (
+                        <Text type="secondary">Provider: {senderRoutingMetadata.senderProfile.provider}</Text>
+                      )}
+                      {senderRoutingMetadata.senderProfile?.isDefault && <Text type="secondary">Default profile</Text>}
+                    </Space>
+                  </Descriptions.Item>
+                )}
+              </Descriptions>
+            </Card>
+          )}
         </Space>
       )}
       <ReplayConfirmModal
         open={replayConfirmOpen}
         id={id || null}
-        title="Replay this delivery?"
-        okText="Replay"
-        description="This sends a live replay using the current integration configuration."
+        title="Retry this delivery?"
+        okText="Retry"
+        description="This sends it for real, with the integration as it is set up now."
         confirmLoading={replaying}
         onConfirm={({ confirmChangedTarget }) => handleReplay({ confirmChangedTarget })}
         onCancel={() => setReplayConfirmOpen(false)}

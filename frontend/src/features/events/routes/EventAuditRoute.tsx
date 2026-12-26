@@ -4,6 +4,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog } from '@astryxdesign/core/Dialog';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { MultiSelector } from '@astryxdesign/core/MultiSelector';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -18,9 +19,12 @@ import { MetaTag } from '../../../components/common/MetaTag';
 import { LoadingState } from '../../../components/common/ConsoleStates';
 import { RowTable } from '../../../components/common/RowTable';
 import { StatePanel } from '../../../components/common/StatePanel';
-import { getStatusLabel, StatusBadge } from '../../../components/common/StatusBadge';
+import { StatusBadge } from '../../../components/common/StatusBadge';
 import { StatPillRow } from '../../../components/common/StatPillRow';
 import { useNotify } from '../../../hooks/useNotify';
+import { usePermissions } from '../../../hooks/usePermissions';
+import { FEATURES, OPERATIONS } from '../../../utils/permissions';
+import { deliverySummary, eventStatusLabel, SKIP_REASONS, skipReasonText } from '../eventWording';
 import {
   getEventAudit,
   getEventAuditById,
@@ -30,7 +34,7 @@ import {
   getEventTypes,
 } from '../../../services/api';
 import type { EventAuditRecord } from '../../../mocks/types';
-import { formatDateTimeWithSeconds } from '../../../utils/format';
+import { formatDateTimeWithSeconds, formatNumber } from '../../../utils/format';
 import { createExportProgress } from '../../../utils/export-progress';
 import { cssVar } from '../../../design-system/utils';
 import { EventAuditDrawer } from '../components/EventAuditDrawer';
@@ -49,6 +53,7 @@ const skipCategoryOptions = [
   'PAYLOAD_TOO_LARGE',
   'SOURCE_FILTERED',
   'ACK_FAILURE',
+  'INTEGRATION_SKIPPED',
   'WORKER_ERROR',
   'TEST_EVENT',
 ];
@@ -56,8 +61,8 @@ const sourceOptions = ['mysql', 'kafka', 'sqs', 'http'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PAGE_SIZES = ['10', '20', '50', '100'];
 
-const statusLabel = (status: string) =>
-  status === 'RECEIVED' ? 'Pending (received)' : status === 'PROCESSING' ? 'Pending (processing)' : status === 'STUCK' ? 'Failed (stuck)' : getStatusLabel(status);
+const SOURCE_NAMES: Record<string, string> = { mysql: 'MySQL', kafka: 'Kafka', sqs: 'SQS', http: 'HTTP', http_push: 'HTTP' };
+const sourceName = (source?: string) => (source ? SOURCE_NAMES[source.toLowerCase()] ?? source : '—');
 
 /** The two typed days as a date range, or null when either is blank or not a day (YYYY-MM-DD). */
 export function dayRange(from: string, to: string): [string, string] | null {
@@ -121,6 +126,10 @@ export const EventAuditRoute = () => {
   const colors = cssVar.legacy;
   const notify = useNotify();
   const { orgId } = useTenant();
+  const permissions = usePermissions();
+  // The same rules as the two routes these call.
+  const mayImport = permissions.can(FEATURES.EVENT_CATALOGUE, OPERATIONS.WRITE);
+  const mayInsertTests = permissions.testIntegration();
 
   const [statusFilter, setStatusFilter] = useState<string>();
   const [sourceFilter, setSourceFilter] = useState<string>();
@@ -283,19 +292,21 @@ export const EventAuditRoute = () => {
     setTestErrors({});
   };
   const statusBadgeVariant = (value: string) =>
-    value === 'DELIVERED' ? 'success' : value === 'FAILED' || value === 'STUCK' ? 'error' : value === 'SKIPPED' ? 'warning' : value === 'PROCESSING' || value === 'RECEIVED' ? 'info' : 'neutral';
+    value === 'DELIVERED' ? 'success' : value === 'FAILED' || value === 'STUCK' ? 'error' : value === 'SKIPPED' || value === 'DUPLICATE_SKIPPED' ? 'warning' : value === 'PROCESSING' || value === 'RECEIVED' ? 'info' : 'neutral';
 
   return (
     <PageTemplate
       title="Event audit"
-      description="Track every event received, skipped, delivered, or failed."
+      description="Every event that came in, and what happened to it."
       compact
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">
-          <Button label="Bulk import" variant="secondary" size="sm" onClick={() => setImportModalOpen(true)} />
-          <Button label={TEST_LABELS.insertLiveTestEvents} variant="secondary" size="sm" onClick={() => { setTestForm(emptyTestForm(orgId)); setTestErrors({}); setTestModalOpen(true); }} />
-          <Button label="Export CSV" variant="secondary" size="sm" isDisabled={exportLoading} isLoading={exportLoading} onClick={() => void handleExportCsv()} />
           <Button label="Refresh" variant="secondary" size="sm" isLoading={eventsFetching || statsFetching} onClick={() => { refetchEvents(); refetchStats(); }} />
+          <DropdownMenu button={{ label: 'More', size: 'sm', variant: 'secondary' }}>
+            <DropdownMenuItem label="Export as CSV" isDisabled={exportLoading} onClick={() => void handleExportCsv()} />
+            {mayImport && <DropdownMenuItem label="Import events" description="Real events: they may be sent to integrations" onClick={() => setImportModalOpen(true)} />}
+            {mayInsertTests && <DropdownMenuItem label="Insert test events" description="Real events: they may be sent to integrations" onClick={() => { setTestForm(emptyTestForm(orgId)); setTestErrors({}); setTestModalOpen(true); }} />}
+          </DropdownMenu>
         </Stack>
       }
     >
@@ -307,24 +318,24 @@ export const EventAuditRoute = () => {
             resetPage();
           }}
           items={[
-            { title: 'Total', value: total, tone: cssVar.text.secondary, filterValue: null },
+            { title: 'All', value: total, tone: cssVar.text.secondary, filterValue: null },
             { title: 'Delivered', value: stats?.delivered, tone: colors.success[600], filterValue: 'DELIVERED' },
             { title: 'Skipped', value: stats?.skipped, tone: colors.warning[700], filterValue: 'SKIPPED' },
             { title: 'Failed', value: stats?.failed, tone: colors.error[600], filterValue: 'FAILED' },
-            { title: 'Failed (stuck)', value: stats?.stuck, tone: colors.warning[600], filterValue: 'STUCK' },
+            { title: 'Stuck', value: stats?.stuck, tone: colors.warning[600], filterValue: 'STUCK' },
           ]}
         />
       </div>
 
       <Card className="event-audit-filter-panel" padding={3}>
         <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
-          <Selector label="Filter by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} options={statusOptions.map((status) => ({ value: status, label: statusLabel(status) }))} onChange={(value) => { setStatusFilter(value ?? undefined); resetPage(); }} />
-          <Selector label="Filter by source" isLabelHidden placeholder="Source" hasClear value={sourceFilter ?? null} options={sourceOptions.map((source) => ({ value: source, label: source.toUpperCase() }))} onChange={(value) => { setSourceFilter(value ?? undefined); resetPage(); }} />
+          <Selector label="Filter by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} options={statusOptions.map((status) => ({ value: status, label: eventStatusLabel(status) }))} onChange={(value) => { setStatusFilter(value ?? undefined); resetPage(); }} />
+          <Selector label="Filter by source" isLabelHidden placeholder="Source" hasClear value={sourceFilter ?? null} options={sourceOptions.map((source) => ({ value: source, label: sourceName(source) }))} onChange={(value) => { setSourceFilter(value ?? undefined); resetPage(); }} />
           <Selector label="Filter by event type" isLabelHidden placeholder="Event type" hasClear value={eventTypeFilter ?? null} options={eventTypeOptions} onChange={(value) => { setEventTypeFilter(value ?? undefined); resetPage(); }} />
-          <Selector label="Filter by skip category" isLabelHidden placeholder="Skip reason" hasClear value={skipCategoryFilter ?? null} options={skipCategoryOptions.map((category) => ({ value: category, label: category }))} onChange={(value) => { setSkipCategoryFilter(value ?? undefined); resetPage(); }} />
+          <Selector label="Filter by skip category" isLabelHidden placeholder="Skip reason" hasClear value={skipCategoryFilter ?? null} options={skipCategoryOptions.map((category) => ({ value: category, label: SKIP_REASONS[category] ?? category }))} onChange={(value) => { setSkipCategoryFilter(value ?? undefined); resetPage(); }} />
           <TextInput label="From day" isLabelHidden placeholder="From YYYY-MM-DD" value={fromDay} status={dayStatus(fromDay)} onChange={(value) => { setFromDay(value); resetPage(); }} />
           <TextInput label="To day" isLabelHidden placeholder="To YYYY-MM-DD" value={toDay} status={dayStatus(toDay)} onChange={(value) => { setToDay(value); resetPage(); }} />
-          <TextInput label="Search events" isLabelHidden type="search" placeholder="Search event ID, source ID, or summary" hasClear value={search} onChange={(value) => { setSearch(value.trim()); resetPage(); }} />
+          <TextInput label="Search events" isLabelHidden type="search" placeholder="Search events" hasClear value={search} onChange={(value) => { setSearch(value.trim()); resetPage(); }} />
         </Stack>
       </Card>
 
@@ -357,7 +368,7 @@ export const EventAuditRoute = () => {
       {(eventsError || statsError) && (
         <Banner
           status="error"
-          title="Could not load event audit data"
+          title="Could not load the events"
           description={eventsError instanceof Error ? eventsError.message : statsError instanceof Error ? statsError.message : 'An unexpected error occurred.'}
           endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => { refetchEvents(); refetchStats(); }} />}
         />
@@ -378,13 +389,13 @@ export const EventAuditRoute = () => {
                 columns={[
                   { key: 'receivedAt', header: 'Received at', render: (r) => <Text>{r.receivedAt ? formatDateTimeWithSeconds(r.receivedAt) : '—'}</Text> },
                   { key: 'eventType', header: 'Event type', render: (r) => <MetaTag variant="event">{r.eventType || '—'}</MetaTag> },
-                  { key: 'status', header: 'Status', width: '6.5rem', render: (r) => <StatusBadge label={r.status ? `${r.status.charAt(0)}${r.status.slice(1).toLowerCase()}` : '—'} variant={statusBadgeVariant(r.status || '')} showIcon={false} size="small" /> },
+                  { key: 'status', header: 'Status', width: '6.5rem', render: (r) => <StatusBadge label={eventStatusLabel(r.status)} variant={statusBadgeVariant(r.status || '')} showIcon={false} size="small" /> },
                   {
                     key: 'source',
                     header: 'Source',
                     render: (r) => (
                       <Stack gap={0}>
-                        <MetaTag variant="neutral">{(r.source || '—').toUpperCase()}</MetaTag>
+                        <MetaTag variant="neutral">{sourceName(r.source)}</MetaTag>
                         {r.sourceId && <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>{r.sourceId}</Text>}
                       </Stack>
                     ),
@@ -393,15 +404,13 @@ export const EventAuditRoute = () => {
                     key: 'delivery',
                     header: 'Delivery',
                     width: 'minmax(0, 1.3fr)',
-                    render: (r) => {
-                      const delivery = r.deliveryStatus || {};
-                      return <Text>{delivery.integrationsMatched ?? 0} matched · {delivery.deliveredCount ?? 0} ok · {delivery.failedCount ?? 0} failed</Text>;
-                    },
+                    render: (r) => <Text>{deliverySummary(r)}</Text>,
                   },
                   {
                     key: 'reason',
-                    header: 'Skip / reason',
-                    render: (r) => <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>{`${r.skipCategory ? `${r.skipCategory}: ` : ''}${r.skipReason || r.errorMessage || '—'}`}</Text>,
+                    header: 'Why not delivered',
+                    width: 'minmax(0, 1.5fr)',
+                    render: (r) => <Text type="supporting" color="secondary">{skipReasonText(r) ?? '—'}</Text>,
                   },
                   { key: 'eventId', header: 'Event ID', render: (r) => <Text type="code" maxLines={1} hasTruncateTooltip>{r.eventId || '—'}</Text> },
                   {
@@ -425,7 +434,7 @@ export const EventAuditRoute = () => {
                 ]}
               />
               <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap" className="list-pager">
-                <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${total.toLocaleString()} events`}</Text>
+                <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${formatNumber(total)} ${total === 1 ? 'event' : 'events'}`}</Text>
                 <Stack direction="horizontal" gap={2} align="end">
                   <Selector label="Rows per page" isLabelHidden value={String(pageSize)} hasClear={false} options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} per page` }))} onChange={(value) => { setPageSize(Number(value ?? 20)); resetPage(); }} />
                   <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />

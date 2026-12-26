@@ -64,7 +64,7 @@ describe('log detail', () => {
         </QueryClientProvider>
       </ThemeProvider>
     );
-    fireEvent.click(await screen.findByRole('button', { name: /^Replay$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     return screen.findByRole('dialog');
   };
 
@@ -73,7 +73,7 @@ describe('log detail', () => {
     const dialog = await open();
     await waitFor(() => expect(mockApi.getReplayEligibility).toHaveBeenCalledWith('record-1'));
     expect(await within(dialog).findByText('Cannot be sent again')).toBeInTheDocument();
-    const send = within(dialog).getByRole('button', { name: /^Replay$/ });
+    const send = within(dialog).getByRole('button', { name: 'Retry' });
     expect(send).toBeDisabled();
     fireEvent.click(send);
     expect(mockApi.retryLog).not.toHaveBeenCalled();
@@ -84,8 +84,8 @@ describe('log detail', () => {
     mockApi.retryLog.mockResolvedValue({ operationId: 'op_1', state: 'completed', result: { partner: 'accepted' } });
     const dialog = await open();
     await within(dialog).findByText('Safe to send again');
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: /^Replay$/ })).not.toBeDisabled());
-    fireEvent.click(within(dialog).getByRole('button', { name: /^Replay$/ }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Retry' })).not.toBeDisabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(mockApi.retryLog).toHaveBeenCalledTimes(1));
   });
 });
@@ -134,7 +134,7 @@ describe('canvas failure panel', () => {
 describe('dead letters', () => {
   const timestamp = new Date().toISOString();
   const entry = {
-    dlqId: 'dlq-1', traceId: 't-1', integrationConfigId: 'integration-1', orgId: 33, direction: 'OUTBOUND', payload: {},
+    dlqId: 'dlq-1', traceId: 't-1', integrationConfigId: 'integration-1', integrationName: 'Appointment feed', orgId: 33, direction: 'OUTBOUND', payload: {},
     error: { message: 'Unavailable', code: 'REMOTE_503', category: 'REMOTE_5XX', statusCode: 503 },
     status: 'pending', retryCount: 2, maxRetries: 5, retryStrategy: 'exponential', failedAt: timestamp, createdAt: timestamp, updatedAt: timestamp,
   };
@@ -148,8 +148,8 @@ describe('dead letters', () => {
   const open = async () => {
     const user = userEvent.setup();
     const { DLQManagement } = await import('../features/integrations/components/DLQManagement');
-    render(<ThemeProvider><DLQManagement /></ThemeProvider>);
-    await user.click(await screen.findByRole('button', { name: 'Retry dlq-1' }));
+    render(<ThemeProvider><MemoryRouter><DLQManagement /></MemoryRouter></ThemeProvider>);
+    await user.click(await screen.findByRole('button', { name: /^Retry Appointment feed/ }));
     return screen.findByRole('dialog');
   };
 
@@ -158,7 +158,7 @@ describe('dead letters', () => {
     const dialog = await open();
     await waitFor(() => expect(mockApi.getDlqReplayEligibility).toHaveBeenCalledWith('dlq-1'));
     expect(await within(dialog).findByText(/Destination changed since this delivery/)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: /Retry now/ })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeDisabled();
     expect(mockApi.retryDLQEntry).not.toHaveBeenCalled();
   });
 
@@ -167,8 +167,8 @@ describe('dead letters', () => {
     mockApi.retryDLQEntry.mockResolvedValue(undefined);
     const dialog = await open();
     await within(dialog).findByText('Safe to send again');
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Retry now/ })).not.toBeDisabled());
-    fireEvent.click(within(dialog).getByRole('button', { name: /Retry now/ }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Retry' })).not.toBeDisabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(mockApi.retryDLQEntry).toHaveBeenCalledWith('dlq-1', { confirmChangedTarget: false }));
   });
 
@@ -176,10 +176,10 @@ describe('dead letters', () => {
     mockApi.bulkRetryDLQ.mockResolvedValue({ success: [], failed: [{ dlqId: 'dlq-1', error: 'x', reasons: ['The partner already accepted this delivery'] }] });
     const user = userEvent.setup();
     const { DLQManagement } = await import('../features/integrations/components/DLQManagement');
-    render(<ThemeProvider><DLQManagement /></ThemeProvider>);
-    await screen.findByRole('button', { name: 'Retry dlq-1' });
-    await user.click(screen.getByRole('checkbox', { name: 'Select dlq-1' }));
-    await user.click(await screen.findByRole('button', { name: /Retry selected|Retry \(/ }));
+    render(<ThemeProvider><MemoryRouter><DLQManagement /></MemoryRouter></ThemeProvider>);
+    await screen.findByRole('button', { name: /^Retry Appointment feed/ });
+    await user.click(screen.getByRole('checkbox', { name: /^Select Appointment feed/ }));
+    await user.click(await screen.findByRole('button', { name: /^Retry \(/ }));
     expect(await screen.findByText(/not retried: The partner already accepted this delivery/)).toBeInTheDocument();
   });
 });

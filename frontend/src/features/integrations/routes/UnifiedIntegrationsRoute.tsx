@@ -65,7 +65,6 @@ export const UnifiedIntegrationsRoute = () => {
       contentClassName="unified-integrations-template__content"
       title="Integrations"
       description="Manage outbound, inbound, and scheduled integrations"
-      breadcrumb={[{ label: 'Configuration' }, { label: 'Integrations' }]}
       actions={
         <Button
           label="New integration"

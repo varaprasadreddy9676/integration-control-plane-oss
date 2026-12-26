@@ -9,6 +9,7 @@ import { useDesignTokens, spacingToNumber } from '../../../design-system/utils';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { Banner } from '@astryxdesign/core/Banner';
+import { formatDateTimeWithSeconds } from '../../../utils/format';
 
 const { Text, Title } = Typography;
 
@@ -191,7 +192,7 @@ export const TraceViewer = ({ traceId, open, onClose }: TraceViewerProps) => {
           </div>
 
           <Text type="secondary" className="console-type-caption">
-            {new Date(step.timestamp).toLocaleString()}
+            {formatDateTimeWithSeconds(step.timestamp)}
           </Text>
 
           {step.error && (
@@ -294,10 +295,10 @@ export const TraceViewer = ({ traceId, open, onClose }: TraceViewerProps) => {
               </Text>
             </Descriptions.Item>
             <Descriptions.Item label="Started At">
-              {summary.startedAt ? new Date(summary.startedAt).toLocaleString() : 'N/A'}
+              {summary.startedAt ? formatDateTimeWithSeconds(summary.startedAt) : 'N/A'}
             </Descriptions.Item>
             {summary.finishedAt && (
-              <Descriptions.Item label="Finished At">{new Date(summary.finishedAt).toLocaleString()}</Descriptions.Item>
+              <Descriptions.Item label="Finished At">{formatDateTimeWithSeconds(summary.finishedAt)}</Descriptions.Item>
             )}
             {summary.errorStep && (
               <Descriptions.Item label="Failed At Step">
@@ -435,7 +436,7 @@ export const TraceViewer = ({ traceId, open, onClose }: TraceViewerProps) => {
                   <Descriptions.Item label="Status">{renderStatus(response.status)}</Descriptions.Item>
                   {response.timestamp && (
                     <Descriptions.Item label="Timestamp">
-                      {new Date(response.timestamp).toLocaleString()}
+                      {formatDateTimeWithSeconds(response.timestamp)}
                     </Descriptions.Item>
                   )}
                   {response.responseStatus !== null && response.responseStatus !== undefined && (

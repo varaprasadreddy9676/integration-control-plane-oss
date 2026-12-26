@@ -148,23 +148,41 @@ const reviewDlqEntry = {
   dlqId: 'review-dlq-1',
   traceId: 'review-trace-1',
   integrationConfigId: outbound[1].id,
+  integrationName: outbound[1].name,
+  executionLogId: 'review-log-2',
   orgId,
   direction: 'OUTBOUND',
   payload: { visitId: 'visit-demo-2206', eventType: 'VISIT_COMPLETED' },
   error: {
     message: 'Scheduling API temporarily unavailable',
     code: 'REMOTE_503',
-    category: 'REMOTE_5XX',
+    category: 'SERVER_ERROR',
     statusCode: 503,
   },
   status: 'pending',
   retryCount: 2,
   maxRetries: 5,
+  nextRetryAt: new Date(Date.now() + 4 * 60_000).toISOString(),
   retryStrategy: 'exponential',
   failedAt: new Date(Date.now() - 90_000).toISOString(),
   createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
   updatedAt: now,
 };
+
+// One dead letter for each way the gateway stops trying.
+const stopped = (id, resolutionMethod, error, extra = {}) => ({
+  ...reviewDlqEntry, dlqId: id, status: 'abandoned', nextRetryAt: null, resolvedAt: now, resolvedBy: 'system', resolutionMethod,
+  failedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), error: { ...reviewDlqEntry.error, ...error }, ...extra,
+});
+const reviewDlqEntries = [
+  reviewDlqEntry,
+  { ...reviewDlqEntry, dlqId: 'review-dlq-parked', nextRetryAt: null, permanentFailure: true, retryCount: 0, error: { message: 'Field "department" is required', code: 'HTTP_422', category: 'CLIENT_ERROR', statusCode: 422 } },
+  stopped('review-dlq-auth', 'credential_error', { message: 'Unauthorized', category: 'CLIENT_ERROR', statusCode: 401 }, { integrationName: 'Appointment reminders with a much longer name than usual, sent to the regional scheduling partner' }),
+  stopped('review-dlq-unknown', 'outcome_unknown', { message: 'timeout of 30000ms exceeded', category: 'TIMEOUT', statusCode: null }),
+  stopped('review-dlq-max', 'max_retries_exceeded', { message: 'connect ECONNREFUSED', category: 'NETWORK', statusCode: null }, { retryCount: 5 }),
+  stopped('review-dlq-moved', 'destination_changed', {}, { direction: 'INBOUND', integrationName: null }),
+  { ...reviewDlqEntry, dlqId: 'review-dlq-done', status: 'resolved', nextRetryAt: null, resolvedAt: now, resolvedBy: 'system', resolutionMethod: 'auto_retry' },
+];
 
 const reviewTrace = {
   summary: {
@@ -234,9 +252,27 @@ const eventRecords = [
     processedAt: now,
     deliveryCount: 1,
   },
+  ...[
+    ['DELIVERED', null, null, { integrationsMatched: 3, deliveredCount: 2, failedCount: 1 }],
+    ['SKIPPED', 'NO_WEBHOOK', 'No active integrations matched this event', { integrationsMatched: 0, deliveredCount: 0, failedCount: 0 }],
+    ['DUPLICATE_SKIPPED', 'DUPLICATE', 'Duplicate detected (database)', undefined],
+    ['SKIPPED', 'INTEGRATION_SKIPPED', 'All integrations skipped: no phone number', { integrationsMatched: 1, deliveredCount: 0, failedCount: 0 }],
+    ['FAILED', 'WORKER_ERROR', 'Worker error: Cannot read properties of undefined', undefined],
+  ].map(([status, skipCategory, skipReason, deliveryStatus], index) => ({
+    id: `review-event-${index + 2}`, eventId: `review-event-${index + 2}`, eventType: 'VISIT_COMPLETED', source: 'mysql', sourceId: String(4400 + index),
+    status, skipCategory, skipReason, deliveryStatus, receivedAt: now, createdAt: now, payload: { visitId: `visit-demo-${index}` },
+    timeline: [{ ts: now, stage: 'RECEIVED' }, { ts: now, stage: status }],
+  })),
 ];
 
+const systemAlert = (id, type, status, subject, errorMessage, payload) => ({
+  id, tenantId: orgId, type, channel: 'SYSTEM', status, subject, recipients: [], errorMessage, payload, windowStart: now, windowEnd: now, createdAt: now,
+});
 const alertCenterLogs = [
+  systemAlert('review-alert-missed', 'SCHEDULED_JOB_MISSED', 'FAILED', 'Scheduled job did not run at Dec 26, 07:00: Daily Integration Health Summary', 'The gateway was not running at Dec 26, 07:00, so this run was missed and will not be made up for. Run the job by hand if it is still needed.', { jobId: 'review-job', jobName: 'Daily Integration Health Summary', missedAt: now, lastMissedAt: now, missedCount: 2 }),
+  systemAlert('review-alert-worker', 'WORKER_DOWN', 'FAILED', 'DLQ Worker has not been working for 5 minutes', 'The worker is stopped. Work waits until it runs again; restarting the gateway usually helps.', { worker: 'dlqWorker' }),
+  systemAlert('review-alert-failing', 'INTEGRATION_DELIVERY_FAILING', 'FAILED', 'Integration deliveries failing: Visit Completed to Analytics has failed every delivery for 1 hour', 'Remote service temporarily unavailable', { integrationId: 'review-outbound-2', integrationName: 'Visit Completed to Analytics' }),
+  systemAlert('review-alert-worker-ok', 'WORKER_RECOVERED', 'RESOLVED', 'DLQ Worker works again', null, { worker: 'dlqWorker' }),
   {
     id: 'review-alert-failure-1',
     tenantId: orgId,
@@ -442,7 +478,22 @@ const failedScheduledIntegration = {
 const asArrayPage = (rows) => ({ data: rows, pagination: { page: 1, limit: 20, total: rows.length, pages: 1 } });
 const emptyStats = { total: 2, success: 1, failed: 1, queued: 0, successRate: 50, averageResponseTime: 1592 };
 
+/** Dead letters, filtered and counted the way GET /dlq and GET /dlq/stats do. */
+function respondDlq(pathname, searchParams) {
+  const rows = [...(scenario?.dlq ?? []), ...reviewDlqEntries].filter((row) =>
+    (!searchParams.get('direction') || row.direction === searchParams.get('direction')) &&
+    (!searchParams.get('errorCategory') || row.error.category === searchParams.get('errorCategory')));
+  if (pathname === '/dlq/stats') {
+    return { success: true, data: { statusBreakdown: rows.reduce((counts, row) => ({ ...counts, [row.status]: (counts[row.status] ?? 0) + 1 }), {}) } };
+  }
+  const shown = rows.filter((row) => !searchParams.get('status') || row.status === searchParams.get('status'));
+  return { success: true, data: shown, pagination: { total: shown.length, limit: Number(searchParams.get('limit')) || 20, offset: 0, hasMore: false } };
+}
+
 function respond(pathname, searchParams) {
+  if (pathname === '/dlq' || pathname === '/dlq/stats') return respondDlq(pathname, searchParams);
+  if (pathname === '/logs/review-log-1' || pathname === '/logs/review-log-2')
+    return logs.find((row) => row.id === pathname.split('/').pop());
   if (scenario) {
     const answer = respondScenario(scenario, pathname, searchParams);
     if (answer !== undefined) return answer;
@@ -558,22 +609,21 @@ function respond(pathname, searchParams) {
     };
   if (pathname === '/logs/stats/summary') return { ...emptyStats, byStatus: { SUCCESS: 1, FAILED: 1 } };
   if (pathname === '/logs/stats/delivery-follow-up') return { total: 0, pending: 0, completed: 0, failed: 0 };
-  if (pathname === '/logs/review-log-1' || pathname === '/logs/review-log-2')
-    return logs.find((row) => row.id === pathname.split('/').pop());
-  if (pathname === '/events') return { events: eventRecords, total: 1, pages: 1, page: 1 };
+  if (pathname === '/events') return { events: eventRecords, total: eventRecords.length, pages: 1, page: 1 };
   if (pathname === '/events/stats')
     return {
-      total: 1,
+      total: 6,
       delivered: 1,
-      skipped: 0,
-      failed: 0,
+      skipped: 3,
+      failed: 1,
       stuck: 0,
       processed: 1,
       bySource: [{ source: 'northstar-his', count: 1 }],
     };
   if (pathname === '/events/checkpoints') return [{ source: 'northstar-his', lastSequence: 234, updatedAt: now }];
   if (pathname === '/events/gaps') return { gaps: [], total: 0 };
-  if (pathname === '/events/review-event-1') return eventRecords[0];
+  const eventRecord = eventRecords.find((row) => pathname === `/events/${row.eventId}`);
+  if (eventRecord) return eventRecord;
   if (pathname === '/field-schemas/event-types')
     return {
       eventTypes: [
@@ -676,7 +726,7 @@ function respond(pathname, searchParams) {
       nextRunAt: now,
       lastRunLog: null,
     };
-  if (pathname.startsWith('/alert-center/stats')) return { total: 8, sent: 7, failed: 1, skipped: 0 };
+  if (pathname.startsWith('/alert-center/stats')) return { total: 8, sent: 3, failed: 4, skipped: 0 };
   if (pathname === '/templates/catalog')
     return {
       templates: [
@@ -1236,22 +1286,10 @@ function respond(pathname, searchParams) {
       topErrors: [{ category: 'REMOTE_5XX', count: 1, message: 'Remote service temporarily unavailable' }],
       integrationBreakdown: [{ name: outbound[1].name, failed: 1 }],
     };
-  if (pathname === '/dlq/stats')
-    return { success: true, data: { total: 1, pending: 1, retrying: 0, resolved: 0, abandoned: 0 } };
-  if (pathname === '/dlq') {
-    const status = searchParams.get('status');
-    const direction = searchParams.get('direction');
-    const errorCategory = searchParams.get('errorCategory');
-    const matches = (!status || reviewDlqEntry.status === status)
-      && (!direction || reviewDlqEntry.direction === direction)
-      && (!errorCategory || reviewDlqEntry.error.category === errorCategory);
-    return {
-      success: true,
-      data: matches ? [reviewDlqEntry] : [],
-      pagination: { total: matches ? 1 : 0, limit: Number(searchParams.get('limit')) || 20, offset: 0, hasMore: false },
-    };
-  }
-  if (pathname === '/dlq/review-dlq-1') return { success: true, data: reviewDlqEntry };
+  if (/^\/dlq\/[^/]+\/replay-eligibility$/.test(pathname))
+    return { eligible: true, verdict: 'safe', reasons: [], reasonCodes: [], requires: [], original: null, current: null };
+  const dlqEntry = reviewDlqEntries.find((row) => pathname === `/dlq/${row.dlqId}`);
+  if (dlqEntry) return { success: true, data: dlqEntry };
   if (pathname === '/execution-logs/review-trace-1/timeline') return { success: true, data: reviewTrace };
   if (pathname.startsWith('/dlq/')) return { success: true, data: [] };
   if (pathname.startsWith('/versions/integration/') && pathname.endsWith('/versions'))

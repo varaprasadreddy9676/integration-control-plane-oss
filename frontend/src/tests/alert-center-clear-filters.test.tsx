@@ -23,6 +23,9 @@ const mockApi = {
 
 vi.mock('../services/api', () => mockApi);
 
+const auth = vi.hoisted(() => ({ user: null as { role: string } | null }));
+vi.mock('../utils/auth-storage', async (original) => ({ ...(await original<typeof import('../utils/auth-storage')>()), getAuthUser: () => auth.user }));
+
 const renderRoute = async () => {
   const { AlertCenterRoute } = await import('../features/alert-center/routes/AlertCenterRoute');
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -41,6 +44,7 @@ const renderRoute = async () => {
 describe('Alert Center Clear Filters', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.user = null;
     HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
     mockApi.getAlertCenterLogs.mockResolvedValue([]);
@@ -50,7 +54,7 @@ describe('Alert Center Clear Filters', () => {
     mockApi.getTenantInfo.mockResolvedValue({});
   });
 
-  it('defaults the status filter to Failed on first load', async () => {
+  it('defaults the status filter to problems on first load', async () => {
     await renderRoute();
 
     await waitFor(() => expect(mockApi.getAlertCenterLogs).toHaveBeenCalled());
@@ -77,11 +81,11 @@ describe('Alert Center Clear Filters', () => {
     await renderRoute();
 
     expect(await screen.findByText('Delivery failures detected')).toBeInTheDocument();
-    expect(screen.getByLabelText('Alert totals')).toHaveTextContent('Failed1');
+    expect(await screen.findByRole('button', { name: 'Problems 1, filter' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('No data')).not.toBeInTheDocument();
   });
 
-  it('uses the shared delivered status vocabulary and keeps summary metadata out of chips', async () => {
+  it('uses the shared counters, which filter the list, and says Sent for an email that went out', async () => {
     mockApi.getAlertCenterLogs.mockResolvedValue([
       {
         id: 'alert-sent-1',
@@ -99,11 +103,12 @@ describe('Alert Center Clear Filters', () => {
     const { container } = await renderRoute();
 
     expect(await screen.findByText('Delivery report sent')).toBeInTheDocument();
-    expect(screen.getAllByText('Delivered').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Sent').length).toBeGreaterThan(0);
     expect(screen.queryByText('SENT')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Alert totals')).toHaveTextContent('Total alerts4Delivered3Failed1Skipped0');
+    fireEvent.click(await screen.findByRole('button', { name: 'Sent 3, filter' }));
+    await waitFor(() => expect(mockApi.getAlertCenterLogs.mock.calls.at(-1)?.[0].status).toBe('SENT'));
     fireEvent.click(screen.getAllByRole('combobox')[0]);
-    expect(await screen.findByRole('option', { name: 'Delivered' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Sent' })).toBeInTheDocument();
   });
 
   it('clears the status filter entirely instead of re-applying the FAILED default', async () => {
@@ -138,5 +143,23 @@ describe('Alert Center Clear Filters', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View Failures detected' }));
     expect(await screen.findByText('SMTP refused')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy error message' })).toBeInTheDocument();
+  });
+
+  it('says what to do when nobody gets the failure report', async () => {
+    auth.user = { role: 'ADMIN' };
+    await renderRoute();
+    expect(await screen.findByRole('link', { name: 'Set up alert channels' })).toHaveAttribute('href', expect.stringContaining('/settings'));
+  });
+
+  it('shows a job alert in words, with a link to the job, and keeps the raw data folded', async () => {
+    mockApi.getAlertCenterLogs.mockResolvedValue([
+      { id: 'a2', type: 'SCHEDULED_JOB_MISSED', channel: 'SYSTEM', status: 'FAILED', subject: 'Scheduled job did not run at 07:00: Daily report', recipients: [], errorMessage: 'The gateway was not running.', payload: { jobId: 'job-1', jobName: 'Daily report', missedAt: '2026-12-26T07:00:00', missedCount: 1 }, createdAt: new Date().toISOString() },
+    ]);
+    await renderRoute();
+    expect(await screen.findByText('Scheduled job missed a run')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^View Scheduled job did not run/ }));
+    expect(await screen.findByRole('link', { name: 'Daily report' })).toHaveAttribute('href', expect.stringContaining('/scheduled-jobs/job-1'));
+    expect(screen.getByText('Dec 26, 2026 07:00')).toBeInTheDocument();
+    expect(screen.queryByText('SCHEDULED_JOB_MISSED')).not.toBeInTheDocument();
   });
 });

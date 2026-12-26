@@ -4189,6 +4189,8 @@ export interface DLQEntry {
   messageId?: string | null;
   executionLogId?: string | null;
   integrationConfigId: string;
+  /** Only in the list; null when the integration no longer exists. */
+  integrationName?: string | null;
   orgId: number;
   direction: 'OUTBOUND' | 'INBOUND' | 'SCHEDULED';
   payload: any;
@@ -4206,6 +4208,8 @@ export interface DLQEntry {
   /** Permanent failure: never retried automatically; waits for a person. */
   permanentFailure?: boolean;
   parkedReason?: string | null;
+  /** A person asked for a retry that has not run yet. */
+  manualRetryRequestedAt?: string | null;
   retryStrategy: 'exponential' | 'linear' | 'fixed';
   resolvedAt?: string | null;
   resolvedBy?: string | null;
@@ -4318,7 +4322,7 @@ export const bulkDeleteDLQ = async (
 };
 
 export const getDLQStats = async (
-  filters: { integrationConfigId?: string; startDate?: string; endDate?: string } = {}
+  filters: { integrationConfigId?: string; direction?: string; errorCategory?: string; startDate?: string; endDate?: string } = {}
 ): Promise<any> => {
   const params = new URLSearchParams();
   Object.entries(filters).forEach(([key, value]) => {

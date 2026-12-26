@@ -7,6 +7,7 @@
 import type { DeliveryLog } from '../../../mocks/types';
 import type { StageRun, StageState } from '../../../services/stages-api';
 import type { Flow, FlowEdge, FlowNode } from './model';
+import { formatTime } from '../../../utils/format';
 
 export type NodeState = '' | 'ok' | 'failed' | 'running' | 'skipped' | 'unvisited' | 'off' | 'issue' | 'edited';
 export type EdgeState = 'configured' | 'taken' | 'failure' | 'retry' | 'notTaken';
@@ -87,9 +88,7 @@ export function traceExecution(
       case 'trigger':
         nodes[node.id] = {
           state: 'ok',
-          meta: log.createdAt
-            ? new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-            : undefined,
+          meta: log.createdAt ? formatTime(log.createdAt) : undefined,
         };
         break;
       case 'transform':

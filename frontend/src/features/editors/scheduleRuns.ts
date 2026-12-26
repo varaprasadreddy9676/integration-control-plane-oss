@@ -2,6 +2,7 @@
  * Pure client-side helper to preview the next N run times for a CRON or INTERVAL
  * schedule in an IANA timezone without adding external dependencies.
  */
+import { formatDateTimeInZone } from '../../utils/format';
 
 export interface ScheduleConfigLike {
   type?: 'CRON' | 'INTERVAL' | string;
@@ -134,11 +135,7 @@ export function formatRunInTimezone(iso: string, timeZone?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   try {
-    return new Intl.DateTimeFormat(undefined, {
-      timeZone: timeZone || 'UTC',
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(date);
+    return formatDateTimeInZone(date, timeZone || 'UTC');
   } catch {
     return date.toISOString();
   }

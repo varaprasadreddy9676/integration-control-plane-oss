@@ -82,7 +82,7 @@ const RevisionItem = ({
       </Space>
       <Text as="div" display="block" type="supporting" color="secondary" className="console-margin-top-1">
         {revision.createdAt ? (
-          <span title={formatDateTime(revision.createdAt)}>{dayjs(revision.createdAt).format('MMM D, HH:mm')}</span>
+          <span>{formatDateTime(revision.createdAt)}</span>
         ) : (
           <span>—</span>
         )}

@@ -24,6 +24,7 @@ import { NewIntegrationStepper, type StepDefinition } from '../../integrations/r
 import { SentencePreviewCard } from '../../integrations/routes/newIntegration/SentencePreviewCard';
 import { buildScheduledSentence } from '../../integrations/routes/newIntegration/sentenceBuilder';
 import '../../integrations/routes/easy-create.css';
+import { formatDateTimeInZone } from '../../../utils/format';
 
 const exampleRows = [
   { id: 101, status: 'ready', amount: 25.5 },
@@ -39,15 +40,7 @@ const cronFor = (preset: string, time: string) => {
 
 const upcoming = (schedule: any, timezone: string) => {
   const formatRun = (date: Date) =>
-    new Intl.DateTimeFormat('en', {
-      timeZone: timezone,
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).format(date);
+    formatDateTimeInZone(date, timezone);
   if (schedule.type === 'INTERVAL')
     return [1, 2, 3].map((i) => formatRun(new Date(Date.now() + schedule.intervalMs * i)));
   const match = schedule.expression.match(/^(\d+) (\d+) \* \* (\*|1-5)$/);
@@ -258,7 +251,7 @@ export function ScheduledGuidedCreateRoute() {
   return (
     <PageTemplate
       title={STEPS[step].title}
-      breadcrumb={[{ label: 'Integrations', path: '/integrations' }]}
+      breadcrumb={[{ label: 'Scheduled jobs', path: '/scheduled-jobs' }]}
       className="easy-create"
     >
       <VStack gap={4} padding={5}>

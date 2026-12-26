@@ -33,7 +33,7 @@ import {
 } from '../../../services/api';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 
-const VIEW_LABELS: Record<string, string> = { dashboard: 'Dashboard', logs: 'Logs', system_status: 'System Status' };
+const VIEW_LABELS: Record<string, string> = { dashboard: 'Dashboard', logs: 'All deliveries', system_status: 'System Status' };
 const ROLE_OPTIONS = [
   { value: 'VIEWER', label: 'Viewer (read-only)' },
   { value: 'INTEGRATION_EDITOR', label: 'Editor (read + write)' },

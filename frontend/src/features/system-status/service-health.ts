@@ -83,8 +83,8 @@ export function deriveServiceRows(
         : clickhouseState === 'healthy' ? 'Connected'
           : clickhouseState === 'disabled' ? 'Not enabled (optional)'
             : clickhouseState === 'warning' || clickhouseState === 'critical' ? 'Unavailable · log reads are using MongoDB' : 'Status unavailable',
-      meaning: 'Stores searchable delivery logs when enabled.',
-      action: clickhouseState === 'warning' || clickhouseState === 'critical' ? 'Check ClickHouse; delivery logs remain available from MongoDB.' : effectiveClickhouseState === 'warning' || effectiveClickhouseState === 'critical' ? 'Check the ClickHouse shipper and its MongoDB checkpoint.' : 'Optional service; no action needed when disabled.',
+      meaning: 'Stores searchable deliveries when enabled.',
+      action: clickhouseState === 'warning' || clickhouseState === 'critical' ? 'Check ClickHouse; deliveries remain available from MongoDB.' : effectiveClickhouseState === 'warning' || effectiveClickhouseState === 'critical' ? 'Check the ClickHouse shipper and its MongoDB checkpoint.' : 'Optional service; no action needed when disabled.',
     },
     {
       key: 'stageRunner', name: 'Script runner', state: runnerState,

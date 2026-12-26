@@ -58,9 +58,9 @@
 
 .icr-run {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-2);
+  column-gap: var(--space-2);
   padding: 7px 0;
   border-top: 1px solid var(--color-border);
 }
@@ -70,13 +70,22 @@
   padding-top: 0;
 }
 
+/* Date over response time, status at the end: the card is too narrow for all three side by side. */
 .icr-run-time {
+  grid-column: 1;
+  white-space: nowrap;
   color: var(--color-text-secondary);
 }
 
-.icr-run-latency {
+.icr-run > .icr-run-latency {
+  grid-column: 1;
+  font-size: var(--console-type-caption);
   color: var(--color-text-secondary);
-  text-align: right;
+}
+
+.icr-run > :last-child {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 
 .icr-link {
