@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getUIConfig, updateAdminUiConfig } from '../services/api';
-import { getAuthToken, getAuthUser, type AuthUser } from '../utils/auth-storage';
+import { getAuthToken, getAuthUser, isAuthChange, type AuthUser } from '../utils/auth-storage';
 import { canReadUiConfig } from '../utils/permissions';
 import {
   DEFAULT_BRANDING,
@@ -35,7 +35,8 @@ export const BrandingProvider = ({ children }: { children: ReactNode }) => {
   }));
 
   useEffect(() => {
-    const syncAuth = () => {
+    const syncAuth = (event: Event) => {
+      if (!isAuthChange(event)) return;
       setAuthState({ token: getAuthToken(), user: getAuthUser() });
     };
     window.addEventListener('storage', syncAuth);

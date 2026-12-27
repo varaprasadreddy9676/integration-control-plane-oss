@@ -75,3 +75,12 @@ export const getImpersonationBackup = (): { token: string; user: AuthUser } | nu
 export const clearImpersonationBackup = () => {
   localStorage.removeItem(IMPERSONATION_BACKUP_KEY);
 };
+
+/**
+ * Whether an event means the saved sign-in may have changed. Another tab saving anything else also
+ * raises `storage`; reloading the user for that made two open tabs redraw each other without end.
+ */
+export const isAuthChange = (event: Event): boolean => {
+  const { key } = event as StorageEvent;
+  return !key || key === TOKEN_KEY || key === USER_KEY;
+};
