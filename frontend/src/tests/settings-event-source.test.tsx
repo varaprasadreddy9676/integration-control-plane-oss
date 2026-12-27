@@ -109,3 +109,28 @@ describe('Event source settings (Astryx)', () => {
     expect(await screen.findByText('Could not load existing configuration')).toBeInTheDocument();
   });
 });
+
+describe('MySQL read delay', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getEventTypes.mockResolvedValue([]);
+    api.getEventSourceColumns.mockResolvedValue({ success: false });
+  });
+
+  it('shows the saved delay and saves a changed one', async () => {
+    api.getEventSourceConfig.mockResolvedValue({
+      type: 'mysql', isActive: true, updatedAt: '2026-12-01T10:00:00Z',
+      config: { useSharedPool: true, table: 'queue', sourceReadLagMs: 30000, columnMapping: { id: 'id', orgId: 'org', eventType: 'type', payload: 'message', timestamp: 'created_at' } },
+    });
+    api.upsertEventSourceConfig.mockResolvedValue({});
+    await renderRoute();
+    const delay = await screen.findByLabelText(/^Read delay/);
+    expect(delay).toHaveValue('30000');
+    await userEvent.clear(delay);
+    await userEvent.type(delay, '10000');
+    await userEvent.tab();
+    await userEvent.click(screen.getByRole('button', { name: 'Save configuration' }));
+    await waitFor(() => expect(api.upsertEventSourceConfig).toHaveBeenCalled());
+    expect(JSON.stringify(api.upsertEventSourceConfig.mock.calls[0])).toContain('"sourceReadLagMs":10000');
+  });
+});

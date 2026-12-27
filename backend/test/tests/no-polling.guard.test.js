@@ -18,6 +18,8 @@ const ALLOW = {
   'processor/scheduler-worker.js': ['Heartbeat renews the lease of a scheduled delivery being sent.', 1],
   'processor/scheduled-job-worker.js': ['Renews the lock of a running job, plus an in-memory worker heartbeat.', 2],
   'services/node-script-runner.js': ['Flushes a running script\'s output to its job while it runs.', 1],
+  'services/self-restart.js': ['Looks for work that never finished, in memory only: a hang raises no event.', 1],
+  'services/event-loop-watchdog.js': ['A frozen event loop raises no event: one heartbeat and one check of it, in memory.', 2],
   'services/realtime.js': ['SSE keep-alive frame maintains the client connection.', 1],
   'services/worker-health.js': ['Reads in-memory worker heartbeats: only the passing of time shows that a worker stopped.', 1],
   'utils/execution-logger.js': ['Delivery lease heartbeat renews an in-flight log claim.', 1],

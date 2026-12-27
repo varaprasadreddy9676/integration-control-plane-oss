@@ -17,6 +17,7 @@ const {
   setWorkerState,
   stopWorker,
 } = require('../worker-heartbeat');
+const { beginRun } = require('../services/self-restart');
 const { getDeliveryWorkerManager } = require('./delivery-worker-manager');
 const { processRetries } = require('./retry-handler');
 const { startBase64RedactScheduler, stopBase64RedactScheduler } = require('../services/base64-redact-scheduler');
@@ -87,6 +88,7 @@ function startDeliveryWorker() {
   const runRetries = async () => {
     if (retryRunning) return;
     retryRunning = true;
+    const endRun = beginRun('deliveryWorker');
     try {
       markWorkerRunStart('deliveryWorker');
       try {
@@ -106,6 +108,7 @@ function startDeliveryWorker() {
       markWorkerRunError('deliveryWorker', err);
       log('error', 'Retry processing failed', { error: err.message });
     } finally {
+      endRun();
       retryRunning = false;
       armRetryDueTimer().catch((error) => log('warn', 'Could not arm retry due-time timer', { error: error.message }));
     }

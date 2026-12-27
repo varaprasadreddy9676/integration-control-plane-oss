@@ -395,6 +395,13 @@ class DeliveryWorkerManager {
     }
   }
 
+  /** MySQL polls under way, read from memory: nothing is asked of any source. */
+  getPollsInProgress() {
+    return [...this.adapters]
+      .filter(([, { adapter }]) => adapter instanceof MysqlEventSource && adapter.running && adapter.lastPollStartedAt)
+      .map(([orgId, { adapter }]) => ({ orgId, polling: true, lastPollStartedAt: adapter.lastPollStartedAt.toISOString() }));
+  }
+
   async getStatus() {
     const adapters = await Promise.all(
       Array.from(this.adapters.entries()).map(async ([orgId, { adapter, sourceType, configOrigin }]) => {

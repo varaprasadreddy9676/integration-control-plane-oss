@@ -21,6 +21,7 @@ const {
   setWorkerState,
   stopWorker,
 } = require('../worker-heartbeat');
+const { beginRun } = require('../services/self-restart');
 const { createExecutionLogger } = require('../utils/execution-logger');
 const { checkRateLimit } = require('../middleware/rate-limiter');
 const { checkBeforeDelivery } = require('../services/pre-delivery-checks');
@@ -302,6 +303,7 @@ function startSchedulerWorker() {
 
     running = true;
     pollCount++;
+    const endRun = beginRun('schedulerWorker');
     const cycleStart = Date.now();
 
     try {
@@ -712,6 +714,7 @@ function startSchedulerWorker() {
         pollCount,
       });
     } finally {
+      endRun();
       running = false;
       armDueTimer().catch((error) => log('warn', 'Could not arm scheduled delivery timer', { error: error.message }));
     }
