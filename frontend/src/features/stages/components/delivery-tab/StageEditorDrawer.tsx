@@ -259,6 +259,7 @@ export const StageEditor = ({
   const signIn = (
     <StepSignIn
       auth={draft.auth}
+      onCredentialSaved={() => void credentials.refetch()}
       onChange={(auth) => update({ auth })}
       credentials={credentials.data}
       url={callUrl}

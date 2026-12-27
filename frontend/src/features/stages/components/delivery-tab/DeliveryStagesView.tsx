@@ -10,7 +10,7 @@ const { Text } = Typography;
 /** The Delivery tab when the integration is only being viewed. */
 export const DeliveryStagesView = ({ stages = [] }: { stages?: StageConfig[] }) => (
   <Space direction="vertical" size={16} className="console-width-full">
-    {stages.length === 0 && <Text type="secondary">This integration has no steps.</Text>}
+    {stages.length === 0 && <Text type="secondary">This integration has no steps. Press Edit to add one.</Text>}
     {HOOK_GROUPS.filter((group) => stages.some((stage) => stage.hook === group.hook)).map((group) => (
       <div key={group.hook}>
         <Text strong>{group.title}</Text>

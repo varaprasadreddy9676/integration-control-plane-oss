@@ -61,13 +61,21 @@ function credentialHeaders(templates, values) {
  * `resolveCredential(orgId, auth, integration)` returns the header values:
  * the decrypted credential fields, or the integration's own auth headers.
  */
-async function loadCredential(stage, orgId, integration, resolveCredential) {
+async function loadCredential(stage, orgId, integration, resolveCredential, policy, send) {
   if (!stage.auth) return null;
   const resolved = await resolveCredential(orgId, stage.auth, integration);
   if (!resolved) {
     throw Object.assign(new Error('The stage\'s credential is missing, revoked or not filled in'), { code: 'CREDENTIAL_UNAVAILABLE' });
   }
-  const headers = stage.auth.source === 'integration' ? resolved : credentialHeaders(stage.auth.headers, resolved);
+  const values = stage.auth.signIn
+    ? {
+      ...resolved,
+      token: await require('./sign-in').signInToken({
+        orgId, signIn: stage.auth.signIn, values: resolved, allowedOrigins: stage.auth.allowedOrigins, policy, send,
+      }),
+    }
+    : resolved;
+  const headers = stage.auth.source === 'integration' ? resolved : credentialHeaders(stage.auth.headers, values);
   return { origins: stage.auth.allowedOrigins, headers };
 }
 
@@ -197,9 +205,9 @@ async function executeStage({ stage, integration = {}, scope, deadline, signal, 
 
   try {
     const inputs = resolveMap(stage.inputs, scope);
-    const credential = await loadCredential(stage, meta.orgId, integration, deps.resolveCredential);
-    const contract = getContract(stage.contract);
     const policy = deps.getPolicy ? await deps.getPolicy(meta.orgId) : (deps.policy || {});
+    const credential = await loadCredential(stage, meta.orgId, integration, deps.resolveCredential, policy, deps.request);
+    const contract = getContract(stage.contract);
     recorder = createRecorder({
       level: stage.recording && stage.recording.level,
       sensitivePaths: (stage.recording && stage.recording.sensitivePaths) || [],

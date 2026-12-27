@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Input, Radio, Select, Space } from '@/components/common/controls';
+import { Checkbox, Input, Radio, Select, Space } from '@/components/common/controls';
+import { TokenSignIn } from './TokenSignIn';
+import { NewLogin } from './NewLogin';
 import { Button } from '../../../../components/common/LegacyButton';
 import { Text } from '../../../../components/common/LegacyTypography';
 import type { CredentialOption, StageConfig } from '../../../../services/stages-api';
@@ -52,6 +54,8 @@ interface StepSignInProps {
   /** The address the step calls, when it has one (an HTTP step): the sign-in is sent only there. */
   url?: string;
   errors?: { credentialRef?: string; headers?: string; allowedOrigins?: string };
+  /** Refresh the list after a login is saved here. */
+  onCredentialSaved?: () => void;
 }
 
 const Block = ({
@@ -88,7 +92,7 @@ const Block = ({
  * bearer token or an API key header without the person writing a template, and it is sent only to the
  * address the step calls, which is filled in and kept in step with the address.
  */
-export const StepSignIn = ({ auth, onChange, credentials, url, errors = {} }: StepSignInProps) => {
+export const StepSignIn = ({ auth, onChange, credentials, url, errors = {}, onCredentialSaved }: StepSignInProps) => {
   const origin = originOf(url);
   const mode: 'none' | 'integration' | 'credential' = auth
     ? auth.source === 'integration'
@@ -192,7 +196,7 @@ export const StepSignIn = ({ auth, onChange, credentials, url, errors = {} }: St
               />
             ) : credentials.length === 0 ? (
               <Text type="supporting" color="secondary">
-                You have no saved credentials yet. Add one under Credentials, then pick it here.
+                You have no saved credentials yet. Add one below, then it is picked for you.
               </Text>
             ) : (
               <Select
@@ -209,7 +213,53 @@ export const StepSignIn = ({ auth, onChange, credentials, url, errors = {} }: St
             )}
           </Block>
 
-          {chosen && (
+          <NewLogin
+            onSaved={(credentialRef) => {
+              onCredentialSaved?.();
+              onChange({ ...(auth as NonNullable<Auth>), credentialRef, headers: buildHeaders('bearer', 'password', headerName) });
+            }}
+          />
+
+          {(chosen || auth?.signIn) && (
+            <Checkbox
+              checked={Boolean(auth?.signIn)}
+              onChange={(event) => {
+                const next = auth as NonNullable<Auth>;
+                if (!event.target.checked) {
+                  const { signIn: _off, ...rest } = next;
+                  onChange({ ...rest, headers: buildHeaders('bearer', bestField(fields), headerName) });
+                  return;
+                }
+                const names = fields.map((entry) => entry.key);
+                onChange({
+                  ...next,
+                  headers: { Authorization: `Bearer ${ref('token')}` },
+                  signIn: {
+                    url: '',
+                    body: Object.fromEntries((names.length ? names : ['username', 'password']).map((key) => [key, ref(key)])),
+                    tokenPath: 'access_token',
+                    validForSeconds: 1800,
+                  },
+                });
+              }}
+            >
+              Sign in first to get a token
+            </Checkbox>
+          )}
+
+          {auth?.signIn && (
+            <TokenSignIn
+              signIn={auth.signIn}
+              onChange={(signIn) => {
+                // The sign-in address has to be one the credential may be sent to.
+                const loginOrigin = originOf(signIn.url);
+                const wanted = [origin, loginOrigin].filter((value): value is string => Boolean(value));
+                onChange({ ...auth, signIn, allowedOrigins: wanted.length ? [...new Set(wanted)] : origins });
+              }}
+            />
+          )}
+
+          {chosen && !auth?.signIn && (
             <>
               <Block label="How to send it" error={errors.headers}>
                 <Select
