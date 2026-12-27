@@ -145,3 +145,23 @@ it('orders configuration problems first and monitoring entries newest first', ()
       .map((row) => row.timestamp)
   ).toEqual([3, 2, 1]);
 });
+
+it('puts the HTTP code on its own line in a compact row so the result reads in full', () => {
+  render(
+    <ThemeProvider>
+      <MonitoringRow
+        compact
+        time="12:00:00"
+        subject="Payment recovery"
+        destination="Default destination"
+        layer="Partner"
+        attempts={2}
+        elapsedMs={15}
+        state="Rejected by partner (HTTP 503)"
+        tone="error"
+      />
+    </ThemeProvider>,
+  );
+  expect(screen.getByText('Rejected by partner')).toBeTruthy();
+  expect(screen.getByText('HTTP 503')).toBeTruthy();
+});

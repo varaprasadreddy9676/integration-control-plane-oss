@@ -84,7 +84,7 @@ const monitoringGrid = {
 };
 
 // Beside an open delivery there is half the width: keep what tells deliveries apart.
-const compactGrid = { ...monitoringGrid, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 9rem) 4rem 4.5rem' };
+const compactGrid = { ...monitoringGrid, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 10.5rem) 4rem 4.5rem' };
 
 const stacked = { display: 'flex', flexDirection: 'column' as const };
 
@@ -133,6 +133,8 @@ export function MonitoringRow({
   compact = false,
 }: MonitoringProps) {
   if (compact) {
+    // The narrow result column has no room for the code beside the words.
+    const [, result, code] = /^(.*) \((HTTP \d+)\)$/.exec(state) ?? [null, state, null];
     return (
       <article className="monitoring-row-aligned monitoring-row-compact" aria-label={subject} style={compactGrid}>
         <div style={stacked}>
@@ -140,7 +142,8 @@ export function MonitoringRow({
           <Text type="supporting" color="secondary" hasTabularNumbers>{time}</Text>
         </div>
         <div>
-          <RowState state={state} tone={tone} />
+          <RowState state={result} tone={tone} />
+          {code && <Text as="div" type="supporting" color="secondary">{code}</Text>}
           {layer !== 'Partner' && <Text as="div" type="supporting" color="secondary">{layer}</Text>}
         </div>
         <Text as="div" hasTabularNumbers>{attemptsContent ?? attempts}</Text>
