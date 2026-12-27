@@ -119,9 +119,10 @@ describe('Delivery logs: Retry reports what happened', () => {
       mockApi.getLogById.mockResolvedValue({ ...row('a', 'FAILED'), requestPayload: { value: 'demo-request' }, responseBody: 'demo-reply' });
       stages.mockResolvedValue({ states: [], runs: [] });
       await renderRoute('/logs?logId=a');
-      expect(await screen.findByText('Request and response')).toBeVisible();
-      expect(document.body).toHaveTextContent(/demo-request/);
+      expect(await screen.findByRole('tab', { name: 'Response' })).toHaveAttribute('aria-selected', 'true');
       expect(document.body).toHaveTextContent(/demo-reply/);
+      fireEvent.click(screen.getByRole('tab', { name: 'Request' }));
+      expect(document.body).toHaveTextContent(/demo-request/);
       expect(screen.queryByText('Request and response hidden for this role.')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
       expect(mockApi.getReplayEligibility).not.toHaveBeenCalled();
@@ -142,9 +143,10 @@ describe('Delivery logs: Retry reports what happened', () => {
     expect(link.getAttribute('href')).toContain('revision=4');
     expect(link.getAttribute('href')).toContain('tab=');
     expect(screen.getByText(/Next retry/)).toBeVisible();
-    expect(screen.getByText(/sample-order/)).not.toBeVisible();
-    for (const node of screen.queryAllByText('sample-reply')) expect(node).not.toBeVisible();
-    fireEvent.click(screen.getByText('Request and response'));
+    // A failure opens on what the partner answered; what was sent is one tab away.
+    expect(screen.getByRole('tab', { name: 'Response' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByText(/sample-order/)).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Request' }));
     expect(screen.getByText(/sample-order/)).toBeVisible();
   });
 
@@ -323,7 +325,7 @@ describe('Delivery logs: Retry reports what happened', () => {
     expect(attempt.getAttribute('href')).toContain('integrationId=cfg-a');
     expect(mockApi.getLogs).toHaveBeenCalledWith(expect.objectContaining({ integrationId: 'cfg-a', page: 1 }));
     fireEvent.click(attempt);
-    expect(await screen.findByRole('slider', { name: 'Inspector width' })).toBeInTheDocument();
+    expect(await screen.findByRole('separator', { name: 'Inspector width' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Full page' })).toHaveAttribute('href', expect.stringContaining('/logs/a?'));
     fireEvent.click(await screen.findByRole('link', { name: 'Revision 9' }));
     await waitFor(() => expect(mockApi.getIntegrationRevisionDiff).toHaveBeenCalledWith('cfg-a', 9, 'current'));

@@ -69,3 +69,39 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+/* Stays at the panel's left edge while its content scrolls. */
+.object-inspector__divider {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  float: left;
+  width: var(--spacing-2);
+  height: 75dvh;
+  margin-inline-end: calc(-1 * var(--spacing-2));
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.object-inspector__divider:hover,
+.object-inspector__divider:focus-visible {
+  background: color-mix(in srgb, var(--color-accent) 25%, transparent);
+  outline: none;
+}
+
+.object-inspector {
+  animation: object-inspector-in 180ms ease-out;
+}
+
+@keyframes object-inspector-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--spacing-3));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .object-inspector {
+    animation: none;
+  }
+}

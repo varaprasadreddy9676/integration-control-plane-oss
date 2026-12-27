@@ -1960,32 +1960,6 @@ const DeliveryWorkspace = () => {
 
             {isLiveRun && <LiveRunNotice startedAt={fullLog.createdAt} lines={scriptLogs.length} />}
 
-            <details key={record.id} open={showScriptTab || isSkippedLog}>
-              <summary>{showScriptTab || isSkippedLog ? 'Delivery details' : 'Request and response'}</summary>
-              {!showScriptTab && !isSkippedLog && <>
-              <div className="logs-body-heading">
-                <Text weight="semibold">Request</Text>
-                <Button size="small" icon={<GatewayIcon name="CopyOutlined" />} aria-label="Copy request body"
-                  onClick={() => copyToClipboard(formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body))} />
-              </div>
-              <LogCodeViewer value={formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body)} language="json" label="Request body" />
-              <div className="logs-body-heading">
-                <Text weight="semibold">Response</Text>
-                <Button size="small" icon={<GatewayIcon name="CopyOutlined" />} aria-label="Copy response body"
-                  onClick={() => copyToClipboard(formattedResponseBody)} />
-              </div>
-              <LogCodeViewer value={formattedResponseBody} language="json" label="Response" />
-              </>}
-            {(curlCommand ||
-              hasResponseBody ||
-              fullLog.errorMessage ||
-              isCommunicationLog ||
-              isHl7Log ||
-              showScriptTab ||
-              showSourceEvent ||
-              fullLog.followUp ||
-              (fullLog as any).traceId ||
-              stageTabs.length > 0) && (
               <RetainedTabs
                 key={String(fullLog.id)}
                 ariaLabel="Delivery details"
@@ -2004,16 +1978,33 @@ const DeliveryWorkspace = () => {
                         ? 'provider'
                         : showScriptTab
                           ? 'script-logs'
-                          : curlCommand
-                            ? 'curl'
-                            : fullLog.followUp
-                              ? 'follow-up'
-                              : stageTabs.length > 0
-                                ? stageTabs[0].key
-                                : 'response'
+                          : ['FAILED', 'ABANDONED'].includes(fullLog.status)
+                            ? 'response'
+                            : 'request'
                 }
                 items={
                   [
+                    ...(showScriptTab || isSkippedLog
+                      ? []
+                      : [
+                          { key: 'request', label: 'Request', value: formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body), copy: 'Copy request body', viewer: 'Request body' },
+                          { key: 'response', label: 'Response', value: formattedResponseBody, copy: 'Copy response body', viewer: 'Response body' },
+                        ].map((tab) => ({
+                          key: tab.key,
+                          label: tab.label,
+                          children: (
+                            <div className="console-position-relative logs-code-viewer-host">
+                              <Button
+                                size="small"
+                                icon={<GatewayIcon name="CopyOutlined" />}
+                                aria-label={tab.copy}
+                                onClick={() => copyToClipboard(tab.value)}
+                                className="logs-code-copy-actions"
+                              />
+                              <LogCodeViewer value={tab.value} language="json" label={tab.viewer} />
+                            </div>
+                          ),
+                        }))),
                     // The event that triggered this delivery, so the
                     // operator needn't hunt for it in Event Audit.
                     ...(showSourceEvent
@@ -2232,7 +2223,7 @@ const DeliveryWorkspace = () => {
                           },
                         ]
                       : []),
-                    // Shown above for every other delivery: once is enough.
+                    // Every other delivery has its Response tab first.
                     ...(showScriptTab || isSkippedLog
                       ? [
                         {
@@ -2302,9 +2293,6 @@ const DeliveryWorkspace = () => {
                   ] as RetainedTabItem[]
                 }
               />
-            )}
-
-            </details>
           </Card>
         </LoadingState>
       </div>
@@ -2363,7 +2351,8 @@ const DeliveryWorkspace = () => {
   );
 
   const monitoring = !showColumns || isNarrow || (splitInspector && Boolean(detailRecord));
-  const alignedRows = monitoring && !isNarrow && !(splitInspector && Boolean(detailRecord));
+  const compactRows = !isNarrow && splitInspector && Boolean(detailRecord);
+  const alignedRows = monitoring && !isNarrow && !compactRows;
   const renderMonitoringRow = (record: DeliveryLog) => {
     const subject = record.integrationName || record.eventType || 'Delivery';
     const count = record.attemptCount ?? 0;
@@ -2379,13 +2368,16 @@ const DeliveryWorkspace = () => {
           : 'neutral';
     return <MonitoringRow
       aligned={alignedRows}
-      time={formatDateTimeWithSeconds(record.createdAt)}
+      compact={compactRows}
+      time={compactRows && record.eventType && record.eventType !== subject
+        ? `${record.eventType} · ${formatTime(record.createdAt)}`
+        : formatDateTimeWithSeconds(record.createdAt)}
       subject={subject}
       subjectContent={<>
         <Action label={subject} variant="ghost" size="sm" className="logs-open-delivery"
           aria-current={record.id === detailRecord?.id ? 'true' : undefined}
           onClick={() => void openDeliveryDetail(record)} />
-        {record.eventType && record.eventType !== subject && workspacePrefs.columns.visibility?.eventType !== false &&
+        {!compactRows && record.eventType && record.eventType !== subject && workspacePrefs.columns.visibility?.eventType !== false &&
           <Text as="div" display="block" type="supporting" color="secondary">{record.eventType}</Text>}
         {record.triggerType === 'TEST' && <Text>Test</Text>}
       </>}
@@ -2850,8 +2842,8 @@ const DeliveryWorkspace = () => {
             <ModernTable<DeliveryLog>
               dataSource={filtered}
               renderSummary={monitoring ? renderMonitoringRow : undefined}
-              summaryHeader={alignedRows ? <MonitoringHeader /> : undefined}
-              showHeader={!monitoring || alignedRows}
+              summaryHeader={alignedRows || compactRows ? <MonitoringHeader compact={compactRows} /> : undefined}
+              showHeader={!monitoring || alignedRows || compactRows}
               rowKey="id"
               rowSelection={user?.role === 'VIEWER' ? undefined : rowSelection}
               size="small"
