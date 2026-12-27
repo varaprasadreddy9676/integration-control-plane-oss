@@ -19,7 +19,6 @@ interface AppSidebarProps {
   onToggle: () => void;
 }
 
-const COLLAPSED_GROUPS_KEY = 'sidebar-collapsed-groups';
 
 const isRouteInGroup = (activeKey: string, items: AppSidebarProps['navGroups'][number]['items']) =>
   items.some((item) => activeKey === item.key);
@@ -36,24 +35,17 @@ export const AppSidebar = ({
   const menuId = useId();
   const current = navGroups.find(group => isRouteInGroup(activeKey, group.items))?.label;
   const [open, setOpen] = useState(current);
+  // Follows where you are, not how often the screen redraws.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: moving to another page in the same section reopens it
   useEffect(() => {
     setOpen(current);
-  }, [current, activeKey, navGroups]);
+  }, [current, activeKey]);
 
   const isCollapsed = collapsed && !isMobile;
   const collapseConfig = useMemo(
     () => ({ isCollapsed, onCollapsedChange: onToggle, hasButton: false }),
     [isCollapsed, onToggle]
   );
-
-  useEffect(() => {
-    try {
-      const state = Object.fromEntries(navGroups.map(group => [group.label, group.label !== open]));
-      window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(state));
-    } catch {
-      // Navigation remains usable when browser storage is unavailable.
-    }
-  }, [open, navGroups]);
 
   return (
     <SideNav

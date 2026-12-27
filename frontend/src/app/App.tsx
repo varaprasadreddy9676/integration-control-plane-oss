@@ -52,6 +52,9 @@ import { DemoViewerBanner } from '../components/common/DemoViewerBanner';
 import { useGatewayHealth } from '../features/system-status/useGatewayHealth';
 import { SendingPausedBanner } from './SendingPausedBanner';
 
+// One list, so the menu is not rebuilt whenever the user object is refreshed.
+const NO_VIEWS: string[] = [];
+
 // ── Lazy-loaded route chunks ────────────────────────────────────────────────
 // Each import() becomes a separate bundle chunk loaded only when first visited.
 //
@@ -191,7 +194,7 @@ export const App = () => {
   const isImpersonating = user?.impersonated;
   const isPortalSession = !!(user as any)?.isPortalSession;
   const portalAllowedViews: string[] = useMemo(() => {
-    if (!isPortalSession) return [];
+    if (!isPortalSession) return NO_VIEWS;
     try {
       const stored = localStorage.getItem('integration_gateway_user');
       return stored ? (JSON.parse(stored)?.allowedViews ?? []) : [];

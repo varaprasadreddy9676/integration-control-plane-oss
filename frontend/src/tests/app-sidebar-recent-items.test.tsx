@@ -85,7 +85,6 @@ describe('AppSidebar navigation', () => {
     fireEvent.click(collapseGroup);
     expect(screen.queryByText('Logs')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Expand Main' })).toHaveAttribute('aria-expanded', 'false');
-    expect(window.localStorage.getItem('sidebar-collapsed-groups')).toContain('"Main":true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand Main' }));
     expect(screen.getByText('Logs')).toBeInTheDocument();
@@ -168,7 +167,6 @@ describe('AppSidebar navigation', () => {
 
     expect(screen.getByRole('button', { name: 'Collapse Administration' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('User Management')).toBeInTheDocument();
-    expect(window.localStorage.getItem('sidebar-collapsed-groups')).toContain('Administration');
   });
 
   it('does not hide navigation groups on mobile, where group toggles are unavailable', () => {

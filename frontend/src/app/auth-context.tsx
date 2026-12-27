@@ -5,6 +5,7 @@ import {
   type AuthUser,
   getAuthToken,
   getAuthUser,
+  isAuthChange,
   setAuthToken,
   setAuthUser,
   clearAuthStorage,
@@ -32,7 +33,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<AuthUser | null>(() => getAuthUser());
 
   useEffect(() => {
-    const handleStorage = () => {
+    const handleStorage = (event: Event) => {
+      if (!isAuthChange(event)) return;
       setToken(getAuthToken());
       setUser(getAuthUser());
     };
