@@ -21,6 +21,8 @@ const { describeRejection } = require('./utils/secure-vm');
 const mongodb = require('./mongodb');
 const { stopLogStoreBeforeMongo } = require('./log-store/shutdown');
 const { startDeliveryWorker } = require('./processor/worker');
+const { startSelfRestart } = require('./services/self-restart');
+const { startEventLoopWatchdog } = require('./services/event-loop-watchdog');
 const { startPendingDeliveriesWorker, stopPendingDeliveriesWorker } = require('./processor/pending-deliveries-worker');
 const { startSchedulerWorker } = require('./processor/scheduler-worker');
 const { getScheduledJobWorker } = require('./processor/scheduled-job-worker');
@@ -549,6 +551,7 @@ async function bootstrap() {
       gracefulShutdown: config.memory?.gracefulShutdown !== false, // Default true
     });
     memoryMonitor.start();
+    startEventLoopWatchdog();
 
     // Log initial memory stats
     log('info', 'Memory monitor initialized', memoryMonitor.getMemoryReport());
@@ -648,6 +651,23 @@ async function bootstrap() {
     getWorkers: () => require('./worker-heartbeat').getWorkersStatus(),
     isPaused: () => Boolean(config.sending.paused) || shutdownState.draining,
     log,
+  });
+
+  // Docker restarts a process that exits, not one that hangs: exit when work has stopped finishing.
+  const restartStuckProcess = async (stuck) => {
+    const reason = `Work did not finish for over 20 minutes (${stuck.join(', ')}). The gateway is restarting itself.`;
+    log('error', reason);
+    const orgId = await resolveInstanceOrg().catch(() => null);
+    // Told first, while the process can still send; never waits longer than this.
+    if (orgId) {
+      await withTimeoutFallback(raiseAlert(orgId, { type: 'WORKER_DOWN', subject: 'The gateway restarted itself', errorMessage: reason }), 15000, null);
+    }
+    await initiateGracefulDrain('stuck-work', new Error(reason), { exitCode: 1 });
+  };
+  startSelfRestart({
+    getSources: () => require('./processor/delivery-worker-manager').getDeliveryWorkerManager().getPollsInProgress(),
+    isPaused: () => Boolean(config.sending.paused) || shutdownState.draining,
+    onStuck: restartStuckProcess,
   });
 
   // Initialize email service for daily reports

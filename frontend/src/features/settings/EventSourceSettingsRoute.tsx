@@ -340,6 +340,7 @@ function MysqlFields({ form, discoveredColumns, discovering, onDiscover, orgId, 
       <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
         <NumberField form={form} path="pollIntervalMs" label="Poll interval (ms)" min={500} max={300000} placeholder="5000" description="How often to check for new rows. Default 5000." />
         <NumberField form={form} path="batchSize" label="Batch size" min={1} max={500} placeholder="10" description="Rows fetched per poll. Default 10." />
+        <NumberField form={form} path="sourceReadLagMs" label="Read delay (ms)" min={0} max={120000} step={1000} placeholder="0" description="Wait this long before reading a new row, so one still being written is not skipped. Needs the Timestamp column. Default 0." />
       </Grid>
     </Stack>
   );

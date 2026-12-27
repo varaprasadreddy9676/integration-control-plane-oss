@@ -12,6 +12,7 @@ const {
   setWorkerState,
   stopWorker,
 } = require('../worker-heartbeat');
+const { beginRun } = require('../services/self-restart');
 
 let workerTimer = null;
 let workerRunning = false;
@@ -52,6 +53,7 @@ function schedule(delayMs) {
 async function runBatch() {
   workerRunning = true;
   let processedCount = 0;
+  const endRun = beginRun('pendingDeliveriesWorker');
   try {
     markWorkerRunStart('pendingDeliveriesWorker');
     processedCount = await processPendingDeliveries();
@@ -60,6 +62,7 @@ async function runBatch() {
     markWorkerRunError('pendingDeliveriesWorker', error);
     log('error', 'Pending deliveries worker error', { error: error.message });
   } finally {
+    endRun();
     workerRunning = false;
     // Drain another batch only when the previous batch was full. New writes
     // and retry state changes wake this worker through the change stream.

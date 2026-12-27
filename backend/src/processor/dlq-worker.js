@@ -40,6 +40,7 @@ const {
   setWorkerState,
   stopWorker,
 } = require('../worker-heartbeat');
+const { beginRun } = require('../services/self-restart');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const DLQ_RETRY_CONCURRENCY = Number(process.env.DLQ_RETRY_CONCURRENCY) || 5;
@@ -868,6 +869,7 @@ async function processDLQRetries() {
   }
 
   isProcessing = true;
+  const endRun = beginRun('dlqWorker');
   markWorkerRunStart('dlqWorker');
 
   try {
@@ -990,6 +992,7 @@ async function processDLQRetries() {
       stack: error.stack,
     });
   } finally {
+    endRun();
     isProcessing = false;
   }
 }
