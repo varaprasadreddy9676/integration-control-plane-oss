@@ -330,7 +330,7 @@ router.post(
     if (!userHasPermission(req.user, 'integration:edit')) {
       return res.status(403).json({ error: 'Testing a credential needs the integration:edit permission', code: 'FORBIDDEN' });
     }
-    const integration = await data.getIntegration(req.orgId, req.params.id);
+    const integration = await data.getOrgIntegration(req.orgId, req.params.id);
     if (!integration) {
       return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
     }

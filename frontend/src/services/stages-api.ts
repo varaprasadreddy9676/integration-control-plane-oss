@@ -21,7 +21,14 @@ export interface StageConfig {
   runner: { type: string; config: Record<string, any> };
   schedule?: { checkAfterSeconds?: number[]; everySeconds?: number; maxAgeSeconds?: number; maxChecks?: number };
   contract?: number | string;
-  auth?: { credentialRef?: string; source?: 'integration'; headers?: Record<string, string>; allowedOrigins: string[] };
+  auth?: {
+    credentialRef?: string;
+    source?: 'integration';
+    headers?: Record<string, string>;
+    allowedOrigins: string[];
+    /** Get a short-lived token first; the headers then send {{ credential.token }}. */
+    signIn?: { url: string; method?: string; body: Record<string, string>; tokenPath: string; validForSeconds?: number };
+  };
   onError?: { action: 'ignore' | 'fail_stage' | 'retry_stage'; maxAttempts?: number; backoffSeconds?: number[]; allowUncertainSideEffects?: boolean };
   timeoutMs?: number;
   recording?: { level: 'full' | 'errors-only' | 'summary'; sensitivePaths?: string[]; sensitiveKeys?: string[] };
@@ -224,6 +231,17 @@ export const listCredentialOptions = async (): Promise<CredentialOption[]> => {
   // The credentials API names a credential by `id`; a step stores that as its credentialRef.
   const { data } = await apiRequest<{ data: Array<Omit<CredentialOption, 'placeholderId'> & { id?: string; placeholderId?: string }> }>('/credentials?limit=200');
   return data.map((credential) => ({ ...credential, placeholderId: credential.placeholderId || credential.id || '' }));
+};
+
+/** Save a username and password for steps to sign in with; answers with the credential's id. */
+export const saveCredential = async (login: { name: string; username: string; password: string }): Promise<string> => {
+  const reason = 'Saved from a step';
+  const { data } = await apiRequest<{ data: { id: string } }>('/credentials/placeholders', json({
+    reason, provider: login.name, name: login.name, environment: 'production', authType: 'BASIC',
+    fields: [{ key: 'username', label: 'Username', secret: false }, { key: 'password', label: 'Password' }],
+  }));
+  await apiRequest(`/credentials/${data.id}/values`, json({ reason, values: { username: login.username, password: login.password } }));
+  return data.id;
 };
 
 // ── What the workflow canvas reads (backend stages/save-impact.js, outcomes.js, verified-replay.js)

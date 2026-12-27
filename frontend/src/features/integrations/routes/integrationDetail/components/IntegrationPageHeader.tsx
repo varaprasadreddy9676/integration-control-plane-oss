@@ -100,7 +100,7 @@ export const IntegrationPageHeader = ({
       ? [
           {
             id: 'check-credential',
-            label: 'Check credential',
+            label: 'Check sign-in (nothing is sent)',
             onClick: onCheckCredential,
           },
         ]

@@ -27,6 +27,7 @@ const mockDb = { collection: () => ({ findOne: async () => null, find: () => ({ 
 
 jest.mock('../../src/data', () => ({
   getIntegration: jest.fn(),
+  getOrgIntegration: jest.fn(),
   updateIntegration: jest.fn(),
   addIntegration: jest.fn(),
   findIntegrationByIdempotencyKey: jest.fn(),
@@ -339,7 +340,7 @@ describe('POST /outbound-integrations/:id/canary — the auth canary', () => {
   const canary = require('../../src/services/auth-canary');
 
   beforeEach(() => {
-    data.getIntegration.mockReset().mockResolvedValue(mockStored);
+    data.getOrgIntegration.mockReset().mockResolvedValue(mockStored);
     canary.probeIntegration.mockReset().mockResolvedValue({
       outcome: 'credential-refused',
       statusCode: 401,
@@ -353,6 +354,8 @@ describe('POST /outbound-integrations/:id/canary — the auth canary', () => {
     const res = await request(buildApp()).post('/api/v1/outbound-integrations/int-1/canary');
 
     expect(res.status).toBe(200);
+    // The organisation and then the integration's id: it once looked the organisation number up as an id.
+    expect(data.getOrgIntegration).toHaveBeenCalledWith(1, 'int-1');
     expect(res.body).toMatchObject({ outcome: 'credential-refused', statusCode: 401 });
     expect(canary.probeIntegration).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: 1, integration: mockStored })
@@ -361,7 +364,7 @@ describe('POST /outbound-integrations/:id/canary — the auth canary', () => {
   });
 
   it('answers 404 for an integration the org does not have', async () => {
-    data.getIntegration.mockReset().mockResolvedValue(undefined);
+    data.getOrgIntegration.mockReset().mockResolvedValue(null);
 
     const res = await request(buildApp()).post('/api/v1/outbound-integrations/nope/canary');
 

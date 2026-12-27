@@ -15,7 +15,8 @@
 const EXPRESSION = /\{\{\s*([^{}]*?)\s*\}\}/g;
 const WHOLE = /^\s*\{\{\s*([^{}]*?)\s*\}\}\s*$/;
 const SCOPES = new Set(['event', 'delivery', 'stages', 'vars']);
-const SEGMENT = /^[A-Za-z0-9_$-]+$/;
+// "*" is the first entry, for a value that sits under a key that changes from reply to reply.
+const SEGMENT = /^(\*|[A-Za-z0-9_$-]+)$/;
 
 class BindingError extends Error {
   constructor(message, path) {
@@ -56,6 +57,10 @@ function lookup(scopes, segments) {
   let value = scopes;
   for (const segment of segments) {
     if (value === null || value === undefined || typeof value !== 'object') return undefined;
+    if (segment === '*') {
+      value = Object.values(value)[0];
+      continue;
+    }
     if (!Object.prototype.hasOwnProperty.call(value, segment)) return undefined;
     value = value[segment];
   }

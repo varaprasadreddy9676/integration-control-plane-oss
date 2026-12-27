@@ -2,6 +2,7 @@ import type { FormInstance } from "@/components/common/controls";
 import { Icon as GatewayIcon } from '../../../../../components/common/Icon';
 import { AuthenticationSection } from '../../../components/detail/AuthenticationSection';
 import { SectionHeader } from './SectionHeader';
+import { RevealSavedValues } from './RevealSavedValues';
 import { StatePanel } from '../../../../../components/common/StatePanel';
 
 interface AuthenticationPanelProps {
@@ -53,12 +54,15 @@ export const AuthenticationPanelContent = ({
   }
 
   return (
-    <AuthenticationSection
-      form={form}
-      uiConfig={uiConfig}
-      selectedAuthType={selectedAuthType}
-      isMultiAction={isMultiAction}
-      spacing={spacing}
-    />
+    <>
+      <RevealSavedValues values={form.getFieldValue('outgoingAuthConfig')} />
+      <AuthenticationSection
+        form={form}
+        uiConfig={uiConfig}
+        selectedAuthType={selectedAuthType}
+        isMultiAction={isMultiAction}
+        spacing={spacing}
+      />
+    </>
   );
 };

@@ -261,6 +261,28 @@ function normalizeStage(stage) {
  * `runners` is the runner registry ({ get(type) }); `parts` are the parts of
  * this delivery's request the Send step may set (targets.requestParts).
  */
+/** A step that signs in for a token first: the password goes only to an allowed address. */
+function checkSignIn(auth, at, add) {
+  const signIn = auth.signIn;
+  if (auth.source === 'integration' || !isPlainObject(signIn)) return add(at, 'Signing in for a token needs a saved credential');
+  const allowed = Array.isArray(auth.allowedOrigins) ? auth.allowedOrigins.filter(isOrigin).map((origin) => new URL(origin).origin) : [];
+  let origin = null;
+  try {
+    origin = new URL(signIn.url).origin;
+  } catch (_error) {
+    // Reported below.
+  }
+  if (!origin || !/^https?:/.test(String(signIn.url))) add(`${at}.url`, 'The sign-in address is a full web address');
+  else if (!allowed.includes(origin)) add(`${at}.url`, `Add ${origin} to the addresses the credential may be sent to`);
+  if (!isPlainObject(signIn.body) || Object.keys(signIn.body).length === 0) add(`${at}.body`, 'Say what to send to sign in');
+  if (typeof signIn.tokenPath !== 'string' || !signIn.tokenPath.trim()) add(`${at}.tokenPath`, 'Say where the token is in the reply');
+  const seconds = signIn.validForSeconds;
+  if (seconds !== undefined && (!Number.isInteger(seconds) || seconds < 60 || seconds > 86400)) {
+    add(`${at}.validForSeconds`, 'A token lasts from 60 seconds to a day');
+  }
+  return undefined;
+}
+
 function validateStages(stages, { send, runners, parts = requestParts('http') }) {
   const errors = [];
   const add = (path, message) => {
@@ -354,6 +376,9 @@ function validateStages(stages, { send, runners, parts = requestParts('http') })
         }
       }
       const origins = isPlainObject(auth) ? auth.allowedOrigins : undefined;
+      if (isPlainObject(auth) && auth.signIn !== undefined) {
+        checkSignIn(auth, `${at}.auth.signIn`, add);
+      }
       if (!Array.isArray(origins) || origins.length === 0 || origins.some((origin) => !isOrigin(origin))) {
         add(`${at}.auth.allowedOrigins`, 'allowedOrigins lists origins like https://api.example.com');
       }

@@ -32,6 +32,7 @@ import { useTenant } from '../../../app/tenant-context';
 import { useAuth } from '../../../app/auth-context';
 import { useIntegrationForm } from '../hooks';
 import { FormAlerts } from '../components/common';
+import { RevealCredentialsContext } from './integrationDetail/components/RevealSavedValues';
 import { defaultScript } from './integrationDetail/utils/constants';
 import { formatScriptForDisplay } from './integrationDetail/utils/formatting';
 import { useAvailableFields } from './integrationDetail/hooks/useAvailableFields';
@@ -1536,6 +1537,9 @@ const firstTime = addHours(now(), 1);
                   />
                 </div>
               ) : (
+                <RevealCredentialsContext.Provider
+                  value={!isCreate && user?.role === 'SUPER_ADMIN' ? () => void handleRevealCredentialsFromMenu() : undefined}
+                >
                 <IntegrationFormBody
                   isCreate={isCreate}
                   isEditMode={isEditMode}
@@ -1677,6 +1681,7 @@ const firstTime = addHours(now(), 1);
                     ) : null,
                   })}
                 />
+                </RevealCredentialsContext.Provider>
               )}
             </div>
             {!isCreate && existingIntegration && (
