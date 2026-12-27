@@ -70,6 +70,8 @@ export const DeliveryTab = ({
   const index = Math.min(picked, targets.length - 1);
   const target = targets[index];
   if (!target) return null;
+  // Destination cards exist only for an integration with actions; with one destination nothing else lists its steps.
+  const onCards = stepsOnCards && targets.some((candidate) => candidate.namePath.length > 0);
   const stages = (form.getFieldValue([...target.namePath, 'stages']) || []) as StageConfig[];
 
   return (
@@ -82,7 +84,7 @@ export const DeliveryTab = ({
           value={view}
           onChange={(next) => chooseView(next as View)}
           options={[
-            { value: 'list', label: stepsOnCards ? 'Cards' : 'List' },
+            { value: 'list', label: onCards ? 'Cards' : 'List' },
             { value: 'workflow', label: 'Diagram' },
           ]}
         />
@@ -124,7 +126,7 @@ export const DeliveryTab = ({
             stepEditors={stepEditors}
           />
         </div>
-      ) : stepsOnCards ? null : (
+      ) : onCards ? null : (
         <>
           {targets.length > 1 && (
             <div>
