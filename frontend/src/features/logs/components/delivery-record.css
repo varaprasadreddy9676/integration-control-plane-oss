@@ -81,3 +81,31 @@
   margin: 0;
   min-inline-size: 0;
 }
+
+.delivery-record__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-2);
+  margin: 0;
+}
+
+.delivery-record__facts > div {
+  padding: var(--spacing-2);
+  border: var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.delivery-record__facts dd {
+  margin: 0;
+}
+
+/* A name and one line under it: the list beside an open delivery is for scanning. */
+.delivery-logs-workspace .monitoring-row-compact .logs-open-delivery {
+  min-height: 0;
+  padding-block: 0;
+  justify-content: flex-start;
+}
+
+.delivery-logs-workspace tr:has(.monitoring-row-compact) > td {
+  padding-block: var(--spacing-1);
+}

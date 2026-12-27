@@ -1,6 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
-import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef } from 'react';
+import { type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon as GatewayIcon } from './Icon';
 import { RetainedTabs, type RetainedTabItem } from './RetainedTabs';
@@ -28,6 +28,7 @@ export interface ObjectInspectorProps {
   inspectorRef?: Ref<HTMLElement>;
 }
 
+const DEFAULT_WIDTH = 50;
 const TEXT_ENTRY =
   'textarea, select, [contenteditable="true"], input:not([readonly], [type="checkbox"], [type="radio"], [type="range"], [type="button"])';
 
@@ -42,7 +43,7 @@ const hasOpenOverlay = () =>
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * Shared side-panel inspector with keyboard-resizable width, full-page link,
+ * Shared side-panel inspector with a draggable, keyboard-resizable width, full-page link,
  * Escape-to-close from anywhere on the page, and optional object tabs.
  */
 export function ObjectInspector({
@@ -99,17 +100,19 @@ export function ObjectInspector({
     else if (inspectorRef) inspectorRef.current = node;
   };
 
-  const handleSliderKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    let next: number | null = null;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = width + 1;
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = width - 1;
-    else if (event.key === 'PageUp') next = width + 5;
-    else if (event.key === 'PageDown') next = width - 5;
-    else if (event.key === 'Home') next = minWidth;
-    else if (event.key === 'End') next = maxWidth;
-    if (next === null) return;
+  const resize = (next: number) => onWidthChange(clamp(Math.round(next), minWidth, maxWidth));
+
+  // The panel sits on the right, so moving the divider left makes it wider.
+  const handleDividerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next = ({ ArrowLeft: width + 1, ArrowRight: width - 1, PageUp: width + 5, PageDown: width - 5, Home: maxWidth, End: minWidth } as Record<string, number>)[event.key];
+    if (next === undefined) return;
     event.preventDefault();
-    onWidthChange(clamp(next, minWidth, maxWidth));
+    resize(next);
+  };
+  const drag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const box = panelRef.current?.parentElement?.getBoundingClientRect();
+    if (box?.width) resize(((box.right - event.clientX) / box.width) * 100);
   };
 
   const resolvedInitialTab = initialTab ?? tabs?.[0]?.key ?? '';
@@ -140,22 +143,21 @@ export function ObjectInspector({
           {actions}
         </div>
       </header>
-      <label className="object-inspector__resize logs-split-resize">
-        <Text size="sm" color="secondary">
-          Inspector width
-        </Text>
-        <input
-          type="range"
-          className="object-inspector__resize-input"
-          min={minWidth}
-          max={maxWidth}
-          step={1}
-          value={width}
-          aria-valuetext={`${width} percent`}
-          onKeyDown={handleSliderKeyDown}
-          onChange={(event) => onWidthChange(clamp(Number(event.target.value), minWidth, maxWidth))}
-        />
-      </label>
+      <div
+        className="object-inspector__divider"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Inspector width"
+        aria-valuenow={width}
+        aria-valuemin={minWidth}
+        aria-valuemax={maxWidth}
+        tabIndex={0}
+        title="Drag to resize, double-click to reset"
+        onKeyDown={handleDividerKeyDown}
+        onDoubleClick={() => resize(DEFAULT_WIDTH)}
+        onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={drag}
+      />
       <section className="object-inspector__body logs-inspector-body">
         {children}
         {tabs && tabs.length > 0 ? (

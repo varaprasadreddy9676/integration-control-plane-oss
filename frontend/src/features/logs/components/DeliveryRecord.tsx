@@ -62,6 +62,18 @@ export function DeliveryRecord({ log, runs, revision, hasRevisionLink, orgId, re
   ]);
   return <section className="delivery-record" aria-label="Delivery record">
     <Text weight="semibold">{sentence}</Text>
+    <dl className="delivery-record__facts">
+      {([
+        ['HTTP status', log.responseStatus ?? '—'],
+        ['Time taken', log.responseTimeMs != null ? `${log.responseTimeMs.toLocaleString()} ms` : '—'],
+        ['Attempts', attemptCount || '—'],
+      ] as const).map(([name, value]) => (
+        <div key={name}>
+          <dt><Text type="supporting" color="secondary">{name}</Text></dt>
+          <dd><Text type="large" hasTabularNumbers>{value}</Text></dd>
+        </div>
+      ))}
+    </dl>
     {recipientLabel(log) && <Text>{recipientLabel(log)}</Text>}
     {log.nextRetryAt && <Text>Next retry {formatDateTimeWithSeconds(log.nextRetryAt)}</Text>}
     <div className="delivery-record__links">

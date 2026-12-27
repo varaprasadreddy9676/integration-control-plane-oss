@@ -83,11 +83,16 @@ const monitoringGrid = {
   overflowWrap: 'anywhere' as const,
 };
 
+// Beside an open delivery there is half the width: keep what tells deliveries apart.
+const compactGrid = { ...monitoringGrid, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 9rem) 4rem 4.5rem' };
+
+const stacked = { display: 'flex', flexDirection: 'column' as const };
+
 /** The one header above aligned monitoring rows. */
-export function MonitoringHeader() {
+export function MonitoringHeader({ compact = false }: { compact?: boolean }) {
   return (
-    <div style={monitoringGrid}>
-      {['Time', 'Name', 'Destination', 'Result', 'Attempts', 'Elapsed', ''].map((name, index) => (
+    <div style={compact ? compactGrid : monitoringGrid}>
+      {(compact ? ['Delivery', 'Result', 'Attempts', 'Elapsed'] : ['Time', 'Name', 'Destination', 'Result', 'Attempts', 'Elapsed', '']).map((name, index) => (
         <Text key={name || index} as="div" type="supporting" color="secondary">
           {name}
         </Text>
@@ -99,6 +104,8 @@ export function MonitoringHeader() {
 type MonitoringProps = State & {
   /** Values only, lined up under MonitoringHeader. Without it every value carries its own label (narrow screens). */
   aligned?: boolean;
+  /** One line per delivery for a narrow list. */
+  compact?: boolean;
   time: string;
   subject: string;
   subjectContent?: ReactNode;
@@ -123,12 +130,29 @@ export function MonitoringRow({
   state,
   tone,
   aligned = false,
+  compact = false,
 }: MonitoringProps) {
+  if (compact) {
+    return (
+      <article className="monitoring-row-aligned monitoring-row-compact" aria-label={subject} style={compactGrid}>
+        <div style={stacked}>
+          {subjectContent ?? <Text>{subject}</Text>}
+          <Text type="supporting" color="secondary" hasTabularNumbers>{time}</Text>
+        </div>
+        <div>
+          <RowState state={state} tone={tone} />
+          {layer !== 'Partner' && <Text as="div" type="supporting" color="secondary">{layer}</Text>}
+        </div>
+        <Text as="div" hasTabularNumbers>{attemptsContent ?? attempts}</Text>
+        <Text hasTabularNumbers>{elapsedMs == null ? '—' : `${elapsedMs.toLocaleString()} ms`}</Text>
+      </article>
+    );
+  }
   if (aligned) {
     return (
       <article className="monitoring-row-aligned" aria-label={subject} style={monitoringGrid}>
         <Text hasTabularNumbers>{time}</Text>
-        <div style={{ display: 'flex', flexDirection: 'column' }}>{subjectContent ?? <Text>{subject}</Text>}</div>
+        <div style={stacked}>{subjectContent ?? <Text>{subject}</Text>}</div>
         <Text>{destination}</Text>
         <div>
           <RowState state={state} tone={tone} />

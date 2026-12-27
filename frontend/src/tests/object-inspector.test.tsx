@@ -45,11 +45,13 @@ describe('ObjectInspector', () => {
     );
 
     const aside = screen.getByRole('complementary', { name: 'Delivery inspector' });
-    const slider = screen.getByRole('slider', { name: 'Inspector width' });
-    expect(slider).toHaveValue('50');
+    const divider = screen.getByRole('separator', { name: 'Inspector width' });
+    expect(divider).toHaveAttribute('aria-valuenow', '50');
 
-    fireEvent.keyDown(slider, { key: 'ArrowRight' });
-    expect(onWidthChange).toHaveBeenCalledWith(51);
+    fireEvent.keyDown(divider, { key: 'ArrowLeft' });
+    expect(onWidthChange).toHaveBeenLastCalledWith(51);
+    fireEvent.doubleClick(divider);
+    expect(onWidthChange).toHaveBeenLastCalledWith(50);
 
     expect(screen.getByRole('link', { name: 'Full page' })).toHaveAttribute('href', '/logs/log-1?orgId=33');
 
