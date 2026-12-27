@@ -4020,6 +4020,16 @@ html[data-theme="dark"] .dashboard-metric-tile {
   background: linear-gradient(145deg, var(--color-app-chrome-accent), var(--color-sidebar-accent));
 }
 
+/* A logo someone uploaded brings its own colours: a plain light backing, never the accent gradient,
+   which hides dark artwork. White in both themes so a dark logo stays visible on a dark rail. */
+.app-sidebar__brand-logo {
+  width: var(--spacing-10);
+  height: var(--spacing-10);
+  padding: 0;
+  object-fit: contain;
+  background: var(--color-on-accent);
+}
+
 .app-sidebar .astryx-side-nav-heading span {
   color: inherit !important;
 }
