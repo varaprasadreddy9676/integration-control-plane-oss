@@ -227,6 +227,8 @@ async function processJob(job, { deps, loadIntegration, onDeadLetter = () => {} 
 
 async function finishActionChain(job, outputs) {
   const sendStages = (job.chainStages || []).filter((stage) => stage.id.endsWith('_send'));
+  // A chain of follow-up steps sends to no destinations: the delivery keeps the status it has.
+  if (!sendStages.length) return;
   const results = sendStages.map((stage) => ({
     action: stage.name,
     status: outputs[stage.id] && outputs[stage.id].output ? outputs[stage.id].output.deliveryStatus : 'SKIPPED',
