@@ -176,7 +176,9 @@ async function processJob(job, { deps, loadIntegration, onDeadLetter = () => {} 
     set.chainStageIds = job.chainStageIds;
   }
   const ignoredChainFailure = result.outcome !== 'ok' && result.outcome !== 'skipped' && stage.onError?.action === 'ignore' && !result.decision?.failed;
-  if (record && Array.isArray(job.chainStageIds) && (result.outcome === 'ok' || result.outcome === 'skipped' || ignoredChainFailure)) {
+  // A check that repeats until done stays where it is until it is done; only then does the chain move on.
+  const repeats = Boolean(stage.schedule) && set.state === 'PENDING' && !result.nextRunAt;
+  if (record && !repeats && Array.isArray(job.chainStageIds) && (result.outcome === 'ok' || result.outcome === 'skipped' || ignoredChainFailure)) {
     const chainOutputs = { ...(job.chainOutputs || {}) };
     if (result.outcome === 'ok') chainOutputs[stage.id] = { status: result.status || null, output: result.data || {} };
     const branch = result.data && result.data.branch;
