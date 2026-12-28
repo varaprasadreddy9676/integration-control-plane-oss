@@ -228,6 +228,11 @@ async function main() {
   const accepted = await db.collection('scheduled_integrations').countDocuments({ orgId: ORG, status: 'SENT' });
   results.push({ label: 'provider acceptance is recorded as sent', ok: accepted === sent.length, got: [`sent=${accepted}`], want: [`sent=${sent.length}`] });
 
+  // 13. Cancelled after its reminder went out: the history must still say it was sent.
+  await deliver(handle, CANCEL, a);
+  const kept = await db.collection('scheduled_integrations').findOne({ orgId: ORG, reminderAppointmentId: '101' });
+  results.push({ label: 'a sent reminder stays sent after a later cancellation', ok: kept.status === 'SENT', got: [kept.status], want: ['SENT'] });
+
   await stop();
   server.close();
   for (const r of results) {

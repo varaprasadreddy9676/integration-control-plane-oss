@@ -29,10 +29,10 @@ describe('delayed delivery rules', () => {
 
   it('hides cancelled rows unless asked for, and narrows the failures view and search', () => {
     const rows = [row({ id: 'a' }), row({ id: 'b', status: 'CANCELLED' }), row({ id: 'c', status: 'FAILED', errorMessage: 'timeout' }), row({ id: 'd', status: 'OVERDUE' })] as any;
-    expect(visibleDeliveries(rows, 'all', undefined, '').map((r) => r.id)).toEqual(['a', 'c', 'd']);
-    expect(visibleDeliveries(rows, 'all', 'CANCELLED', '').map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);
-    expect(visibleDeliveries(rows, 'failures', undefined, '').map((r) => r.id)).toEqual(['c', 'd']);
-    expect(visibleDeliveries(rows, 'all', undefined, 'TIMEOUT').map((r) => r.id)).toEqual(['c']);
+    // "All deliveries" means all of them: hiding cancelled ones showed an empty page under a count of 16.
+    expect(visibleDeliveries(rows, 'all', '').map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(visibleDeliveries(rows, 'failures', '').map((r) => r.id)).toEqual(['c', 'd']);
+    expect(visibleDeliveries(rows, 'all', 'TIMEOUT').map((r) => r.id)).toEqual(['c']);
   });
 });
 
