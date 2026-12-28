@@ -47,6 +47,8 @@ function parseBody(body, headers, responseType) {
   return body;
 }
 
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
 async function requestAxiosForOrg(options, orgId) {
   const headers = { ...(options.headers || {}) };
   let url = new URL(options.url);
@@ -71,7 +73,8 @@ async function requestAxiosForOrg(options, orgId) {
   const response = await requestForOrg({
     method: options.method || 'GET', url: url.href, headers, body,
     timeoutMs: options.timeout ?? options.timeoutMs,
-    maxResponseBytes: options.maxResponseBytes || (options.responseType === 'stream' ? 25 * 1024 * 1024 : undefined),
+    // Files (documents, images) are far larger than API replies, whichever way the script asks for them.
+    maxResponseBytes: options.maxResponseBytes || (wantsBinary ? MAX_FILE_BYTES : undefined),
     maxRedirects: options.maxRedirects,
     responseType: wantsBinary ? 'base64' : 'text',
     resolve: options.resolve,
