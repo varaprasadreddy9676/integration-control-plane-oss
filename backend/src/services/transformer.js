@@ -174,6 +174,7 @@ function createHttpHelper(context, _spansOut = null, _parentSpanName = null) {
     headers: options.headers || {},
     params: options.params || {},
     responseType: options.responseType,
+    throwOnErrorStatus: true,
   }, context && (context.orgId || context.orgUnitRid));
 
   // Only a caller that asks (context.captureHttpHeaders) gets request headers on the span, masked.
