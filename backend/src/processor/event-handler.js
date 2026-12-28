@@ -123,6 +123,9 @@ async function recordAbandonedEvent({ event, sourceType, orgId, eventId, eventKe
  * @param {string} sourceType - 'mysql' | 'kafka' | 'http_push'
  * @returns {Function} async (event, ctx) => void
  */
+const saysWhatItWasBefore = (payload) =>
+  Boolean(payload?.previousValues || Object.values(payload || {}).some((value) => value?.previousValues));
+
 function createEventHandler(sourceType) {
   // Events whose last attempt failed: for sources that can hold their position (ctx.retryCurrent), and
   // for any source when some of the event's integrations are done and others are not (`partial`).
@@ -325,53 +328,62 @@ function createEventHandler(sourceType) {
             }
           }
 
-          // eslint-disable-next-line no-await-in-loop
-          const subject = await normalizeEventSubject(event.event_type, event.payload, {
+          const subjectFor = (subjectVariant) => normalizeEventSubject(event.event_type, event.payload, {
             subjectType: profile.subjectType,
             subjectExtraction: profile.subjectExtraction,
-            // For update-style follow-up events like reschedules, invalidation must
-            // target the previously scheduled subject, not the newly updated one.
-            subjectVariant: 'previous',
+            subjectVariant,
           });
-
-          if (!subject?.data) {
-            continue;
-          }
-
-          if (profile.appointmentReminder) {
-            const reminder = profile.appointmentReminder;
-            const appointmentId = reminder.problems.length ? null : getAppointmentId(subject, reminder.appointmentIdKey);
-            if (!appointmentId) throw new Error('Cannot invalidate appointment reminder without valid settings and appointment ID');
-            const replacement = event.event_type === RESCHEDULED
-              ? await normalizeEventSubject(event.event_type, event.payload, {
-                subjectType: profile.subjectType, subjectExtraction: profile.subjectExtraction,
-              }) : null;
-            const start = replacement ? parseAppointmentStart(event.payload, reminder) : NaN;
-            const result = await data.invalidateAppointmentReminder(orgId, {
-              integrationId: profile.integrationId, integrationName: profile.integrationName,
-              appointmentId, revision: getReminderRevision(event), eventType: event.event_type,
-              action: profile.lifecycleRule.action,
-              replacementId: getAppointmentId(replacement, reminder.appointmentIdKey),
-              replacementAt: Number.isFinite(start) ? start : null,
-            });
-            if (result === 'STALE') supersededReminderIds.add(profile.integrationId);
-            if (result === true) cancelledCount++;
-            continue;
-          }
-
+          // For update-style follow-up events like reschedules, invalidation must
+          // target the previously scheduled subject, not the newly updated one.
           // eslint-disable-next-line no-await-in-loop
-          const lifecycleResult = {};
-          cancelledCount += await data.cancelScheduledIntegrationsByMatch(orgId, {
-            eventType: event.event_type,
-            integrationConfigId: profile.integrationId,
-            subject,
-            lifecycleRule: profile.lifecycleRule,
-            subjectExtraction: profile.subjectExtraction,
-            schedulingConfig: profile.schedulingConfig,
-            eventPayload: event.payload,
-            lifecycleResult,
-          });
-          processingSkippedCount += lifecycleResult.processingSkippedCount || 0;
+          const subjects = [await subjectFor('previous')];
+          // A cancellation that also says what the appointment was before cancels both.
+          if (profile.lifecycleRule?.action === 'CANCEL_PENDING' && saysWhatItWasBefore(event.payload)) {
+            // eslint-disable-next-line no-await-in-loop
+            const current = await subjectFor('current');
+            if (JSON.stringify(current?.data) !== JSON.stringify(subjects[0]?.data)) subjects.push(current);
+          }
+
+          for (const subject of subjects) {
+            if (!subject?.data) {
+              continue;
+            }
+
+            if (profile.appointmentReminder) {
+              const reminder = profile.appointmentReminder;
+              const appointmentId = reminder.problems.length ? null : getAppointmentId(subject, reminder.appointmentIdKey);
+              if (!appointmentId) throw new Error('Cannot invalidate appointment reminder without valid settings and appointment ID');
+              const replacement = event.event_type === RESCHEDULED
+                // eslint-disable-next-line no-await-in-loop
+                ? await subjectFor('current') : null;
+              const start = replacement ? parseAppointmentStart(event.payload, reminder) : NaN;
+              // eslint-disable-next-line no-await-in-loop
+              const result = await data.invalidateAppointmentReminder(orgId, {
+                integrationId: profile.integrationId, integrationName: profile.integrationName,
+                appointmentId, revision: getReminderRevision(event), eventType: event.event_type,
+                action: profile.lifecycleRule.action,
+                replacementId: getAppointmentId(replacement, reminder.appointmentIdKey),
+                replacementAt: Number.isFinite(start) ? start : null,
+              });
+              if (result === 'STALE') supersededReminderIds.add(profile.integrationId);
+              if (result === true) cancelledCount++;
+              continue;
+            }
+
+            // eslint-disable-next-line no-await-in-loop
+            const lifecycleResult = {};
+            cancelledCount += await data.cancelScheduledIntegrationsByMatch(orgId, {
+              eventType: event.event_type,
+              integrationConfigId: profile.integrationId,
+              subject,
+              lifecycleRule: profile.lifecycleRule,
+              subjectExtraction: profile.subjectExtraction,
+              schedulingConfig: profile.schedulingConfig,
+              eventPayload: event.payload,
+              lifecycleResult,
+            });
+            processingSkippedCount += lifecycleResult.processingSkippedCount || 0;
+          }
         } catch (error) {
           if (profile.appointmentReminder) {
             error.retryAppointmentSourceEvent = true;

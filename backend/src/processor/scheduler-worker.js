@@ -11,6 +11,7 @@ const { sendWithTokenRetry } = require('./token-cache');
 const { generateSignatureHeaders } = require('../services/integration-signing');
 const { calculateNextOccurrence } = require('../services/scheduler');
 const { evaluateReminderResponse } = require('../services/appointment-reminders');
+const { evaluateResponseRules } = require('../services/response-rules');
 const transformer = require('../services/transformer');
 const { validateTargetUrl } = require('../utils/url-check');
 const { withTimeout } = require('../utils/timeout');
@@ -1368,7 +1369,15 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     // as stage evidence and cannot turn an accepted 2xx into a resend.
     const verdict = await stages.afterResponse(deliveryResponse({ status: resp.status, headers: headersObject(resp), body: responseBody }));
 
-    if (protectedReminder) {
+    // A reminder is judged by the route's response rules when it has them, since providers differ in how
+    // they say "accepted". Without a matching rule the strict default applies.
+    const rule = protectedReminder
+      ? evaluateResponseRules(integration.responseRules, { status: resp.status, bodyText: responseBody }) : null;
+    if (rule) {
+      deliveryStatus = rule.outcome === 'SUCCESS' ? 'SUCCESS' : 'FAILED';
+      shouldRetry = rule.outcome === 'RETRY';
+      errorMessage = rule.outcome === 'SUCCESS' ? null : `${rule.reason} (HTTP ${resp.status})`;
+    } else if (protectedReminder) {
       const reminderResponse = evaluateReminderResponse(resp.status, responseBody);
       deliveryStatus = reminderResponse.accepted ? 'SUCCESS' : 'FAILED';
       shouldRetry = reminderResponse.retry === true;

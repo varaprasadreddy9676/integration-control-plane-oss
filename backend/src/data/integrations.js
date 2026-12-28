@@ -283,14 +283,33 @@ async function listIntegrationsForProcessing(orgId, eventType = null) {
   return matches;
 }
 
+async function hasWaitingDeliveries(integrationId) {
+  const db = await mongodb.getDbSafe();
+  const waiting = await db.collection('scheduled_integrations').findOne(
+    {
+      integrationConfigId: mongodb.toObjectId(integrationId) || integrationId,
+      status: { $in: ['PENDING', 'OVERDUE', 'PROCESSING'] },
+    },
+    { projection: { _id: 1 } },
+  );
+  return Boolean(waiting);
+}
+
 async function listInvalidationProfiles(orgId, eventType) {
   const scoped = await listScopedIntegrations(orgId);
   if (!eventType) return [];
 
-  const profiles = scoped
-    .filter((integration) => integration.isActive && (integration.direction === 'OUTBOUND' || !integration.direction))
-    .map((integration) => buildLifecycleProfile(integration, eventType))
-    .filter(Boolean);
+  const candidates = scoped
+    .filter((integration) => integration.direction === 'OUTBOUND' || !integration.direction)
+    .map((integration) => ({ integration, profile: buildLifecycleProfile(integration, eventType) }))
+    .filter(({ profile }) => profile);
+  // A switched-off integration still takes cancellations for what it already has waiting: otherwise
+  // switching it on again would send a message for something that was cancelled in the meantime.
+  const profiles = [];
+  for (const { integration, profile } of candidates) {
+    // eslint-disable-next-line no-await-in-loop
+    if (integration.isActive || (await hasWaitingDeliveries(integration.id))) profiles.push(profile);
+  }
 
   log('debug', 'Resolved invalidation profiles', {
     scope: 'listInvalidationProfiles',
