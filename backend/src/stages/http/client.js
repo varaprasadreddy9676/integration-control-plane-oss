@@ -212,7 +212,8 @@ async function request({
       const hopHeaders = { ...currentHeaders, host: currentUrl.host };
       if (credential && approvedOrigins.has(currentUrl.origin)) Object.assign(hopHeaders, lowerKeys(credential.headers));
       if (currentBody !== undefined && currentBody !== null && !hopHeaders['content-length']) {
-        hopHeaders['content-length'] = String(Buffer.byteLength(String(currentBody)));
+        // Bytes are counted as bytes: turning a Buffer into text first gives the wrong length.
+        hopHeaders['content-length'] = String(Buffer.isBuffer(currentBody) ? currentBody.length : Buffer.byteLength(String(currentBody)));
       }
 
       let response;

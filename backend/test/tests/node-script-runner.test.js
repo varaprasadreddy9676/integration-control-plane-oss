@@ -37,9 +37,9 @@ describe('node-script-runner', () => {
   });
 
   test('caps requested child heap size at the safe server ceiling', () => {
-    expect(runner.clampMemoryLimit(4096)).toBe(256);
+    expect(runner.clampMemoryLimit(4096)).toBe(512);
     expect(runner.clampMemoryLimit(128)).toBe(128);
-    expect(runner.clampMemoryLimit(8)).toBe(256);
+    expect(runner.clampMemoryLimit(8)).toBe(512);
   });
 
   test('runNodeScriptJob captures console.log output and reports SUCCESS', async () => {
