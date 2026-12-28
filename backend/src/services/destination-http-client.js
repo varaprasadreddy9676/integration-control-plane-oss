@@ -35,6 +35,8 @@ async function getOrgDestinationPolicy(orgId) {
 // the small defaults meant for pipeline steps do not apply here.
 const MAX_REPLY_BYTES = 25 * 1024 * 1024;
 const SIGNAL_GOVERNS_MS = 20 * 60 * 1000;
+const NO_LIMIT_GIVEN_MS = 5 * 60 * 1000;
+const MAX_STREAM_BYTES = 100 * 1024 * 1024;
 const DEFAULT_HEADERS = { accept: '*/*', 'user-agent': 'integration-gateway' };
 
 function withDefaultHeaders(headers = {}) {
@@ -57,7 +59,7 @@ async function requestForOrg(options, orgId) {
     return await request({
       ...options,
       headers: withDefaultHeaders(options.headers),
-      timeoutMs: options.timeoutMs ?? (options.signal ? SIGNAL_GOVERNS_MS : undefined),
+      timeoutMs: options.timeoutMs ?? (options.signal ? SIGNAL_GOVERNS_MS : NO_LIMIT_GIVEN_MS),
       maxResponseBytes: options.maxResponseBytes || MAX_REPLY_BYTES,
       policy,
     });
@@ -112,7 +114,7 @@ async function requestAxiosForOrg(options, orgId) {
   const response = await requestForOrg({
     method: options.method || 'GET', url: url.href, headers, body,
     timeoutMs: options.timeout ?? options.timeoutMs,
-    maxResponseBytes: options.maxResponseBytes,
+    maxResponseBytes: options.maxResponseBytes || (options.responseType === 'stream' ? MAX_STREAM_BYTES : undefined),
     maxRedirects: options.maxRedirects ?? 21,
     responseType: wantsBinary ? 'base64' : 'text',
     resolve: options.resolve,
@@ -152,7 +154,12 @@ async function requestFetchForOrg(url, options = {}, orgId) {
     timeoutMs: options.timeoutMs, maxResponseBytes: options.maxResponseBytes,
     signal: options.signal, resolve: options.resolve, policy: options.policy,
   }, orgId);
-  const headers = { get: (name) => response.headers[String(name).toLowerCase()] || null };
+  // The whole of what scripts and rules read from a reply's headers, not only get().
+  const headers = {
+    get: (name) => response.headers[String(name).toLowerCase()] || null,
+    forEach: (visit) => Object.entries(response.headers).forEach(([name, value]) => visit(String(value), name)),
+    entries: () => Object.entries(response.headers).map(([name, value]) => [name, String(value)])[Symbol.iterator](),
+  };
   const text = async () => response.body;
   const result = {
     ok: response.status >= 200 && response.status < 300,

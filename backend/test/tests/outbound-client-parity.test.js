@@ -24,7 +24,7 @@ beforeEach(() => {
 describe('outbound calls', () => {
   it.each([undefined, 'arraybuffer', 'stream'])('accept replies of up to 25 MB (%s)', async (responseType) => {
     await requestAxiosForOrg({ url, responseType }, 0);
-    expect(sent().maxResponseBytes).toBe(25 * 1024 * 1024);
+    expect(sent().maxResponseBytes).toBe(responseType === 'stream' ? 100 * 1024 * 1024 : 25 * 1024 * 1024);
   });
 
   it('leave the time limit to the caller that has its own timer', async () => {
@@ -71,5 +71,22 @@ describe('outbound calls', () => {
     mockRequest.mockResolvedValue({ status: 500, headers: {}, body: 'down', bodyTruncated: false });
     await expect(requestAxiosForOrg({ url, throwOnErrorStatus: true }, 0)).rejects.toThrow('status code 500');
     await expect(requestAxiosForOrg({ url }, 0)).resolves.toMatchObject({ status: 500 });
+  });
+
+  it('give a call with no time limit minutes, not seconds', async () => {
+    await requestFetchForOrg(url, {}, 0);
+    expect(sent().timeoutMs).toBe(5 * 60 * 1000);
+  });
+
+  it('let a streamed download be larger than an ordinary reply', async () => {
+    await requestAxiosForOrg({ url, responseType: 'stream' }, 0);
+    expect(sent().maxResponseBytes).toBe(100 * 1024 * 1024);
+  });
+
+  it('show every reply header', async () => {
+    mockRequest.mockResolvedValue({ status: 200, headers: { 'x-request-id': '7' }, body: '', bodyTruncated: false });
+    const seen = {};
+    (await requestFetchForOrg(url, {}, 0)).headers.forEach((value, name) => { seen[name] = value; });
+    expect(seen).toEqual({ 'x-request-id': '7' });
   });
 });

@@ -39,7 +39,7 @@ const MAX_LOG_LINE_LENGTH = 4000;
 const DEFAULT_MEMORY_LIMIT_MB = 512;
 const DEFAULT_TIMEOUT_MS = 120000;
 const NPM_INSTALL_TIMEOUT_MS = 180000;
-const MAX_MEMORY_LIMIT_MB = 256;
+const MAX_MEMORY_LIMIT_MB = 512;
 
 function getJobDir(jobId) {
   return path.join(JOBS_ROOT, String(jobId));
