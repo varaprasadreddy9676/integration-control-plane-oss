@@ -55,11 +55,10 @@ export function parseScheduleTime(text: string): dayjs.Dayjs | null {
   return parsed.isValid() ? parsed : null;
 }
 
-/** The rows a view shows: failures only, or everything except cancelled unless asked for, narrowed by the search text. */
-export function visibleDeliveries(rows: ScheduledIntegration[], tab: 'all' | 'failures', statusFilter: string | undefined, search: string) {
+/** The rows a view shows: everything, or failures only, narrowed by the search text. */
+export function visibleDeliveries(rows: ScheduledIntegration[], tab: 'all' | 'failures', search: string) {
   let result = rows;
   if (tab === 'failures') result = result.filter((row) => row.status === 'FAILED' || row.status === 'OVERDUE');
-  else if (statusFilter !== 'CANCELLED') result = result.filter((row) => row.status !== 'CANCELLED');
   if (search) {
     const needle = search.toLowerCase();
     result = result.filter((row) =>
@@ -275,7 +274,7 @@ export const ScheduledIntegrationsRoute = () => {
     onError: (err: unknown) => notify.error(err instanceof Error ? err.message : 'Failed to retry'),
   });
 
-  const filtered = useMemo(() => visibleDeliveries(scheduledIntegrations, activeTab, statusFilter, search), [scheduledIntegrations, search, statusFilter, activeTab]);
+  const filtered = useMemo(() => visibleDeliveries(scheduledIntegrations, activeTab, search), [scheduledIntegrations, search, activeTab]);
   const failureCount = useMemo(() => scheduledIntegrations.filter((sw) => sw.status === 'FAILED' || sw.status === 'OVERDUE').length, [scheduledIntegrations]);
   const eventTypes = useMemo(() => Array.from(new Set(scheduledIntegrations.map((sw) => sw.eventType))).sort(), [scheduledIntegrations]);
 

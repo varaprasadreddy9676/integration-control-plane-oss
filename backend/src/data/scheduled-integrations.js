@@ -243,6 +243,21 @@ async function writeAppointmentReminder(collection, row) {
       }
     }
 
+    // A reminder that has gone out stays "sent": a later change to the appointment is recorded for
+    // ordering, without rewriting what happened.
+    if (existing?.status === 'SENT' && row.reminderLifecycle) {
+      const kept = await collection.updateOne(
+        { _id: id, reminderRevision: existing.reminderRevision, status: 'SENT' },
+        { $set: {
+          reminderRevision: row.reminderRevision, reminderLatestEvent: row.reminderRevision,
+          reminderLifecycle: row.reminderLifecycle, reminderReplacementId: row.reminderReplacementId,
+          reminderReplacementAt: row.reminderReplacementAt, updatedAt: new Date(),
+        } },
+      );
+      if (kept.matchedCount === 1) return false;
+      continue;
+    }
+
     const doc = { ...row, _id: id, reminderLatestEvent: row.reminderRevision,
       reminderLifecycle: row.reminderLifecycle || null, attemptCount: 0 };
     if (!existing) {
