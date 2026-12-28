@@ -236,6 +236,7 @@ function makeEmailHelper(orgId) {
         url: `${base}/api/v1/public/integrations/email?orgId=${orgId}`,
         data: { from, to: toArr, subject, html, text },
         timeout: 15000,
+        throwOnErrorStatus: true,
         policy: process.env.GATEWAY_INTERNAL_URL ? undefined : { allowHosts: ['localhost'] },
       }, orgId);
       return res.data;
@@ -249,7 +250,7 @@ function makeHttpHelper(orgId) {
     const hasBody = ['post', 'put', 'patch'].includes(method);
     const body = hasBody ? bodyOrOptions : undefined;
     const opts = hasBody ? options : (bodyOrOptions || {});
-    const res = await requestAxiosForOrg({ method, url, data: body, headers: opts.headers || {}, timeout: opts.timeout || 15000 }, orgId);
+    const res = await requestAxiosForOrg({ method, url, data: body, headers: opts.headers || {}, timeout: opts.timeout || 15000, throwOnErrorStatus: true }, orgId);
     return res.data;
   };
   return { get: call('get'), post: call('post'), put: call('put'), patch: call('patch'), delete: call('delete') };

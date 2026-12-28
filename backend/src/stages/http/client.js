@@ -20,6 +20,7 @@ const http = require('http');
 const https = require('https');
 const dns = require('dns');
 const net = require('net');
+const zlib = require('zlib');
 const { checkUrl, isBlockedAddress } = require('./destination-policy');
 const { isIpInCidr } = require('../../utils/ip-address');
 const { assertSendingAllowed } = require('../../services/sending-guard');
@@ -79,6 +80,17 @@ async function resolveHop(url, policy, resolve) {
   return addresses[0];
 }
 
+/** Some servers compress whether asked to or not. */
+function decode(buffer, encoding, maxOutputLength, truncated) {
+  const inflate = { gzip: zlib.gunzipSync, deflate: zlib.inflateSync, br: zlib.brotliDecompressSync }[String(encoding || '').toLowerCase()];
+  if (!inflate || truncated || buffer.length === 0) return buffer;
+  try {
+    return inflate(buffer, { maxOutputLength });
+  } catch (_error) {
+    return buffer;
+  }
+}
+
 /** One HTTP exchange to a pinned address. Resolves to { status, headers, body, bodyTruncated }. */
 function exchange({ url, address, method, headers, body, maxResponseBytes, responseType, signalState }) {
   return new Promise((resolve, reject) => {
@@ -125,7 +137,8 @@ function exchange({ url, address, method, headers, body, maxResponseBytes, respo
         resolve({
           status: res.statusCode,
           headers: res.headers,
-          body: Buffer.concat(chunks).toString(responseType === 'base64' ? 'base64' : 'utf8'),
+          body: decode(Buffer.concat(chunks), res.headers['content-encoding'], maxResponseBytes, truncated)
+            .toString(responseType === 'base64' ? 'base64' : 'utf8'),
           bodyTruncated: truncated,
         });
       };
