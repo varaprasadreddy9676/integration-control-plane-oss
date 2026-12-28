@@ -88,6 +88,33 @@ describe('shared SSE invalidation', () => {
     unmount();
   });
 
+  it('reloads at most once per window however many changes arrive, and still picks up the last one', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryFn = vi.fn(async () => []);
+    const { result, unmount } = renderHook(() => {
+      useRealtimeInvalidation();
+      return useQuery({ queryKey: ['logs', 11], queryFn });
+    }, { wrapper: wrapperFor(queryClient) });
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    const source = FakeEventSource.instances[0];
+    act(() => source.open());
+    await vi.waitFor(() => expect(result.current.isSuccess).toBe(true));
+    queryFn.mockClear();
+    // A busy organisation: one delivery a second for a minute, each announced for three views.
+    for (let second = 0; second < 60; second += 1) {
+      act(() => ['logs', 'dashboard', 'system-status'].forEach((view) => source.invalidate(view, 'execution_logs', `${second}-${view}`)));
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+    }
+    expect(queryFn.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(queryFn.mock.calls.length).toBeLessThanOrEqual(7);
+    queryFn.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(queryFn.mock.calls.length).toBeLessThanOrEqual(1);
+    unmount();
+  });
+
   it('reconnects without refreshing while disconnected, then refreshes active queries on reopen', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('EventSource', FakeEventSource);

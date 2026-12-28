@@ -26,6 +26,33 @@ const setConnected = (value: boolean) => {
   listeners.forEach((listener) => listener());
 };
 
+// A busy organisation changes data many times a second. Changes are gathered and the queries they touch are
+// reloaded together, at most once per window, so one open page stays well inside the API's request limit.
+const GATHER_MS = 250;
+const REFRESH_WINDOW_MS = 10_000;
+const pendingKeys = new Map<string, string[]>();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let lastFlushAt = 0;
+
+function dropPendingRefresh() {
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = null;
+  pendingKeys.clear();
+}
+
+function queueRefresh(queryClient: ReturnType<typeof useQueryClient>, keys: string[][]) {
+  keys.forEach((key) => pendingKeys.set(JSON.stringify(key), key));
+  if (flushTimer || pendingKeys.size === 0) return;
+  const wait = Math.max(GATHER_MS, lastFlushAt + REFRESH_WINDOW_MS - Date.now());
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    lastFlushAt = Date.now();
+    const due = [...pendingKeys.values()];
+    pendingKeys.clear();
+    due.forEach((queryKey) => { void queryClient.invalidateQueries({ queryKey }); });
+  }, wait);
+}
+
 function closeCurrent() {
   if (timer) clearTimeout(timer);
   timer = null;
@@ -101,8 +128,7 @@ function invalidateViews(queryClient: ReturnType<typeof useQueryClient>, view: s
     : view === 'all' || view === 'unknown'
       ? Object.values(QUERY_KEYS_BY_VIEW).flat()
       : QUERY_KEYS_BY_VIEW[view] || [];
-  const keys = [...new Map(mappedKeys.map((key) => [JSON.stringify(key), key])).values()];
-  keys.forEach((queryKey) => { void queryClient.invalidateQueries({ queryKey }); });
+  queueRefresh(queryClient, mappedKeys);
 }
 
 async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun: number) {
@@ -161,6 +187,8 @@ export function useRealtimeInvalidation() {
     runId += 1;
     const currentRun = runId;
     closeCurrent();
+    dropPendingRefresh();
+    lastFlushAt = 0;
     attempt = 0;
     hasConnected = false;
     lastEventId = '';
@@ -170,6 +198,7 @@ export function useRealtimeInvalidation() {
     return () => {
       runId += 1;
       closeCurrent();
+      dropPendingRefresh();
     };
   }, [isAuthenticated, token, orgId, queryClient, requiresRealtime]);
 }
