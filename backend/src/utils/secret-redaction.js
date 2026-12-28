@@ -48,6 +48,9 @@ function redactUrl(value, replaceSecret) {
 }
 
 /** Redact credentials from the persisted/read model shape without mutating input. */
+// Often typed among an integration's sign-in headers, and never a secret.
+const ORDINARY_HEADERS = new Set(['content-type', 'accept', 'accept-language', 'accept-encoding', 'user-agent', 'content-language', 'cache-control']);
+
 function redactSecrets(input, { authHeaders = [], credentialValues = [] } = {}) {
   const customHeaders = new Set(authHeaders.map((name) => String(name).toLowerCase()));
   const secrets = new Set(credentialValues.filter((value) => value !== undefined && value !== null && String(value).length >= 6).map(String));
@@ -56,7 +59,7 @@ function redactSecrets(input, { authHeaders = [], credentialValues = [] } = {}) 
     const secret = String(value);
     if (secret.length >= 6 && !/^\[REDACTED/.test(secret)) secrets.add(secret);
   };
-  const sensitiveHeader = (name) => SECRET_HEADERS.has(String(name).toLowerCase()) || /(?:auth|token|secret|api[-_]?key|cookie|session|credential|signature)/i.test(String(name)) || customHeaders.has(String(name).toLowerCase());
+  const sensitiveHeader = (name) => SECRET_HEADERS.has(String(name).toLowerCase()) || /(?:auth|token|secret|api[-_]?key|cookie|session|credential|signature)/i.test(String(name)) || (customHeaders.has(String(name).toLowerCase()) && !ORDINARY_HEADERS.has(String(name).toLowerCase()));
   const seenForWalk = new WeakSet();
   const seenForCollect = new WeakSet();
   const redactCredentialEcho = (value) => {

@@ -57,6 +57,12 @@ describe('recordLog', () => {
     mockIntegrationConfigsCollection.findOne.mockResolvedValue(null);
   });
 
+  it('returns the id of the row it updated, not the trace id it looked it up by', async () => {
+    // Follow-up steps are queued against this id; a trace id queued nothing.
+    await expect(recordLog(812, { id: 'trace-duplicate-1', traceId: 'trace-duplicate-1', status: 'SUCCESS' }))
+      .resolves.toBe('latest-doc-id');
+  });
+
   it('resolves duplicate trace ids to a concrete latest execution log before updating', async () => {
     await recordLog(812, {
       id: 'trace-duplicate-1',

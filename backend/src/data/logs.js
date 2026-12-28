@@ -1453,7 +1453,8 @@ async function recordLog(orgId, logPayload) {
             await db.collection('delivery_attempts').insertOne(boundStoredDocument(attemptDoc));
           }
 
-          return existingLogId.toString();
+          // The row's own id, not the trace or correlation id it was found by: follow-up steps are queued by row.
+          return resolvedExistingLogId.toString();
         }
       }
 
