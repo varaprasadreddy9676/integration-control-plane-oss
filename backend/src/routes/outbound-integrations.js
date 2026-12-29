@@ -501,7 +501,18 @@ router.get(
       return res.status(404).json({ error: 'Integration not found', code: 'NOT_FOUND' });
     }
     await auditIntegration.credentialsRevealed(req, req.params.id, integration.name);
-    return res.json(integration);
+    // The headers exactly as a send builds them, so a sign-in that fetches a token can be shown too.
+    let authHeaders = {};
+    let authHeadersError;
+    try {
+      authHeaders = {
+        ...(integration.customHeaders || {}),
+        ...(await buildAuthHeaders(integration, integration.httpMethod || 'POST', integration.targetUrl)),
+      };
+    } catch (error) {
+      authHeadersError = error.message;
+    }
+    return res.json({ ...integration, authHeaders, ...(authHeadersError ? { authHeadersError } : {}) });
   })
 );
 

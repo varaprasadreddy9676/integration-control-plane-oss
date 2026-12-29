@@ -209,6 +209,14 @@ describe('outbound integration credentials over the API', () => {
     expect(auditIntegration.credentialsRevealed).toHaveBeenCalledWith(expect.anything(), 'int-1', 'Lab Orders');
   });
 
+  it('GET /:id/credentials also gives the headers exactly as a send builds them', async () => {
+    const { buildAuthHeaders } = require('../../src/processor/auth-helper');
+    buildAuthHeaders.mockResolvedValueOnce({ Authorization: 'Bearer fetched-token' });
+    const res = await request(buildApp('SUPER_ADMIN')).get('/api/v1/outbound-integrations/int-1/credentials');
+    expect(res.status).toBe(200);
+    expect(res.body.authHeaders).toEqual({ Authorization: 'Bearer fetched-token' });
+  });
+
   it('GET /:id/credentials is refused to everyone else', async () => {
     const res = await request(buildApp('ORG_ADMIN')).get('/api/v1/outbound-integrations/int-1/credentials');
     expect(res.status).toBe(403);

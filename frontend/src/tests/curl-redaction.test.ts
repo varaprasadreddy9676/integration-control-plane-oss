@@ -191,6 +191,15 @@ describe('reveal with headers the log returned masked', () => {
     }
   });
 
+  it('replaces the "[REDACTED]" that logs actually store, and uses the headers the server built', () => {
+    // The stored form is "[REDACTED]"; only "********" used to be replaced, so the eye button changed nothing.
+    const revealed = { outgoingAuthType: 'CUSTOM', outgoingAuthConfig: {}, authHeaders: { 'api-key': 'real-api-key', Authorization: 'Bearer fetched-token' } } as unknown as IntegrationConfig;
+    const result = generateCurlCommand(revealed, {}, { 'api-key': '[REDACTED]', Authorization: '[REDACTED]' }, { revealCredentials: true });
+    expect(result).toContain('api-key: real-api-key');
+    expect(result).toContain('Authorization: Bearer fetched-token');
+    expect(result).not.toContain('REDACTED');
+  });
+
   it('keeps them redacted without a reveal', () => {
     const revealed = { outgoingAuthType: 'BEARER', outgoingAuthConfig: { token: 'real-bearer' } } as unknown as IntegrationConfig;
     expect(generateCurlCommand(revealed, {}, logged)).not.toContain('real-bearer');

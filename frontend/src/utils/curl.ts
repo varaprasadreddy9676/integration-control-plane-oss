@@ -150,7 +150,8 @@ export function generateCurlCommand(
       const isSecret =
         isCredentialField(key) ||
         (typeof customAuthHeader === 'string' && key.toLowerCase() === customAuthHeader.toLowerCase());
-      if (value === SECRET_MASK && revealed[key.toLowerCase()]) value = revealed[key.toLowerCase()];
+      // Logs keep "[REDACTED]"; other places send "********". Either way the real header replaces it.
+      if (MASKED_IN_LOG.test(String(value)) && revealed[key.toLowerCase()]) value = revealed[key.toLowerCase()];
       value = maskIf(isSecret, value);
       curl += ` \\\n  -H "${key}: ${value}"`;
     });
@@ -179,6 +180,13 @@ export function generateCurlCommand(
 }
 
 const SECRET_MASK = '********';
+const MASKED_IN_LOG = /\*{8}|\[REDACTED/i;
+
+/** A recorded header with its real value filled in, from a config read through the credentials endpoint. */
+export function revealHeader(name: string, value: unknown, config?: IntegrationConfig | null): unknown {
+  if (!config || !MASKED_IN_LOG.test(String(value))) return value;
+  return credentialHeaders(config)[name.toLowerCase()] ?? value;
+}
 
 /**
  * The credential headers an outbound integration sends, by lower-cased name,
@@ -202,6 +210,10 @@ function credentialHeaders(integration: IntegrationConfig | undefined): Record<s
     for (const [name, value] of Object.entries((source || {}) as Record<string, unknown>)) {
       if (real(value)) headers[name.toLowerCase()] = value as string;
     }
+  }
+  // What the server itself would send, which covers sign-ins that fetch a token.
+  for (const [name, value] of Object.entries((integration as any)?.authHeaders || {})) {
+    if (real(value)) headers[name.toLowerCase()] = value as string;
   }
   return headers;
 }

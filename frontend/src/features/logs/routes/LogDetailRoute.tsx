@@ -14,12 +14,12 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { PageTemplate } from '../../../components/common/PageTemplate';
-import { getLogById, retryLog, getApiBaseUrl, getIntegrationRevisions } from '../../../services/api';
+import { getLogById, retryLog, getApiBaseUrl, getIntegrationRevisions, getIntegrationCredentials } from '../../../services/api';
 import { getDeliveryStages } from '../../../services/stages-api';
 import { DeliveryTrace } from '../components/DeliveryTrace';
 import { DeliveryFailureNotice } from '../components/DeliveryFailureNotice';
 import { formatDateTime, formatDateTimeWithSeconds, formatDuration } from '../../../utils/format';
-import { resolveGatewayUrl, isCredentialField } from '../../../utils/curl';
+import { resolveGatewayUrl, isCredentialField, revealHeader } from '../../../utils/curl';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useDesignTokens, spacingToNumber, withAlpha, cssVar } from '../../../design-system/utils';
 import { getAuthUser } from '../../../utils/auth-storage';
@@ -90,6 +90,8 @@ export const LogDetailRoute = () => {
   const isPortalSession = Boolean((getAuthUser() as { isPortalSession?: boolean } | null)?.isPortalSession);
   const [replayConfirmOpen, setReplayConfirmOpen] = useState(false);
   const [replayPayloadOpen, setReplayPayloadOpen] = useState(false);
+  // Real keys for the cURL commands: super admin only, audited by the server, forgotten on leaving the page.
+  const [revealed, setRevealed] = useState<any>(null);
   const [replaying, setReplaying] = useState(false);
   // A retry got no answer, so the message may have been sent: no second retry from this page.
   const [openOutcomeId, setOpenOutcomeId] = useState<string | null>(null);
@@ -263,6 +265,8 @@ export const LogDetailRoute = () => {
     'accept-language',
   ]);
 
+  const realKeys = revealed && String(revealed.id) === String(data?.integrationConfigId) ? revealed : null;
+
   // Generate curl command from the actual request headers. Credential headers
   // are masked: this command gets pasted into tickets and chat.
   const generateCurlCommand = (
@@ -327,7 +331,8 @@ export const LogDetailRoute = () => {
           const customAuthHeader = config?.outgoingAuthConfig?.headerName;
           const isCustomAuth =
             typeof customAuthHeader === 'string' && key.toLowerCase() === customAuthHeader.toLowerCase();
-          const shown = isCredentialField(key) || isCustomAuth ? '[REDACTED]' : value;
+          const masked = isCredentialField(key) || isCustomAuth ? '[REDACTED]' : value;
+          const shown = revealHeader(key, masked, realKeys);
           curl += ` \\\n  --header '${key}: ${shown}'`;
         }
       });
@@ -407,8 +412,8 @@ export const LogDetailRoute = () => {
         const customAuthHeader = integrationConfig?.outgoingAuthConfig?.headerName;
         const isCustomAuth =
           typeof customAuthHeader === 'string' && key.toLowerCase() === customAuthHeader.toLowerCase();
-        const shown = isCredentialField(key) || isCustomAuth ? '[REDACTED]' : value;
-        curl += ` \\\n  -H "${key}: ${shown}"`;
+        const masked = isCredentialField(key) || isCustomAuth ? '[REDACTED]' : value;
+        curl += ` \\\n  -H "${key}: ${revealHeader(key, masked, realKeys)}"`;
       });
     } else {
       // Fallback: Reconstruct from integration config (redacted for security)
@@ -660,6 +665,19 @@ export const LogDetailRoute = () => {
           {canReplay && !isRedacted && data?.direction === 'OUTBOUND' && originalPayload && typeof originalPayload === 'object' ? (
             <Button size="small" onClick={() => setReplayPayloadOpen(true)}>
               Edit payload
+            </Button>
+          ) : null}
+          {getAuthUser()?.role === 'SUPER_ADMIN' && data?.direction !== 'INBOUND' && data?.integrationConfigId ? (
+            <Button
+              size="small"
+              onClick={() => {
+                if (realKeys) { setRevealed(null); return; }
+                void getIntegrationCredentials(String(data.integrationConfigId))
+                  .then(setRevealed)
+                  .catch((error) => message.error(error?.message || 'Could not load the credentials'));
+              }}
+            >
+              {realKeys ? 'Hide keys in cURL' : 'Show real keys in cURL'}
             </Button>
           ) : null}
           <Link to={backToDeliveriesUrl}>Back to deliveries</Link>
