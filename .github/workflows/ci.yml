@@ -196,7 +196,7 @@ jobs:
           ./scripts/init-env.sh
           docker compose up -d --build mongodb backend
           for i in $(seq 1 90); do curl -sf http://localhost:3545/ >/dev/null && break; sleep 2; done
-          password="$(openssl rand -hex 16)"
+          password="Aa1!$(openssl rand -hex 16)" # the password rule wants every kind of character
           echo "::add-mask::$password"
           echo "ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
           docker compose exec -T backend node scripts/create-user.js \
