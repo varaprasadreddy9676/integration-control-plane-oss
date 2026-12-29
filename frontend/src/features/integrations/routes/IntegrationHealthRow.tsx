@@ -22,7 +22,7 @@ export function integrationPurpose({ eventType, provider, actions }: Integration
 }
 
 export function rowHealth(active: boolean, health: IntegrationHealth | undefined, available: boolean) {
-  if (!active) return { state: 'Inactive', tone: 'neutral' } as const;
+  if (!active) return { state: 'Off', tone: 'neutral' } as const;
   if (!available) return { state: 'Health unavailable', tone: 'neutral' } as const;
   // The endpoint returns only integrations with traffic in its seven-day window.
   if (!health || health.status === 'never') return { state: 'No activity in 7 days', tone: 'neutral' } as const;
@@ -119,7 +119,7 @@ export function integrationColumns(
       width: '9rem',
       render: (record) => {
         const { state, tone } = record.isActive && record.holdPaused
-          ? { state: 'Paused', tone: 'warning' as const }
+          ? { state: 'Holding', tone: 'warning' as const }
           : rowHealth(record.isActive, healthById.get(record.id), available);
         return <div style={singleLine} title={state}><StatusBadge status={state} label={state} variant={tone} size="small" /></div>;
       },

@@ -4,6 +4,7 @@ import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { StatePanel } from '../../components/common/StatePanel';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { exchangePortalLaunchCredential } from '../../services/api';
+import { portalHome } from '../../app/portal-views';
 
 const ORG_STORAGE_KEY = 'integration_gateway_org_id';
 const LEGACY_ORG_STORAGE_KEY = 'integration_gateway_entity_rid';
@@ -52,14 +53,8 @@ export const PortalLaunchRoute = () => {
         sessionStorage.setItem(LEGACY_ORG_STORAGE_KEY, orgIdValue);
 
         window.dispatchEvent(new Event('auth-storage'));
-        const allowedViews = result.profile.allowedViews ?? ['dashboard'];
-        const firstView = allowedViews.includes('dashboard')
-          ? '/dashboard'
-          : allowedViews.includes('logs')
-            ? '/logs'
-            : allowedViews.includes('system_status')
-              ? '/status/system'
-              : '/dashboard';
+        // Without a page they can use, the overview address explains it.
+        const firstView = portalHome(result.profile.allowedViews) ?? '/dashboard';
         const nextParams = new URLSearchParams({ embedded: 'true', orgId: orgIdValue });
         credentialsRef.current = null;
         navigate(`${firstView}?${nextParams.toString()}`, { replace: true });

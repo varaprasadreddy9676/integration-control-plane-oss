@@ -71,6 +71,23 @@ describe('event catalogue org context', () => {
     expect(res.body.code).toBe('ORG_REQUIRED');
   });
 
+  it('refuses to create an event type whose ID already exists, without changing the stored one', async () => {
+    mockCollection.updateOne.mockResolvedValueOnce({ matchedCount: 1, upsertedCount: 0 });
+    const res = await request(appAs(superAdmin, 7)).post('/field-schemas/event-types').send(newEventType).expect(409);
+    expect(res.body.code).toBe('EVENT_TYPE_EXISTS');
+    expect(res.body.error).toMatch(/ORDER_PLACED already exists/);
+    expect(Object.keys(mockCollection.updateOne.mock.calls[0][1])).toEqual(['$setOnInsert']);
+  });
+
+  it('turns an inactive event type on again through an edit', async () => {
+    mockCollection.updateOne.mockResolvedValueOnce({ matchedCount: 1 });
+    await request(appAs(superAdmin, 7)).put('/field-schemas/event-types/ORDER_PLACED').send({ isActive: true }).expect(200);
+    expect(mockCollection.updateOne).toHaveBeenCalledWith(
+      { eventType: 'ORDER_PLACED', orgId: 7 },
+      { $set: expect.objectContaining({ isActive: true }) }
+    );
+  });
+
   it('uses the org-bound caller’s org', async () => {
     await request(appAs({ role: 'ORG_ADMIN', orgId: 3 }, 3)).post('/field-schemas/event-types').send(newEventType).expect(200);
     expect(mockCollection.updateOne.mock.calls[0][0]).toEqual({ eventType: 'ORDER_PLACED', orgId: 3 });

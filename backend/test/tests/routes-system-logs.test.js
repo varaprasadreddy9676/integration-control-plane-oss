@@ -96,6 +96,36 @@ describe('System Logs Routes', () => {
     expect(accessRes.body.logs[0].meta.status).toBe(503);
   });
 
+  describe('export', () => {
+    const at = (secondsAgo) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+    const line = (level, message, secondsAgo) => JSON.stringify({ timestamp: at(secondsAgo), level, message, meta: {} });
+
+    it('writes every line of the period when no limit is given', async () => {
+      const lines = Array.from({ length: 1500 }, (_unused, index) => line('info', `line ${index}`, 1500 - index));
+      await fsp.writeFile(path.join(logDir, 'app.log'), lines.join('\n'), 'utf8');
+      const app = buildApp();
+      expect((await request(app).get('/api/v1/system-logs/export/json?source=app')).body).toHaveLength(1500);
+      expect((await request(app).get('/api/v1/system-logs/export/json?source=app&limit=10')).body).toHaveLength(10);
+    });
+
+    it('applies the status filter by poll cycle for application logs and by line for access logs', async () => {
+      await fsp.writeFile(path.join(logDir, 'app.log'), [
+        line('info', '[POLL #1] started', 50), line('error', '[POLL #1] failed', 49),
+        line('info', '[POLL #2] started', 40), line('warn', '[POLL #2] slow', 39),
+        line('info', '[POLL #3] started', 30),
+      ].join('\n'), 'utf8');
+      await fsp.writeFile(path.join(logDir, 'access.log'), [
+        `${at(20)} GET /a 200 10 - 1.0 ms`, `${at(19)} GET /b 404 10 - 1.0 ms`, `${at(18)} GET /c 503 10 - 1.0 ms`,
+      ].join('\n'), 'utf8');
+      const app = buildApp();
+      const messages = async (query) => (await request(app).get(`/api/v1/system-logs/export/json?${query}`)).body.map((entry) => entry.message);
+      expect((await messages('source=app&status=error')).sort()).toEqual(['[POLL #1] failed', '[POLL #1] started']);
+      expect((await messages('source=app&status=warn')).sort()).toEqual(['[POLL #2] slow', '[POLL #2] started']);
+      expect(await messages('source=app&status=ok')).toEqual(['[POLL #3] started']);
+      expect(await messages('source=access&status=error')).toEqual([expect.stringContaining('/c 503')]);
+    });
+  });
+
   it('returns a tail view for nohup.out', async () => {
     await fsp.writeFile(processFile, ['line one', 'line two', 'line three'].join('\n'), 'utf8');
     const app = buildApp();

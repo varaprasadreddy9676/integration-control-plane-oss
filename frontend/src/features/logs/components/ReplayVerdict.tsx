@@ -1,6 +1,7 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Text } from '@astryxdesign/core/Text';
+import { Link } from 'react-router-dom';
 import type { ReplayEligibility } from '../utils/replayEligibility';
 import { formatDateTime } from '../../../utils/format';
 import { showsChange, verdictTitle } from '../utils/replayEligibility';
@@ -14,12 +15,15 @@ export const ReplayVerdict = ({
   failed,
   confirmed,
   onConfirmChange,
+  checkLink,
 }: {
   eligibility?: ReplayEligibility;
   loading?: boolean;
   failed?: boolean;
   confirmed: boolean;
   onConfirmChange: (next: boolean) => void;
+  /** Where "Check status, then replay" is for this delivery, when it is not on this screen. */
+  checkLink?: string;
 }) => {
   if (loading) return <Text role="status">Checking whether this can be sent again…</Text>;
   if (failed || !eligibility) {
@@ -34,7 +38,12 @@ export const ReplayVerdict = ({
         description={eligibility.reasons.length > 0 ? eligibility.reasons.join('. ') : undefined}
       />
       {eligibility.requires.includes('partner_check') && (
-        <Text role="status">Check partner status before sending again. Use Check status, then replay on the delivery.</Text>
+        <Text role="status">
+          The partner may already have this message, so it must be checked first.{' '}
+          {checkLink
+            ? <><Link to={checkLink}>Open it in the delivery list</Link> and choose “Check status, then replay”.</>
+            : 'Use “Check status, then replay” on the delivery.'}
+        </Text>
       )}
       {showsChange(eligibility) && eligibility.original && eligibility.current && (
         <div role="group" aria-label="What changed">

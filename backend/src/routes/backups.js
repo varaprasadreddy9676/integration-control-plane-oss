@@ -8,6 +8,9 @@ const settingsStore = require('../services/backups/settings');
 const { createDestination, destinationTypes } = require('../services/backups/destinations');
 const { resolveInstanceAlertOrg } = require('../services/instance-alert-org');
 const instanceSettings = require('../services/instance-settings');
+const { withTimeoutFallback } = require('../services/dependency-health');
+
+const STORAGE_ANSWER_MS = 8000; // the screen still opens when the backup storage is slow or down
 
 /** Backups screen: settings, "Back up now", recent runs. Instance-wide, so super admins only. */
 /** The organization whose Alert Center gets backup alerts; null when none can be found. */
@@ -20,22 +23,33 @@ async function alertOrgOf(db) {
   }
 }
 
+/** What could be restored, or why the storage could not be read (never mistaken for "no backups"). */
+function readRestorePoints(scheduler) {
+  const reading = scheduler.restorePoints().then(
+    (restorePoints) => ({ restorePoints, destinationError: null }),
+    (error) => ({ restorePoints: [], destinationError: error.message })
+  );
+  return withTimeoutFallback(reading, STORAGE_ANSWER_MS, { restorePoints: [], destinationError: 'The storage did not answer in time.' });
+}
+
 function createBackupsRouter({ getScheduler }) {
   const router = express.Router();
   router.use(auth.requireRole(['SUPER_ADMIN']));
 
   async function overview() {
     const db = mongodb.getDb();
-    const [settings, status, runs, restores, cleanups, restorePoints, alertOrgId] = await Promise.all([
+    const [settings, status, runs, restores, cleanups, stored, alertOrgId] = await Promise.all([
       settingsStore.load(db),
       getScheduler().status(),
       db.collection('backup_runs').find({}).sort({ startedAt: -1 }).limit(20).toArray(),
       db.collection('backup_restores').find({}).sort({ startedAt: -1 }).limit(5).toArray(),
       db.collection('backup_cleanups').find({}).sort({ at: -1 }).limit(5).toArray(),
-      getScheduler().restorePoints().catch(() => []),
+      readRestorePoints(getScheduler()),
       alertOrgOf(db),
     ]);
-    return { settings, destinationTypes, ...status, runs, restores, cleanups, restorePoints, alertOrgId };
+    // The nightly time is on the server's clock, so the screen can say what that is for the person reading it.
+    const serverUtcOffsetMinutes = -new Date().getTimezoneOffset();
+    return { settings: settingsStore.publicView(settings), destinationTypes, serverUtcOffsetMinutes, ...status, runs, restores, cleanups, ...stored, alertOrgId };
   }
 
   router.get('/', asyncHandler(async (_req, res) => res.json(await overview())));
@@ -43,7 +57,7 @@ function createBackupsRouter({ getScheduler }) {
   router.put('/settings', asyncHandler(async (req, res) => {
     const saved = await settingsStore.save(mongodb.getDb(), req.body, req.user?.email);
     await getScheduler().arm();
-    res.json({ settings: saved });
+    res.json({ settings: settingsStore.publicView(saved) });
   }));
 
   router.post('/test-destination', asyncHandler(async (req, res) => {

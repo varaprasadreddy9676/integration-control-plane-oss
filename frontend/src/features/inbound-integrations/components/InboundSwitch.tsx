@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { celebrateActivation } from '../../../design-system/delight';
-import { updateInboundIntegration } from '../../../services/api';
+import { getInboundIntegration, updateInboundIntegration } from '../../../services/api';
 
 export function InboundState({ active }: { active: boolean }) {
   return (
@@ -34,7 +34,9 @@ export function InboundSwitch({ id, record, disabled, message }: Props) {
     if (busy || disabled) return;
     setBusy(true);
     try {
-      await updateInboundIntegration(id, { ...record, isActive: next });
+      const latest = await getInboundIntegration(id);
+      if (!latest) throw new Error('Could not load the latest settings for this integration.');
+      await updateInboundIntegration(id, { ...latest, isActive: next });
       if (next) celebrateActivation();
       message.success(next ? 'Integration turned on' : 'Integration turned off');
       await Promise.all([

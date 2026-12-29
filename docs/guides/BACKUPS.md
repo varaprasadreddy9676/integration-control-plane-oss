@@ -1,7 +1,35 @@
 # Backups
 
-Super admins configure backups with `GET/PUT /api/v1/admin/backups` (the console screen is coming).
-Backups are **off** until you turn them on.
+Super admins set up backups in the console under **System, Backups** (API: `GET /api/v1/admin/backups`,
+`PUT /api/v1/admin/backups/settings`). Backups are **off** until you turn them on.
+
+## Keep backups in Amazon S3 or another storage
+
+1. Create a bucket with your provider and keep it private.
+2. Create an access key that may list that bucket, and read, write and delete files in it. For Amazon S3 the policy is:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::my-company-backups" },
+       { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"], "Resource": "arn:aws:s3:::my-company-backups/*" }
+     ]
+   }
+   ```
+3. In **System, Backups**, turn on **Back up every night** and choose where to keep backups:
+   - **Amazon S3**: bucket name, region, access key ID and secret access key. Leave both keys empty if the server already
+     has an AWS role for the bucket.
+   - **Other S3-compatible storage** (Cloudflare R2, Wasabi, MinIO, DigitalOcean Spaces): the same, plus the storage
+     address (your provider calls it the S3 endpoint). It must use `https`, except for a private address in your own network.
+   - **This server only**: a folder. If the server is lost, these backups are lost with it.
+4. Press **Save**. A changed place is tested first (write, read, list, delete) and is not saved if the test fails.
+5. Press **Back up now** and check that the result says the restore check passed.
+
+After a change of place, the next backup is a new full copy. Older backups stay where they are and are no longer
+cleaned up; delete them yourself once the new place holds enough copies. Azure Blob Storage is not supported.
+
+The secret access key is stored encrypted with `GATEWAY_SECRET_KEY` and is never shown again.
+Keep a copy of `GATEWAY_SECRET_KEY` somewhere other than this server: without it, stored credentials cannot be read after a restore.
 
 ## What is saved, and why it stays small
 | Copy | When | Contents | Kept |
@@ -17,7 +45,8 @@ check is shown as a warning and nothing is pruned that run.
 
 ## Settings
 `enabled`, `timeOfDay` (server time zone), `destination`, `keepStateCopies`, `keepLogDays`, `restoreCheck`.
-`destination` is `{ "type": "local", "path": "/backups" }`. In Docker, `/backups` is a named volume;
+`destination` is `{ "type": "local", "path": "/backups" }` or
+`{ "type": "s3", "bucket", "region", "prefix", "endpoint", "accessKeyId", "secretAccessKey" }`. In Docker, `/backups` is a named volume;
 set `BACKUP_HOST_DIR` to a folder (owned by uid 1001) or a mounted drive to keep backups elsewhere.
 `POST /admin/backups/test-destination` writes and reads back a small file. `POST /admin/backups/run` starts one now.
 
@@ -32,7 +61,7 @@ npm run backup:restore -- --into <live database> --yes   # over the live one; st
 ```
 Order: newest baseline, log slices oldest to newest, newest state copy. Documents already present are left alone.
 
-## Adding another destination (for example S3)
+## Adding another destination
 Add `backend/src/services/backups/destinations/<type>.js` returning `{ type, describe, put, get, list, remove, test }`
 and register it in `destinations/index.js`.
 

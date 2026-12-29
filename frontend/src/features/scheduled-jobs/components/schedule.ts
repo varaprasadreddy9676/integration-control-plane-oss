@@ -104,6 +104,23 @@ export const getNextExecutions = (cronExpression: string, tz: string, count = 5)
   return executions;
 };
 
+export const isTimeZone = (zone?: string): boolean => {
+  if (!zone) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Every time zone the browser knows, with the one in use always among them. */
+export const timeZoneOptions = (current?: string) => {
+  const known: string[] =
+    typeof (Intl as any).supportedValuesOf === 'function' ? (Intl as any).supportedValuesOf('timeZone') : ['Asia/Kolkata', 'Europe/London', 'America/New_York'];
+  return [...new Set([...(current ? [current] : []), 'UTC', ...known])].map((zone) => ({ value: zone, label: zone.replace(/_/g, ' ') }));
+};
+
 export interface JobSchedule {
   type: string;
   expression?: string;

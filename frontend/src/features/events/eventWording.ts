@@ -33,6 +33,7 @@ export const SKIP_REASONS: Record<string, string> = {
   SOURCE_FILTERED: 'The event source is set to leave it out',
   ACK_FAILURE: 'The event source did not confirm it',
   TEST_EVENT: 'It was a test event',
+  IMPORTED_RECORD_ONLY: 'It was imported for the record only',
 };
 
 /** Why an event was not delivered; the recorded text when there is no known category, null when there is nothing to say. */

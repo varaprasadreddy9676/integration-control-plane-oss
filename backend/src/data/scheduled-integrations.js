@@ -17,6 +17,18 @@ const {
 } = require('../services/lifecycle-config');
 const { matchSubjects, normalizeEventSubject } = require('../processor/event-normalizer');
 
+/** A row as the scheduled screen and its export show it: how the last attempt ended, and its delivery log. */
+function mapScheduledRowForDisplay(doc) {
+  return {
+    ...mapScheduledIntegrationFromMongo(doc),
+    errorMessage: doc.errorMessage || null,
+    deliveryLogId: doc.deliveryLogId ? String(doc.deliveryLogId) : null,
+    deliveredAt: doc.deliveredAt || null,
+    retryReason: doc.retryReason || null,
+    retriedAt: doc.retriedAt || null,
+  };
+}
+
 function applyRescheduleTombstone(scheduledFor, tombstone) {
   if (tombstone?.action === 'RESCHEDULE_PENDING' && tombstone.rescheduledFor) return new Date(tombstone.rescheduledFor);
   return new Date(scheduledFor);
@@ -441,7 +453,7 @@ async function listScheduledIntegrations(orgId, filters = {}) {
         .limit(limit)
         .toArray();
 
-      return integrations.map(mapScheduledIntegrationFromMongo);
+      return integrations.map(mapScheduledRowForDisplay);
     } catch (err) {
       logError(err, { scope: 'listScheduledIntegrations', orgId, filters });
       throw err;
@@ -475,7 +487,7 @@ async function streamScheduledIntegrationsForExport(orgId, filters = {}, onRow, 
     try {
       for await (const scheduledIntegration of cursor) {
         if (shouldStop?.()) break;
-        await onRow(mapScheduledIntegrationFromMongo(scheduledIntegration));
+        await onRow(mapScheduledRowForDisplay(scheduledIntegration));
       }
     } finally {
       await cursor.close?.();
@@ -859,6 +871,17 @@ async function getSuccessfulScheduledExecutions(id, orgId) {
   }
 }
 
+/** Every finished delivery log of a scheduled row, newest first. Throws when it cannot be read: a resend decides on it. */
+async function getScheduledDeliveryLogs(id, orgId) {
+  const db = await mongodb.getDbSafe();
+  const scheduledId = String(id);
+  return db.collection('execution_logs').find({
+    orgId: normalizeOrgId(orgId),
+    status: { $in: ['SUCCESS', 'FAILED', 'ABANDONED', 'RETRYING'] },
+    $or: [{ scheduledIntegrationId: scheduledId }, { messageId: scheduledId }, { eventId: scheduledId }],
+  }).sort({ createdAt: -1 }).toArray();
+}
+
 function normalizeScheduledLifecycleRule(scheduled, criteria) {
   const rowRule = findLifecycleRule(scheduled.lifecycleRules, criteria.eventType);
   if (rowRule) {
@@ -1133,45 +1156,33 @@ async function updateScheduledIntegration(orgId, id, updates) {
   try {
     const db = await mongodb.getDbSafe();
 
-    const query = { _id: mongodb.toObjectId(id) };
-    if (normalizedOrgId) {
-      Object.assign(query, scheduledOrgQuery(normalizedOrgId));
-    }
-
-    // Prepare update document
-    const updateDoc = {
-      ...updates,
-      updatedAt: new Date(),
-    };
-
-    // If scheduledFor is being updated, recalculate status
+    const row = { _id: mongodb.toObjectId(id), ...(normalizedOrgId ? scheduledOrgQuery(normalizedOrgId) : {}) };
+    const updateDoc = { ...updates, updatedAt: new Date() };
     if (updates.scheduledFor) {
-      const now = Date.now();
-      const scheduledTime = new Date(updates.scheduledFor).getTime();
-
-      // Only update status if currently PENDING or OVERDUE
-      const existing = await db.collection('scheduled_integrations').findOne(query);
-      if (existing && (existing.status === 'PENDING' || existing.status === 'OVERDUE')) {
-        updateDoc.status = scheduledTime <= now ? 'OVERDUE' : 'PENDING';
-      }
+      updateDoc.status = new Date(updates.scheduledFor).getTime() <= Date.now() ? 'OVERDUE' : 'PENDING';
     }
 
-    const result = await db.collection('scheduled_integrations').updateOne(query, { $set: updateDoc });
+    // Only a delivery that is still waiting can move. The filter decides, so the scheduler cannot claim it in between.
+    const collection = db.collection('scheduled_integrations');
+    const result = await collection.updateOne({ ...row, status: { $in: ['PENDING', 'OVERDUE'] } }, { $set: updateDoc });
+    if (result.matchedCount > 0) return true;
 
-    return result.matchedCount > 0;
+    const existing = await collection.findOne(row, { projection: { status: 1 } });
+    return existing ? { code: 'NOT_WAITING', status: existing.status } : false;
   } catch (err) {
     logError(err, { scope: 'updateScheduledIntegration', id });
-    return false;
+    throw err;
   }
 }
 
-async function deleteScheduledIntegration(orgId, id) {
+async function deleteScheduledIntegration(orgId, id, { reason } = {}) {
   if (id === undefined) {
     id = orgId;
     orgId = null;
   }
 
   const normalizedOrgId = normalizeOrgId(orgId);
+  const cancelReason = (typeof reason === 'string' && reason.trim().slice(0, 500)) || 'Manual cancellation';
 
   if (!useMongo()) {
     return false;
@@ -1190,7 +1201,7 @@ async function deleteScheduledIntegration(orgId, id) {
       $set: {
         status: 'CANCELLED',
         cancelledAt: new Date(),
-        cancelReason: 'Manual cancellation',
+        cancelReason,
         updatedAt: new Date(),
       },
     });
@@ -1206,7 +1217,7 @@ async function deleteScheduledIntegration(orgId, id) {
     }, { projection: { status: 1 } });
     if (existing?.status === 'PROCESSING') {
       // This occurrence may be out already, but nothing after it should follow.
-      const seriesStopped = await stopRecurringSeries(id, 'Manual cancellation');
+      const seriesStopped = await stopRecurringSeries(id, cancelReason);
       return { code: 'ALREADY_PROCESSING', ...(seriesStopped ? { seriesStopped } : {}) };
     }
     return false;
@@ -1347,6 +1358,7 @@ module.exports = {
   resetStuckProcessingIntegrations,
   refreshScheduledProcessingHeartbeat,
   getSuccessfulScheduledExecutions,
+  getScheduledDeliveryLogs,
   findScheduledIntegrationsByMatch,
   cancelScheduledIntegrationsByMatch,
   updateScheduledIntegration,

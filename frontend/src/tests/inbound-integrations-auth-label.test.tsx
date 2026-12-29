@@ -51,10 +51,14 @@ vi.mock('../design-system/utils', () => ({
   },
 }));
 
+const mockAuthUser = vi.hoisted(() => ({ role: 'ORG_ADMIN' as string, isPortalSession: false }));
+vi.mock('../utils/auth-storage', () => ({ getAuthUser: () => mockAuthUser }));
+
 const mockApi = {
   getInboundIntegrations: vi.fn(),
   listSenderProfiles: vi.fn(),
   deleteInboundIntegration: vi.fn(),
+  testInboundIntegration: vi.fn(),
   toggleInboundIntegration: vi.fn(),
 };
 
@@ -63,6 +67,8 @@ vi.mock('../services/api', () => mockApi);
 describe('Inbound Integrations list — Authentication column', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthUser.role = 'ORG_ADMIN';
+    mockAuthUser.isPortalSession = false;
     mockApi.listSenderProfiles.mockResolvedValue([]);
     mockApi.getInboundIntegrations.mockResolvedValue([
       {
@@ -120,5 +126,35 @@ describe('Inbound Integrations list — Authentication column', () => {
     expect(
       await screen.findByText('No authentication required — anyone with the URL can call this endpoint')
     ).toBeInTheDocument();
+  });
+
+  it('hides Delete from integration editors and hides write/test actions from viewers', async () => {
+    mockAuthUser.role = 'INTEGRATION_EDITOR';
+    await renderRoute();
+    await userEvent.click(await screen.findByRole('button', { name: /More actions for/ }));
+    expect(await screen.findByText('Edit')).toBeVisible();
+    expect(screen.queryByText('Delete')).not.toBeInTheDocument();
+  });
+
+  it('confirms before running a real test call and reports failure status and reason', async () => {
+    mockApi.testInboundIntegration.mockResolvedValueOnce({
+      success: false,
+      status: 502,
+      details: 'Upstream rejected request',
+    });
+    await renderRoute();
+    await userEvent.click(await screen.findByRole('button', { name: /More actions for/ }));
+    await userEvent.click(await screen.findByText('Test'));
+    expect(await screen.findByText(/Send a real test call to PartnerHub/)).toBeInTheDocument();
+    expect(mockApi.testInboundIntegration).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Send real test call' }));
+    expect(await screen.findByText(/Test failed \(HTTP 502\): Upstream rejected request/)).toBeInTheDocument();
+  });
+
+  it('shows an error state with Try again when loading fails', async () => {
+    mockApi.getInboundIntegrations.mockRejectedValueOnce(new Error('Network down'));
+    await renderRoute();
+    expect(await screen.findByText('Could not load inbound integrations')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });

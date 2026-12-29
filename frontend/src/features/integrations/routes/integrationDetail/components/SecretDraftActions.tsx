@@ -1,4 +1,4 @@
-import { Badge } from '@astryxdesign/core/Badge';
+import { StatusBadge } from '../../../../../components/common/StatusBadge';
 import { Button } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
@@ -58,8 +58,8 @@ export const SecretDraftActions = ({
             <Stack key={entry.path} direction="horizontal" justify="between" align="center" gap={2} wrap="wrap">
               <Stack direction="horizontal" align="center" gap={2}>
                 <Text type="supporting">{entry.label}</Text>
-                {isCleared && <Badge label="Will clear on publish" variant="warning" />}
-                {isReplaced && <Badge label="Replaced in draft" variant="info" />}
+                {isCleared && <StatusBadge label="Will clear on publish" variant="warning" size="small" />}
+                {isReplaced && <StatusBadge label="Replaced in draft" variant="info" size="small" />}
               </Stack>
               {!isReadOnly && (
                 <Stack direction="horizontal" gap={1}>

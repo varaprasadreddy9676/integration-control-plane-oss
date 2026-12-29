@@ -86,7 +86,7 @@ async function seedLookup(orgId) {
   if (lookups.some((item) => item.type === 'shipping-status' && item.source?.key === 'IN_TRANSIT')) return;
   await data.addLookup(orgId, {
     type: 'shipping-status', source: { key: 'IN_TRANSIT', label: 'In transit' },
-    target: { code: 'MOVING', label: 'On the way' }, description: 'Maps sample carrier statuses to the commerce model',
+    target: { id: 'MOVING', label: 'On the way' }, description: 'Maps sample carrier statuses to the commerce model',
   });
 }
 

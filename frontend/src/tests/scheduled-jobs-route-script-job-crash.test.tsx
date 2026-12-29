@@ -97,4 +97,28 @@ describe('Scheduled Jobs list — SCRIPT_JOB rows with no dataSource/targetUrl',
       expect(await screen.findByRole('menuitem', { name: action })).toBeVisible();
     }
   });
+
+  it('hides Delete from someone who may not delete', async () => {
+    user.role = 'INTEGRATION_EDITOR';
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: /More/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Run now' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+  });
+
+  it('shows the reason the server gave when an action fails', async () => {
+    mockApi.executeScheduledJob.mockRejectedValue(new Error('This job is already running'));
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: /More/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Preview' }));
+    expect((await screen.findAllByText(/The preview was not started: This job is already running/)).length).toBeGreaterThan(0);
+  });
+
+  it('shows a load failure as a failure, not as an empty list', async () => {
+    mockApi.getAllScheduledJobs.mockRejectedValue(new Error('Database is busy'));
+    await renderRoute();
+    expect(await screen.findByText('Scheduled jobs could not be loaded')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByText('No scheduled jobs yet')).toBeNull();
+  });
 });

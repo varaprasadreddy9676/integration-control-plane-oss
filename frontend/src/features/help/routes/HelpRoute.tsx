@@ -12,8 +12,8 @@ export const HelpRoute = () => {
 
   return (
     <PageTemplate
-      title="Help & documentation"
-      description="Reference material for configuring and operating the integration gateway."
+      title="Lookup guide"
+      description="How lookup tables turn the codes of one system into the codes of another."
       compact
       contentClassName="help-page-content"
     >

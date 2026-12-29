@@ -36,6 +36,8 @@ require('./route-authorization').authorizeRouter(router, {
   GET: 'logs:view', POST: 'logs:delete', PUT: 'logs:delete', PATCH: 'logs:delete', DELETE: 'logs:delete',
 }, { permissionForPath(method, path, fallback) {
   if (method === 'GET' && path.indexOf('export') !== -1) return 'logs:export';
+  // Exporting selected rows reads them; it is a POST only because the list of ids can be long.
+  if (method === 'POST' && path.startsWith('/export/')) return 'logs:export';
   if (method === 'POST' && path.indexOf('retry') !== -1) return 'dlq:retry';
   if (method === 'POST' && (path.indexOf('replay') !== -1 || path.indexOf('follow-up') !== -1)) return 'ops:replay';
   return fallback;

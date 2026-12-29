@@ -2,7 +2,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { Grid } from '@astryxdesign/core/Grid';
-import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -20,8 +19,20 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { useNotify } from '../../hooks/useNotify';
 import { createAdminUser, listAdminUsers, resetAdminUserPassword, setAdminUserActive, updateAdminUser } from '../../services/api';
 import { roleLabel } from '../../utils/labels';
+import { OrganizationSelector, useOrganizations } from './components/OrganizationSelector';
 
-const ROLE_OPTIONS = ['ADMIN', 'ORG_ADMIN', 'ORG_USER'].map((value) => ({ label: roleLabel(value), value }));
+const roleOptions = (roles: string[]) => roles.map((value) => ({ label: roleLabel(value), value }));
+const ORG_ROLES = ['ORG_ADMIN', 'INTEGRATION_EDITOR', 'VIEWER', 'ORG_USER'];
+const FILTER_ROLES = roleOptions(['SUPER_ADMIN', 'ADMIN', ...ORG_ROLES]);
+
+/** These roles work in every organization, so they belong to none. */
+export const isGlobalRole = (role?: string) => role === 'SUPER_ADMIN' || role === 'ADMIN';
+
+/** Only a super admin can make someone an admin. A role the user already has always stays listed. */
+export const assignableRoles = (actorRole?: string, currentRole?: string) => {
+  const roles = actorRole === 'SUPER_ADMIN' ? ['ADMIN', ...ORG_ROLES] : ORG_ROLES;
+  return currentRole && !roles.includes(currentRole) ? [currentRole, ...roles] : roles;
+};
 const STATUS_OPTIONS = [
   { label: 'Active', value: 'active' },
   { label: 'Disabled', value: 'disabled' },
@@ -42,7 +53,7 @@ export function validateUser(form: UserForm, isNew: boolean): Partial<Record<key
   const errors: Partial<Record<keyof UserForm, string>> = {};
   if (!form.email.trim()) errors.email = 'Email is required';
   if (isNew && !form.password) errors.password = 'Password is required';
-  if (form.role !== 'ADMIN' && (form.orgId === null || form.orgId === undefined)) errors.orgId = 'Org ID is required for non-admin users';
+  if (!isGlobalRole(form.role) && !form.orgId) errors.orgId = 'Choose the organization this person works in';
   return errors;
 }
 
@@ -52,6 +63,9 @@ export const UserManagementRoute = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
   const notify = useNotify();
+  const { nameOf } = useOrganizations(isAdmin);
+  /** Only super admins may change super admin accounts. */
+  const mayManage = (role: string) => role !== 'SUPER_ADMIN' || user?.role === 'SUPER_ADMIN';
   const [search, setSearch] = useState('');
   const [filterOrg, setFilterOrg] = useState<number | null>(null);
   const [filterRole, setFilterRole] = useState<string | null>(null);
@@ -107,7 +121,7 @@ export const UserManagementRoute = () => {
     setFormOpen(true);
   };
   const patch = (change: Partial<UserForm>) => {
-    setForm((prev) => ({ ...prev, ...change, ...(change.role === 'ADMIN' ? { orgId: null } : {}) }));
+    setForm((prev) => ({ ...prev, ...change, ...(isGlobalRole(change.role) ? { orgId: null } : {}) }));
     setErrors({});
   };
 
@@ -118,7 +132,13 @@ export const UserManagementRoute = () => {
     setSaving(true);
     try {
       if (editing) {
-        await updateAdminUser(editing.id, { email: form.email, role: form.role, orgId: form.orgId, isActive: form.isActive });
+        await updateAdminUser(editing.id, {
+          email: form.email,
+          role: form.role,
+          isActive: form.isActive,
+          // Unchanged admins keep what is stored; the server clears it when someone becomes one.
+          ...(isGlobalRole(form.role) ? {} : { orgId: form.orgId }),
+        });
         notify.success('User updated');
       } else {
         await createAdminUser({ email: form.email, password: form.password, role: form.role, orgId: form.orgId });
@@ -127,7 +147,7 @@ export const UserManagementRoute = () => {
       setFormOpen(false);
       await refetch();
     } catch (err: any) {
-      notify.error(err?.message || 'Failed to save user');
+      notify.error(err?.message || 'Could not save the user. Nothing was changed.');
     } finally {
       setSaving(false);
     }
@@ -176,8 +196,8 @@ export const UserManagementRoute = () => {
     <PageTemplate
       className="user-management-page"
       contentClassName="user-management-page__content"
-      title="Team"
-      description="Create and manage admins and org-scoped users."
+      title="Users"
+      description="The people who can sign in, what they may do, and the organization they work in."
       actions={isAdmin ? <Button label="Create user" variant="primary" onClick={openCreate} /> : null}
     >
       {!isAdmin ? (
@@ -187,8 +207,8 @@ export const UserManagementRoute = () => {
           <FilterBar rightSlot={filtered ? <Button label="Clear filters" variant="ghost" size="sm" onClick={clearFilters} /> : null}>
             <Grid columns={{ minWidth: 180, max: 5 }} gap={3} width="100%">
               <TextInput label="Search users" placeholder="Email address" value={search} onChange={(value) => { setSearch(value); setPage(1); }} />
-              <NumberInput label="Organization ID" placeholder="Any organization" value={filterOrg} onChange={(value) => { setFilterOrg(value ? Number(value) : null); setPage(1); }} />
-              <Selector label="Role" placeholder="All roles" hasClear value={filterRole} options={ROLE_OPTIONS} onChange={(value) => { setFilterRole(value || null); setPage(1); }} />
+              <OrganizationSelector value={filterOrg} onChange={(value) => { setFilterOrg(value); setPage(1); }} />
+              <Selector label="Role" placeholder="All roles" hasClear value={filterRole} options={FILTER_ROLES} onChange={(value) => { setFilterRole(value || null); setPage(1); }} />
               <Selector label="Status" value={filterStatus} options={STATUS_OPTIONS} onChange={(value) => { setFilterStatus(value as typeof filterStatus); setPage(1); }} />
               <Stack justify="end">
                 <Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />
@@ -201,7 +221,7 @@ export const UserManagementRoute = () => {
               status="error"
               title="Could not load users"
               description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
-              endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />}
+              endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refetch()} />}
             />
           )}
 
@@ -228,13 +248,13 @@ export const UserManagementRoute = () => {
                 columns={[
                   { key: 'email', header: 'Email', width: 'minmax(0, 2fr)', render: (row) => <Text>{row.email}</Text> },
                   { key: 'role', header: 'Role', render: (row) => <Text>{roleLabel(row.role)}</Text> },
-                  { key: 'org', header: 'Org ID', width: '6rem', render: (row) => <Text>{row.orgId ?? '—'}</Text> },
+                  { key: 'org', header: 'Organization', render: (row) => <Text>{isGlobalRole(row.role) ? 'All organizations' : nameOf(row.orgId)}</Text> },
                   { key: 'status', header: 'Status', width: '7rem', render: (row) => <StatusBadge label={row.isActive ? 'Active' : 'Disabled'} variant={row.isActive ? 'success' : 'neutral'} size="small" /> },
                   {
                     key: 'actions',
                     header: 'Actions',
                     width: 'minmax(0, 2fr)',
-                    render: (row) => (
+                    render: (row) => !mayManage(row.role) ? <Text color="secondary">Only a super admin can change this account</Text> : (
                       <Stack direction="horizontal" gap={1} wrap="wrap">
                         <Button label="Edit" variant="ghost" size="sm" onClick={() => openEdit(row)} aria-label={`Edit ${row.email}`} />
                         <Button label="Reset password" variant="ghost" size="sm" aria-label={`Reset password for ${row.email}`} onClick={() => { setResetting(row); setNewPassword(''); setPasswordError(''); }} />
@@ -271,11 +291,15 @@ export const UserManagementRoute = () => {
           <Text type="large">{editing ? 'Edit user' : 'Create user'}</Text>
           <TextInput label="Email" isRequired placeholder="user@example.com" value={form.email} status={errors.email ? { type: 'error', message: errors.email } : undefined} onChange={(value) => patch({ email: value })} />
           {!editing && (
-            <TextInput label="Password" isRequired type="password" value={form.password} status={errors.password ? { type: 'error', message: errors.password } : undefined} onChange={(value) => patch({ password: value })} />
+            <TextInput label="Password" isRequired type="password" description="12 to 128 characters, with an uppercase letter, a lowercase letter, a number and a symbol." value={form.password} status={errors.password ? { type: 'error', message: errors.password } : undefined} onChange={(value) => patch({ password: value })} />
           )}
-          <Selector label="Role" value={form.role} options={ROLE_OPTIONS} onChange={(value) => patch({ role: value })} />
-          <NumberInput label="Org ID" value={form.orgId} isDisabled={form.role === 'ADMIN'} status={errors.orgId ? { type: 'error', message: errors.orgId } : undefined} onChange={(value) => patch({ orgId: value })} />
-          <Switch label="Active" value={form.isActive} onChange={(value) => patch({ isActive: value })} />
+          <Selector label="Role" value={form.role} options={roleOptions(assignableRoles(user?.role, editing?.role))} onChange={(value) => patch({ role: value })} />
+          {isGlobalRole(form.role) ? (
+            <Text color="secondary">{`${roleLabel(form.role)} works in every organization, so there is none to choose.`}</Text>
+          ) : (
+            <OrganizationSelector value={form.orgId} placeholder="Choose an organization" error={errors.orgId} onChange={(value) => patch({ orgId: value })} />
+          )}
+          {editing && <Switch label="Can sign in" value={form.isActive} onChange={(value) => patch({ isActive: value })} />}
           <Stack direction="horizontal" gap={2} justify="end">
             <Button label="Cancel" variant="secondary" onClick={() => setFormOpen(false)} />
             <Button label={editing ? 'Save' : 'Create'} variant="primary" isLoading={saving} onClick={() => void save()} />
@@ -287,7 +311,7 @@ export const UserManagementRoute = () => {
         <Stack gap={3} padding={4}>
           <Text type="large">Reset password</Text>
           <Text color="secondary">{resetting?.email}</Text>
-          <TextInput label="New password" isRequired type="password" value={newPassword} status={passwordError ? { type: 'error', message: passwordError } : undefined} onChange={(value) => { setNewPassword(value); setPasswordError(''); }} />
+          <TextInput label="New password" isRequired type="password" description="12 to 128 characters, with an uppercase letter, a lowercase letter, a number and a symbol." value={newPassword} status={passwordError ? { type: 'error', message: passwordError } : undefined} onChange={(value) => { setNewPassword(value); setPasswordError(''); }} />
           <Stack direction="horizontal" gap={2} justify="end">
             <Button label="Cancel" variant="secondary" onClick={() => setResetting(null)} />
             <Button label="Reset" variant="primary" isLoading={saving} onClick={() => void resetPassword()} />
@@ -299,7 +323,7 @@ export const UserManagementRoute = () => {
         isOpen={Boolean(disabling)}
         onClose={() => setDisabling(null)}
         title="Disable user?"
-        description="This user will no longer be able to access the system."
+        description={`${disabling?.email ?? 'This person'} will no longer be able to sign in. You can enable the account again later.`}
         actionLabel="Disable"
         destructive
         isBusy={busy}

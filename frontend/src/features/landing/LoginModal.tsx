@@ -44,9 +44,12 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
     };
   }, [open, onClose]);
 
-  useEffect(() => {
-    getSsoConfig().then(setSso);
-  }, []);
+  const [ssoFailed, setSsoFailed] = useState(false);
+  const loadSso = () => {
+    setSsoFailed(false);
+    getSsoConfig().then(setSso).catch(() => setSsoFailed(true));
+  };
+  useEffect(loadSso, []);
   const handleDemoLogin = async () => {
     setError(null);
     setLoading(true);
@@ -141,6 +144,11 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+        {ssoFailed && (
+          <p role="status">
+            Other ways to sign in did not load. <button type="button" onClick={loadSso}>Try again</button>
+          </p>
+        )}
         {sso.providers.length > 0 && (
           <div className="pl-login-sso">
             <div className="pl-login-sso-divider"><span>or</span></div>

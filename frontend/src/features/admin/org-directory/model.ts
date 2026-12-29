@@ -51,18 +51,31 @@ export function validateEntity(kind: 'org' | 'unit', mode: 'create' | 'edit', va
   return errors;
 }
 
-/** The fields the API takes, with blanks left out. */
-export function entityPayload(values: EntityValues) {
+/** The fields the API takes. A new entry leaves blanks out; an edit sends them, so clearing a field really clears it. */
+export function entityPayload(values: EntityValues, mode: 'create' | 'edit') {
+  const blank = mode === 'edit' ? null : undefined;
+  const text = (value: string) => value.trim() || blank;
+  const tags = parseTags(values.tags);
   return {
     name: values.name.trim(),
     code: values.code.trim(),
-    email: values.email || undefined,
-    phone: values.phone || undefined,
-    address: values.address || undefined,
-    tags: values.tags ? parseTags(values.tags) : undefined,
-    region: values.region || undefined,
-    timezone: values.timezone || undefined,
+    email: text(values.email),
+    phone: text(values.phone),
+    address: text(values.address),
+    tags: tags.length || mode === 'edit' ? tags : undefined,
+    region: text(values.region),
+    timezone: text(values.timezone),
   };
+}
+
+/** Why an organization cannot simply be deleted, and what deleting it anyway does. */
+export function describeInUse(counts: { activeUsers?: number; integrations?: number } | undefined): string {
+  const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
+  const parts = [
+    counts?.activeUsers ? count(counts.activeUsers, 'active user') : '',
+    counts?.integrations ? count(counts.integrations, 'integration') : '',
+  ].filter(Boolean);
+  return `It still has ${parts.join(' and ') || 'users or integrations'}. The safe way is to move or remove them first, then delete the organization. If you delete it now, its users can no longer sign in and its integrations stop.`;
 }
 
 type Maybe = string | null | undefined;

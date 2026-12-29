@@ -271,6 +271,12 @@ router.get('/', requirePermission('scheduled:view'), async (req, res) => {
   }
 });
 
+/** Only a job that sends its result over HTTP has a web address. No destination type means HTTP. */
+const needsTargetUrl = (job) =>
+  job.direction !== 'SCRIPT_JOB' &&
+  job.jobType !== 'SCRIPT_JOB' &&
+  String(job.destinationType || 'HTTP_API').toUpperCase() === 'HTTP_API';
+
 /**
  * POST /scheduled-jobs
  * Create a new scheduled job
@@ -302,8 +308,8 @@ router.post('/', requirePermission('scheduled:create'), async (req, res) => {
       return res.status(400).json({ error: 'Data source configuration is required' });
     }
 
-    if (!isScriptJob && !jobConfig.targetUrl) {
-      return res.status(400).json({ error: 'Target URL is required' });
+    if (needsTargetUrl(jobConfig) && !jobConfig.targetUrl) {
+      return res.status(400).json({ error: 'Target URL is required when the result is sent to a web address (HTTP).' });
     }
 
     // Validate cron expression if type is CRON
@@ -317,7 +323,7 @@ router.post('/', requirePermission('scheduled:create'), async (req, res) => {
     if (jobConfig.schedule.type === 'INTERVAL') {
       if (!jobConfig.schedule.intervalMs || jobConfig.schedule.intervalMs < 60000) {
         return res.status(400).json({
-          error: 'Interval must be at least 60000ms (1 minute)',
+          error: 'The interval must be at least 1 minute.',
         });
       }
     }
@@ -571,7 +577,7 @@ router.put('/:id', requirePermission('scheduled:edit'), async (req, res) => {
     if (updates.schedule?.type === 'INTERVAL' && updates.schedule?.intervalMs) {
       if (updates.schedule.intervalMs < 60000) {
         return res.status(400).json({
-          error: 'Interval must be at least 60000ms (1 minute)',
+          error: 'The interval must be at least 1 minute.',
         });
       }
     }
@@ -605,7 +611,12 @@ router.put('/:id', requirePermission('scheduled:edit'), async (req, res) => {
     if (hasPartialJobTarget(updates)) {
       return res.status(400).json({ error: 'Send the whole data source and destination, not single fields of them.' });
     }
-    const problem = await findJobProblem({ ...beforeJob, ...updates }, { orgId, user: req.user, before: beforeJob });
+    const mergedJob = { ...beforeJob, ...updates };
+    const changesTarget = Object.hasOwn(updates, 'targetUrl') || Object.hasOwn(updates, 'destinationType');
+    if (changesTarget && needsTargetUrl(mergedJob) && !mergedJob.targetUrl) {
+      return res.status(400).json({ error: 'Target URL is required when the result is sent to a web address (HTTP).' });
+    }
+    const problem = await findJobProblem(mergedJob, { orgId, user: req.user, before: beforeJob });
     if (problem) return res.status(problem.statusCode).json({ error: problem.message, code: problem.code });
 
     if (beforeJob.direction === 'SCRIPT_JOB' && Object.hasOwn(updates, 'environmentVariables')) {

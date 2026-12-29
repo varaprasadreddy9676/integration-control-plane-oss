@@ -2,7 +2,8 @@
  * Backups
  * /settings/backups
  *
- * Super admins choose when backups run, where they are kept and for how long, and can back up now.
+ * Super admins see whether backups are working, choose where they are kept, and can back up now.
+ * What few people need (how long to keep copies, old logs, restoring) is folded away.
  * The server does the work (see docs/guides/BACKUPS.md); this screen only holds the settings.
  */
 
@@ -11,6 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -33,17 +35,26 @@ import {
   runLogCleanup,
   testBackupDestination,
   updateBackupSettings,
+  type BackupDestination,
   type BackupRestore,
   type BackupRun,
   type LogCleanupPreview,
 } from '../../services/api';
 import { formatDateTime } from '../../utils/format';
 
+type Place = 's3' | 's3-compatible' | 'local';
+
 export interface BackupForm {
   enabled: boolean;
   timeOfDay: string;
-  place: string;
+  place: Place;
   folder: string;
+  bucket: string;
+  region: string;
+  prefix: string;
+  endpoint: string;
+  accessKeyId: string;
+  secretAccessKey: string;
   keepStateCopies: number | null;
   keepLogDays: number | null;
   restoreCheck: boolean;
@@ -51,9 +62,54 @@ export interface BackupForm {
   logRetentionDays: number | null;
 }
 
-const EMPTY_FORM: BackupForm = { enabled: false, timeOfDay: '02:00', place: 'local', folder: '', keepStateCopies: 14, keepLogDays: 30, restoreCheck: true, removeOldLogs: false, logRetentionDays: 90 };
+const EMPTY_FORM: BackupForm = {
+  enabled: false, timeOfDay: '02:00', place: 'local', folder: '/backups',
+  bucket: '', region: '', prefix: '', endpoint: '', accessKeyId: '', secretAccessKey: '',
+  keepStateCopies: 14, keepLogDays: 30, restoreCheck: true, removeOldLogs: false, logRetentionDays: 90,
+};
 
-const PLACES: Record<string, string> = { local: 'A folder on this server' };
+const PLACES: { value: Place; label: string }[] = [
+  { value: 's3', label: 'Amazon S3' },
+  { value: 's3-compatible', label: 'Other S3-compatible storage (Cloudflare R2, Wasabi, MinIO, DigitalOcean Spaces)' },
+  { value: 'local', label: 'This server only' },
+];
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Says what a time on the server's clock is for the person reading it, when the two clocks differ. */
+export function describeServerTime(time: string, serverOffset: number | undefined, localOffset = -new Date().getTimezoneOffset()): string {
+  const base = "24-hour time on the server's clock.";
+  if (serverOffset === undefined || serverOffset === localOffset || !TIME.test(time)) return base;
+  const [hours, minutes] = time.split(':').map(Number);
+  const local = (hours * 60 + minutes - serverOffset + localOffset + 2880) % 1440;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${base} That is ${pad(Math.floor(local / 60))}:${pad(local % 60)} your time.`;
+}
+const RECENT = 5;
+
+function placeOf(destination: BackupDestination): Place {
+  if (destination.type !== 's3') return 'local';
+  return destination.endpoint ? 's3-compatible' : 's3';
+}
+
+function describePlace(destination: BackupDestination): string {
+  if (destination.type !== 's3') return `This server only (${destination.path ?? ''})`;
+  const folder = destination.prefix ? `, folder ${destination.prefix}` : '';
+  return `${destination.endpoint ? 'S3-compatible storage' : 'Amazon S3'}, bucket ${destination.bucket}${folder}`;
+}
+
+function destinationOf(form: BackupForm): BackupDestination {
+  if (form.place === 'local') return { type: 'local', path: form.folder };
+  return {
+    type: 's3',
+    bucket: form.bucket,
+    region: form.region,
+    prefix: form.prefix,
+    endpoint: form.place === 's3-compatible' ? form.endpoint : null,
+    accessKeyId: form.accessKeyId,
+    ...(form.secretAccessKey ? { secretAccessKey: form.secretAccessKey } : {}),
+  };
+}
 
 function size(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
@@ -84,6 +140,9 @@ export const BackupsRoute = () => {
   const [form, setForm] = useState<BackupForm>(EMPTY_FORM);
   const [confirm, setConfirm] = useState<'live' | 'cleanup' | null>(null);
   const patch = (change: Partial<BackupForm>) => setForm((prev) => ({ ...prev, ...change }));
+  // An old test result says nothing about a place that has been changed since.
+  const patchPlace = (change: Partial<BackupForm>) => { setTestResult(null); patch(change); };
+  const [showAllRuns, setShowAllRuns] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -101,11 +160,18 @@ export const BackupsRoute = () => {
 
   useEffect(() => {
     if (!data) return;
+    const { destination } = data.settings;
     setForm({
+      ...EMPTY_FORM,
       enabled: data.settings.enabled,
       timeOfDay: data.settings.timeOfDay,
-      place: data.settings.destination.type,
-      folder: data.settings.destination.path ?? '',
+      place: placeOf(destination),
+      folder: destination.path ?? EMPTY_FORM.folder,
+      bucket: destination.bucket ?? '',
+      region: destination.region ?? '',
+      prefix: destination.prefix ?? '',
+      endpoint: destination.endpoint ?? '',
+      accessKeyId: destination.accessKeyId ?? '',
       keepStateCopies: data.settings.keepStateCopies,
       keepLogDays: data.settings.keepLogDays,
       restoreCheck: data.settings.restoreCheck,
@@ -116,7 +182,7 @@ export const BackupsRoute = () => {
 
   const header = {
     title: 'Backups',
-    description: 'Back up settings and logs every day, to a place you choose.',
+    description: 'A copy of your settings, integrations and logs, made every night.',
     compact: true,
   };
 
@@ -147,38 +213,53 @@ export const BackupsRoute = () => {
     );
   }
 
-  const destinationFromForm = () => {
-    return { type: form.place, path: form.folder };
+  const testPlace = async () => {
+    let result: { ok: boolean; message: string; freeBytes?: number };
+    try {
+      result = await testBackupDestination(destinationOf(form));
+    } catch (error) {
+      result = { ok: false, message: error instanceof Error ? error.message : 'The test could not run' };
+    }
+    setTestResult(result);
+    return result.ok;
   };
 
   const handleTest = async () => {
     setTesting(true);
     setTestResult(null);
-    try {
-      setTestResult(await testBackupDestination(destinationFromForm()));
-    } catch (error) {
-      setTestResult({ ok: false, message: error instanceof Error ? error.message : 'The test could not run' });
-    } finally {
-      setTesting(false);
-    }
+    await testPlace();
+    setTesting(false);
+  };
+
+  const placeChanged = () => {
+    const saved = data?.settings.destination;
+    if (!saved) return true;
+    if (form.place !== placeOf(saved) || form.secretAccessKey) return true;
+    if (form.place === 'local') return form.folder !== (saved.path ?? '');
+    return form.bucket !== saved.bucket || form.region !== (saved.region ?? '') || form.prefix !== (saved.prefix ?? '')
+      || form.endpoint !== (saved.endpoint ?? '') || form.accessKeyId !== (saved.accessKeyId ?? '');
   };
 
   const handleSave = async () => {
-    const values = form;
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(values.timeOfDay)) {
+    if (!TIME.test(form.timeOfDay)) {
       notify.error('Use 24-hour time, like 02:00');
       return;
     }
     setSaving(true);
     try {
+      // Never switch to a place that does not work: the next nightly backup would be the one to find out.
+      if (placeChanged() && !(await testPlace())) {
+        notify.error('Not saved: backups cannot be kept there yet');
+        return;
+      }
       await updateBackupSettings({
-        enabled: values.enabled,
-        timeOfDay: values.timeOfDay,
-        destination: destinationFromForm(),
-        keepStateCopies: values.keepStateCopies ?? EMPTY_FORM.keepStateCopies ?? 14,
-        keepLogDays: values.keepLogDays ?? EMPTY_FORM.keepLogDays ?? 30,
-        restoreCheck: values.restoreCheck,
-        logRetentionDays: values.removeOldLogs ? Math.max(7, values.logRetentionDays ?? 90) : null,
+        enabled: form.enabled,
+        timeOfDay: form.timeOfDay,
+        destination: destinationOf(form),
+        keepStateCopies: form.keepStateCopies ?? EMPTY_FORM.keepStateCopies ?? 14,
+        keepLogDays: form.keepLogDays ?? EMPTY_FORM.keepLogDays ?? 30,
+        restoreCheck: form.restoreCheck,
+        logRetentionDays: form.removeOldLogs ? Math.max(7, form.logRetentionDays ?? 90) : null,
       });
       notify.success('Backup settings saved');
       await queryClient.invalidateQueries({ queryKey: ['backups'] });
@@ -236,114 +317,108 @@ export const BackupsRoute = () => {
   const settings = data?.settings;
   const lastRestore: BackupRestore | undefined = data?.restores?.[0];
   const nextRun = data?.nextRunAt ? formatDateTime(data.nextRunAt) : null;
+  const runs = data?.runs ?? [];
+  const lastRun = runs.find((run) => run.status !== 'running' && run.status !== 'skipped');
+  const lastRunBad = lastRun && lastRun.status !== 'ok';
+  const onServerOnly = settings?.destination.type === 'local';
+  const hasRestorePoints = Boolean(data?.restorePoints?.length);
+  const savedSecret = Boolean(settings?.destination.hasSecretKey) && form.accessKeyId === settings?.destination.accessKeyId;
 
   return (
     <PageTemplate {...header}>
       <Stack gap={4}>
+        {isLoading && <Text color="secondary">Loading backups</Text>}
+
         {settings && !settings.enabled && (
+          <Banner status="warning" title="Backups are off" description="Nothing is being backed up. Turn on nightly backups below and save." />
+        )}
+        {settings?.enabled && lastRunBad && (
+          <Banner status="error" title="The last backup had a problem" description={checkText(lastRun)} />
+        )}
+        {settings?.enabled && !lastRunBad && (
+          <Banner
+            status="success"
+            title={lastRun ? 'Backups are working' : 'Backups are on'}
+            description={`${lastRun ? `Last backup: ${formatDateTime(lastRun.startedAt)}. ` : ''}${nextRun ? `Next: ${nextRun}. ` : ''}Kept in: ${describePlace(settings.destination)}.`}
+          />
+        )}
+        {settings?.enabled && onServerOnly && (
           <Banner
             status="warning"
-            title="Backups are off"
-            description="Nothing is being backed up. Turn on automatic backups below and save."
+            title="Your backups are only on this server"
+            description="If the server is lost, the backups are lost with it. Choose Amazon S3 or another storage below to keep them somewhere else."
           />
         )}
-        {settings?.enabled && nextRun && (
-          <Banner status="info" title={`Next backup: ${nextRun}`} description="Server time." />
+        {settings?.enabled && !data?.alertOrgId && (
+          <Banner status="warning" title="No one would be alerted if a backup fails" description="No organization was found to send backup alerts to. Choose one in Instance settings." />
         )}
+        {data?.destinationError && <Banner status="error" title="The backup storage cannot be read" description={data.destinationError} />}
 
-        {settings?.enabled && (
-          <Banner
-            status={data?.alertOrgId ? 'info' : 'warning'}
-            title={data?.alertOrgId ? 'You are alerted if a backup fails' : 'No one would be alerted if a backup fails'}
-            description={
-              data?.alertOrgId
-                ? `A failed backup, or a copy that cannot be proven good, goes to the Alert Center and alert channels of organization ${data.alertOrgId}. Change it in Instance settings.`
-                : 'No organization was found to send backup alerts to. Choose one in Instance settings.'
-            }
-          />
-        )}
+        <TitledCard title="Backup settings">
+          <Switch label="Back up every night" value={form.enabled} onChange={(value) => patch({ enabled: value })} />
+          <TextInput label="Time" placeholder="02:00" status={TIME.test(form.timeOfDay) ? undefined : { type: 'error', message: 'Use 24-hour time, like 02:00' }} description={describeServerTime(form.timeOfDay, data?.serverUtcOffsetMinutes)} value={form.timeOfDay} onChange={(value) => patch({ timeOfDay: value })} />
+          <Selector label="Where to keep backups" value={form.place} options={PLACES} onChange={(value) => patchPlace({ place: value as Place })} />
 
-        <TitledCard title="When and where">
-          {isLoading && <Text color="secondary">Loading backup settings</Text>}
-          <Switch label="Back up automatically every day" value={form.enabled} onChange={(value) => patch({ enabled: value })} />
-          <TextInput label="Time of day" placeholder="02:00" status={/^([01]\d|2[0-3]):[0-5]\d$/.test(form.timeOfDay) ? undefined : { type: 'error', message: 'Use 24-hour time, like 02:00' }} description="24-hour time on the server's clock." value={form.timeOfDay} onChange={(value) => patch({ timeOfDay: value })} />
-          <Selector
-            label="Keep backups in"
-            value={form.place}
-            options={(data?.destinationTypes ?? ['local']).map((value) => ({ value, label: PLACES[value] ?? value }))}
-            onChange={(value) => patch({ place: value })}
-          />
-          <TextInput
-            label="Folder"
-            description="A full path. Backups kept on the same disk as the data do not protect against losing the machine; use another drive if you can."
-            placeholder="/backups"
-            value={form.folder}
-            onChange={(value) => patch({ folder: value })}
-          />
-          <div>
-            <AstryxButton label="Test this place" variant="secondary" isLoading={testing} onClick={() => void handleTest()} />
-          </div>
+          {form.place === 'local' && (
+            <TextInput label="Folder on the server" placeholder="/backups" value={form.folder} onChange={(value) => patchPlace({ folder: value })} />
+          )}
+          {form.place !== 'local' && (
+            <>
+              {form.place === 's3-compatible' && (
+                <TextInput label="Storage address" description="Your provider calls this the S3 endpoint." placeholder="https://storage.example.com" value={form.endpoint} onChange={(value) => patchPlace({ endpoint: value })} />
+              )}
+              <TextInput label="Bucket name" description="Create the bucket first, and keep it private." placeholder="my-company-backups" value={form.bucket} onChange={(value) => patchPlace({ bucket: value })} />
+              <TextInput label={form.place === 's3' ? 'Region' : 'Region (optional)'} description={form.place === 's3' ? 'Shown next to the bucket in the AWS console.' : 'Only if your provider gives you one.'} placeholder="ap-south-1" value={form.region} onChange={(value) => patchPlace({ region: value })} />
+              <TextInput label="Folder in the bucket (optional)" placeholder="integration-gateway" value={form.prefix} onChange={(value) => patchPlace({ prefix: value })} />
+              <TextInput label="Access key ID" description={form.place === 's3' ? 'Leave both keys empty if this server already has an AWS role for the bucket.' : undefined} value={form.accessKeyId} onChange={(value) => patchPlace({ accessKeyId: value })} />
+              <TextInput label="Secret access key" type="password" description={savedSecret ? 'A key is saved. Leave this empty to keep it.' : 'Stored encrypted. It is never shown again.'} value={form.secretAccessKey} onChange={(value) => patchPlace({ secretAccessKey: value })} />
+              <Text type="supporting" color="secondary">The key must be allowed to list the bucket, and to read, write and delete files in it.</Text>
+            </>
+          )}
           {testResult && (
             <Banner
               status={testResult.ok ? 'success' : 'error'}
-              title={testResult.ok ? 'This place works' : 'This place does not work'}
+              title={testResult.ok ? 'Connection works' : 'Connection does not work'}
               description={testResult.ok && testResult.freeBytes ? `${testResult.message}. ${size(testResult.freeBytes)} free.` : testResult.message}
             />
           )}
-        </TitledCard>
 
-        <TitledCard title="How long to keep them">
-          <NumberInput label="Copies of settings and state to keep" description="One is made each day." min={1} max={365} value={form.keepStateCopies} onChange={(value) => patch({ keepStateCopies: value })} />
-          <NumberInput label="Days of log copies to keep" description="Older logs are covered by the monthly full copy." min={1} max={3650} value={form.keepLogDays} onChange={(value) => patch({ keepLogDays: value })} />
-          <Switch label="Check each backup by restoring it" description="Proves the copy can be read back. Takes a few extra minutes." value={form.restoreCheck} onChange={(value) => patch({ restoreCheck: value })} />
-          <Switch label="Remove old logs" description="Only after a full backup of the logs has been saved and checked, so they can still be restored." value={form.removeOldLogs} onChange={(value) => patch({ removeOldLogs: value })} />
-          {form.removeOldLogs && (
-            <NumberInput label="Keep logs for this many days (7 or more)" min={7} max={3650} value={form.logRetentionDays} onChange={(value) => patch({ logRetentionDays: value })} />
-          )}
-          <div>
-            <AstryxButton label="Save" variant="primary" isLoading={saving} onClick={() => void handleSave()} />
-          </div>
-        </TitledCard>
+          <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">How long to keep backups, and other options</Text>}>
+            <Stack gap={3} paddingBlockStart={3}>
+              <NumberInput label="Nightly copies to keep" description="Settings, integrations and everything except the big logs." min={1} max={365} value={form.keepStateCopies} onChange={(value) => patch({ keepStateCopies: value })} />
+              <NumberInput label="Days of daily log copies to keep" description="Older logs are covered by the full copy made every month." min={1} max={3650} value={form.keepLogDays} onChange={(value) => patch({ keepLogDays: value })} />
+              <Switch label="Check each backup by restoring it" description="Proves the copy can be read back. Takes a few extra minutes." value={form.restoreCheck} onChange={(value) => patch({ restoreCheck: value })} />
+              <Switch label="Delete old logs from the live database" description="Only after a full backup of the logs has been saved and checked, so they can still be restored." value={form.removeOldLogs} onChange={(value) => patch({ removeOldLogs: value })} />
+              {form.removeOldLogs && (
+                <NumberInput label="Keep logs for this many days (7 or more)" min={7} max={3650} value={form.logRetentionDays} onChange={(value) => patch({ logRetentionDays: value })} />
+              )}
+              {settings?.logRetentionDays ? (
+                <>
+                  <Text>Logs older than {settings.logRetentionDays} days are removed after each successful nightly backup.</Text>
+                  <div>
+                    <AstryxButton label="See what would be removed" variant="secondary" isLoading={busy} onClick={() => void handlePreviewCleanup()} />
+                  </div>
+                  {cleanupPreview && (
+                    <Banner
+                      status={cleanupPreview.total > 0 ? 'warning' : 'info'}
+                      title={`${cleanupPreview.total.toLocaleString()} log rows are older than ${cleanupPreview.days} days`}
+                      description={cleanupPreview.total > 0 ? 'They stay in the backups until those are replaced (about two months).' : 'Nothing to remove right now.'}
+                    />
+                  )}
+                  {cleanupPreview && cleanupPreview.total > 0 && (
+                    <div>
+                      <AstryxButton label="Remove them now" variant="secondary" onClick={() => setConfirm('cleanup')} />
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </Stack>
+          </Collapsible>
 
-        {settings?.logRetentionDays ? (
-          <TitledCard title="Old logs">
-            <Text>Logs older than {settings.logRetentionDays} days are removed after each successful nightly backup.</Text>
-            <div>
-              <AstryxButton label="See what would be removed" variant="secondary" isLoading={busy} onClick={() => void handlePreviewCleanup()} />
-            </div>
-            {cleanupPreview && (
-              <Banner
-                status={cleanupPreview.total > 0 ? 'warning' : 'info'}
-                title={`${cleanupPreview.total.toLocaleString()} log rows are older than ${cleanupPreview.days} days`}
-                description={cleanupPreview.total > 0 ? 'They stay in the backups until those are replaced (about two months).' : 'Nothing to remove right now.'}
-              />
-            )}
-            {cleanupPreview && cleanupPreview.total > 0 && (
-              <div>
-                <AstryxButton label="Remove them now" variant="secondary" onClick={() => setConfirm('cleanup')} />
-              </div>
-            )}
-          </TitledCard>
-        ) : null}
-
-        <TitledCard title="Restore">
-          <Text>
-            {data?.restorePoints?.length
-              ? `The newest backup set has ${data.restorePoints.length} files, ${size(data.restorePoints.reduce((sum, f) => sum + f.bytes, 0))} in all.`
-              : 'There are no backups to restore yet.'}
-          </Text>
           <Stack direction="horizontal" gap={2} wrap="wrap">
-            <AstryxButton label="Restore into a preview copy" variant="secondary" isDisabled={!data?.restorePoints?.length} isLoading={busy} onClick={() => void handleRestore(false)} />
-            <AstryxButton label="Add missing records to live data" variant="secondary" isDisabled={!data?.restorePoints?.length} onClick={() => setConfirm('live')} />
-            <AstryxButton label="Remove the preview copy" variant="ghost" isLoading={busy} onClick={() => void act(async () => { await removeRestorePreview(); return 'Preview copy removed'; })} />
+            <AstryxButton label="Save" variant="primary" isDisabled={!data} isLoading={saving} onClick={() => void handleSave()} />
+            <AstryxButton label="Test connection" variant="secondary" isDisabled={!data} isLoading={testing} onClick={() => void handleTest()} />
           </Stack>
-          {lastRestore && (
-            <Banner
-              status={lastRestore.status === 'ok' ? 'success' : lastRestore.status === 'running' ? 'info' : 'error'}
-              title={`${lastRestore.live ? 'Live restore' : 'Preview restore'}: ${lastRestore.status === 'ok' ? 'finished' : lastRestore.status === 'running' ? 'running' : 'failed'}`}
-              description={lastRestore.error ?? formatDateTime(lastRestore.startedAt)}
-            />
-          )}
         </TitledCard>
 
         <TitledCard
@@ -351,14 +426,14 @@ export const BackupsRoute = () => {
           actions={
             <Stack direction="horizontal" gap={2}>
               <AstryxButton label="Refresh" variant="ghost" isLoading={isFetching} onClick={() => void refetch()} />
-              <AstryxButton label="Back up now" variant="secondary" isLoading={starting || Boolean(data?.running)} onClick={() => void handleRunNow()} />
+              <AstryxButton label="Back up now" variant="secondary" isDisabled={!data} isLoading={starting || Boolean(data?.running)} onClick={() => void handleRunNow()} />
             </Stack>
           }
         >
           <RowTable<BackupRun>
             label="Recent backups"
             rowKey={(run) => run._id}
-            rows={data?.runs ?? []}
+            rows={showAllRuns ? runs : runs.slice(0, RECENT)}
             emptyText="No backups yet"
             columns={[
               { key: 'started', header: 'Started', render: (run) => <Text>{formatDateTime(run.startedAt)}</Text> },
@@ -368,6 +443,41 @@ export const BackupsRoute = () => {
               { key: 'how', header: 'How', width: '7rem', render: (run) => <Text>{run.trigger === 'manual' ? 'By hand' : 'Automatic'}</Text> },
             ]}
           />
+          {runs.length > RECENT && !showAllRuns && (
+            <div>
+              <AstryxButton label={`Show all ${runs.length}`} variant="ghost" onClick={() => setShowAllRuns(true)} />
+            </div>
+          )}
+        </TitledCard>
+
+        <TitledCard title="Restore from a backup">
+          <Text>
+            {hasRestorePoints
+              ? 'Use this if data was lost or deleted by mistake. It uses the newest backup and never changes or deletes what you have now.'
+              : 'There are no backups to restore yet.'}
+          </Text>
+          {hasRestorePoints && (
+            <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">Restore options</Text>}>
+              <Stack gap={3} paddingBlockStart={3}>
+                <Text weight="semibold">Bring back missing records</Text>
+                <Text color="secondary">Adds back only the records that are missing from the live data.</Text>
+                <div><AstryxButton label="Bring back missing records" variant="secondary" isLoading={busy} onClick={() => setConfirm('live')} /></div>
+                <Text weight="semibold">Look at a backup first</Text>
+                <Text color="secondary">Restores into a separate database, for someone with database access to inspect. The live data is not touched.</Text>
+                <Stack direction="horizontal" gap={2} wrap="wrap">
+                  <AstryxButton label="Make a separate copy" variant="secondary" isLoading={busy} onClick={() => void handleRestore(false)} />
+                  <AstryxButton label="Delete the separate copy" variant="ghost" isLoading={busy} onClick={() => void act(async () => { await removeRestorePreview(); return 'Separate copy deleted'; })} />
+                </Stack>
+              </Stack>
+            </Collapsible>
+          )}
+          {lastRestore && (
+            <Banner
+              status={lastRestore.status === 'ok' ? 'success' : lastRestore.status === 'running' ? 'info' : 'error'}
+              title={`${lastRestore.live ? 'Bringing back missing records' : 'Separate copy'}: ${lastRestore.status === 'ok' ? 'finished' : lastRestore.status === 'running' ? 'running' : 'failed'}`}
+              description={lastRestore.error ?? formatDateTime(lastRestore.startedAt)}
+            />
+          )}
         </TitledCard>
       </Stack>
 

@@ -1,5 +1,5 @@
 /**
- * Updates
+ * Updates and restart
  * /settings/updates
  *
  * Super admins see which version is running, whether a newer one is available, and can install it.
@@ -9,11 +9,15 @@
 
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { Banner } from '@astryxdesign/core/Banner';
+import { CodeBlock } from '@astryxdesign/core/CodeBlock';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Text } from '@astryxdesign/core/Text';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { LoadingState } from '../../components/common/ConsoleStates';
 import { RowTable } from '../../components/common/RowTable';
 import { TitledCard } from '../../components/common/TitledCard';
 import { useNotify } from '../../hooks/useNotify';
@@ -25,9 +29,12 @@ import { subscribeRealtimeEvents } from '../../services/realtime-events';
 import {
   applyUpdate,
   checkForUpdates,
+  getComponentsAvailability,
+  getInstanceVersion,
   getUpdateLog,
   getUpdates,
   restartGateway,
+  runComponentAction,
   type UpdateStep,
   type UpdateVersion,
 } from '../../services/api';
@@ -59,6 +66,119 @@ function stepBadge(status: UpdateStep['status'] | undefined) {
   return <StatusBadge label="Waiting" variant="neutral" size="small" showIcon={false} />;
 }
 
+type AgentWork = 'update.check' | 'update.apply' | 'restart.backend';
+
+/** A server without the host updater: some can still be updated from here, on the others it is done by hand. */
+function WithoutUpdater() {
+  const notify = useNotify();
+  const navigate = useNavigate();
+  const version = useQuery({ queryKey: ['instance-version'], queryFn: getInstanceVersion, staleTime: 60_000 });
+  const agent = useQuery({ queryKey: ['components-availability'], queryFn: getComponentsAvailability, staleTime: 60_000 });
+  const [busy, setBusy] = useState<AgentWork | null>(null);
+  const [confirm, setConfirm] = useState<'update.apply' | 'restart.backend' | null>(null);
+  const [found, setFound] = useState<{ installed?: string; latest?: string; updateAvailable?: boolean } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  // Updating and restarting stop the backend that answers this page, so the result can get lost.
+  const [connectionLost, setConnectionLost] = useState(false);
+
+  const run = async (action: AgentWork) => {
+    setBusy(action);
+    setFailure(null);
+    setConnectionLost(false);
+    try {
+      const { result } = await runComponentAction<{ installed?: string; latest?: string; updateAvailable?: boolean }>(action);
+      if (action === 'update.check') setFound(result);
+      else {
+        notify.success(action === 'update.apply' ? 'The update was installed.' : 'The gateway was restarted.');
+        setFound(null);
+        void version.refetch();
+      }
+    } catch (error) {
+      if (action !== 'update.check' && error instanceof Error && ['NetworkError', 'TimeoutError'].includes(error.name)) setConnectionLost(true);
+      else setFailure(error instanceof Error ? error.message : 'The server did not answer.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (agent.isLoading) return <LoadingState />;
+  if (agent.isError) {
+    return (
+      <StatePanel
+        glyph="disrupted"
+        tone="critical"
+        title="Could not check how this server is updated"
+        description="Nothing was changed."
+        actions={<AstryxButton label="Try again" variant="secondary" isLoading={agent.isFetching} onClick={() => void agent.refetch()} />}
+      />
+    );
+  }
+
+  const canAct = agent.data?.enabled === true;
+  const release = version.data;
+  return (
+    <Stack gap={4}>
+      {!canAct && (
+        <Banner
+          status="info"
+          title="Updates are not set up on this server"
+          description="This console cannot install updates or restart the gateway here. Someone with access to the server has to do it; the steps are below."
+        />
+      )}
+      {connectionLost && (
+        <Banner status="info" title="The result is not known yet" description="The server may still be working on it, or restarting. Press Refresh in a few minutes to see which version is running." />
+      )}
+      {failure && (
+        <Banner status="error" title="That did not finish" description={`${failure} Check on the Services page that everything is running before you try again.`}
+          endContent={<AstryxButton label="Open Services" variant="secondary" size="sm" onClick={() => navigate('/admin/components')} />} />
+      )}
+
+      <TitledCard title="Version">
+        {version.isLoading && <Text color="secondary">Loading version information</Text>}
+        {version.isError && <Text role="alert">Could not read the running version.</Text>}
+        {release && <Text>Running now: {release.version}</Text>}
+        {release && <Text>{release.latest ? `Latest release: ${release.latest}` : 'Could not look up the latest release.'}</Text>}
+        {found && <Text>{found.updateAvailable ? `A newer version is available: ${short(found.latest)}. Running now: ${short(found.installed)}.` : 'This server has the latest version.'}</Text>}
+        <Stack direction="horizontal" gap={2} wrap="wrap">
+          {canAct && <AstryxButton label="Check for updates" variant="secondary" isLoading={busy === 'update.check'} isDisabled={busy !== null} onClick={() => void run('update.check')} />}
+          {canAct && found?.updateAvailable && <AstryxButton label="Update now" variant="primary" isLoading={busy === 'update.apply'} isDisabled={busy !== null} onClick={() => setConfirm('update.apply')} />}
+          <AstryxButton label="Refresh" variant="ghost" isLoading={version.isFetching} onClick={() => { setConnectionLost(false); void version.refetch(); }} />
+        </Stack>
+      </TitledCard>
+
+      {canAct ? (
+        <TitledCard title="Restart">
+          <Text>Restarts the gateway without changing anything. It is back in about a minute.</Text>
+          <div>
+            <AstryxButton label="Restart the gateway" variant="secondary" isLoading={busy === 'restart.backend'} isDisabled={busy !== null} onClick={() => setConfirm('restart.backend')} />
+          </div>
+        </TitledCard>
+      ) : (
+        <TitledCard title="Restart or update by hand">
+          <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">For server administrators</Text>}>
+            <Stack gap={3} paddingBlockStart={3}>
+              <Text>To restart, run this in the folder where the gateway is installed with Docker Compose. If your Compose file has another name, add it with -f.</Text>
+              <CodeBlock code="docker compose restart backend stage-runner" language="bash" hasCopyButton isWrapped width="100%" />
+              <Text>To install updates from this page, set up the host updater once. The steps are in docs/guides/UPDATES.md, in the gateway's folder.</Text>
+            </Stack>
+          </Collapsible>
+        </TitledCard>
+      )}
+
+      <ConfirmDialog
+        isOpen={confirm !== null}
+        onClose={() => setConfirm(null)}
+        title={confirm === 'update.apply' ? 'Install the new version now?' : 'Restart the gateway now?'}
+        description={confirm === 'update.apply'
+          ? `Version ${short(found?.installed)} is replaced by ${short(found?.latest)}. The gateway restarts for a few minutes. If the new version is not healthy, it goes back to the current one by itself.`
+          : 'It stops for about a minute and picks up where it left off. Nothing is lost.'}
+        actionLabel={confirm === 'update.apply' ? 'Update now' : 'Restart'}
+        onConfirm={() => { const action = confirm; setConfirm(null); if (action) void run(action); }}
+      />
+    </Stack>
+  );
+}
+
 export const UpdatesRoute = () => {
   const { user } = useAuth();
   const notify = useNotify();
@@ -87,7 +207,7 @@ export const UpdatesRoute = () => {
   }, [queryClient]);
 
   const header = {
-    title: 'Updates',
+    title: 'Updates and restart',
     description: 'Install a newer version of the gateway, or restart it, from here.',
     compact: true,
   };
@@ -100,6 +220,9 @@ export const UpdatesRoute = () => {
     );
   }
 
+  // How this server is updated is not known yet, so no button is offered.
+  if (isLoading) return <PageTemplate {...header}><LoadingState /></PageTemplate>;
+
   if (isError && !data) {
     return (
       <PageTemplate {...header}>
@@ -108,7 +231,7 @@ export const UpdatesRoute = () => {
           tone="critical"
           title="Could not load update information"
           description="Nothing was changed."
-          actions={<AstryxButton label="Retry" variant="secondary" isLoading={isFetching} onClick={() => void refetch()} />}
+          actions={<AstryxButton label="Try again" variant="secondary" isLoading={isFetching} onClick={() => void refetch()} />}
         />
       </PageTemplate>
     );
@@ -117,12 +240,7 @@ export const UpdatesRoute = () => {
   if (data && !data.installed) {
     return (
       <PageTemplate {...header}>
-        <StatePanel
-          glyph="searching"
-          tone="neutral"
-          title="Updates are not set up on this server"
-          description="The host updater is not installed. Follow docs/guides/UPDATES.md once, then this screen shows new versions."
-        />
+        <WithoutUpdater />
       </PageTemplate>
     );
   }
@@ -195,7 +313,6 @@ export const UpdatesRoute = () => {
         )}
 
         <TitledCard title="Version">
-          {isLoading && <Text color="secondary">Loading version information</Text>}
           <Text>Running now: {describe(data?.current)}</Text>
           <Text>Latest: {describe(data?.latest)}</Text>
           <Stack direction="horizontal" gap={2} wrap="wrap" align="center">

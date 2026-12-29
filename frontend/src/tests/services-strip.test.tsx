@@ -23,7 +23,7 @@ vi.mock('../features/system-status/useGatewayHealth', () => ({
   useGatewayHealth: () => mocks.response,
 }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ADMIN' }, isAuthenticated: true }) }));
-vi.mock('../hooks/useRealtimeInvalidation', () => ({ useRealtimeIsConnected: () => true }));
+vi.mock('../hooks/useRealtimeInvalidation', () => ({ useRealtimeState: () => 'connected' }));
 
 describe('services strip', () => {
   beforeEach(() => {

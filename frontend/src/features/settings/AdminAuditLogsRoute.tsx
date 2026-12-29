@@ -232,7 +232,7 @@ export const AdminAuditLogsRoute = () => {
                         key: 'details',
                         header: 'Details',
                         render: (row) => (
-                          <Collapsible trigger={<Text type="supporting">Show filters and limits</Text>}>
+                          <Collapsible defaultIsOpen={false} trigger={<Text type="supporting">Show filters and limits</Text>}>
                             <Stack gap={2}>
                               <Text type="supporting" color="secondary">Filters:</Text>
                               <pre className="clamped-code-block console-code-reset-wrap">{JSON.stringify(row.filters || {}, null, 2)}</pre>

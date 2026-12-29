@@ -15,7 +15,7 @@ if (TEST_URI) {
   process.env.MONGODB_DATABASE = DB_NAME;
 }
 // Made up on each run.
-const made = () => `w${require('crypto').randomBytes(9).toString('hex')}`;
+const made = () => `W-w1${require('crypto').randomBytes(9).toString('hex')}`;
 const SOURCE_WORD = made();
 const FIRST_WORD = made();
 const OTHER_WORD = made();

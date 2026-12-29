@@ -9,6 +9,7 @@ const config = require('../config');
 const mongodb = require('../mongodb');
 const asyncHandler = require('../utils/async-handler');
 const { log } = require('../logger');
+const { passwordError } = require('../utils/password-rule');
 
 const CODE_RATE_LIMIT = 8;
 const CODE_RATE_WINDOW_MS = 15 * 60 * 1000;
@@ -22,14 +23,6 @@ function isLoopbackWithoutForwardingHeaders(req) {
   if (headers['x-forwarded-for'] || headers['x-real-ip'] || headers.forwarded || headers['x-forwarded-host'] || headers['x-forwarded-proto']) return false;
   const address = String(req.socket?.remoteAddress || '').toLowerCase();
   return address === '::1' || address === '127.0.0.1' || address === '::ffff:127.0.0.1';
-}
-
-function passwordError(password) {
-  if (typeof password !== 'string' || password.length < 12 || password.length > 128) return 'Use a password between 12 and 128 characters.';
-  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
-    return 'Include an uppercase letter, a lowercase letter, a number, and a symbol.';
-  }
-  return null;
 }
 
 function issueSetupCode() {

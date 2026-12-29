@@ -1,207 +1,374 @@
-import { PageTemplate } from '../../components/common/PageTemplate';
-import { useEffect, useMemo, useState } from 'react';
+/**
+ * Server settings
+ * /admin/instance/:section
+ *
+ * Super admins change settings of the whole gateway. Each setting is saved on its own; some apply only
+ * after a restart, which is started from the Updates and restart page.
+ */
+
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Layout, LayoutContent, LayoutPanel, VStack, HStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Drawer } from '@astryxdesign/core/Drawer';
+import { FileInput } from '@astryxdesign/core/FileInput';
+import { Layout, LayoutContent, LayoutPanel, VStack, HStack } from '@astryxdesign/core/Layout';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
-import { LoadingState } from '../../components/common/ConsoleStates';
-import { StatePanel } from '../../components/common/StatePanel';
-import { useIsMobile } from '../../hooks/use-mobile';
-import { SignInProvidersSection } from './SignInProvidersSection';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { useAuth } from '../../app/auth-context';
+import { LoadingState } from '../../components/common/ConsoleStates';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { StatePanel } from '../../components/common/StatePanel';
+import { TitledCard } from '../../components/common/TitledCard';
+import { useIsMobile } from '../../hooks/use-mobile';
+import { useNotify } from '../../hooks/useNotify';
 import {
   createInstanceBackup,
   getInstanceSettingHistory,
   getInstanceSettings,
-  getInstanceVersion,
   previewInstanceBackup,
   resetInstanceSetting,
   restoreInstanceBackup,
   updateInstanceSetting,
   type InstanceSetting,
+  type InstanceSettingChange,
+  type SettingsFileSummary,
 } from '../../services/api';
 import { confirmAction } from '../../utils/confirm-action';
+import { formatDateTime } from '../../utils/format';
+import { SignInProvidersSection } from './SignInProvidersSection';
 
 const pages = [
-  { id: 'general', label: 'General', keys: ['frontendUrl', 'logLevel'] },
+  { id: 'general', label: 'General', keys: ['frontendUrl', 'logLevel', 'instanceAlertOrgId'] },
   { id: 'security', label: 'Security & access', keys: ['rateLimitEnabled', 'rateLimitMaxRequests', 'rateLimitWindowSeconds', 'corsAllowedOrigins', 'internalNetworkAllowlist'] },
   { id: 'sign-in', label: 'Sign-in', keys: [] },
-  { id: 'email', label: 'Email', keys: ['smtpHost', 'smtpPort', 'smtpUser', 'smtpPassword'] },
   { id: 'retention', label: 'Data & retention', keys: ['errorLogRetentionDays'] },
   { id: 'performance', label: 'Performance limits', keys: ['memoryHeapThresholdMB', 'stagePoolSize', 'stageMemoryMb', 'realtimeEnabled', 'realtimeMaxConnections', 'realtimeMaxConnectionsPerOrg', 'traceTruncationChars', 'jsonBodyLimitMb', 'clickhouseEnabled', 'clickhouseUrl'] },
-  { id: 'updates', label: 'Updates & version', keys: [] },
-  { id: 'backup', label: 'Backup & restore', keys: [] },
+  { id: 'backup', label: 'Copy to another server', keys: [] },
 ];
+
+/** The only number settings that may be left empty. */
+const MAY_BE_EMPTY = ['memoryHeapThresholdMB', 'instanceAlertOrgId'];
+
+type SettingValue = InstanceSetting['value'];
+type HistoryEntry = { action?: string; createdAt?: string; oldValue?: SettingValue; newValue?: SettingValue; actorEmail?: string; actorId?: string };
+type FilePreview = { file: unknown; summary: SettingsFileSummary; settingChanges: InstanceSettingChange[] };
+
+const isList = (setting: InstanceSetting) => setting.type === 'origins' || setting.type === 'hosts';
+const toList = (value: unknown) => (Array.isArray(value) ? value : String(value ?? '').split(',')).map((item) => String(item).trim()).filter(Boolean);
+const errorMessage = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function valueText(value: SettingValue | undefined): string {
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (Array.isArray(value)) return value.length ? value.join(', ') : 'none';
+  return value === null || value === undefined || value === '' ? 'not set' : String(value);
+}
+
+function descriptionOf(setting: InstanceSetting): string {
+  return [
+    setting.description,
+    isList(setting) && 'Separate entries with commas.',
+    setting.min !== undefined && setting.max !== undefined && `From ${setting.min} to ${setting.max}.`,
+    `Default: ${valueText(setting.defaultValue)}.`,
+  ].filter(Boolean).join(' ');
+}
+
+/** What a change means beyond the value itself. */
+function effectOf(setting: InstanceSetting, next: SettingValue): { text: string; isDanger?: boolean } {
+  const added = isList(setting) ? toList(next).filter((item) => !toList(setting.value).includes(item)) : [];
+  if (setting.key === 'corsAllowedOrigins' && added.length) return { text: `Pages on ${added.join(', ')} will be able to call this gateway as the signed-in person.` };
+  if (setting.key === 'internalNetworkAllowlist' && added.length) return { text: `Integrations will be able to reach ${added.join(', ')} on your private network. Only add hosts you trust.`, isDanger: true };
+  if (setting.key === 'rateLimitEnabled' && next === false) return { text: 'One address can then send any number of requests, which can slow the gateway down for everyone.', isDanger: true };
+  if (setting.key === 'clickhouseEnabled' && next === true) return { text: 'Log lists and searches will then be read from ClickHouse. Check first that it is running and holds your logs.' };
+  if (setting.key === 'frontendUrl') return { text: 'Links in new emails use this address. If people sign in with Google, Microsoft or another provider, the new address must also be allowed there.' };
+  if (setting.key === 'errorLogRetentionDays' && Number(next) < Number(setting.value)) return { text: `Error logs older than ${count(Number(next), 'day')} are deleted and cannot be brought back.`, isDanger: true };
+  return { text: '' };
+}
+
+const confirmText = (setting: InstanceSetting, next: SettingValue) => [
+  `This changes from ${valueText(setting.value)} to ${valueText(next)} for the whole gateway.`,
+  effectOf(setting, next).text,
+  setting.applies === 'restart' ? 'It is not active until the gateway restarts.' : '',
+].filter(Boolean).join(' ');
+
+function HistoryLine({ entry }: { entry: HistoryEntry }) {
+  const change = `from ${valueText(entry.oldValue)} to ${valueText(entry.newValue)}`;
+  return (
+    <VStack gap={1}>
+      <Text>{entry.action === 'reset' ? `Reset to default, ${change}.` : `Changed ${change}.`}</Text>
+      <Text type="supporting" color="secondary">{`${entry.createdAt ? formatDateTime(entry.createdAt) : 'Time not recorded'} by ${entry.actorEmail || entry.actorId || 'an unknown person'}`}</Text>
+    </VStack>
+  );
+}
 
 export const InstanceSettingsRoute = () => {
   const isMobile = useIsMobile();
   const { section = 'general' } = useParams();
   const navigate = useNavigate();
+  const notify = useNotify();
   const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [settings, setSettings] = useState<InstanceSetting[]>([]);
   const [load, setLoad] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [drafts, setDrafts] = useState<Record<string, unknown>>({});
+  const [drafts, setDrafts] = useState<Record<string, SettingValue>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [history, setHistory] = useState<Array<Record<string, unknown>>>([]);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [version, setVersion] = useState<{ version: string; commit: string | null; latest: string | null; updateAvailable: boolean | null; updateCheck: string } | null>(null);
+  const [historyOf, setHistoryOf] = useState<InstanceSetting | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[] | 'loading' | 'failed'>('loading');
   const [passphrase, setPassphrase] = useState('');
-  const [backupText, setBackupText] = useState('');
-  const [backupOutput, setBackupOutput] = useState('');
-  const [restoreReady, setRestoreReady] = useState(false);
-  const [restoreSummary, setRestoreSummary] = useState<Record<string, unknown> | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<FilePreview | null>(null);
+  // Updates and gateway restart live on their own page.
   const current = pages.find((page) => page.id === section) || pages[0];
 
-  const loadSettings = async () => {
+  /** Reads the saved settings. What someone typed into another setting stays, except in `saved`. */
+  const loadSettings = useCallback(async (saved?: string) => {
     const result = await getInstanceSettings();
     setSettings(result.settings);
-    setDrafts(Object.fromEntries(result.settings.map((setting) => [setting.key, setting.value])));
-  };
+    setDrafts((typed) => Object.fromEntries(result.settings.map((setting) => [
+      setting.key, saved && setting.key !== saved && setting.key in typed ? typed[setting.key] : setting.value,
+    ])));
+  }, []);
+
+  const firstLoad = useCallback(async () => {
+    setLoad('loading');
+    try { await loadSettings(); setLoad('ready'); } catch { setLoad('failed'); }
+  }, [loadSettings]);
 
   useEffect(() => {
-    if (user?.role !== 'SUPER_ADMIN') return;
-    void loadSettings()
-      .then(() => setLoad('ready'))
-      .catch(() => setLoad('failed'));
-  }, [user?.role]);
+    if (isSuperAdmin) void firstLoad();
+  }, [firstLoad, isSuperAdmin]);
 
-  useEffect(() => {
-    if (section === 'updates') void getInstanceVersion().then(setVersion).catch(() => setVersion(null));
-  }, [section]);
-
-  const visible = useMemo(() => settings.filter((setting) => current.keys.includes(setting.key)), [settings, current]);
-  if (user?.role !== 'SUPER_ADMIN') {
+  if (!isSuperAdmin) {
     return (
-      <PageTemplate title="Instance settings">
-        <Text>Only a platform administrator can change instance settings.</Text>
+      <PageTemplate title="Server settings">
+        <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can change server settings." />
       </PageTemplate>
     );
   }
 
-  const save = async (setting: InstanceSetting) => {
+  const visible = settings.filter((setting) => current.keys.includes(setting.key));
+
+  const edit = (key: string, value: SettingValue) => {
+    setDrafts((previous) => ({ ...previous, [key]: value }));
+    setFieldErrors(({ [key]: _fixed, ...rest }) => rest);
+  };
+
+  const apply = async (setting: InstanceSetting, work: () => Promise<unknown>, done: string) => {
     setBusy(setting.key);
     try {
-      let value = drafts[setting.key];
-      if (setting.key === 'corsAllowedOrigins') {
-        if (typeof value === 'string') value = value.split(',').map((item) => item.trim()).filter(Boolean);
-        const before = Array.isArray(setting.value) ? setting.value : [];
-        if ((value as string[]).some((origin) => !before.includes(origin)) && !(await confirmAction({ title: 'Add a CORS origin?', content: 'Browser requests with credentials from that website will be allowed to reach this API.', okText: 'Save' }))) return;
-      }
-      if (setting.key === 'rateLimitEnabled' && value === false && setting.value !== false && !(await confirmAction({ title: 'Turn off the global request cap?', content: 'This removes a broad per-IP safeguard across the API.', okText: 'Turn off', isDanger: true }))) return;
-      if (setting.key === 'clickhouseEnabled' && value === true && setting.value !== true && !(await confirmAction({ title: 'Turn on ClickHouse?', content: 'After the backend restarts, log lists and searches are read from ClickHouse. Check that its endpoint and data are ready.', okText: 'Turn on' }))) return;
-      if (setting.key === 'internalNetworkAllowlist' && typeof value === 'string') {
-        if (!(await confirmAction({ title: 'Allow private network hosts?', content: 'Outbound integrations will be able to reach these internal services. Only add hosts you trust.', okText: 'Save', isDanger: true }))) return;
-        value = value.split(',').map((item) => item.trim()).filter(Boolean);
-      }
-      await updateInstanceSetting(setting.key, value);
-      await loadSettings();
-      setFieldErrors((previous) => { const next = { ...previous }; delete next[setting.key]; return next; });
-      setNotice(`${setting.label} saved.`);
+      await work();
+      setFieldErrors(({ [setting.key]: _fixed, ...rest }) => rest);
+      notify.success(setting.applies === 'restart' ? `${done} It is not active until the gateway restarts.` : done);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'The setting could not be saved.';
-      setFieldErrors((previous) => ({ ...previous, [setting.key]: message }));
-      setNotice('Check the highlighted setting and try again.');
+      setFieldErrors((previous) => ({ ...previous, [setting.key]: errorMessage(error, 'The setting could not be saved. Try again.') }));
+      return;
     } finally { setBusy(null); }
+    await loadSettings(setting.key).catch(() => notify.error('Saved, but the settings could not be read again. Reload the page to see them.'));
+  };
+
+  const save = async (setting: InstanceSetting) => {
+    const draft = drafts[setting.key];
+    const next: SettingValue = isList(setting) ? toList(draft) : draft;
+    if (JSON.stringify(next) === JSON.stringify(setting.value)) { notify.info(`${setting.label} has not changed.`); return; }
+    if (!(await confirmAction({ title: `Change “${setting.label}”?`, content: confirmText(setting, next), okText: 'Save', isDanger: effectOf(setting, next).isDanger }))) return;
+    await apply(setting, () => updateInstanceSetting(setting.key, next), `${setting.label} saved.`);
   };
 
   const reset = async (setting: InstanceSetting) => {
-    setBusy(setting.key);
-    try { await resetInstanceSetting(setting.key); await loadSettings(); setNotice(`${setting.label} reset to default.`); }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'The setting could not be reset.'); }
-    finally { setBusy(null); }
+    const next = setting.defaultValue ?? null;
+    if (!(await confirmAction({
+      title: `Reset “${setting.label}” to its default?`,
+      content: `Now: ${valueText(setting.value)}. Default: ${valueText(next)}. ${confirmText(setting, next)}`,
+      okText: 'Reset to default',
+      isDanger: effectOf(setting, next).isDanger,
+    }))) return;
+    await apply(setting, () => resetInstanceSetting(setting.key), `${setting.label} is back to its default.`);
   };
 
   const showHistory = async (setting: InstanceSetting) => {
-    const result = await getInstanceSettingHistory(setting.key);
-    setHistory(result.history);
-    setHistoryOpen(true);
+    setHistoryOf(setting);
+    setHistory('loading');
+    try { setHistory((await getInstanceSettingHistory(setting.key)).history as HistoryEntry[]); } catch { setHistory('failed'); }
   };
 
-  const exportBackup = async () => {
-    setBusy('backup');
+  const exportFile = async () => {
+    setBusy('export');
     try {
-      const result = await createInstanceBackup(passphrase);
-      const content = JSON.stringify(result, null, 2);
-      setBackupOutput(content);
+      const content = JSON.stringify(await createInstanceBackup(passphrase), null, 2);
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
       link.download = 'icp-instance-backup.json';
       link.click();
       URL.revokeObjectURL(link.href);
-      setNotice('Encrypted backup downloaded.');
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Backup could not be created.'); }
+      notify.success('The encrypted file was created and is downloading.');
+    } catch (error) { notify.error(errorMessage(error, 'The file could not be created.')); }
     finally { setBusy(null); }
   };
 
-  const importPreview = async () => {
-    setBusy('restore');
+  const checkFile = async () => {
+    if (!file) { notify.error('Choose the file first.'); return; }
+    setBusy('check');
     try {
-      const result = await previewInstanceBackup(passphrase, JSON.parse(backupText));
-      const summary = result.summary as Record<string, unknown>;
-      setRestoreSummary(summary);
-      setNotice(`Preview: ${JSON.stringify(summary)}`);
-      setRestoreReady(true);
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Backup preview failed.'); }
+      let parsed: unknown;
+      try { parsed = JSON.parse(await file.text()); } catch { throw new Error('This is not a settings file. Choose the .json file that was downloaded on the other server.'); }
+      const { summary, settingChanges } = await previewInstanceBackup(passphrase, parsed);
+      setPreview({ file: parsed, summary, settingChanges });
+    } catch (error) { notify.error(errorMessage(error, 'The file could not be read.')); }
     finally { setBusy(null); }
   };
 
-  const restoreBackup = async () => {
-    if (!(await confirmAction({ title: 'Restore this backup?', content: `Organizations and integration definitions with matching IDs will be overwritten across this instance, and credentials in the backup can affect live connections. Preview: ${JSON.stringify(restoreSummary)}`, okText: 'Restore', isDanger: true }))) return;
-    setBusy('restore');
+  const loadFile = async () => {
+    if (!preview) return;
+    const { summary, settingChanges } = preview;
+    if (!(await confirmAction({
+      title: 'Load this file into this server?',
+      content: `It overwrites ${count(summary.organizationsOverwritten, 'organization')}, ${count(summary.integrationsOverwritten, 'integration')} and ${count(settingChanges.length, 'server setting')} here, and adds ${count(summary.organizationsCreated, 'organization')} and ${count(summary.integrationsCreated, 'integration')}. The passwords and keys in the file replace the ones in use, so live connections can change. This cannot be undone.`,
+      okText: 'Load the file',
+      isDanger: true,
+    }))) return;
+    setBusy('load');
     try {
-      const result = await restoreInstanceBackup(passphrase, JSON.parse(backupText));
-      setNotice(JSON.stringify(result.summary));
-      setRestoreReady(false);
-      setRestoreSummary(null);
-      await loadSettings();
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Restore failed.'); }
-    finally { setBusy(null); }
+      const { summary: done } = await restoreInstanceBackup(passphrase, preview.file);
+      setPreview(null);
+      setFile(null);
+      notify.success(`File loaded: ${count(done.organizationsCreated + done.organizationsOverwritten, 'organization')}, ${count(done.integrationsCreated + done.integrationsOverwritten, 'integration')} and ${count(done.settingsOverwritten, 'server setting')}. Some server settings apply only after a restart.`);
+    } catch (error) {
+      notify.error(errorMessage(error, 'The file could not be loaded.'));
+      return;
+    } finally { setBusy(null); }
+    await firstLoad();
+  };
+
+  const control = (setting: InstanceSetting) => {
+    const value = drafts[setting.key];
+    const status = fieldErrors[setting.key] ? { type: 'error' as const, message: fieldErrors[setting.key] } : undefined;
+    const shared = { label: setting.label, description: descriptionOf(setting), status };
+    if (setting.type === 'boolean') return <CheckboxInput {...shared} value={Boolean(value)} onChange={(next) => edit(setting.key, next)} />;
+    if (setting.type === 'enum') return <Selector {...shared} options={(setting.values ?? [String(setting.value)]).map((option) => ({ value: option, label: option }))} value={String(value ?? '')} onChange={(next) => edit(setting.key, next)} />;
+    if (setting.type === 'integer') {
+      const number = { ...shared, isIntegerOnly: true, min: setting.min, max: setting.max, value: typeof value === 'number' ? value : null };
+      return MAY_BE_EMPTY.includes(setting.key)
+        ? <NumberInput {...number} isOptional hasClear onChange={(next) => edit(setting.key, next)} />
+        : <NumberInput {...number} onChange={(next) => edit(setting.key, next)} />;
+    }
+    return <TextInput {...shared} type={setting.type === 'url' ? 'url' : 'text'} value={Array.isArray(value) ? value.join(', ') : String(value ?? '')} onChange={(next) => edit(setting.key, next)} />;
   };
 
   return (
-    <PageTemplate title="Instance settings"
-      description="Runtime configuration for this gateway instance.">
-    <Layout
-      height="fill"
-      contentWidth={1440}
-      start={isMobile ? undefined : <LayoutPanel hasDivider={false} width={240} padding={2}><VStack gap={1}>{pages.map((page) => <Button key={page.id} className="instance-settings-nav-item" label={page.label} variant={page.id === current.id ? 'primary' : 'ghost'} onClick={() => navigate(`/admin/instance/${page.id}`)} />)}</VStack></LayoutPanel>}
-      content={<LayoutContent padding={isMobile ? 2 : 4}><VStack gap={4}>
-        {/* Phones: a section picker instead of a side menu that would leave the settings a few letters wide. */}
-        {isMobile && <Selector label="Section" options={pages.map((page) => ({ value: page.id, label: page.label }))} value={current.id} onChange={(next) => next && navigate(`/admin/instance/${next}`)} />}
-        <Heading level={2}>{current.label}</Heading>
-        {notice && <Text type="supporting">{notice}</Text>}
-        {current.keys.length > 0 && load === 'loading' && <LoadingState />}
-        {current.keys.length > 0 && load === 'failed' && <StatePanel size="compact" title="Could not load instance settings" description="Reload the page to try again." />}
-        {current.keys.length > 0 && load === 'ready' && visible.length === 0 && <StatePanel size="compact" title="No settings in this section" />}
-        {visible.map((setting) => {
-          const value = drafts[setting.key];
-          const isBool = setting.type === 'boolean';
-          const displayValue = Array.isArray(value) ? value.join(', ') : value == null ? '' : String(value);
-          return <VStack key={setting.key} gap={2}>
-            <HStack vAlign="center" gap={2}><Heading level={3} accessibilityLevel={3}>{setting.label}</Heading><Badge label={setting.applies === 'restart' ? 'Restart required' : 'Applies live'} variant={setting.applies === 'restart' ? 'warning' : 'success'} /></HStack>
-            {isBool ? <CheckboxInput label={setting.label} value={Boolean(value)} onChange={(next) => setDrafts((previous) => ({ ...previous, [setting.key]: next }))} /> : <TextInput label={setting.label} type={setting.type === 'secret' ? 'password' : setting.type === 'url' ? 'url' : 'text'} value={displayValue} onChange={(next) => { setDrafts((previous) => ({ ...previous, [setting.key]: ['rateLimitMaxRequests', 'rateLimitWindowSeconds', 'errorLogRetentionDays', 'memoryHeapThresholdMB', 'stagePoolSize', 'stageMemoryMb', 'smtpPort', 'realtimeMaxConnections', 'realtimeMaxConnectionsPerOrg', 'traceTruncationChars', 'jsonBodyLimitMb'].includes(setting.key) ? Number(next) : next })); setFieldErrors((previous) => { const nextErrors = { ...previous }; delete nextErrors[setting.key]; return nextErrors; }); }} status={fieldErrors[setting.key] ? { type: 'error', message: fieldErrors[setting.key] } : undefined} description={setting.isSecret ? 'Leave blank to keep the current secret.' : setting.key === 'internalNetworkAllowlist' ? 'Comma-separated hostnames or IP addresses.' : undefined} />}
-            {setting.key === 'clickhouseUrl' && <Text type="supporting" color="secondary">Save the URL, then restart the backend to switch the log store. ClickHouse must be reachable when the backend starts.</Text>}
-            {setting.key === 'corsAllowedOrigins' && <Text type="supporting" color="secondary">Use comma-separated exact origins, including scheme and port.</Text>}
-            {setting.key === 'internalNetworkAllowlist' && <Text type="supporting">WARNING: these hosts can be reached by outbound integrations even when private network blocking is on. Cloud metadata addresses remain blocked.</Text>}
-            {setting.key === 'smtpPassword' && <Text type="supporting" color="secondary">Password is stored encrypted. Use the first-run email test when that feature is available.</Text>}
-            <HStack gap={2}><Button label="Save" variant="primary" isLoading={busy === setting.key} onClick={() => void save(setting)} /><Button label="Reset to default" variant="secondary" isLoading={busy === setting.key} onClick={() => void reset(setting)} /><Button label="Change history" variant="ghost" onClick={() => void showHistory(setting)} /></HStack>
-          </VStack>;
-        })}
-        {section === 'updates' && <VStack gap={3}><Text>Running version: {version?.version || 'Checking…'}</Text><Text>Commit: {version?.commit || 'Not supplied by this build'}</Text><Text>Latest release: {version?.latest || (version?.updateCheck === 'unavailable' ? 'Could not check for updates' : 'Not checked')}</Text>{version?.updateAvailable !== null && version?.updateAvailable !== undefined && <Text>{version.updateAvailable ? 'A newer release is available. Updates are never installed automatically.' : 'This instance is up to date. Updates are never installed automatically.'}</Text>}<Button label="Check for updates" variant="secondary" onClick={() => void getInstanceVersion().then(setVersion).catch(() => setNotice('Update check is unavailable without internet access.'))} /></VStack>}
-        {section === 'sign-in' && <SignInProvidersSection onNotice={setNotice} />}
-        {section === 'backup' && <VStack gap={3}><Text>Backups include instance settings and organization integration definitions. The file is encrypted with your passphrase using scrypt and AES-GCM. Large logs and deliveries are not included. MongoDB backups require mongodump.</Text><TextInput label="Backup passphrase" type="password" value={passphrase} onChange={setPassphrase} description="Use at least 12 characters. Keep this passphrase safe; it is needed to open the backup." /><Button label="Download encrypted backup" variant="primary" isLoading={busy === 'backup'} onClick={() => void exportBackup()} />{backupOutput && <Text>Encrypted backup is ready for download.</Text>}<TextInput label="Paste encrypted backup JSON to preview restore" value={backupText} onChange={(next) => { setBackupText(next); setRestoreReady(false); }} /><Button label="Preview restore" variant="secondary" isLoading={busy === 'restore'} onClick={() => void importPreview()} />{restoreReady && <Button label="Restore after reviewing preview" variant="destructive" isLoading={busy === 'restore'} onClick={() => void restoreBackup()} />}</VStack>}
-      </VStack></LayoutContent>}
-    />
-    <Drawer isOpen={historyOpen} onOpenChange={setHistoryOpen} label="Instance setting change history" width={480} padding={4}>
-      <VStack gap={3}><Heading level={2}>Change history</Heading>{history.length ? history.map((entry, index) => <VStack key={`${String(entry.createdAt)}-${index}`} gap={1}><Text>{String(entry.action)} · {String(entry.createdAt)}</Text><Text type="supporting" color="secondary">{String(entry.oldValue)} → {String(entry.newValue)} · {String(entry.actorEmail || entry.actorId)}</Text></VStack>) : <Text>No changes recorded.</Text>}</VStack>
-    </Drawer>
+    <PageTemplate title="Server settings" description="Settings of the whole gateway. They apply to every organization.">
+      <Layout
+        height="fill"
+        contentWidth={1440}
+        start={isMobile ? undefined : (
+          <LayoutPanel hasDivider={false} width={240} padding={2}>
+            <VStack gap={1}>
+              {pages.map((page) => (
+                <Button
+                  key={page.id}
+                  className="instance-settings-nav-item"
+                  label={page.label}
+                  variant={page.id === current.id ? 'primary' : 'ghost'}
+                  aria-current={page.id === current.id ? 'page' : undefined}
+                  onClick={() => navigate(`/admin/instance/${page.id}`)}
+                />
+              ))}
+            </VStack>
+          </LayoutPanel>
+        )}
+        content={(
+          <LayoutContent padding={isMobile ? 2 : 4}>
+            <VStack gap={4}>
+              {/* Phones: a section picker instead of a side menu that would leave the settings a few letters wide. */}
+              {isMobile && <Selector label="Section" options={pages.map((page) => ({ value: page.id, label: page.label }))} value={current.id} onChange={(next) => next && navigate(`/admin/instance/${next}`)} />}
+              <Heading level={2}>{current.label}</Heading>
+              {current.keys.length > 0 && load === 'loading' && <LoadingState />}
+              {current.keys.length > 0 && load === 'failed' && (
+                <StatePanel glyph="disrupted" tone="critical" size="compact" title="Could not load the server settings" description="Nothing was changed." actions={<Button label="Try again" variant="secondary" onClick={() => void firstLoad()} />} />
+              )}
+              {current.keys.length > 0 && load === 'ready' && visible.length === 0 && <StatePanel size="compact" title="No settings in this section" />}
+
+              {load === 'ready' && visible.map((setting) => (
+                <VStack key={setting.key} gap={2}>
+                  {control(setting)}
+                  {setting.applies === 'restart' && !setting.awaitsRestart && <HStack><Badge label="Applies after restart" variant="neutral" /></HStack>}
+                  {setting.awaitsRestart && (
+                    <Banner
+                      status="warning"
+                      title={`${setting.label} is saved but not active yet`}
+                      description="The gateway uses the old value until it restarts."
+                      endContent={<Button label="Go to Updates and restart" variant="secondary" size="sm" onClick={() => navigate('/settings/updates')} />}
+                    />
+                  )}
+                  <HStack gap={2} wrap="wrap">
+                    <Button label="Save" aria-label={`Save ${setting.label}`} variant="primary" isLoading={busy === setting.key} onClick={() => void save(setting)} />
+                    <Button label="Reset to default" aria-label={`Reset ${setting.label} to default`} variant="secondary" isDisabled={busy === setting.key} onClick={() => void reset(setting)} />
+                    <Button label="Change history" aria-label={`Change history of ${setting.label}`} variant="ghost" onClick={() => void showHistory(setting)} />
+                  </HStack>
+                </VStack>
+              ))}
+
+              {current.id === 'general' && (
+                <>
+                  <TitledCard title="Gateway email">
+                    <Text>The gateway sends its own alerts and reports through an email integration chosen by the server administrator.</Text>
+                    <HStack gap={2} wrap="wrap">
+                      <Button label="Open outbound integrations" variant="secondary" onClick={() => navigate('/integrations?tab=outbound')} />
+                    </HStack>
+                  </TitledCard>
+                  <TitledCard title="Version, updates and restart">
+                    <Text>See the running version, install a newer one or restart the gateway on its own page.</Text>
+                    <HStack><Button label="Open Updates and restart" variant="secondary" onClick={() => navigate('/settings/updates')} /></HStack>
+                  </TitledCard>
+                </>
+              )}
+
+              {current.id === 'sign-in' && <SignInProvidersSection onNotice={notify.info} />}
+
+              {current.id === 'backup' && (
+                <>
+                  <Text>Move organizations, integrations and server settings to another server in one encrypted file. Logs and deliveries are not included.</Text>
+                  <Text type="supporting" color="secondary">This is not your regular backup. Nightly backups and restoring lost data are on the Backups page.</Text>
+                  <HStack><Button label="Go to Backups" variant="ghost" onClick={() => navigate('/settings/backups')} /></HStack>
+                  <TextInput label="Passphrase" type="password" value={passphrase} onChange={(next) => { setPassphrase(next); setPreview(null); }} description="At least 12 characters. The same passphrase is needed to open the file, so keep it safe." />
+                  <TitledCard title="Download from this server">
+                    <HStack><Button label="Download encrypted file" variant="secondary" isLoading={busy === 'export'} onClick={() => void exportFile()} /></HStack>
+                  </TitledCard>
+                  <TitledCard title="Load a file into this server">
+                    <FileInput label="Settings file" accept=".json,application/json" description="The .json file downloaded on the other server." value={file} onChange={(next) => { setFile(Array.isArray(next) ? next[0] ?? null : next); setPreview(null); }} />
+                    <HStack><Button label="Check what would change" variant="secondary" isLoading={busy === 'check'} onClick={() => void checkFile()} /></HStack>
+                    {preview && (
+                      <VStack gap={2}>
+                        <Text weight="semibold">Nothing has changed yet. Loading this file would:</Text>
+                        <Text>{`Add ${count(preview.summary.organizationsCreated, 'organization')} and overwrite ${preview.summary.organizationsOverwritten}.`}</Text>
+                        <Text>{`Add ${count(preview.summary.integrationsCreated, 'integration')} and overwrite ${preview.summary.integrationsOverwritten}.`}</Text>
+                        <Text>{preview.settingChanges.length ? `Overwrite ${count(preview.settingChanges.length, 'server setting')}:` : 'Leave the server settings as they are.'}</Text>
+                        {preview.settingChanges.map((change) => <Text key={change.key} color="secondary">{`${change.label}: from ${valueText(change.from)} to ${valueText(change.to)}`}</Text>)}
+                        <HStack><Button label="Load the file" variant="destructive" isLoading={busy === 'load'} onClick={() => void loadFile()} /></HStack>
+                      </VStack>
+                    )}
+                  </TitledCard>
+                </>
+              )}
+            </VStack>
+          </LayoutContent>
+        )}
+      />
+      <Drawer isOpen={historyOf !== null} onOpenChange={(open) => { if (!open) setHistoryOf(null); }} label="Change history" width={480} padding={4}>
+        <VStack gap={3}>
+          <Heading level={2}>{`Change history: ${historyOf?.label ?? ''}`}</Heading>
+          {history === 'loading' && <LoadingState />}
+          {history === 'failed' && <StatePanel glyph="disrupted" tone="critical" size="compact" title="Could not load the change history" actions={<Button label="Try again" variant="secondary" onClick={() => historyOf && void showHistory(historyOf)} />} />}
+          {Array.isArray(history) && (history.length
+            ? history.map((entry, index) => <HistoryLine key={`${entry.createdAt}-${index}`} entry={entry} />)
+            : <Text>No changes recorded.</Text>)}
+        </VStack>
+      </Drawer>
     </PageTemplate>
   );
 };

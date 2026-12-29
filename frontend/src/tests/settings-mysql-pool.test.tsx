@@ -15,7 +15,11 @@ async function renderRoute() {
 }
 
 describe('MySQL shared pool settings (Astryx)', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
+  });
 
   it('asks for what is missing and sends nothing', async () => {
     api.getAdminMysqlPool.mockResolvedValue({ isConfigured: false, config: null });
@@ -47,16 +51,42 @@ describe('MySQL shared pool settings (Astryx)', () => {
     await user.type(screen.getByLabelText(/^Username/), 'svc');
     await user.type(screen.getByLabelText(/^Password/), 'fixture-only');
     await user.type(screen.getByLabelText(/^Database/), 'orders_test');
-    await user.click(screen.getByRole('button', { name: /Save and apply/ }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Every organization that uses the shared connection switches at once/)).toBeInTheDocument();
+    expect(api.updateAdminMysqlPool).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Test and save' }));
     await waitFor(() => expect(api.updateAdminMysqlPool).toHaveBeenCalledWith(expect.objectContaining({ host: 'db.example.com', user: 'svc', database: 'orders_test', port: 3306 })));
-    expect(await screen.findByText('MySQL pool configuration saved.')).toBeInTheDocument();
+    expect(await screen.findByText('Saved. All organizations now use the new connection.')).toBeInTheDocument();
+  });
+
+  it('keeps the saved password for the same server and user, and asks for it otherwise', async () => {
+    api.getAdminMysqlPool.mockResolvedValue({ isConfigured: true, config: { host: 'db.example.com', port: 3306, user: 'svc', database: 'orders_test', password: '****' } });
+    api.testAdminMysqlPool.mockResolvedValue({ success: true, message: 'ok' });
+    await renderRoute();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Test connection' }));
+    await waitFor(() => expect(api.testAdminMysqlPool).toHaveBeenCalledWith(expect.objectContaining({ password: '' })));
+    await user.type(screen.getByLabelText(/^Host/), '.other');
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText('Password is required')).toBeInTheDocument();
+    expect(api.testAdminMysqlPool).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the reason on the page when the new details are refused', async () => {
+    api.getAdminMysqlPool.mockResolvedValue({ isConfigured: true, config: { host: 'db.example.com', port: 3306, user: 'svc', database: 'orders_test', password: '****' } });
+    api.updateAdminMysqlPool.mockRejectedValue(new Error('Nothing was saved, and the old connection is still used.'));
+    await renderRoute();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Test and save' }));
+    expect(await screen.findByText('Nothing was saved, and the old connection is still used.')).toBeInTheDocument();
+    expect(api.updateAdminMysqlPool).toHaveBeenCalledTimes(1);
   });
 
   it('says so when settings cannot be loaded, and offers a retry', async () => {
     api.getAdminMysqlPool.mockRejectedValueOnce(new Error('down')).mockResolvedValue({ isConfigured: false, config: null });
     await renderRoute();
-    expect(await screen.findByText('Could not load shared pool settings')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Could not load the shared connection')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByLabelText(/^Host/)).toBeInTheDocument();
   });
 });

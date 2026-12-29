@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@astryxdesign/core/Button';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
@@ -8,7 +8,8 @@ import { Step, Stepper } from '@astryxdesign/core/Stepper';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { resolveApiBase } from '../../utils/api-base';
-import { setAuthToken, setAuthUser } from '../../utils/auth-storage';
+import { getAuthToken, setAuthToken, setAuthUser } from '../../utils/auth-storage';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import './setup.css';
 
 const API = resolveApiBase(import.meta.env.VITE_API_BASE_URL);
@@ -39,22 +40,38 @@ export function SetupWizard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [isUnreachable, setIsUnreachable] = useState(false);
+  // Set once the organization exists, so a second try continues from there instead of creating it again.
+  const [orgId, setOrgId] = useState<number | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    void call<SetupStatus>('/setup/status').then(({ body }) => {
-      if (active) {
-        setStatus(body);
-        if (body.adminExists) {
-          setStep(1);
-          if (!localStorage.getItem('integration_gateway_token')) navigate('/login', { replace: true });
-        }
-        if (!body.needsSetup) navigate('/login', { replace: true });
+  const loadStatus = useCallback(async () => {
+    setIsUnreachable(false);
+    try {
+      const { response, body } = await call<SetupStatus>('/setup/status');
+      if (!response.ok || typeof body.needsSetup !== 'boolean') throw new Error('No setup status');
+      setStatus(body);
+      if (body.adminExists) {
+        setStep(1);
+        if (!getAuthToken()) navigate('/login', { replace: true });
       }
-    }).catch(() => active && setError('Could not reach the setup service. Check that the server is running, then try again.'));
-    void fetch(`${API}/examples`).then((response) => active && setExamplesAvailable(response.ok)).catch(() => undefined);
-    return () => { active = false; };
+      if (!body.needsSetup) navigate('/login', { replace: true });
+    } catch {
+      setIsUnreachable(true);
+    }
   }, [navigate]);
+
+  useEffect(() => { void loadStatus(); }, [loadStatus]);
+
+  // The examples list needs a signed-in person, so it is asked for once the account exists.
+  useEffect(() => {
+    if (step === 0) return undefined;
+    let active = true;
+    void fetch(`${API}/examples`, { headers: { Authorization: `Bearer ${getAuthToken()}` } })
+      .then((response) => active && setExamplesAvailable(response.ok))
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [step === 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const labels = useMemo(() => ['Administrator', 'Organization', 'Starting point'], []);
 
@@ -75,41 +92,57 @@ export function SetupWizard() {
     finally { setBusy(false); }
   }
 
+  async function createOrganization(headers: Record<string, string>) {
+    const { response, body } = await call<{ org: { orgId: number } }>('/setup/organization', {
+      method: 'POST', headers, body: JSON.stringify({ name: organization }),
+    });
+    if (!response.ok) throw new Error(body.error || 'Could not create the organization.');
+    const id = body.org.orgId;
+    setOrgId(id);
+    for (const storage of [localStorage, sessionStorage]) {
+      storage.setItem('integration_gateway_org_id', String(id));
+      storage.setItem('integration_gateway_entity_rid', String(id));
+    }
+    return id;
+  }
+
+  function complete() {
+    localStorage.setItem('show_first_run_checklist', 'true');
+    setError('');
+    setStep(3);
+  }
+
   async function finish() {
     setError('');
     setBusy(true);
     try {
-      const token = localStorage.getItem('integration_gateway_token');
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      const orgResult = await call<{ org: { orgId: number; name: string; code: string } }>('/setup/organization', {
-        method: 'POST', headers, body: JSON.stringify({ name: organization }),
-      });
-      if (!orgResult.response.ok) throw new Error(orgResult.body.error || 'Could not create the organization.');
-      const orgId = orgResult.body.org.orgId;
-      localStorage.setItem('integration_gateway_org_id', String(orgId));
-      sessionStorage.setItem('integration_gateway_org_id', String(orgId));
-      localStorage.setItem('integration_gateway_entity_rid', String(orgId));
-      sessionStorage.setItem('integration_gateway_entity_rid', String(orgId));
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${getAuthToken()}` };
+      const id = orgId ?? await createOrganization(headers);
       if (choice === 'http') {
-        const source = await call(`/event-sources/${orgId}`, { method: 'PUT', headers, body: JSON.stringify({ type: 'http_push', config: {}, isActive: true }) });
+        const source = await call(`/event-sources/${id}`, { method: 'PUT', headers, body: JSON.stringify({ type: 'http_push', config: {}, isActive: true }) });
         if (!source.response.ok) throw new Error(source.body.error || 'Could not enable HTTP event intake.');
-        const key = await call<{ key: string }>(`/api-keys?orgId=${orgId}`, { method: 'POST', headers, body: JSON.stringify({ name: 'First event source', scope: 'user' }) });
-        if (!key.response.ok) throw new Error(key.body.error || 'Event intake is enabled, but an API key could not be created. Create one later in API Keys.');
+        const key = await call<{ key: string }>(`/api-keys?orgId=${id}`, { method: 'POST', headers, body: JSON.stringify({ name: 'First event source', scope: 'user' }) });
+        if (!key.response.ok) throw new Error(key.body.error || 'Event intake is on, but the API key could not be created.');
         setApiKey(key.body.key);
-        setEventUrl(`${API.replace(/\/api\/v\d+\/?$/, '')}/api/v1/events/push?orgId=${orgId}`);
+        setEventUrl(`${API.replace(/\/api\/v\d+\/?$/, '')}/api/v1/events/push?orgId=${id}`);
       }
-      localStorage.setItem('show_first_run_checklist', 'true');
-      setStep(3);
+      complete();
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not finish setup.'); }
     finally { setBusy(false); }
   }
 
   async function copy(label: string, value: string) {
-    await navigator.clipboard.writeText(value);
+    const isCopied = await copyTextToClipboard(value);
+    setCopyFailed(!isCopied);
+    if (!isCopied) return;
     setCopied(label);
     window.setTimeout(() => setCopied(''), 1600);
   }
 
+  if (isUnreachable) return <main className="setup-loading"><VStack gap={3} hAlign="center">
+    <Text role="alert">Setup could not start because the server did not answer. Check that the gateway is running, then try again.</Text>
+    <Button label="Try again" variant="primary" onClick={() => void loadStatus()} />
+  </VStack></main>;
   if (!status) return <main className="setup-loading"><Text>Preparing your setup…</Text></main>;
   if (!status.needsSetup) return null;
 
@@ -151,7 +184,9 @@ export function SetupWizard() {
           </VStack>}
           {step === 3 && <VStack gap={4}>
             <VStack gap={1}><Heading level={2}>Your workspace is ready</Heading><Text color="secondary">Sign-in is active. You can return to these settings whenever you need them.</Text></VStack>
-            {choice === 'http' && <VStack gap={2} className="setup-code-panel">
+            {choice === 'http' && !apiKey && <Text>Receiving events over HTTP is not ready yet. Turn it on in Settings, Event source, and create a key in Administration, API keys.</Text>}
+            {copyFailed && <Text role="alert">The browser did not allow copying. Select the text and copy it yourself. The API key is shown only once.</Text>}
+            {choice === 'http' && apiKey && <VStack gap={2} className="setup-code-panel">
               <Text>HTTP event URL</Text><Text type="code">{eventUrl}</Text><Button label={copied === 'url' ? 'URL copied' : 'Copy URL'} onClick={() => void copy('url', eventUrl)} />
               <Text>API key · shown once</Text><Text type="code">{apiKey}</Text><Button label={copied === 'key' ? 'Key copied' : 'Copy key'} onClick={() => void copy('key', apiKey)} />
               <Text>Example request</Text><pre>{curl}</pre><Button label={copied === 'curl' ? 'Request copied' : 'Copy request'} onClick={() => void copy('curl', curl)} />
@@ -159,10 +194,12 @@ export function SetupWizard() {
             {choice === 'example' && <Button label="Browse examples" variant="secondary" href={EXAMPLES_PATH} as={Link} />}
           </VStack>}
           {error && <Text role="alert" color="secondary">{error}</Text>}
+          {error && step === 2 && orgId !== null && <Text color="secondary">Your organization was created. Try again, choose another starting point, or continue and finish this later in Settings.</Text>}
         </LayoutContent>}
         footer={step < 3 ? <LayoutFooter hasDivider><HStack gap={3} vAlign="center">
           <StackItem size="fill"><Text color="secondary">{step + 1} of 3</Text></StackItem>
-          {step > 0 && <Button label="Back" variant="secondary" onClick={() => setStep(step - 1)} />}
+          {step === 2 && orgId === null && <Button label="Back" variant="secondary" isDisabled={busy} onClick={() => { setError(''); setStep(1); }} />}
+          {step === 2 && orgId !== null && error && <Button label="Continue without it" variant="secondary" isDisabled={busy} onClick={complete} />}
           {step === 0 && <Button label="Create account" variant="primary" isLoading={busy} onClick={() => void createAdmin()} />}
           {step === 1 && <Button label="Continue" variant="primary" isDisabled={!organization.trim()} onClick={() => setStep(2)} />}
           {step === 2 && <Button label="Finish setup" variant="primary" isLoading={busy} onClick={() => void finish()} />}

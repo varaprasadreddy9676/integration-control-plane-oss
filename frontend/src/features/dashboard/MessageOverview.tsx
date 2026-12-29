@@ -11,7 +11,8 @@ import { formatDateTime, formatShortDate } from '../../utils/format';
 type Receipt = { actor: string; at: string };
 type Contributor = {
   id: string;
-  name: string;
+  /** Missing when the integration is gone or not visible to this person. */
+  name?: string;
   scheduled: boolean;
   total: number;
   failed: number;
@@ -38,7 +39,7 @@ function safeLabel(value: string, fallback: string) {
 }
 const plural = (count: number, noun: string) => count + ' ' + noun + (count === 1 ? '' : 's');
 
-function Acknowledgement({ row, acknowledge }: { row: Contributor; acknowledge: Props['acknowledge'] }) {
+function Acknowledgement({ row, acknowledge }: { row: Contributor & { name: string }; acknowledge: Props['acknowledge'] }) {
   const [receipt, setReceipt] = useState<Receipt>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
@@ -79,7 +80,7 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
   const open = (extra: Record<string, string> = {}) =>
     navigate('/logs?' + new URLSearchParams({ ...filters, ...extra }));
   const ranked = data.contributors
-    .map((row) => ({ ...row, name: safeLabel(row.name, row.scheduled ? 'Scheduled job' : 'Integration') }))
+    .map((row) => ({ ...row, name: row.name || (row.scheduled ? 'Scheduled job' : 'Integration') }))
     .sort((a, b) => b.total - a.total);
   const incidents = ranked.filter((row) => needsDeliveryAttention(row.failed)).sort((a, b) => b.failed - a.failed);
   const jobs = incidents.filter((row) => row.scheduled).length;
@@ -193,7 +194,9 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
                   <Button variant="ghost" label={label + ' ' + plural(total, 'message')} onClick={() => open(bucket)}>
                     <span className="overview-bar" aria-hidden="true">
                       <span>{total.toLocaleString()}</span>
-                      <i style={{ height: (total / peak) * 75 + '%' }} />
+                      <svg className="overview-bar-plot" viewBox="0 0 100 100" focusable="false">
+                        <rect x="25" y={100 - (total / peak) * 75} width="50" height={(total / peak) * 75} />
+                      </svg>
                       <span>{label}</span>
                     </span>
                   </Button>
@@ -215,8 +218,10 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
                 aria-label={row.name + ' ' + row.total}
                 onClick={() => open({ integrationId: row.id })}
               />
-              <div>
-                <i style={{ width: (row.total / ranked[0].total) * 100 + '%' }} />
+              <div className="overview-rank-track" aria-hidden="true">
+                <svg className="overview-rank-plot" viewBox="0 0 100 8" focusable="false">
+                  <rect x="0" y="0" width={(row.total / ranked[0].total) * 100} height="8" />
+                </svg>
               </div>
             </div>
           ))}

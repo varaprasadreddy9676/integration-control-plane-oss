@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Backups to Amazon S3 and S3-compatible storage** (Cloudflare R2, Wasabi, MinIO, DigitalOcean Spaces): set up on the Backups screen, tested before saving, with the secret key stored encrypted. See [Backups](docs/guides/BACKUPS.md).
+- People can change their own password from the user menu. One password rule now applies wherever a password is set.
 - **Backup failure alerts**: a failed scheduled backup, or a copy whose restore check does not match, raises an alert (Alert Center and alert channels), and an all-clear follows when backups work again. The Backups screen says which organization receives them (Instance settings can change it).
 - **Health check in the console** (Settings, Health check): runs the post-restart check (workers, sources, credentials, unfinished events, a test delivery to the gateway's own destination) in about 20 seconds, shows each line in plain words, and keeps the results so they are still there after the restart.
 - **Pause and resume sending from the console** (Settings, Sending): saved in the database, applies when the gateway restarts, and starts that restart itself where the host updater is installed. `SENDING_PAUSED` remains the starting default.
@@ -26,9 +28,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Benchmark profile/scenario matrix and chaos reports. The recorded one-host benchmark set has 20 runs, 7 parity passes and 13 failures; it is diagnostic evidence, not a capacity guarantee. The final full-catalog scenario suite reports 112/112 API and 112/112 UI checks passing; focused delayed-response and stage-runner interruption probes passed after recovery fixes.
 
 ### Changed
+- **Simpler console.** The Backups screen shows first whether backups work and folds rare options away; the menu is grouped as Settings, People and access, and System, and hides pages a role cannot use; updates, restart and backups each have one home; a failed load is no longer shown as "empty" or "all clear".
+- Actions that send real messages (test event, bulk retry, inbound test) ask first and report the partner's real answer. Retrying a failed delayed delivery gets the same "may already have been received" check as every other resend.
+- Integrations created from a template or the full inbound form start turned off. Exported integrations now include their scripts and timing, never credentials; a password typed inside a script would be in the file.
+- Custom role permissions were never enforced, so the Roles page is now read-only and says so. The unused Versions page is gone; its links open the integration's History.
+- Emailing dashboard figures needs the `analytics:export` permission, and a PDF can no longer be attached (it never arrived).
 - Delivery recovery now uses atomic retry claims, preserves event identity and accepted outcomes, and interleaves retry claims across tenants.
 - Demo bootstrap retains its generated one-time administrator while using the new shared secrets volume and authenticated replica-set startup.
 
+
+### Fixed
+- The Pause sending screen now shows the real state to administrators; the detailed health answer left it out.
+- Examples can be added in the sample organization; its own integrations broke a uniqueness rule and every attempt failed.
+- Clicking a column heading while a table is still loading no longer crashes the page.
+- Lookup statistics show real figures; the page and the server used different formats, so it always showed zeros.
+- The health check no longer reports HTTP push event sources as failed.
+- Branding accepts only a logo address a browser can load, and a logo that fails to load falls back to the built-in mark.
+- A page your role cannot open says so instead of showing failed requests.
+- Custom templates can be edited and deleted; loading settings from another server no longer fails after overwriting; Admin users can be created; limits set on inbound integrations now apply; lookup import and bulk delete work; jobs that do not send over HTTP can be created.
+- Docker Compose starts from a Windows checkout (shell scripts keep LF line endings).
+- Events imported on the Event audit page are recorded as "not sent" instead of claiming they were delivered.
 
 ### Removed
 - **Field mappings** (the `SIMPLE` transformation mode, with `mappings` and `staticFields`) are gone from the console,

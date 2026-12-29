@@ -119,6 +119,7 @@ describe('issue #32: IntegrationDraftBanner visible states and actions', () => {
             },
           }}
           isSimulating={false}
+          canEdit
           onSimulate={onSimulate}
           onReviewPublish={onReviewPublish}
           onDiscard={onDiscard}
@@ -130,6 +131,7 @@ describe('issue #32: IntegrationDraftBanner visible states and actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue editing' }));
     expect(onReviewPublish).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
 
@@ -171,6 +173,7 @@ describe('issue #32: IntegrationDraftBanner visible states and actions', () => {
             },
           }}
           isSimulating={false}
+          canEdit
           onSimulate={vi.fn()}
           onReviewPublish={vi.fn()}
           onDiscard={vi.fn()}

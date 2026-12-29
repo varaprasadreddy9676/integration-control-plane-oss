@@ -1,4 +1,3 @@
-import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -72,7 +71,7 @@ const ThreeWayTable = ({
                 {field.path}
                 {field.conflict && (
                   <div style={{ marginTop: 4 }}>
-                    <Badge label="Conflict" variant="warning" />
+                    <StatusBadge label="Conflict" variant="warning" size="small" />
                   </div>
                 )}
               </td>
@@ -180,7 +179,7 @@ export const PublishReviewDrawer = ({
                     <StatusBadge label={`Draft based on v${review.draft.baseRevision}`} variant="info" size="small" />
                   )}
                   {review.changeKind === 'label_only' ? (
-                    <Badge label="Label-only change: no test needed" variant="neutral" />
+                    <StatusBadge label="Label-only change: no test needed" variant="neutral" size="small" />
                   ) : review.checks.status === 'passed' ? (
                     <StatusBadge label="Test passed for current draft" variant="success" size="small" />
                   ) : review.checks.status === 'failed' ? (
@@ -239,7 +238,7 @@ export const PublishReviewDrawer = ({
                         >
                           <Stack direction="horizontal" justify="between" gap={2} wrap="wrap">
                             <Text type="code" size="sm">{c.path}</Text>
-                            <Badge label={c.kind} variant="neutral" />
+                            <StatusBadge label={c.kind} variant="neutral" size="small" />
                           </Stack>
                           <Text type="supporting" color="secondary">
                             {formatDisplayValue(c.before, c.secret)} → {formatDisplayValue(c.after, c.secret)}

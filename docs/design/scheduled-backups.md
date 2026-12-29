@@ -25,7 +25,7 @@ Restore order: newest baseline, then slices oldest to newest, then newest state 
 - Engine uses the MongoDB driver only: stream documents as Extended JSON lines, gzip, hand the stream to the destination.
   Works the same in Docker and on a bare install; no `mongodump` needed in the backend image.
 - **Destination interface**: `put(name, stream)`, `get(name)`, `list(prefix)`, `remove(name)`, `test()`.
-  Phase 1: `local` (folder). Phase 3: `s3` (bucket, prefix, region, optional endpoint; keys held in the gateway secret store, never in settings).
+  Built in: `local` (folder) and `s3` (bucket, prefix, region, optional endpoint; the secret key is stored encrypted with the backup settings and never returned).
 - **Scheduling**: one due-time timer for the next run (no polling; follows the no-polling guard), re-armed after each run and when settings change.
 - **Settings** live in instance settings key `backups` (history kept by the existing settings history). Secrets via the existing secret store.
 - **Runs** are recorded in `backup_runs` (start, end, kind, destination, bytes, counts, restore check, error). A failed run or failed restore check raises an alert-center alert.

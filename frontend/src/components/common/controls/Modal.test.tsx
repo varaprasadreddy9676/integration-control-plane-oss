@@ -113,7 +113,7 @@ describe('Modal.confirm', () => {
     let finish!: () => void;
     const onOk = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
     ask({ title: 'Delete this entry?', okText: 'Delete', onOk });
-    const dialog = screen.getByRole('dialog', { name: 'Delete this entry?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete this entry?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(dialog).getByRole('button', { name: /Delete/ }));
     expect(onOk).toHaveBeenCalledOnce();
@@ -134,7 +134,7 @@ describe('Modal.confirm', () => {
         fireEvent.click(screen.getByRole('button', { name: 'OK' }));
       });
       await waitFor(() => expect(onUnhandled).toHaveBeenCalled());
-      expect(screen.getByRole('dialog', { name: 'Run now?' })).toBeVisible();
+      expect(screen.getByRole('alertdialog', { name: 'Run now?' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'OK' })).not.toHaveAttribute('aria-busy', 'true');
     } finally {
       process.removeAllListeners('unhandledRejection');
@@ -142,11 +142,11 @@ describe('Modal.confirm', () => {
     }
   });
 
-  it('focuses OK, cancels on Escape once, and never runs onOk', async () => {
+  it('focuses the safe choice, cancels on Escape once, and never runs onOk', async () => {
     const onOk = vi.fn();
     const onCancel = vi.fn();
     ask({ title: 'Leave without saving?', onOk, onCancel });
-    expect(screen.getByRole('button', { name: 'OK' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Keep as is' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(onCancel).toHaveBeenCalledOnce();
     expect(onOk).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe('Modal.confirm', () => {
       Modal.info({ title: 'Payload', content: 'body', okText: 'Close' });
     });
     expect(await screen.findByRole('dialog', { name: 'Payload' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep as is' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByText('Payload')).not.toBeInTheDocument());
   });

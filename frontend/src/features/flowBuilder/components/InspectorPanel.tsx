@@ -434,8 +434,8 @@ function renderHttpFields(data: HttpNodeData, form: any): React.ReactNode {
         </Select>
       </Form.Item>
 
-      <Form.Item label="Timeout (ms)" name="timeout">
-        <InputNumber min={1000} max={60000} step={1000} className="console-width-full" />
+      <Form.Item label="Timeout" name="timeout" getValueProps={(ms) => ({ value: typeof ms === 'number' ? ms / 1000 : ms })} normalize={(seconds) => seconds == null ? seconds : Number(seconds) * 1000}>
+        <InputNumber min={1} max={60} step={1} addonAfter="seconds" className="console-width-full" />
       </Form.Item>
 
       <Form.Item label="Retry Count" name="retryCount">
@@ -689,8 +689,8 @@ function renderIntegrationFields(data: IntegrationNodeData, form: any): React.Re
         </Select>
       </Form.Item>
 
-      <Form.Item label="Timeout (ms)" name="timeout">
-        <InputNumber min={1000} max={60000} step={1000} className="console-width-full" />
+      <Form.Item label="Timeout" name="timeout" getValueProps={(ms) => ({ value: typeof ms === 'number' ? ms / 1000 : ms })} normalize={(seconds) => seconds == null ? seconds : Number(seconds) * 1000}>
+        <InputNumber min={1} max={60} step={1} addonAfter="seconds" className="console-width-full" />
       </Form.Item>
 
       <Form.Item label="Retry Count" name="retryCount">

@@ -114,10 +114,12 @@ jest.mock('../../src/middleware/audit', () => ({
   auditOrg: { created: jest.fn(), updated: jest.fn(), deleted: jest.fn() },
   auditConfig: { rateLimitBulkApplied: jest.fn(async () => {}) },
   auditAdmin: { passwordChanged: jest.fn() },
+  auditData: { exported: jest.fn(async () => {}) },
 }));
 
 jest.mock('../../src/services/request-policy', () => ({
   normalizeRequestPolicy: jest.fn((value) => value || null),
+  getTrafficRateLimit: jest.fn((doc) => doc.rateLimits || null),
 }));
 
 const buildApp = () => {
@@ -244,6 +246,12 @@ describe('Admin audit routes', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.text).toContain('id,name,type');
     expect(res.text).toContain("'=formula-name");
+    // The Audit log page reads audit_logs, so the export is recorded there too.
+    expect(require('../../src/middleware/audit').auditData.exported).toHaveBeenCalledWith(
+      expect.anything(),
+      'rate_limit',
+      { filters: expect.objectContaining({ orgId: 33 }) }
+    );
     expect(mockIntegrationCollection.find).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: 33 }),
       expect.objectContaining({ noCursorTimeout: true })

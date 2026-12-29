@@ -1,10 +1,11 @@
 'use strict';
 
 const { createLocalDestination } = require('./local');
+const { createS3Destination } = require('./s3');
 
-// Add a new place to keep backups (for example S3) by adding one file here that returns
+// Add a new place to keep backups by adding one file here that returns
 // { type, describe, put, get, list, remove, test } and listing it below.
-const factories = { local: createLocalDestination };
+const factories = { local: createLocalDestination, s3: createS3Destination };
 
 function createDestination(config) {
   const factory = factories[config && config.type];

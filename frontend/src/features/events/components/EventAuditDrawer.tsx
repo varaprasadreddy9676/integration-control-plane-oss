@@ -121,7 +121,7 @@ export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps
                   <Text type="supporting" color="secondary">{event.skipReason || event.errorMessage}</Text>
                 )}
                 {event.errorStack && (
-                  <Collapsible trigger={<Text type="supporting" color="secondary">View error stack trace</Text>}>
+                  <Collapsible defaultIsOpen={false} trigger={<Text type="supporting" color="secondary">View error stack trace</Text>}>
                     <pre className="event-audit-error-stack">{event.errorStack}</pre>
                   </Collapsible>
                 )}

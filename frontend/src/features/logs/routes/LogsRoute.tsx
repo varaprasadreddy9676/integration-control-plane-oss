@@ -3,7 +3,7 @@ import { MonitoringHeader, MonitoringRow } from '../../../components/common/Cons
 import { LoadingState, PartialState, UnknownOutcomeState } from '../../../components/common/ConsoleStates';
 import { DeliveryRecord } from '../components/DeliveryRecord';
 import { ReplayVerdict } from '../components/ReplayVerdict';
-import { matchesStatus, replayCandidate, stopsReplay } from '../utils/recovery';
+import { matchesStatus, replayCandidate, stopsReplay, wasNotSent } from '../utils/recovery';
 import { readSafeConvenience, writeSafeConvenience } from '../../../utils/workspace-storage';
 import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import {
@@ -25,7 +25,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { logsCountLabel } from '../utils/countLabel';
 import { exportDoneMessage, unitLabel } from '../utils/countUnits';
-import { describeReplay, newOperationKey, summariseReplays } from '../utils/replayOutcome';
+import { describeReplay, newOperationKey, summariseReplays, type ReplayResponse } from '../utils/replayOutcome';
 import { extractIntegrationRevisionStamp, matchIntegrationRevision } from '../utils/revisionMatch';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
 import { outcomeLabel } from '../utils/outcomeLabel';
@@ -138,6 +138,9 @@ const maskSecret = (value: unknown): string | null => {
 /** A script job that has not finished: its output is still being written and the drawer follows it. */
 const isLiveScriptRun = (log: Partial<DeliveryLog> | null | undefined): boolean =>
   isScriptJobLogLike(log) && isLiveStatus(log?.status);
+
+const FORCE_RETRY_TEXT =
+  'After repeated failures the gateway pauses sending to a partner for a while. Force retry ignores that pause and sends the real message now. Use it only when you know the partner is working again. Only failed deliveries are sent.';
 
 const LIVE_OUTPUT_POLL_MS = 3000;
 
@@ -361,7 +364,7 @@ export const LogsRoute = () => {
 
 const DeliveryWorkspace = () => {
   const { spacing, token } = useDesignTokens();
-  const { retryDLQ, isSuperAdmin } = usePermissions();
+  const { retryDLQ, exportLogs, deleteLogs, isSuperAdmin } = usePermissions();
   const { orgId } = useTenant();
   // cURL previews mask credentials by default — they get pasted into tickets.
   // Admins can reveal them to get a command that actually runs; deliberately
@@ -447,8 +450,8 @@ const DeliveryWorkspace = () => {
     if (derived) return derived;
     return getTodayDateRange();
   });
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('search') || '');
+  const [search, setSearch] = useState(() => (searchParams.get('search') || '').trim());
   const updateSearch = (value: string) => {
     setSearchInput(value);
     setSearch(value.trim());
@@ -490,7 +493,8 @@ const DeliveryWorkspace = () => {
         searchParams.get('dateRange') ||
         searchParams.get('startDate') ||
         searchParams.get('endDate') ||
-        searchParams.get('days')
+        searchParams.get('days') ||
+        searchParams.get('search')
     )
   );
   const {
@@ -570,6 +574,8 @@ const DeliveryWorkspace = () => {
     setClientIpFilter(params.get('clientIp') || undefined);
     setHourFilter(normalizeHourFilter(params.get('hour')));
     setDayOfWeekFilter(normalizeDayOfWeekFilter(params.get('dayOfWeek')));
+    setSearchInput(params.get('search') || '');
+    setSearch((params.get('search') || '').trim());
 
     if (params.get('dateRange') === 'all') {
       setDateRange(null);
@@ -617,6 +623,9 @@ const DeliveryWorkspace = () => {
       nextParams.delete('triggerType');
     }
 
+    // A search can hold patient details, so typed text is never written to the address.
+    if (current.has('search') && (current.get('search') || '').trim() !== search) nextParams.delete('search');
+
     nextParams.delete('days');
     if (dateRange?.[0] && dateRange?.[1]) {
       nextParams.delete('dateRange');
@@ -642,6 +651,7 @@ const DeliveryWorkspace = () => {
     clientIpFilter,
     hourFilter,
     dayOfWeekFilter,
+    search,
     dateRange,
   ]);
 
@@ -709,6 +719,7 @@ const DeliveryWorkspace = () => {
     refetch: refetchLogs,
     isFetching: logsFetching,
     isError: logsError,
+    error: logsErrorReason,
     dataUpdatedAt: logsUpdatedAt,
   } = useQuery<PaginatedResponse<DeliveryLog>>({
     queryKey: [
@@ -1119,7 +1130,7 @@ const DeliveryWorkspace = () => {
       );
       finish(exportDoneMessage(result?.written, 'deliveries'));
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to export deliveries';
+      const errorMessage = error instanceof Error ? error.message : 'Could not export the deliveries';
       finish(errorMessage, true);
     }
   };
@@ -1366,7 +1377,7 @@ const DeliveryWorkspace = () => {
           setStageDetails((prev) => ({ ...prev, [record.id]: stages }));
         }
       } catch (error) {
-        msgApi.error('Failed to load log details');
+        msgApi.error(`Could not load this delivery. ${error instanceof Error ? error.message : 'Try again.'}`);
       } finally {
         setLoadingDetails((prev) => ({ ...prev, [record.id]: false }));
       }
@@ -1383,19 +1394,29 @@ const DeliveryWorkspace = () => {
 
   const [replayAsk, setReplayAsk] = useState<{ record: DeliveryLog; force: boolean; verify?: boolean } | null>(null);
 
+  // The outcome is not known, so Retry stays off for this delivery, across navigation as well.
+  const lockRetry = (id: string, message: string) => {
+    setNotices(prev => ({ ...prev, [id]: message }));
+    if (user?.id) writeSafeConvenience(lockKey(id), true);
+  };
+
+  /** Sends once. Answers null when the partner accepted it, otherwise what to tell the person. */
   const handleRetry = async (record: DeliveryLog, options: {
-    force: boolean; confirmChangedTarget?: boolean; verify?: boolean; payload?: unknown; reason?: string;
-  }) => {
+    force: boolean; confirmChangedTarget?: boolean; verify?: boolean; payload?: unknown; reason?: string; quiet?: boolean;
+  }): Promise<string | null> => {
     const { id } = record;
     // Lock synchronously, before React renders a disabled button. A transport
     // failure has no receipt id, so keep the block across navigation as well.
     const isBlocked = options.verify ? checkLocked(id) : locked(id);
-    if (!canOperate || sending.current.has(id) || isBlocked || !replayCandidate(record)) return;
+    if (!canOperate || sending.current.has(id) || isBlocked || !replayCandidate(record)) {
+      return isBlocked
+        ? 'The result of an earlier retry is not known yet. Check with the partner before sending again.'
+        : 'This delivery cannot be sent again right now. Nothing was sent.';
+    }
     sending.current.add(id);
     setRetryingLogs(prev => ({ ...prev, [id]: true }));
     const remember = (message: string, { verifiedCheck = false }: { verifiedCheck?: boolean } = {}) => {
-      setNotices(prev => ({ ...prev, [id]: message }));
-      if (user?.id) writeSafeConvenience(lockKey(id), true);
+      lockRetry(id, message);
       if (verifiedCheck) {
         setCheckedLogs(prev => ({ ...prev, [id]: true }));
         if (user?.id) writeSafeConvenience(checkLockKey(id), true);
@@ -1424,22 +1445,39 @@ const DeliveryWorkspace = () => {
         });
         recordReceipt(id, response);
         const { tone, text } = describeReplay(response);
-        msgApi[tone](text);
+        const accepted = response.state === 'completed' && response.result?.partner === 'accepted';
+        if (accepted || !options.quiet) msgApi[tone](text);
+        refreshRecord(record);
+        return accepted ? null : text;
       }
       refreshRecord(record);
+      return null;
     } catch (error) {
       const refusal = error as { code?: string; message?: string };
       if (refusal.code === 'PROVIDER_HAS_MESSAGE' || refusal.code === 'UNVERIFIED') {
         remember(refusal.message || 'Partner status could not be confirmed. Nothing was sent.', {
           verifiedCheck: Boolean(options.verify),
         });
-      } else {
-        remember('Outcome unknown', { verifiedCheck: Boolean(options.verify) });
+        return refusal.message || 'Nothing was sent.';
       }
+      if (wasNotSent(error)) {
+        const text = `Not sent. ${refusal.message || 'The gateway refused this retry.'}`;
+        if (!options.quiet) msgApi.error(text);
+        refreshRecord(record);
+        return text;
+      }
+      remember('Outcome unknown', { verifiedCheck: Boolean(options.verify) });
+      return 'There was no answer, so the message may have been sent. Check with the partner before sending again.';
     } finally {
       sending.current.delete(id);
       setRetryingLogs(prev => ({ ...prev, [id]: false }));
     }
+  };
+
+  // The editors stay open, with the correction, until the partner accepted it.
+  const sendCorrection = async (record: DeliveryLog, options: { payload: unknown; reason: string; force: boolean }) => {
+    const problem = await handleRetry(record, { ...options, quiet: true });
+    if (problem) throw new Error(problem);
   };
 
   const confirmForceRetry = (record: DeliveryLog) => setReplayAsk({ record, force: true });
@@ -1452,28 +1490,35 @@ const DeliveryWorkspace = () => {
     }
 
     modal.confirm({
-      title: 'Retry selected deliveries',
-      content: `Retry ${selectedRowKeys.length} selected deliveries? Only failed deliveries are retried.`,
+      title: `Retry ${selectedRowKeys.length} selected ${selectedRowKeys.length === 1 ? 'delivery' : 'deliveries'}?`,
+      content: 'This sends real messages to the partner again. Only failed deliveries are sent.',
       okText: 'Retry',
       cancelText: 'Cancel',
       onOk: async () => {
         try {
           const result = await bulkRetryLogs(selectedRowKeys.map((k) => String(k)));
           if (result.retriedCount > 0) {
-            msgApi.success(`Queued ${result.retriedCount} log(s) for retry`);
+            msgApi.success(`${result.retriedCount} waiting to be sent again`);
           }
           // The server's replay policy decides each log; say why the others were left alone.
           const skipped = result.skipped || [];
           if (skipped.length > 0) {
             const first = skipped[0]?.reasons?.[0];
-            msgApi.warning(`${skipped.length} log(s) were not retried${first ? `: ${first}` : ''}`);
+            msgApi.warning(`${skipped.length} not retried${first ? `: ${first}` : ''}`);
           } else if (result.retriedCount < selectedRowKeys.length) {
-            msgApi.info(`${selectedRowKeys.length - result.retriedCount} log(s) were skipped (not in FAILED status)`);
+            msgApi.info(`${selectedRowKeys.length - result.retriedCount} not retried because they are no longer failed`);
           }
           setSelectedRowKeys([]);
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to retry deliveries';
-          msgApi.error(errorMessage);
+          const reason = error instanceof Error ? error.message : 'The gateway did not answer.';
+          msgApi.error(
+            wasNotSent(error)
+              ? `Nothing was retried. ${reason}`
+              : `Could not confirm the retry, so some may already be waiting to be sent. ${reason}`
+          );
+        } finally {
+          void refetchLogs();
+          void refetchStats();
         }
       },
     });
@@ -1486,8 +1531,8 @@ const DeliveryWorkspace = () => {
     }
 
     modal.confirm({
-      title: 'Force retry deliveries?',
-      content: `Force retry ${selectedRowKeys.length} selected deliveries? This bypasses the circuit breaker and sends immediately. Only failed deliveries are retried.`,
+      title: `Force retry ${selectedRowKeys.length} selected ${selectedRowKeys.length === 1 ? 'delivery' : 'deliveries'}?`,
+      content: FORCE_RETRY_TEXT,
       okText: 'Force retry',
       okType: 'danger',
       cancelText: 'Cancel',
@@ -1504,14 +1549,22 @@ const DeliveryWorkspace = () => {
             logIds.map((id) => retryLog(id, { force: true, reason: 'Force retry from UI', operationKey: newOperationKey() }))
           );
           // One line that counts every outcome, from each log's own answer.
-          const { tone, text } = summariseReplays(
-            results.map((result) =>
-              result.status === 'fulfilled' ? result.value : result.reason instanceof Error ? result.reason : new Error('Not sent')
-            )
-          );
-          msgApi[tone](text);
+          const answers = results.map((result, index): ReplayResponse | Error => {
+            const id = logIds[index];
+            if (result.status === 'fulfilled') {
+              if (stopsReplay({ ...result.value, logId: id }) && result.value.result?.partner !== 'accepted') recordReceipt(id, result.value);
+              return result.value;
+            }
+            if (wasNotSent(result.reason)) return result.reason instanceof Error ? result.reason : new Error('Not sent');
+            lockRetry(id, 'Outcome unknown');
+            return { operationId: '', state: 'outcome_unknown' };
+          });
+          const { tone, text } = summariseReplays(answers);
+          const refusal = answers.find((answer): answer is Error => answer instanceof Error);
+          msgApi[tone](refusal ? `${text}. ${refusal.message}` : text);
           setSelectedRowKeys([]);
-          refetchLogs();
+          void refetchLogs();
+          void refetchStats();
         } finally {
           const resetRetrying = logIds.reduce<Record<string, boolean>>((acc, id) => {
             acc[id] = false;
@@ -1534,11 +1587,11 @@ const DeliveryWorkspace = () => {
       onOk: async () => {
         try {
           const result = await bulkDeleteLogs(selectedRowKeys.map((k) => String(k)));
-          msgApi.success(`Deleted ${result.deletedCount} log(s)`);
+          msgApi.success(`${result.deletedCount} deleted`);
           setSelectedRowKeys([]);
           refetchLogs();
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to delete deliveries';
+          const errorMessage = error instanceof Error ? error.message : 'Could not delete the deliveries';
           msgApi.error(errorMessage);
         }
       },
@@ -1620,7 +1673,7 @@ const DeliveryWorkspace = () => {
         finish(exportDoneMessage(result?.written, 'deliveries'));
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to export deliveries';
+      const errorMessage = error instanceof Error ? error.message : 'Could not export the deliveries';
       finish(errorMessage, true);
     } finally {
       setExportLoading(false);
@@ -1650,6 +1703,7 @@ const DeliveryWorkspace = () => {
     }
   };
 
+  const [recoveryRequest, setRecoveryRequest] = useState<string[] | null>(null);
   const confirmRetry = (record: DeliveryLog) => setReplayAsk({ record, force: false });
 
   const handleManualRefresh = async () => {
@@ -2094,7 +2148,7 @@ const DeliveryWorkspace = () => {
                                 requestPayload={fullLog.requestPayload}
                                 responseBody={fullLog.responseBody}
                                 canReplay={Boolean(canRetryDetail && !verify && policy.data?.verdict === 'safe')}
-                                onReplayPayload={isPortalSession ? undefined : (options) => handleRetry(fullLog, options)}
+                                onReplayPayload={canOperate ? (options) => sendCorrection(fullLog, options) : undefined}
                               />
                             ),
                           },
@@ -2415,7 +2469,7 @@ const DeliveryWorkspace = () => {
           {logsUpdatedAt > 0 && ` · Updated ${formatDateTimeWithSeconds(new Date(logsUpdatedAt).toISOString())}`}
         </>
       }
-      actions={user?.role === 'VIEWER' ? undefined : (
+      actions={!exportLogs() ? undefined : (
         <Dropdown
           disabled={exportLoading}
           menu={{
@@ -2515,6 +2569,11 @@ const DeliveryWorkspace = () => {
           ) : null}
         </div>
       )}
+      {canOperate && retryDLQ() && (
+        <BulkRecoveryPanel key={`${user?.id}.${orgId}`} orgId={orgId} userId={user?.id ? String(user.id) : undefined}
+          request={recoveryRequest} onClose={() => setRecoveryRequest(null)}
+          onFinished={() => { void refetchLogs(); void refetchStats(); }} />
+      )}
       {/* Bulk Action Bar */}
       {selectedRowKeys.length > 0 && (
         <>
@@ -2539,12 +2598,23 @@ const DeliveryWorkspace = () => {
                   </Button>
                 )}
                 {canRetrySelection && (
-                  <Button size="small" danger icon={<GatewayIcon name="RedoOutlined" />} onClick={handleBulkForceRetry}>
-                    Force retry
-                  </Button>
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        ...(retryDLQ() ? [{
+                          key: 'background',
+                          label: 'Retry slowly in the background',
+                          onClick: () => setRecoveryRequest(selectedRowKeys.map(String)),
+                        }] : []),
+                        { key: 'force', label: 'Force retry', danger: true, onClick: handleBulkForceRetry },
+                      ],
+                    }}
+                  >
+                    <Button size="small">More ways to retry</Button>
+                  </Dropdown>
                 )}
-                {canRetrySelection && <BulkRecoveryPanel orgId={orgId} logIds={selectedRowKeys.map(String)} isReadOnly={!retryDLQ()} />}
-                <Dropdown
+                {exportLogs() && <Dropdown
                   trigger={['click']}
                   disabled={exportLoading}
                   menu={{
@@ -2569,8 +2639,8 @@ const DeliveryWorkspace = () => {
                   <Button size="small" icon={<GatewayIcon name="DownloadOutlined" />} disabled={exportLoading}>
                     Export
                   </Button>
-                </Dropdown>
-                {!isPortalSession && (
+                </Dropdown>}
+                {!isPortalSession && deleteLogs() && (
                   <Button size="small" danger icon={<GatewayIcon name="DeleteOutlined" />} onClick={handleBulkDelete}>
                     Delete
                   </Button>
@@ -2798,13 +2868,13 @@ const DeliveryWorkspace = () => {
           ))}
         </div>
       )}
-      {logsError && logsResponse && <PartialState detail="The latest deliveries could not be loaded." />}
+      {logsError && logsResponse && <PartialState detail={`The latest deliveries could not be loaded. ${logsErrorReason instanceof Error ? logsErrorReason.message : ''}`.trim()} />}
       <section className="logs-results-layout" data-split={splitInspector && Boolean(detailRecord)}
         style={{ '--logs-inspector-width': `${inspectorWidth}%` } as React.CSSProperties}>
       <div className="logs-table-wrapper">
         <div className={`logs-table-surface${monitoring ? ' logs-monitoring' : ''}`}>
           {logsError && !logsResponse ? (
-            <StatePanel title="Could not load deliveries" actions={
+            <StatePanel title="Could not load deliveries" description={logsErrorReason instanceof Error ? logsErrorReason.message : undefined} actions={
               <Button onClick={handleManualRefresh}>Try again</Button>
             } />
           ) : !isInitialLogsLoading && filtered.length === 0 ? (
@@ -3215,7 +3285,7 @@ const DeliveryWorkspace = () => {
           replayAsk?.verify
             ? 'This checks the partner and sends a live request only if the check confirms the message is missing.'
             : replayAsk?.force
-            ? 'This bypasses the circuit breaker and sends a live request now. Use only if the destination is healthy.'
+            ? FORCE_RETRY_TEXT
             : 'This sends a live request using the current integration configuration.'
         }
         confirmLoading={replayAsk ? Boolean(retryingLogs[replayAsk.record.id]) : false}
@@ -3231,7 +3301,7 @@ const DeliveryWorkspace = () => {
         <ReplayPayloadModal open validateFirst initialPayload={correction.payload}
           submitting={retryingLogs[correction.record.id]} onCancel={() => setCorrection(null)}
           onSubmit={async (options) => {
-            await handleRetry(correction.record, options);
+            await sendCorrection(correction.record, options);
             setCorrection(null);
           }} />
       )}

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onlineManager, QueryClient, QueryClientProvider, useQueries, useQuery } from '@tanstack/react-query';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { REALTIME_COLLECTION_VIEWS, REALTIME_DATA_TABLE, REALTIME_QUERY_KEYS, useRealtimeInvalidation, useRealtimeIsConnected } from '../hooks/useRealtimeInvalidation';
+import { REALTIME_COLLECTION_VIEWS, REALTIME_DATA_TABLE, REALTIME_QUERY_KEYS, useRealtimeInvalidation, useRealtimeState } from '../hooks/useRealtimeInvalidation';
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ token: 'session-token', isAuthenticated: true }) }));
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 11 }) }));
@@ -157,20 +157,20 @@ describe('shared SSE invalidation', () => {
     unmount();
   });
 
-  it('shows the single reconnecting status while the stream is disconnected', async () => {
+  it('only calls the connection lost after it was live', async () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const queryClient = new QueryClient();
     const Status = () => {
       useRealtimeInvalidation();
-      return <span role="status">{useRealtimeIsConnected() ? 'Live' : 'Reconnecting…'}</span>;
+      return <span role="status">{useRealtimeState()}</span>;
     };
     render(<Status />, { wrapper: wrapperFor(queryClient) });
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const source = FakeEventSource.instances[0];
+    expect(screen.getByRole('status')).toHaveTextContent('connecting');
     act(() => source.open());
-    expect(screen.getByRole('status')).toHaveTextContent('Live');
+    expect(screen.getByRole('status')).toHaveTextContent('connected');
     act(() => source.onerror?.());
-    expect(screen.getByRole('status')).toHaveTextContent('Reconnecting…');
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveTextContent('lost');
   });
 });

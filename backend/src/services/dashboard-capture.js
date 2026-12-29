@@ -264,14 +264,9 @@ class DashboardCaptureService {
 
       return summary;
     } catch (error) {
+      // Never turn a failed read into zeros: the report would say nothing was delivered.
       await logError(error, { scope: 'DashboardCapture', action: 'getDashboardSummary', orgId: resolvedOrgId });
-      return {
-        totalDeliveries: 0,
-        successfulDeliveries: 0,
-        failedDeliveries: 0,
-        successRate: 0,
-        avgLatency: 0,
-      };
+      throw error;
     }
   }
 }

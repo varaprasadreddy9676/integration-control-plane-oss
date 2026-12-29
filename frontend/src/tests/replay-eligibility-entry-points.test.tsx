@@ -11,6 +11,10 @@ import { ThemeProvider } from '../app/theme-provider';
 // covered in replay-logs-route.test.tsx.
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 33 } }) }));
+vi.mock('../utils/auth-storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../utils/auth-storage')>()),
+  getAuthUser: () => ({ role: 'ORG_ADMIN', orgId: 33 }),
+}));
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 33 }) }));
 vi.mock('../components/common/PageHeader', () => ({
   PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
@@ -180,6 +184,9 @@ describe('dead letters', () => {
     await screen.findByRole('button', { name: /^Retry Appointment feed/ });
     await user.click(screen.getByRole('checkbox', { name: /^Select Appointment feed/ }));
     await user.click(await screen.findByRole('button', { name: /^Retry \(/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Retry 1 dead letter?');
+    await user.click(within(dialog).getByRole('button', { name: 'Send 1 dead letter' }));
     expect(await screen.findByText(/not retried: The partner already accepted this delivery/)).toBeInTheDocument();
   });
 });

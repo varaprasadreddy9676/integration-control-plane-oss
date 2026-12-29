@@ -2,20 +2,21 @@
  * MySQL Shared Pool Settings Route
  * /settings/mysql-pool
  *
- * Lets SUPER_ADMIN / ADMIN configure the shared MySQL connection pool at runtime.
- * Credentials are stored in MongoDB system_config and auto-applied on server restart.
+ * Lets SUPER_ADMIN / ADMIN change the MySQL connection that organizations share.
+ * The server tries new details first and keeps the old connection when they do not work.
  */
 
 import { useState, useEffect, useCallback } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Heading } from '@astryxdesign/core/Heading';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { FieldGrid } from '../../components/common/FieldGrid';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
@@ -30,14 +31,14 @@ import {
 } from '../../services/api';
 import { useAuth } from '../../app/auth-context';
 
-function TestResultPanel({ result }: { result: EventSourceTestResult }) {
+function TestResultPanel({ result, title }: { result: EventSourceTestResult; title: string }) {
   if (!result.success) {
     return (
       <Banner
         status="error"
         title={
           <Stack direction="horizontal" gap={2} align="center">
-            <Text weight="semibold">Connection failed</Text>
+            <Text weight="semibold">{title}</Text>
             {result.code && <Text type="code">{result.code}</Text>}
           </Stack>
         }
@@ -73,12 +74,18 @@ type PoolErrors = Partial<Record<'host' | 'user' | 'password' | 'database', stri
 
 const EMPTY_FORM: PoolForm = { host: '', port: 3306, user: '', password: '', database: '', connectionLimit: null, queueLimit: null };
 
+/** The saved password can stay only while it would still go to the same server and user. */
+export const keepsSavedPassword = (form: Pick<PoolForm, 'host' | 'port' | 'user'>, saved: MysqlPoolConfig | null) =>
+  Boolean(saved?.host) && form.host.trim() === saved?.host && (form.port ?? 3306) === (saved?.port ?? 3306) && form.user.trim() === saved?.user;
+
+const describe = (config: MysqlPoolConfig) => `${config.user} on ${config.host}:${config.port ?? 3306}, database ${config.database}`;
+
 /** What must be filled in before a connection can be tried. */
-export function validatePool(form: PoolForm): PoolErrors {
+export function validatePool(form: PoolForm, mayKeepPassword = false): PoolErrors {
   const errors: PoolErrors = {};
   if (!form.host.trim()) errors.host = 'Host is required';
   if (!form.user.trim()) errors.user = 'Username is required';
-  if (!form.password) errors.password = 'Password is required';
+  if (!form.password && !mayKeepPassword) errors.password = 'Password is required';
   if (!form.database.trim()) errors.database = 'Database name is required';
   return errors;
 }
@@ -106,11 +113,15 @@ export const MysqlPoolSettingsRoute = () => {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<EventSourceTestResult | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [toSave, setToSave] = useState<MysqlPoolConfig | null>(null);
 
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
   const set = <K extends keyof PoolForm>(key: K, value: PoolForm[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
+    // An old test says nothing about details that changed since.
+    setTestResult(null);
   };
 
   const loadConfig = useCallback(async () => {
@@ -146,8 +157,10 @@ export const MysqlPoolSettingsRoute = () => {
     void loadConfig();
   }, [isAdmin, loadConfig]);
 
+  const keepPassword = isConfigured && keepsSavedPassword(form, currentConfig);
+
   const validated = (): MysqlPoolConfig | null => {
-    const found = validatePool(form);
+    const found = validatePool(form, keepPassword);
     setErrors(found);
     return Object.keys(found).length ? null : toConfig(form);
   };
@@ -156,49 +169,51 @@ export const MysqlPoolSettingsRoute = () => {
     const values = validated();
     if (!values) return;
     setTesting(true);
+    setSaveFailed(false);
     setTestResult(null);
     try {
       setTestResult(await testAdminMysqlPool(values));
     } catch (err: any) {
-      setTestResult({ success: false, error: err?.message, code: 'REQUEST_FAILED' });
+      setTestResult({ success: false, error: err?.message || 'The test could not run. Try again.' });
     } finally {
       setTesting(false);
     }
   };
 
-  const handleSave = async () => {
+  const askSave = () => {
     const values = validated();
-    if (!values) return;
+    if (values) setToSave(values);
+  };
+
+  const handleSave = async () => {
+    if (!toSave) return;
     setSaving(true);
+    setTestResult(null);
     try {
-      const result = await updateAdminMysqlPool(values);
-      if (result.success) {
-        notify.success(result.message || 'MySQL pool configuration saved.');
-        setIsConfigured(true);
-        const data = await getAdminMysqlPool();
-        setCurrentConfig(data.config);
-        setTestResult(null);
-      } else {
-        notify.error('Failed to configure MySQL pool.');
-      }
+      await updateAdminMysqlPool(toSave);
+      notify.success('Saved. All organizations now use the new connection.');
+      await loadConfig();
     } catch (err: any) {
-      notify.error(err?.message || 'Failed to save configuration.');
+      // Keep the reason on the page: it is long, and the person needs it while correcting the details.
+      setSaveFailed(true);
+      setTestResult({ success: false, error: err?.message || 'Could not reach the gateway. Refresh the page to see which connection is in use.' });
     } finally {
       setSaving(false);
+      setToSave(null);
     }
   };
 
   if (!isAdmin) {
     return (
       <PageTemplate
-        title="MySQL shared pool"
+        title="Shared MySQL connection"
         compact
       >
         <StatePanel
           glyph="searching"
           tone="neutral"
           title="Access restricted"
-          description="You need a platform administrator role to manage the MySQL shared pool."
+          description="Only a platform administrator can change the shared MySQL connection."
         />
       </PageTemplate>
     );
@@ -209,15 +224,15 @@ export const MysqlPoolSettingsRoute = () => {
       <PageTemplate
         className="mysql-pool-settings-template"
         contentClassName="mysql-pool-settings-template__content"
-        title="MySQL shared pool"
+        title="Shared MySQL connection"
         compact
       >
         <StatePanel
           glyph="disrupted"
           tone="critical"
-          title="Could not load shared pool settings"
-          description="No settings were changed."
-          actions={<Button label="Retry" variant="secondary" isLoading={loading} onClick={() => void loadConfig()} />}
+          title="Could not load the shared connection"
+          description="Nothing was changed."
+          actions={<Button label="Try again" variant="secondary" isLoading={loading} onClick={() => void loadConfig()} />}
         />
       </PageTemplate>
     );
@@ -227,8 +242,8 @@ export const MysqlPoolSettingsRoute = () => {
     <PageTemplate
       className="mysql-pool-settings-template"
       contentClassName="mysql-pool-settings-template__content"
-      title="MySQL shared pool"
-      description="Configure the server-wide MySQL connection pool used by orgs with 'Use shared pool' enabled."
+      title="Shared MySQL connection"
+      description="One database connection for all organizations whose event source uses the shared connection."
       compact
       actions={
         isConfigured ? (
@@ -274,7 +289,7 @@ export const MysqlPoolSettingsRoute = () => {
             <Text color="secondary" role="status">Loading settings…</Text>
           ) : (
             <Stack gap={4}>
-              <Heading level={3} accessibilityLevel={2}>Connection credentials</Heading>
+              <Heading level={3} accessibilityLevel={2}>Connection details</Heading>
               <FieldGrid minWidth={260}>
                 <TextInput label="Host" value={form.host} placeholder="mysql.example.com" isRequired
                   status={errors.host ? { type: 'error', message: errors.host } : undefined}
@@ -286,8 +301,8 @@ export const MysqlPoolSettingsRoute = () => {
                 <TextInput label="Username" value={form.user} placeholder="db_user" autoComplete="username" isRequired
                   status={errors.user ? { type: 'error', message: errors.user } : undefined}
                   onChange={(value) => set('user', value)} />
-                <TextInput label="Password" type="password" value={form.password} placeholder="••••••••" autoComplete="new-password" isRequired
-                  description={isConfigured ? 'The saved password is never shown. Enter it again to test or save.' : undefined}
+                <TextInput label="Password" type="password" value={form.password} placeholder={keepPassword ? 'Saved' : undefined} autoComplete="new-password" isRequired={!keepPassword}
+                  description={!isConfigured ? undefined : keepPassword ? 'Leave blank to keep the saved password.' : 'Enter the password for this host, port and username.'}
                   status={errors.password ? { type: 'error', message: errors.password } : undefined}
                   onChange={(value) => set('password', value)} />
               </FieldGrid>
@@ -295,26 +310,38 @@ export const MysqlPoolSettingsRoute = () => {
                 status={errors.database ? { type: 'error', message: errors.database } : undefined}
                 onChange={(value) => set('database', value)} />
 
-              <Divider label="Advanced (optional)" />
-              <FieldGrid minWidth={260}>
-                <NumberInput label="Connection limit" value={form.connectionLimit} min={1} max={20} placeholder="10" isOptional
-                  description="Most simultaneous connections in the pool, from 1 to 20."
-                  onChange={(value) => set('connectionLimit', value)} />
-                <NumberInput label="Queue limit" value={form.queueLimit} min={0} max={200} placeholder="0" isOptional
-                  description="Most connection requests that may wait before new ones are rejected. 0 means no limit."
-                  onChange={(value) => set('queueLimit', value)} />
-              </FieldGrid>
+              <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">Advanced</Text>}>
+                <Stack paddingBlockStart={3}>
+                  <FieldGrid minWidth={260}>
+                    <NumberInput label="Most connections" value={form.connectionLimit} min={1} max={20} placeholder="10" isOptional
+                      description="How many connections may be open at once, from 1 to 20."
+                      onChange={(value) => set('connectionLimit', value)} />
+                    <NumberInput label="Most waiting requests" value={form.queueLimit} min={0} max={200} placeholder="0" isOptional
+                      description="How many requests may wait for a free connection. More than this are refused. 0 means no limit."
+                      onChange={(value) => set('queueLimit', value)} />
+                  </FieldGrid>
+                </Stack>
+              </Collapsible>
 
-              <Divider />
               <Stack direction="horizontal" gap={2} wrap="wrap">
+                <Button label="Save" variant="primary" isLoading={saving} onClick={askSave} />
                 <Button label="Test connection" variant="secondary" isLoading={testing} onClick={() => void handleTest()} />
-                <Button label="Save and apply" variant="primary" isLoading={saving} onClick={() => void handleSave()} />
               </Stack>
-              {testResult && <TestResultPanel result={testResult} />}
+              {testResult && <TestResultPanel result={testResult} title={saveFailed ? 'Not saved' : 'Connection failed'} />}
             </Stack>
           )}
         </Card>
       </Stack>
+
+      <ConfirmDialog
+        isOpen={Boolean(toSave)}
+        onClose={() => setToSave(null)}
+        title="Change the connection for all organizations?"
+        description={toSave ? `${isConfigured && currentConfig ? `Now: ${describe(currentConfig)}. ` : ''}New: ${describe(toSave)}. Every organization that uses the shared connection switches at once. The new details are tested first; if they do not work, nothing changes.` : ''}
+        actionLabel="Test and save"
+        isBusy={saving}
+        onConfirm={handleSave}
+      />
     </PageTemplate>
   );
 };

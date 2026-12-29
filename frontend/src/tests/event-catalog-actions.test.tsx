@@ -5,9 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
 
 const api = vi.hoisted(() => ({
-  getAllEventTypes: vi.fn(),
+  getEventTypeCatalog: vi.fn(),
   deleteEventType: vi.fn(),
   importEventTemplates: vi.fn(),
+  updateEventType: vi.fn(),
 }));
 vi.mock('../services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/api')>()), ...api }));
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 847 }) }));
@@ -32,7 +33,7 @@ describe('Event catalog actions', () => {
     vi.clearAllMocks();
     HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
-    api.getAllEventTypes.mockResolvedValue([custom]);
+    api.getEventTypeCatalog.mockResolvedValue([custom]);
     api.deleteEventType.mockResolvedValue({ success: true });
   });
 
@@ -45,15 +46,28 @@ describe('Event catalog actions', () => {
     await waitFor(() => expect(api.deleteEventType).toHaveBeenCalledWith('ORDER_PLACED'));
   });
 
+  it('marks an event type that is off and turns it on again', async () => {
+    api.getEventTypeCatalog.mockResolvedValue([{ ...custom, isActive: false }]);
+    api.updateEventType.mockResolvedValue({ success: true });
+    await renderRoute();
+    const turnOn = await screen.findByRole('button', { name: 'Turn on Order placed' });
+    expect(screen.getAllByText('Inactive').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Create integration' })).toBeNull();
+    api.getEventTypeCatalog.mockResolvedValue([custom]);
+    fireEvent.click(turnOn);
+    await waitFor(() => expect(api.updateEventType).toHaveBeenCalledWith('ORDER_PLACED', { isActive: true }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Turn on Order placed' })).toBeNull());
+  });
+
   it('shows a retryable error and an empty state', async () => {
-    api.getAllEventTypes.mockRejectedValueOnce(new Error('Catalog offline'));
+    api.getEventTypeCatalog.mockRejectedValueOnce(new Error('Catalog offline'));
     await renderRoute();
     expect(await screen.findByText('Event catalog could not be loaded')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('explains an empty catalog', async () => {
-    api.getAllEventTypes.mockResolvedValue([]);
+    api.getEventTypeCatalog.mockResolvedValue([]);
     await renderRoute();
     expect(await screen.findByText('No event types available')).toBeInTheDocument();
   });

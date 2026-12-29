@@ -107,7 +107,12 @@ export const HttpConfigFields = ({
         <Col xs={24} md={12}>
           <Form.Item
             name="timeout"
-            label="Request Timeout (ms)"
+            label="Request Timeout (seconds)"
+            getValueProps={(value) => ({ value: value == null ? value : Number(value) / 1000 })}
+            normalize={(value) => {
+              const seconds = Number(value);
+              return Number.isFinite(seconds) ? seconds * 1000 : value;
+            }}
             initialValue={10000}
             rules={[
               { required: true, message: 'Timeout is required' },
@@ -115,12 +120,12 @@ export const HttpConfigFields = ({
                 type: 'number',
                 min: 1000,
                 max: 60000,
-                message: 'Timeout must be between 1000ms and 60000ms',
+                message: 'Timeout must be between 1 and 60 seconds',
               },
             ]}
             extra="Maximum time to wait for response (1-60 seconds)"
           >
-            <Input type="number" placeholder="10000" suffix="ms" />
+            <Input type="number" step="any" placeholder="10" suffix="seconds" />
           </Form.Item>
         </Col>
 

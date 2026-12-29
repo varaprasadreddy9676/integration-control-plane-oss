@@ -63,6 +63,9 @@ vi.mock('../design-system/utils', () => ({
   },
 }));
 
+vi.mock('../utils/auth-storage', () => ({ getAuthUser: () => ({ role: 'ORG_ADMIN' }) }));
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN' } }) }));
+
 const mockApi = {
   getInboundIntegration: vi.fn(),
   getInboundIntegrationCredentials: vi.fn(),
@@ -70,7 +73,7 @@ const mockApi = {
   createInboundIntegration: vi.fn(),
   updateInboundIntegration: vi.fn(),
   getUIConfig: vi.fn(),
-  testInboundRuntime: vi.fn(),
+  testInboundIntegration: vi.fn(),
   listSenderProfiles: vi.fn(),
 };
 
@@ -116,7 +119,11 @@ describe('Create inbound integration', () => {
       expect(mockApi.createInboundIntegration).toHaveBeenCalledTimes(1);
     });
     expect(mockApi.createInboundIntegration.mock.calls[0][0]).toEqual(
-      expect.objectContaining({ outgoingAuthType: 'NONE', targetUrl: 'https://partner.example.com/customers' })
+      expect.objectContaining({
+        outgoingAuthType: 'NONE',
+        targetUrl: 'https://partner.example.com/customers',
+        isActive: false,
+      })
     );
   });
 });

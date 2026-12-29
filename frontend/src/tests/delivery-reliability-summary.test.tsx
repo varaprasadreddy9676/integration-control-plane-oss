@@ -33,7 +33,7 @@ describe('DeliveryReliabilitySummary (read-only Reliability tab)', () => {
     renderSummary({ timeoutMs: 15000, retryCount: 2, rateLimits: { enabled: false } });
 
     expect(
-      screen.getByText((_, el) => el?.children.length === 0 && el?.textContent === '15000 ms')
+      screen.getByText((_, el) => el?.children.length === 0 && el?.textContent === '15 seconds')
     ).toBeInTheDocument();
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('Disabled')).toBeInTheDocument();

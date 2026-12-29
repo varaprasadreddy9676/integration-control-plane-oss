@@ -60,10 +60,13 @@ router.post('/:id/install', requirePermission('integration:create'), asyncHandle
   const rawDb = await db.getDbSafe();
   const collection = rawDb.collection('integration_configs');
   if (collection.createIndex) {
+    // Only installed examples carry their settings. The sample organization's own integrations share one
+    // galleryExampleId, so a rule on that field alone could never be built there.
+    await collection.dropIndex?.('gallery_example_org_unique').catch(() => {});
     await collection.createIndex({ orgId: 1, galleryExampleId: 1 }, {
       unique: true,
-      partialFilterExpression: { galleryExampleId: { $type: 'string' } },
-      name: 'gallery_example_org_unique',
+      partialFilterExpression: { galleryExampleId: { $type: 'string' }, galleryExampleConfig: { $type: 'object' } },
+      name: 'gallery_example_installed_unique',
     });
   }
   const found = await collection.findOne({ orgId: Number(req.orgId), galleryExampleId: example.id });

@@ -174,9 +174,10 @@ describe('Templates Routes', () => {
   });
 
   describe('PUT /api/v1/templates/:templateId', () => {
-    it('returns 200 when updating custom template', async () => {
+    it('returns 200 when updating custom template without custom_ prefix', async () => {
+      mockDataModule.getCustomTemplate.mockResolvedValueOnce({ ...mockTemplateDoc, id: '65f000000000000000000001', isCustom: true });
       const res = await request(app)
-        .put('/api/v1/templates/custom_123')
+        .put('/api/v1/templates/65f000000000000000000001')
         .send({ name: 'Updated Template' });
 
       expect(res.status).toBe(200);
@@ -184,6 +185,7 @@ describe('Templates Routes', () => {
     });
 
     it('returns 403 when trying to update built-in template', async () => {
+      mockDataModule.getCustomTemplate.mockResolvedValueOnce({ ...mockTemplateDoc, id: 'builtin_123', isBuiltIn: true, isCustom: false });
       const res = await request(app)
         .put('/api/v1/templates/builtin_123')
         .send({ name: 'Updated' });
@@ -193,9 +195,9 @@ describe('Templates Routes', () => {
     });
 
     it('returns 404 when custom template not found', async () => {
-      mockDataModule.updateTemplate.mockResolvedValueOnce(null);
+      mockDataModule.getCustomTemplate.mockResolvedValueOnce(null);
       const res = await request(app)
-        .put('/api/v1/templates/custom_999')
+        .put('/api/v1/templates/65f000000000000000000999')
         .send({ name: 'Updated' });
 
       expect(res.status).toBe(404);
@@ -203,21 +205,57 @@ describe('Templates Routes', () => {
   });
 
   describe('DELETE /api/v1/templates/:templateId', () => {
-    it('returns 200 when deleting custom template', async () => {
-      const res = await request(app).delete('/api/v1/templates/custom_123');
+    it('returns 200 when deleting custom template without custom_ prefix', async () => {
+      mockDataModule.getCustomTemplate.mockResolvedValueOnce({ ...mockTemplateDoc, id: '65f000000000000000000001', isCustom: true });
+      const res = await request(app).delete('/api/v1/templates/65f000000000000000000001');
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('message', 'Template deleted successfully');
     });
 
     it('returns 403 when trying to delete built-in template', async () => {
+      mockDataModule.getCustomTemplate.mockResolvedValueOnce({ ...mockTemplateDoc, id: 'builtin_123', isBuiltIn: true, isCustom: false });
       const res = await request(app).delete('/api/v1/templates/builtin_123');
       expect(res.status).toBe(403);
     });
 
     it('returns 404 when custom template not found', async () => {
-      mockDataModule.deleteTemplate.mockResolvedValueOnce(false);
-      const res = await request(app).delete('/api/v1/templates/custom_999');
+      mockDataModule.getCustomTemplate.mockResolvedValueOnce(null);
+      const res = await request(app).delete('/api/v1/templates/65f000000000000000000999');
       expect(res.status).toBe(404);
+    });
+  });
+
+  describe('inactive visibility and safe create defaults', () => {
+    it('includes inactive templates in GET /api/v1/templates by default', async () => {
+      mockDataModule.listCustomTemplates.mockResolvedValueOnce([
+        { ...mockTemplateDoc, id: 't-on', isActive: true },
+        { ...mockTemplateDoc, id: 't-off', isActive: false },
+      ]);
+      const res = await request(app).get('/api/v1/templates');
+      expect(res.status).toBe(200);
+      expect(res.body.templates.map((t) => t.id)).toEqual(['t-on', 't-off']);
+    });
+
+    it('creates integrations switched off from a template and normalizes legacy auth/event fields', async () => {
+      mockDataModule.getCustomTemplate.mockResolvedValueOnce({
+        ...mockTemplateDoc,
+        authType: 'BASIC_AUTH',
+        eventType: ['PATIENT_CREATED', 'PATIENT_UPDATED'],
+      });
+      const res = await request(app)
+        .post('/api/v1/templates/65f000000000000000000001/create')
+        .send({ name: 'Created from template' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.message).toMatch(/turned off/i);
+      expect(mockDataModule.addIntegration).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          isActive: false,
+          outgoingAuthType: 'BASIC',
+          eventType: 'PATIENT_CREATED',
+        })
+      );
     });
   });
 

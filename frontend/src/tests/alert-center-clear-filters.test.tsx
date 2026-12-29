@@ -151,6 +151,30 @@ describe('Alert Center Clear Filters', () => {
     expect(lastDays(7)).toHaveLength(2);
   });
 
+  it('asks for the whole of the last day, in the time zone the list is shown in', async () => {
+    const { wholeDays } = await import('../features/alert-center/routes/AlertCenterRoute');
+    const range = wholeDays(['2026-01-01', '2026-01-31']);
+    expect(new Date(range.startDate!)).toEqual(new Date(2026, 0, 1, 0, 0, 0, 0));
+    expect(new Date(range.endDate!)).toEqual(new Date(2026, 0, 31, 23, 59, 59, 999));
+    expect(wholeDays(null)).toEqual({});
+  });
+
+  it('says when only the latest alerts are shown', async () => {
+    mockApi.getAlertCenterLogs.mockResolvedValue(Array.from({ length: 100 }, (_, index) => ({ id: `a${index}`, type: 'DELIVERY_FAILURE_REPORT', channel: 'EMAIL', status: 'FAILED', subject: `Alert ${index}`, recipients: [], createdAt: new Date().toISOString() })));
+    mockApi.getAlertCenterStatsSummary.mockResolvedValue({ total: 900, sent: 80, failed: 812, skipped: 8 });
+    await renderRoute();
+    expect(await screen.findByText(/Latest 100 of 812 alerts/)).toBeInTheDocument();
+  });
+
+  it('does not say the alerts were refreshed when loading them failed', async () => {
+    await renderRoute();
+    await screen.findByText('No alerts match these filters');
+    mockApi.getAlertCenterLogs.mockRejectedValue(Object.assign(new Error('Database unavailable'), { statusCode: 500 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('The alerts could not be refreshed: Database unavailable', {}, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.queryByText('Alerts refreshed')).toBeNull();
+  }, 20000);
+
   it('opens an alert in a drawer with its error and a copy button', async () => {
     mockApi.getAlertCenterLogs.mockResolvedValue([
       { id: 'a1', type: 'DELIVERY_FAILURE_REPORT', channel: 'EMAIL', status: 'FAILED', subject: 'Failures detected', recipients: ['ops@example.test'], totalFailures: 2, errorMessage: 'SMTP refused', createdAt: new Date().toISOString() },

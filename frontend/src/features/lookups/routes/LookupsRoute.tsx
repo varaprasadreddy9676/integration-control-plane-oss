@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from '@astryxdesign/core/Dialog';
@@ -9,8 +10,8 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router-dom';
-import { useNavigateWithParams } from '../../../utils/navigation';
+import { Link, useLocation } from 'react-router-dom';
+import { buildUrlWithOrgId, useNavigateWithParams } from '../../../utils/navigation';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetaTag } from '../../../components/common/MetaTag';
 import { PageTemplate } from '../../../components/common/PageTemplate';
@@ -31,30 +32,40 @@ import {
   getLookupTypes,
   updateLookup,
 } from '../../../services/api';
-import type { Lookup } from '../../../mocks/types';
+import type { Lookup, LookupImportResult } from '../../../mocks/types';
 import { formatDateTime } from '../../../utils/format';
 import { createExportProgress } from '../../../utils/export-progress';
 import { celebrateActivation } from '../../../design-system/delight';
-import { useAuth } from '../../../app/auth-context';
+import { usePermissions } from '../../../hooks/usePermissions';
 import { exportDoneMessage } from '../../logs/utils/countUnits';
 import { RelativeTime } from '../../../components/common/RelativeTime';
 
-interface ImportResult {
-  imported: number;
-  updated: number;
-  skipped: number;
-  errors: { row: number; error: string }[];
-}
-
 const PAGE_SIZE = 50;
+const FIRST_PROBLEMS = 10;
+
+const mappingCount = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'mapping' : 'mappings'}`;
+
+/** The first few rows that were left out, then how many more there are. */
+const RowProblems = ({ errors }: { errors: LookupImportResult['errors'] }) => (
+  <Stack gap={1}>
+    {errors.slice(0, FIRST_PROBLEMS).map((err, idx) => (
+      <Text key={idx} type="supporting">
+        {err.row !== undefined ? `Row ${err.row}: ` : err.sourceId ? `Source code ${err.sourceId}: ` : ''}{err.error}
+      </Text>
+    ))}
+    {errors.length > FIRST_PROBLEMS && <Text type="supporting" color="secondary">{`...and ${errors.length - FIRST_PROBLEMS} more`}</Text>}
+  </Stack>
+);
 
 export const LookupsRoute = () => {
   const navigate = useNavigateWithParams();
   const location = useLocation();
   const orgId = Number(new URLSearchParams(location.search).get('orgId') || 0);
   const queryClient = useQueryClient();
-  const { user } = useAuth();
-  const readOnly = user?.role === 'VIEWER';
+  const permissions = usePermissions();
+  const readOnly = !permissions.editLookups();
+  const mayDelete = permissions.deleteLookups();
+  const [typeFilter, setTypeFilter] = useState<string | undefined>();
 
   const {
     data: lookupsData,
@@ -63,8 +74,9 @@ export const LookupsRoute = () => {
     isError,
     error,
   } = useQuery({
-    queryKey: ['lookups', orgId],
-    queryFn: () => getLookups(),
+    // The server sends 1,000 mappings at most. Asking for one type makes it far more likely that all of it fits.
+    queryKey: ['lookups', orgId, typeFilter ?? null],
+    queryFn: () => getLookups(typeFilter ? { type: typeFilter } : undefined),
     staleTime: 60_000,
   });
 
@@ -74,7 +86,6 @@ export const LookupsRoute = () => {
     staleTime: 5 * 60 * 1000,
   });
 
-  const [typeFilter, setTypeFilter] = useState<string | undefined>();
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>();
   const [hierarchyFilter, setHierarchyFilter] = useState<'parent' | 'entity' | undefined>();
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -87,7 +98,8 @@ export const LookupsRoute = () => {
     | null
   >(null);
   const [busy, setBusy] = useState(false);
-  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [importResult, setImportResult] = useState<LookupImportResult | null>(null);
+  const [importError, setImportError] = useState<{ message: string; errors: LookupImportResult['errors'] } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importType, setImportType] = useState('');
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -106,6 +118,8 @@ export const LookupsRoute = () => {
   }, [typeFilter, statusFilter, hierarchyFilter, searchQuery]);
 
   const lookups = lookupsData?.lookups || [];
+  const total = Math.max(lookupsData?.total ?? 0, lookups.length);
+  const isPartial = total > lookups.length;
   const types = typesData?.types || [];
 
   const filtered = useMemo(() => {
@@ -118,8 +132,8 @@ export const LookupsRoute = () => {
       if (statusFilter === 'inactive' && item.isActive) return false;
 
       // Filter by hierarchy level
-      if (hierarchyFilter === 'parent' && item.orgUnitRid !== null) return false;
-      if (hierarchyFilter === 'entity' && item.orgUnitRid === null) return false;
+      if (hierarchyFilter === 'parent' && item.orgUnitRid != null) return false;
+      if (hierarchyFilter === 'entity' && item.orgUnitRid == null) return false;
 
       // Search across source, target, type
       if (searchQuery) {
@@ -151,8 +165,10 @@ export const LookupsRoute = () => {
         if (pending.checked) celebrateActivation(pending.origin);
         notify.success(pending.checked ? 'Mapping activated' : 'Mapping deactivated');
       } else {
-        const result = await bulkDeleteLookups(selectedRowKeys);
-        notify.success(`Deleted ${result.deletedCount} mapping(s)`);
+        const { deletedCount } = await bulkDeleteLookups(selectedRowKeys);
+        const left = selectedRowKeys.length - deletedCount;
+        if (left <= 0) notify.success(`${mappingCount(deletedCount)} deleted`);
+        else notify.warning(`${mappingCount(deletedCount)} deleted. ${mappingCount(left)} could not be deleted; someone may have removed them already.`);
         setSelectedRowKeys([]);
         queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
       }
@@ -190,6 +206,7 @@ export const LookupsRoute = () => {
   // Import
   const handleImport = async (file: File, type: string) => {
     setIsImporting(true);
+    setImportError(null);
     try {
       const result = await importLookups(file, { type });
       setImportOpen(false);
@@ -198,7 +215,11 @@ export const LookupsRoute = () => {
       refetch();
       queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Import failed');
+      const details = (error as { details?: { errors?: LookupImportResult['errors']; parseErrors?: LookupImportResult['errors'] } }).details;
+      setImportError({
+        message: error instanceof Error ? error.message : 'The server did not say why. Try again.',
+        errors: details?.parseErrors ?? details?.errors ?? [],
+      });
     } finally {
       setIsImporting(false);
     }
@@ -207,6 +228,7 @@ export const LookupsRoute = () => {
   const handleImportClick = () => {
     setImportType(typeFilter || types[0] || '');
     setImportFile(null);
+    setImportError(null);
     setImportOpen(true);
   };
 
@@ -235,10 +257,10 @@ export const LookupsRoute = () => {
   );
 
   const columns = [
-    {
+    ...(mayDelete ? [{
       key: 'select',
       header: 'Select',
-      headerContent: readOnly ? undefined : (
+      headerContent: (
         <CheckboxInput isLabelHidden
                 label={`Select all ${pageRows.length} shown`}
                 value={allShownSelected}
@@ -247,13 +269,13 @@ export const LookupsRoute = () => {
       ),
       width: '2.5rem',
       render: (row: Lookup) => (
-        <CheckboxInput label={`Select mapping ${row.source.id}`} isLabelHidden value={selectedRowKeys.includes(row.id)} isDisabled={readOnly} onChange={(checked) => toggleRow(row.id, checked)} />
+        <CheckboxInput label={`Select mapping ${row.source.id}`} isLabelHidden value={selectedRowKeys.includes(row.id)} onChange={(checked) => toggleRow(row.id, checked)} />
       ),
-    },
+    }] : []),
     { key: 'type', header: 'Type', render: (row: Lookup) => <MetaTag>{row.type}</MetaTag> },
     { key: 'source', header: 'Source code', render: (row: Lookup) => codeCell(row.source.id, row.source.label) },
     { key: 'target', header: 'Target code', render: (row: Lookup) => codeCell(row.target.id, row.target.label) },
-    { key: 'level', header: 'Level', width: '5.5rem', render: (row: Lookup) => <MetaTag>{row.orgUnitRid === null ? 'Parent' : 'Entity'}</MetaTag> },
+    { key: 'level', header: 'Applies to', width: '6rem', render: (row: Lookup) => <MetaTag>{row.orgUnitRid == null ? 'All units' : 'One unit'}</MetaTag> },
     {
       key: 'status',
       header: 'Status',
@@ -285,7 +307,7 @@ export const LookupsRoute = () => {
         readOnly ? null : (
           <Stack direction="horizontal" gap={1}>
             <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit mapping ${row.source.id}`} onClick={() => navigate(`/lookups/${row.id}`)} />
-            <Button label="Delete" variant="ghost" size="sm" aria-label={`Delete mapping ${row.source.id}`} onClick={() => setPending({ kind: 'delete', record: row })} />
+            {mayDelete && <Button label="Delete" variant="ghost" size="sm" aria-label={`Delete mapping ${row.source.id}`} onClick={() => setPending({ kind: 'delete', record: row })} />}
           </Stack>
         ),
     },
@@ -293,11 +315,11 @@ export const LookupsRoute = () => {
 
   const confirm =
     pending?.kind === 'delete'
-      ? { title: 'Delete this mapping?', description: `This will remove the mapping from ${pending.record.source.id} to ${pending.record.target.id}. This action cannot be undone.`, actionLabel: 'Delete', destructive: true }
+      ? { title: 'Delete this mapping?', description: `${pending.record.type}: ${pending.record.source.id} will no longer be changed to ${pending.record.target.id} in messages. This cannot be undone.`, actionLabel: 'Delete', destructive: true }
       : pending?.kind === 'toggle'
-        ? { title: pending.checked ? 'Activate this mapping?' : 'Deactivate this mapping?', description: pending.checked ? 'This will make the mapping available for lookups.' : 'This will make the mapping unavailable for lookups.', actionLabel: pending.checked ? 'Activate' : 'Deactivate', destructive: !pending.checked }
+        ? { title: pending.checked ? 'Activate this mapping?' : 'Deactivate this mapping?', description: pending.checked ? `${pending.record.type}: ${pending.record.source.id} will be changed to ${pending.record.target.id} in messages from now on.` : `${pending.record.type}: ${pending.record.source.id} will no longer be changed to ${pending.record.target.id} in messages. The mapping is kept and can be activated again.`, actionLabel: pending.checked ? 'Activate' : 'Deactivate', destructive: !pending.checked }
         : pending?.kind === 'bulk'
-          ? { title: `Delete ${selectedRowKeys.length} mapping(s)?`, description: 'This action cannot be undone.', actionLabel: 'Delete', destructive: true }
+          ? { title: `Delete ${mappingCount(selectedRowKeys.length)}?`, description: 'These codes will no longer be changed in messages. This cannot be undone.', actionLabel: 'Delete', destructive: true }
           : null;
 
   return (
@@ -307,12 +329,12 @@ export const LookupsRoute = () => {
       title="Lookup tables"
       description={
         <>
-          Manage code mappings between systems. <a onClick={() => navigate('/help/lookup-guide')}>View guide</a>
+          Manage code mappings between systems. <Link to={buildUrlWithOrgId('/help/lookup-guide')}>View guide</Link>
         </>
       }
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">
-          {!readOnly && <Button label="Export" variant="secondary" onClick={handleExport} isDisabled={lookups.length === 0} />}
+          {!readOnly && <Button label="Export" variant="secondary" onClick={handleExport} isDisabled={total === 0} />}
           {!readOnly && <Button label="Import" variant="secondary" onClick={handleImportClick} />}
           {!readOnly && <Button label="New mapping" variant="primary" onClick={() => navigate('/lookups/new')} />}
         </Stack>
@@ -320,16 +342,16 @@ export const LookupsRoute = () => {
     >
       <section className="lookup-summary" aria-label="Lookup table summary">
         <div className="lookup-summary-item">
-          <span>Total mappings</span>
-          <strong>{lookups.length.toLocaleString()}</strong>
+          <span>{typeFilter ? 'Mappings of this type' : 'Total mappings'}</span>
+          <strong>{isLoading || isError ? '—' : total.toLocaleString()}</strong>
         </div>
         <div className="lookup-summary-item">
           <span>Showing</span>
-          <strong>{filtered.length.toLocaleString()}</strong>
+          <strong>{isLoading || isError ? '—' : filtered.length.toLocaleString()}</strong>
         </div>
         <div className="lookup-summary-item">
-          <span>Active</span>
-          <strong>{activeCount.toLocaleString()}</strong>
+          <span>{isPartial ? `Active in the first ${lookups.length.toLocaleString()}` : 'Active'}</span>
+          <strong>{isLoading || isError ? '—' : activeCount.toLocaleString()}</strong>
         </div>
         <div className="lookup-summary-item">
           <span>Mapping types</span>
@@ -341,10 +363,18 @@ export const LookupsRoute = () => {
         <SearchInput value={searchQuery} onChange={setSearchQuery} isNarrow={isNarrow} label="Search lookup mappings" placeholder="Search mappings" width={280} />
         <Selector label="Filter by mapping type" isLabelHidden placeholder="All types" hasClear value={typeFilter ?? null} options={types.map((type) => ({ label: type, value: type }))} onChange={(value) => setTypeFilter(value ?? undefined)} />
         <Selector label="Filter by status" isLabelHidden placeholder="Any status" hasClear value={statusFilter ?? null} options={[{ label: 'Active', value: 'active' }, { label: 'Inactive', value: 'inactive' }]} onChange={(value) => setStatusFilter((value as 'active' | 'inactive' | null) ?? undefined)} />
-        <Selector label="Filter by mapping level" isLabelHidden placeholder="Any level" hasClear value={hierarchyFilter ?? null} options={[{ label: 'Parent level', value: 'parent' }, { label: 'Entity level', value: 'entity' }]} onChange={(value) => setHierarchyFilter((value as 'parent' | 'entity' | null) ?? undefined)} />
+        <Selector label="Filter by who the mapping applies to" isLabelHidden placeholder="All or one unit" hasClear value={hierarchyFilter ?? null} options={[{ label: 'Whole organization', value: 'parent' }, { label: 'One unit', value: 'entity' }]} onChange={(value) => setHierarchyFilter((value as 'parent' | 'entity' | null) ?? undefined)} />
       </FilterBar>
 
-      {hasFilters && (
+      {isPartial && (
+        <Banner
+          status="warning"
+          title={`First ${lookups.length.toLocaleString()} of ${total.toLocaleString()} mappings`}
+          description={`Search and the other filters only look at these ${lookups.length.toLocaleString()}. ${typeFilter ? 'Use Export to get all mappings of this type.' : 'Choose a mapping type to load the mappings of that type, or use Export to get them all.'}`}
+        />
+      )}
+
+      {hasFilters && !isLoading && !isError && (
         <div className="lookup-filter-status" role="status">
           Showing {filtered.length.toLocaleString()} of {lookups.length.toLocaleString()} mappings
         </div>
@@ -372,7 +402,7 @@ export const LookupsRoute = () => {
         ) : isLoading ? (
           <LoadingState />
         ) : filtered.length === 0 ? (
-          lookups.length === 0 ? (
+          !hasFilters ? (
             <StatePanel
               glyph="searching"
               title="No lookup mappings yet"
@@ -384,7 +414,7 @@ export const LookupsRoute = () => {
               glyph="searching"
               title="No mappings match these filters"
               description="Try a different search or clear the active filters."
-              actions={hasFilters ? <Button label="Clear filters" variant="secondary" onClick={clearFilters} /> : undefined}
+              actions={<Button label="Clear filters" variant="secondary" onClick={clearFilters} />}
             />
           )
         ) : (
@@ -430,13 +460,20 @@ export const LookupsRoute = () => {
         <Stack gap={3} padding={4}>
           <Text type="large">Import lookup mappings</Text>
           <Text type="supporting" color="secondary">
-            Choose a mapping type and a CSV or Excel file. Existing entries may be updated by the import.
+            Choose a mapping type and a CSV or Excel file. A row with a source code that already has a mapping replaces it. The old mapping stays in the list as inactive.
           </Text>
           <TextInput label="Mapping type" isRequired placeholder="Select an existing type or enter a new one" isDisabled={isImporting} value={importType} onChange={setImportType} />
           {types.length > 0 && (
             <Selector label="Existing types" placeholder="Pick an existing type" hasClear isDisabled={isImporting} value={types.includes(importType) ? importType : null} options={types.map((type) => ({ label: type, value: type }))} onChange={(value) => { if (value) setImportType(value); }} />
           )}
           <FileInput label="Mapping file" accept=".xlsx,.xls,.csv" isDisabled={isImporting} value={importFile} onChange={(files) => setImportFile(Array.isArray(files) ? (files[0] ?? null) : files)} description="Accepted formats: .csv, .xls, .xlsx" />
+          {importError && (
+            <Banner
+              status="error"
+              title="Nothing was imported"
+              description={<Stack gap={2}><Text>{importError.message}</Text><RowProblems errors={importError.errors} /></Stack>}
+            />
+          )}
           <Stack direction="horizontal" gap={2} justify="end" wrap="wrap">
             <Button label="Download template" variant="secondary" isDisabled={!importType} onClick={() => downloadLookupTemplate(importType)} />
             <Button label="Cancel" variant="secondary" isDisabled={isImporting} onClick={() => setImportOpen(false)} />
@@ -445,20 +482,22 @@ export const LookupsRoute = () => {
         </Stack>
       </Dialog>
 
-      <Dialog isOpen={Boolean(importResult)} onOpenChange={(open) => { if (!open) setImportResult(null); }} aria-label="Import complete" width={520}>
+      <Dialog isOpen={Boolean(importResult)} onOpenChange={(open) => { if (!open) setImportResult(null); }} aria-label="Import result" width={520}>
         <Stack gap={2} padding={4}>
-          <Text type="large">Import complete</Text>
-          <Text>Imported: {importResult?.imported}</Text>
-          {(importResult?.updated ?? 0) > 0 && <Text>Updated: {importResult?.updated}</Text>}
-          {(importResult?.skipped ?? 0) > 0 && <Text>Skipped: {importResult?.skipped}</Text>}
-          {(importResult?.errors.length ?? 0) > 0 && (
-            <Stack gap={1}>
-              <Text weight="semibold">Errors: {importResult?.errors.length}</Text>
-              {importResult?.errors.slice(0, 10).map((err, idx) => (
-                <Text key={idx} type="supporting">Row {err.row}: {err.error}</Text>
-              ))}
-              {(importResult?.errors.length ?? 0) > 10 && <Text type="supporting" color="secondary">...and {(importResult?.errors.length ?? 0) - 10} more</Text>}
-            </Stack>
+          {importResult && (
+            <>
+              <Text type="large">
+                {importResult.imported + importResult.updated === 0 ? 'Nothing was imported' : importResult.skipped > 0 ? 'Import finished, some rows were left out' : 'Import complete'}
+              </Text>
+              <Text>Added: {importResult.imported.toLocaleString()}</Text>
+              {importResult.updated > 0 && <Text>Replaced: {importResult.updated.toLocaleString()}</Text>}
+              {importResult.skipped > 0 && (
+                <>
+                  <Text weight="semibold">Left out: {importResult.skipped.toLocaleString()}</Text>
+                  <RowProblems errors={importResult.errors} />
+                </>
+              )}
+            </>
           )}
           <Stack direction="horizontal" justify="end">
             <Button label="Close" variant="primary" onClick={() => setImportResult(null)} />

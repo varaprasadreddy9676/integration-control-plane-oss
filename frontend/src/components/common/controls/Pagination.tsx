@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { Pagination as AstryxPagination } from '@astryxdesign/core/Pagination';
+import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
-import { useIsMobile } from '../../../hooks/use-mobile';
+import { Text } from '@astryxdesign/core/Text';
 import './pagination.css';
 
 export const DEFAULT_PAGE_SIZE = 10;
@@ -26,7 +26,7 @@ export interface PaginationProps {
 const sizeOptions = (options: (string | number)[], pageSize: number) =>
   [...new Set([...options.map(Number), pageSize])]
     .sort((a, b) => a - b)
-    .map((size) => ({ value: String(size), label: `${size} / page` }));
+    .map((size) => ({ value: String(size), label: `${size} per page` }));
 
 function PageJumper({ lastPage, onJump }: { lastPage: number; onJump: (page: number) => void }) {
   const [text, setText] = useState('');
@@ -55,7 +55,7 @@ function PageJumper({ lastPage, onJump }: { lastPage: number; onJump: (page: num
   );
 }
 
-/** Page buttons with an optional total, page-size menu and page box. The caller owns `current` and `pageSize`. */
+/** The line under a table, reading like ListPager: where you are on the left, page controls on the right. The caller owns `current` and `pageSize`. */
 export function Pagination({
   current = 1,
   pageSize = DEFAULT_PAGE_SIZE,
@@ -68,7 +68,6 @@ export function Pagination({
   onChange,
   onShowSizeChange,
 }: PaginationProps) {
-  const isMobile = useIsMobile();
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(Math.max(current, 1), lastPage);
   const controlSize = size === 'small' ? 'sm' : 'md';
@@ -85,22 +84,18 @@ export function Pagination({
 
   return (
     <div className="ui-pagination">
-      {showTotal && (
-        <span className="ui-pagination-total-text">
-          {showTotal(total, [total === 0 ? 0 : (page - 1) * pageSize + 1, Math.min(page * pageSize, total)])}
-        </span>
-      )}
-      <AstryxPagination
-        // A row of page numbers does not fit a phone, so it reads "Page 1 of 16" there.
-        variant={isMobile ? 'compact' : 'pages'}
-        page={page}
-        totalPages={lastPage}
-        onChange={goTo}
-        size={controlSize}
-      />
+      <Text color="secondary" className="ui-pagination-position">
+        <span>{`Page ${page} of ${lastPage}`}</span>
+        {showTotal && (
+          <>
+            {' · '}
+            <span>{showTotal(total, [total === 0 ? 0 : (page - 1) * pageSize + 1, Math.min(page * pageSize, total)])}</span>
+          </>
+        )}
+      </Text>
       {showSizeChanger && (
         <Selector
-          label="Items per page"
+          label="Rows per page"
           isLabelHidden
           width="8rem"
           size={controlSize}
@@ -110,6 +105,8 @@ export function Pagination({
         />
       )}
       {showQuickJumper && <PageJumper lastPage={lastPage} onJump={goTo} />}
+      <Button label="Previous" variant="secondary" size={controlSize} isDisabled={page <= 1} onClick={() => goTo(page - 1)} />
+      <Button label="Next" variant="secondary" size={controlSize} isDisabled={page >= lastPage} onClick={() => goTo(page + 1)} />
     </div>
   );
 }

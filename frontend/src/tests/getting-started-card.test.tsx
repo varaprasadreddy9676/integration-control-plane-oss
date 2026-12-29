@@ -8,6 +8,7 @@ const mockApi = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/api', () => mockApi);
+vi.mock('../utils/auth-storage', () => ({ getAuthUser: () => ({ role: 'ORG_ADMIN' }) }));
 
 import { ThemeProvider } from '../app/theme-provider';
 import { GettingStartedCard } from '../features/dashboard/components/GettingStartedCard';

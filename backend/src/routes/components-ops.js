@@ -4,6 +4,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { Readable } = require('node:stream');
 const asyncHandler = require('../utils/async-handler');
+const { logAudit, ACTION_TYPES, RESOURCE_TYPES } = require('../services/audit-logger');
 // This is control-plane maintenance traffic to the local ops agent, not delivery traffic.
 
 const ACTIONS = new Set([
@@ -12,6 +13,8 @@ const ACTIONS = new Set([
   'update.check', 'update.apply', 'restart.backend', 'restart.stage-runner',
   'restart.clickhouse', 'restart.mongodb', 'reset-demo-data', 'fix.stage-runner-memory',
 ]);
+// These only look; the Audit log page lists changes.
+const READ_ONLY = new Set(['status', 'backups.list', 'update.check']);
 const RATE_LIMITS = new Map();
 
 function actionEnabled() { return String(process.env.OPS_AGENT_ENABLED || '').toLowerCase() === 'true'; }
@@ -37,8 +40,17 @@ function allowRate(action) {
   values.push(now); RATE_LIMITS.set(action, values); return true;
 }
 
-function createComponentsOpsRouter({ execute = callAgent, getAuditDb = () => require('../mongodb').getDb() } = {}) {
+function createComponentsOpsRouter({ execute = callAgent, getAuditDb = () => require('../mongodb').getDb(), audit = logAudit } = {}) {
   const router = express.Router();
+  /** The Audit log page reads this record; `admin_audit` keeps the platform-only one. */
+  const auditChange = (req, action, success, metadata, errorMessage) => {
+    const { id, email, role } = req.user;
+    return audit({
+      action: ACTION_TYPES.SYSTEM_CONFIG_UPDATED, resourceType: RESOURCE_TYPES.SYSTEM_CONFIG, resourceId: action,
+      user: { id, email, role }, metadata: { setting: 'Service action', ...metadata },
+      ipAddress: req.ip, userAgent: req.get('user-agent'), success, errorMessage,
+    });
+  };
   router.get('/availability', (_req, res) => res.json({ enabled: actionEnabled(), backupsEnabled: String(process.env.DEMO_BACKUPS_ENABLED || 'true').toLowerCase() === 'true', clickhouseEnabled: String(process.env.DEMO_CLICKHOUSE_ENABLED || process.env.CLICKHOUSE_ENABLED || 'false').toLowerCase() === 'true' }));
   router.post('/action', asyncHandler(async (req, res) => {
     if (req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Only super admins can run component actions.' });
@@ -61,6 +73,7 @@ function createComponentsOpsRouter({ execute = callAgent, getAuditDb = () => req
     } catch (auditError) {
       return res.status(500).json({ error: 'The operation result could not be audited; check database health before retrying.' });
     }
+    if (!READ_ONLY.has(action)) await auditChange(req, action, !error, undefined, error ? String(error.message).slice(0, 600) : null);
     if (error) return res.status(error.statusCode || 502).json({ error: error.message || 'The component action failed.' });
     return res.json({ ok: true, action, result });
   }));
@@ -84,17 +97,18 @@ function createComponentsOpsRouter({ execute = callAgent, getAuditDb = () => req
     }
     const now = new Date();
     let audited = false;
-    const audit = async (success, error) => {
+    const recordDownload = async (success, error) => {
       if (audited) return; audited = true;
       await getAuditDb().collection('admin_audit').insertOne({ action: 'component_operation', resourceType: 'component', resourceId: 'backups.download', adminId: String(req.user.id || ''), adminEmail: req.user.email || '', adminRole: req.user.role, success, metadata: { action: 'backups.download', name: req.params.name, ...(error ? { error: String(error).slice(0, 600) } : {}) }, createdAt: now });
+      await auditChange(req, 'backups.download', success, { name: req.params.name }, error ? String(error).slice(0, 600) : null);
     };
     res.setHeader('content-type', 'application/gzip');
     res.setHeader('content-disposition', `attachment; filename="${req.params.name}"`);
     res.setHeader('cache-control', 'no-store');
     const readable = Readable.fromWeb(response.body);
-    readable.on('error', async (error) => { await audit(false, error.message).catch(() => {}); res.destroy(error); });
-    res.on('finish', () => { void audit(true).catch(() => {}); });
-    res.on('close', () => { if (!res.writableFinished) void audit(false, 'Download connection closed before completion').catch(() => {}); });
+    readable.on('error', async (error) => { await recordDownload(false, error.message).catch(() => {}); res.destroy(error); });
+    res.on('finish', () => { void recordDownload(true).catch(() => {}); });
+    res.on('close', () => { if (!res.writableFinished) void recordDownload(false, 'Download connection closed before completion').catch(() => {}); });
     readable.pipe(res);
   }));
   return router;

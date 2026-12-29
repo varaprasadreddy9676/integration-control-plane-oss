@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { JobActions, JobState, JobSwitch } from '../components/JobControls';
+import { scheduleText } from '../components/schedule';
 import { JobReadView, RecentRuns } from '../components/JobReadView';
 import '../scheduled-jobs.css';
 import { Typography } from '@/components/common/LegacyTypography';
@@ -21,12 +22,14 @@ import {
   Modal,
   Spin,
   Segmented,
+  InputNumber,
 } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import Editor from '@monaco-editor/react';
 import { IntegrationHistoryButton } from '../../integration-history';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { RetainedTabs, type RetainedTabItem } from '../../../components/common/RetainedTabs';
+import { StatePanel } from '../../../components/common/StatePanel';
 import { InlineHint } from '../../../components/common/InlineHint';
 import { CronBuilder } from '../components/CronBuilder';
 import { cssVar, editorFontSize, useDesignTokens, withAlpha } from '../../../design-system/utils';
@@ -70,81 +73,55 @@ const { Text } = Typography;
 const DATA_SOURCE_TYPES = [
   { value: 'SQL', label: 'SQL Query', icon: <GatewayIcon name="DatabaseOutlined" /> },
   { value: 'MONGODB', label: 'MongoDB Aggregation', icon: <GatewayIcon name="DatabaseOutlined" /> },
-  { value: 'API', label: 'Internal API', icon: <GatewayIcon name="ApiOutlined" /> },
+  { value: 'API', label: 'API call', icon: <GatewayIcon name="ApiOutlined" /> },
 ];
 
 type DestinationType = 'HTTP_API' | 'INTERNAL_EVENT' | 'SQL_WRITE' | 'MONGODB_WRITE';
 type JobMode = 'SCHEDULED' | 'SCRIPT_JOB';
 
 const DESTINATION_TYPES: { value: DestinationType; label: string; description: string }[] = [
-  { value: 'HTTP_API', label: 'HTTP API', description: 'POST transformed data to an external HTTP endpoint' },
+  { value: 'HTTP_API', label: 'HTTP API', description: 'Sends the result to a web address.' },
   {
     value: 'INTERNAL_EVENT',
     label: 'Internal Event',
-    description: 'Push as an internal event (triggers other integrations)',
+    description: 'Creates an event in this gateway. Active integrations that listen for it will send it on.',
   },
-  { value: 'SQL_WRITE', label: 'SQL Write', description: 'Execute a SQL INSERT / UPDATE with the payload' },
+  { value: 'SQL_WRITE', label: 'SQL Write', description: 'Runs a SQL statement on the shared database. Only a super admin can set this up.' },
   {
     value: 'MONGODB_WRITE',
     label: 'MongoDB Write',
-    description: 'Insert or upsert a document into a MongoDB collection',
+    description: "Saves the result as a record in the gateway's own database. Only a super admin can set this up.",
   },
 ];
 
-const SQL_EXAMPLE = `SELECT
-  b.billId,
-  b.entityId,
-  b.totalAmount,
-  b.createdDate
-FROM bills b
-WHERE DATE(b.createdDate) = CURDATE()
-  AND b.entityRid = {{config.tenantId}}
-ORDER BY b.createdDate DESC`;
+/** The saved value stays in milliseconds; people read and type minutes. */
+const IntervalMinutes = ({ value, onChange, ...rest }: { value?: number; onChange?: (value: number | null) => void; id?: string }) => (
+  <InputNumber
+    {...rest}
+    aria-label="Run every (minutes)"
+    min={1}
+    placeholder="60"
+    addonAfter="minutes"
+    value={typeof value === 'number' ? value / 60000 : null}
+    onChange={(minutes) => onChange?.(minutes === null ? null : Math.round(minutes * 60000))}
+  />
+);
 
-const MONGODB_EXAMPLE = `[
-  {
-    "$match": {
-      "tenantId": "{{config.tenantId}}",
-      "appointmentDate": {
-        "$gte": "{{date.todayStart()}}",
-        "$lt": "{{date.todayEnd()}}"
-      },
-      "status": "CONFIRMED"
-    }
-  },
-  {
-    "$project": {
-      "entityId": 1,
-      "name": 1,
-      "appointmentDate": 1,
-      "doctorName": 1,
-      "status": 1
-    }
-  }
-]`;
-
-const API_EXAMPLE = `// Example for GET request
-{
-  "url": "http://localhost:4000/api/v1/analytics/summary",
-  "method": "GET",
-  "headers": {
-    "X-API-Key": "{{env.API_KEY}}"
-  }
-}
-
-// Example for POST request with body
-{
-  "url": "http://localhost:4000/api/v1/reports/generate",
-  "method": "POST",
-  "headers": {
-    "X-API-Key": "{{env.API_KEY}}",
-    "Content-Type": "application/json"
-  },
-  "body": {
-    "reportType": "daily_summary",
-    "date": "{{date.today()}}"
-  }
-}`;
+/** What each form field is called on the screen, for the list of changes shown before saving. */
+const FIELD_NAMES: Record<string, string> = {
+  name: 'job name', type: 'category', direction: 'how it runs', description: 'description', isActive: 'status',
+  schedule: 'schedule type', cronExpression: 'schedule', timezone: 'time zone', intervalMs: 'interval',
+  dataSource: 'data source type', connectionMethod: 'connection method', sqlQuery: 'SQL query',
+  sqlConnectionString: 'connection string', sqlHost: 'database host', sqlPort: 'database port',
+  sqlUsername: 'database username', sqlPassword: 'database password', sqlDatabase: 'database name',
+  mongoConnectionString: 'connection string', mongoDatabase: 'database name', mongoCollection: 'collection',
+  mongoPipeline: 'aggregation pipeline', apiUrl: 'API URL', apiMethod: 'API method', apiHeaders: 'API headers',
+  apiBody: 'API body', transformScript: 'script', runtime: 'execution mode', environmentVariables: 'environment variables',
+  dependencies: 'npm packages', destination: 'destination type', targetUrl: 'target URL', httpMethod: 'HTTP method',
+  destEventType: 'event type', destSqlQuery: 'destination SQL query', destCollection: 'destination collection',
+  destOperation: 'write method', destFilter: 'matching filter',
+  outgoingAuthType: 'authentication', outgoingAuthConfig: 'authentication details',
+};
 
 /** Suggested groupings for a scheduled job; anything a tenant already stored stays valid. */
 const JOB_CATEGORY_OPTIONS = [
@@ -220,7 +197,7 @@ const ScheduledJobFullForm = () => {
   });
 
   // Fetch job details
-  const { data: liveJob, isLoading } = useQuery({
+  const { data: liveJob, isLoading, isError: jobFailed, error: jobError, refetch: refetchJob } = useQuery({
     queryKey: ['scheduled-job', id],
     queryFn: () => getScheduledJobById(id!, orgId!),
     enabled: !isCreate && !!id,
@@ -384,6 +361,8 @@ const ScheduledJobFullForm = () => {
   const {
     data: executions,
     isLoading: executionsLoading,
+    isError: executionsError,
+    error: executionsFailure,
     refetch: refetchExecutions,
   } = useQuery({
     queryKey: ['scheduled-job-logs', id],
@@ -391,6 +370,9 @@ const ScheduledJobFullForm = () => {
     enabled: !isCreate && !!id,
     staleTime: 10_000,
   });
+
+  // Runs that could not be loaded are not "no runs"; runs already on screen stay.
+  const runsFailed = executionsError && !executions;
 
   // Create/Update mutation
   const saveMutation = useMutation({
@@ -939,7 +921,7 @@ const ScheduledJobFullForm = () => {
   };
 
   const renderExecutionMode = () => (
-    <Form.Item name="runtime" label="Execution Mode">
+    <Form.Item name="runtime" label="Execution mode">
       <Segmented aria-label="Execution mode"
         value={formRuntime}
         onChange={(value) => form.setFieldValue('runtime', value)}
@@ -950,8 +932,8 @@ const ScheduledJobFullForm = () => {
       />
       <Text type="secondary" className="console-display-block console-type-caption console-margin-top-2">
         {isNodeProcess
-          ? 'No code-level restrictions — full require() access, filesystem, and network, and SQL writes if you use your own driver. Only isolated at the OS-process level (a crash or timeout only kills this job, not the gateway). Use for scripts you trust with real write access.'
-          : 'Runs inside a restricted JS sandbox with managed helpers (mysql, email, http) — no require(), no filesystem, no shell access, and the mysql helper only allows read-only SELECT/WITH queries. Safer default for report-style scripts.'}
+          ? 'Runs as a normal Node.js program. It can use files, the network and any package you list below, so use it only for scripts you trust. If it crashes or takes too long, only this job stops.'
+          : 'Runs in a restricted area with ready-made helpers for the database, email and web calls. It cannot use files or packages, and database queries are read-only. This is the safer choice for reports.'}
       </Text>
     </Form.Item>
   );
@@ -1082,33 +1064,33 @@ const ScheduledJobFullForm = () => {
           <>
             <div>
               <Text strong className="console-block-margin-bottom-2">
-                Connection Method
+                Connection method
               </Text>
               <Radio.Group
                 aria-label="Connection method" value={sqlConnectionMode}
                 onChange={(e) => setSqlConnectionMode(e.target.value)}
                 buttonStyle="solid"
               >
-                <Radio.Button value="STRING">Connection String</Radio.Button>
-                <Radio.Button value="FIELDS">Host / Port / Credentials</Radio.Button>
+                <Radio.Button value="STRING">Connection string</Radio.Button>
+                <Radio.Button value="FIELDS">Separate fields</Radio.Button>
               </Radio.Group>
             </div>
 
             {sqlConnectionMode === 'STRING' ? (
               <Form.Item
-                label="Connection String (optional)"
+                label="Connection string (optional)"
                 name="sqlConnectionString"
-                extra="Leave blank to use the platform database."
+                extra="For example mysql://user:password@host:3306/database. Only a super admin may leave this blank, to use the gateway's shared database."
               >
                 <Input size="middle" placeholder="SQL connection string" />
               </Form.Item>
             ) : (
               <>
                 <div className="job-fields">
-                  <Form.Item label="Host" name="sqlHost">
+                  <Form.Item label="Host" name="sqlHost" extra="The name or address of the database server. Only a super admin may leave this blank, to use the gateway's shared database.">
                     <Input size="middle" placeholder="Database host" />
                   </Form.Item>
-                  <Form.Item label="Port" name="sqlPort">
+                  <Form.Item label="Port" name="sqlPort" extra="Leave blank for the usual MySQL port, 3306.">
                     <Input size="middle" placeholder="3306" type="number" />
                   </Form.Item>
                 </div>
@@ -1120,14 +1102,14 @@ const ScheduledJobFullForm = () => {
                     <Input.Password size="middle" placeholder="••••••••" />
                   </Form.Item>
                 </div>
-                <Form.Item label="Database" name="sqlDatabase">
+                <Form.Item label="Database name" name="sqlDatabase">
                   <Input size="middle" placeholder="your_database" />
                 </Form.Item>
-                <Form.Item label="Generated Connection String">
+                <Form.Item label="Resulting connection string" extra="Made from the fields above. You cannot type here.">
                   <Input
                     size="middle"
                     aria-label="Generated connection string" value={generatedConnectionString || ''}
-                    placeholder="Fill Host and Database to generate"
+                    placeholder="Fill in host and database name"
                     readOnly
                   />
                 </Form.Item>
@@ -1135,10 +1117,10 @@ const ScheduledJobFullForm = () => {
             )}
 
             <Form.Item
-              label="SQL Query"
+              label="SQL query"
               className="job-wide" name="sqlQuery"
               rules={[{ required: true, message: 'SQL query is required' }]}
-              extra="Use variables: {{config.tenantId}}, {{date.today()}}, {{date.yesterday()}}"
+              extra="A query that only reads (SELECT or WITH). You can use the variables listed below."
             >
               <Editor
                 height="200px"
@@ -1166,23 +1148,23 @@ const ScheduledJobFullForm = () => {
         return (
           <>
             <Form.Item
-              label="Connection String"
+              label="Connection string"
               name="mongoConnectionString"
               rules={[{ required: true, message: 'MongoDB connection string is required' }]}
-              extra="Enter the MongoDB connection string."
+              extra="For example mongodb://user:password@host:27017"
             >
               <Input size="middle" placeholder="MongoDB connection string" />
             </Form.Item>
             <div className="console-grid-two-gap-3">
               <Form.Item
-                label="Database Name"
+                label="Database name"
                 name="mongoDatabase"
                 rules={[{ required: true, message: 'Database name is required' }]}
               >
                 <Input size="middle" placeholder="your_database" />
               </Form.Item>
               <Form.Item
-                label="Collection Name"
+                label="Collection name"
                 name="mongoCollection"
                 rules={[{ required: true, message: 'Collection name is required' }]}
               >
@@ -1190,22 +1172,22 @@ const ScheduledJobFullForm = () => {
               </Form.Item>
             </div>
             <Form.Item
-              label="Aggregation Pipeline (JSON)"
+              label="Aggregation pipeline (JSON)"
               className="job-wide" name="mongoPipeline"
               rules={[
                 { required: true, message: 'Pipeline is required' },
                 {
                   validator: (_, value) => {
                     try {
-                      if (value) JSON.parse(value);
+                      if (value && !Array.isArray(JSON.parse(value))) return Promise.reject('Write a list of steps in square brackets');
                       return Promise.resolve();
                     } catch {
-                      return Promise.reject('Invalid JSON');
+                      return Promise.reject('This is not complete JSON');
                     }
                   },
                 },
               ]}
-              extra="Array of aggregation stages with variable support"
+              extra="The steps that choose and shape the records, as a list in square brackets. You can use the variables listed below."
             >
               <Editor
                 height="200px"
@@ -1230,10 +1212,10 @@ const ScheduledJobFullForm = () => {
         return (
           <>
             <Form.Item label="API URL" name="apiUrl" rules={[{ required: true, message: 'API URL is required' }]}>
-              <Input size="middle" placeholder="Source URL" />
+              <Input size="middle" placeholder="https://api.example.com/data" />
             </Form.Item>
             <div className="console-grid-two-gap-3">
-              <Form.Item label="HTTP Method" name="apiMethod" initialValue="GET">
+              <Form.Item label="HTTP method" name="apiMethod" initialValue="GET">
                 <Select size="middle">
                   <Select.Option value="GET">GET</Select.Option>
                   <Select.Option value="POST">POST</Select.Option>
@@ -1252,12 +1234,12 @@ const ScheduledJobFullForm = () => {
                       JSON.parse(value);
                       return Promise.resolve();
                     } catch {
-                      return Promise.reject('Invalid JSON');
+                      return Promise.reject('This is not complete JSON');
                     }
                   },
                 },
               ]}
-              extra="Optional request headers"
+              extra='Optional. Extra headers the API asks for, for example {"X-API-Key": "your key"}.'
             >
               <Editor
                 height="100px"
@@ -1286,12 +1268,12 @@ const ScheduledJobFullForm = () => {
                       JSON.parse(value);
                       return Promise.resolve();
                     } catch {
-                      return Promise.reject('Invalid JSON');
+                      return Promise.reject('This is not complete JSON');
                     }
                   },
                 },
               ]}
-              extra="Optional request body for POST/PUT requests"
+              extra="Optional. Sent with POST and PUT requests."
             >
               <Editor
                 height="150px"
@@ -1421,6 +1403,15 @@ const ScheduledJobFullForm = () => {
           )}
         </>
       )}
+      {!isCreate && !job && jobFailed ? (
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          title="This scheduled job could not be loaded"
+          description={jobError instanceof Error ? jobError.message : 'The request failed.'}
+          actions={<AstryxButton label="Try again" variant="secondary" onClick={() => void refetchJob()} />}
+        />
+      ) : (
       <div className={isCreate ? undefined : 'integration-detail-layout'}>
       <div className="integration-detail-main">
       {isLoading && <Spin />}
@@ -1522,7 +1513,7 @@ const ScheduledJobFullForm = () => {
                       <Form.Item
                         label="How it runs"
                         name="direction"
-                        extra="Choose whether this job runs a configured pipeline or a full managed script"
+                        extra="A scheduled job reads data, changes it and sends it to one destination. A script job runs your own JavaScript."
                       >
                         <Radio.Group
                           value={jobMode}
@@ -1541,7 +1532,7 @@ const ScheduledJobFullForm = () => {
                         <TextArea rows={3} placeholder="Export daily bills to finance system" />
                       </Form.Item>
 
-                      <Form.Item label="Status" name="isActive" hidden={!isCreate}>
+                      <Form.Item label="Status" name="isActive" hidden={!isCreate} extra="An active job starts running on its schedule as soon as you create it.">
                         {isCreate && <Radio.Group buttonStyle="solid">
                           <Radio.Button value={true}>Active</Radio.Button>
                           <Radio.Button value={false}>Off</Radio.Button>
@@ -1565,15 +1556,15 @@ const ScheduledJobFullForm = () => {
                     <Space direction="vertical" size="middle" className="console-width-full">
                       <div>
                         <Text strong className="console-block-margin-bottom-2">
-                          Schedule Type
+                          When it runs
                         </Text>
                         <Radio.Group
                           aria-label="Schedule type" value={scheduleType}
                           onChange={(e) => setScheduleType(e.target.value)}
                           buttonStyle="solid"
                         >
-                          <Radio.Button value="CRON">Cron Expression</Radio.Button>
-                          <Radio.Button value="INTERVAL">Fixed Interval</Radio.Button>
+                          <Radio.Button value="CRON">At set times</Radio.Button>
+                          <Radio.Button value="INTERVAL">Fixed interval</Radio.Button>
                         </Radio.Group>
                       </div>
 
@@ -1590,19 +1581,19 @@ const ScheduledJobFullForm = () => {
                         </>
                       ) : (
                         <Form.Item
-                          label="Interval (milliseconds)"
+                          label="Run every (minutes)"
                           name="intervalMs"
                           rules={[
-                            { required: scheduleType === 'INTERVAL', message: 'Interval is required' },
+                            { required: scheduleType === 'INTERVAL', message: 'Enter how many minutes to wait between runs' },
                             {
                               type: 'number',
                               min: 60000,
-                              message: 'Minimum interval is 60000ms (1 minute)',
+                              message: 'The interval must be at least 1 minute',
                             },
                           ]}
-                          extra="Minimum: 60000ms (1 minute)"
+                          extra="At least 1 minute. For example, 60 runs the job every hour and 1440 once a day."
                         >
-                          <Input type="number" size="middle" placeholder="3600000" addonAfter="ms" />
+                          <IntervalMinutes />
                         </Form.Item>
                       )}
                     </Space>
@@ -1621,7 +1612,7 @@ const ScheduledJobFullForm = () => {
                           <div className="job-fields">
                             <div>
                               <Text strong className="console-block-margin-bottom-2">
-                                Data Source Type
+                                Data source type
                               </Text>
                               <Radio.Group
                                 aria-label="Data source type" value={dataSourceType}
@@ -1643,8 +1634,8 @@ const ScheduledJobFullForm = () => {
 
                             <div className="console-padding-top-2">
                               <InlineHint>
-                                Test with the current configuration. Variables are substituted, complex queries may take
-                                up to 30 seconds, and the preview returns up to 10 records.
+                                The test reads the data once with these settings and shows up to 10 records. Nothing is
+                                sent. A slow source can take up to 30 seconds.
                               </InlineHint>
                               <div className="console-flex-justify-end">
                                 <Button
@@ -1654,7 +1645,7 @@ const ScheduledJobFullForm = () => {
                                   disabled={!canTestDataSource()}
                                   size="middle"
                                 >
-                                  {testDataSourceMutation.isPending ? 'Testing Connection...' : 'Test Data Source'}
+                                  {testDataSourceMutation.isPending ? 'Testing…' : 'Test data source'}
                                 </Button>
                               </div>
                             </div>
@@ -1662,29 +1653,26 @@ const ScheduledJobFullForm = () => {
                             <div>
                               <Text strong>Available variables</Text>
                               <Text type="secondary" className="console-display-block">
-                                Use in connection strings, queries, and pipelines.
+                                Write these in a connection string, query or pipeline. Each run fills in the current value.
                               </Text>
                               <ul className="console-margin-top-2-reset-bottom">
                                 <li>
-                                  <code>{'{{config.tenantId}}'}</code> - Current tenant ID
+                                  <code>{'{{config.orgId}}'}</code> - The number of this organization
                                 </li>
                                 <li>
                                   <code>{'{{date.today()}}'}</code> - Today's date (YYYY-MM-DD)
                                 </li>
                                 <li>
-                                  <code>{'{{date.yesterday()}}'}</code> - Yesterday's date
+                                  <code>{'{{date.yesterday()}}'}</code> - Yesterday's date (YYYY-MM-DD)
                                 </li>
                                 <li>
-                                  <code>{'{{date.todayStart()}}'}</code> - Today at 00:00:00 (ISO)
+                                  <code>{'{{date.todayStart()}}'}</code> - Start of today, in the server's time zone
                                 </li>
                                 <li>
-                                  <code>{'{{date.todayEnd()}}'}</code> - Today at 23:59:59 (ISO)
+                                  <code>{'{{date.todayEnd()}}'}</code> - End of today, in the server's time zone
                                 </li>
                                 <li>
-                                  <code>{'{{date.now()}}'}</code> - Current timestamp (ISO)
-                                </li>
-                                <li>
-                                  <code>{'{{env.VAR_NAME}}'}</code> - Environment variable
+                                  <code>{'{{date.now()}}'}</code> - The current date and time
                                 </li>
                               </ul>
                             </div>
@@ -1707,7 +1695,7 @@ const ScheduledJobFullForm = () => {
                       {isScriptJob && renderExecutionMode()}
 
                       <Form.Item
-                        label={isScriptJob ? 'Script' : 'Transformation Script'}
+                        label={isScriptJob ? 'Script' : 'Transformation script'}
                         name="transformScript"
                         rules={[
                           {
@@ -1720,7 +1708,7 @@ const ScheduledJobFullForm = () => {
                             ? isNodeProcess
                               ? 'Plain Node.js script. Use process.env.KEY for secrets, console.log/console.error for logging, and require() for any package declared below.'
                               : 'JavaScript to run on schedule. Use env.KEY for environment variables.'
-                            : 'JavaScript function to transform the query results. Return value will be sent to target URL.'
+                            : 'JavaScript that changes the data that was read. What it returns is sent to the destination.'
                         }
                       >
                         <Editor
@@ -1778,10 +1766,10 @@ const ScheduledJobFullForm = () => {
                           ) : (
                             <>
                               <li>
-                                <code>payload.data</code> - Query results (array or object)
+                                <code>payload.data</code> - The data that was read
                               </li>
                               <li>
-                                <code>payload.metadata</code> - Job execution metadata
+                                <code>payload.metadata</code> - Details about this run
                               </li>
                             </>
                           )}
@@ -1804,7 +1792,7 @@ const ScheduledJobFullForm = () => {
                             {/* Destination type selector — matches Data Source Type pattern */}
                             <div>
                               <Text strong className="console-block-margin-bottom-2">
-                                Delivery Destination
+                                Where the result goes
                               </Text>
                               <Radio.Group
                                 aria-label="Destination type" value={destinationType}
@@ -1838,12 +1826,12 @@ const ScheduledJobFullForm = () => {
                                   validateTrigger="onBlur"
                                   rules={[
                                     { required: true, message: 'Target URL is required' },
-                                    { type: 'url', message: 'Must be a valid URL' },
+                                    { type: 'url', message: 'Enter a full web address, starting with https:// or http://' },
                                   ]}
                                 >
-                                  <Input size="middle" placeholder="Target URL" />
+                                  <Input size="middle" placeholder="https://api.example.com/results" />
                                 </Form.Item>
-                                <Form.Item label="HTTP Method" name="httpMethod">
+                                <Form.Item label="HTTP method" name="httpMethod" extra="Use the one the receiving system asks for. Most use POST.">
                                   <Radio.Group buttonStyle="solid">
                                     <Radio.Button value="POST">POST</Radio.Button>
                                     <Radio.Button value="PUT">PUT</Radio.Button>
@@ -1856,13 +1844,13 @@ const ScheduledJobFullForm = () => {
                             {destinationType === 'INTERNAL_EVENT' && (
                               <>
                                 <InlineHint>
-                                  The transformed payload will be pushed to the in-process event queue. Other active
-                                  integrations subscribed to this event type will receive it.
+                                  Each run creates one event with the result. Every active integration that listens for
+                                  this event type will send it.
                                 </InlineHint>
                                 <Form.Item
-                                  label="Event Type"
+                                  label="Event type"
                                   name="destEventType"
-                                  extra="Leave blank to auto-generate (SCHEDULED_JOB_<id>)"
+                                  extra="The exact event type your integrations listen for. If you leave it blank, the job uses its own: SCHEDULED_JOB_ followed by the job ID."
                                 >
                                   <Input size="middle" placeholder="PATIENT_QUEUE_SYNC" />
                                 </Form.Item>
@@ -1873,14 +1861,14 @@ const ScheduledJobFullForm = () => {
                             {destinationType === 'SQL_WRITE' && (
                               <>
                                 <InlineHint>
-                                  The destination query is executed using the platform SQL connection. Use ?
-                                  placeholders for parameterised values.
+                                  The statement runs once per run on the gateway's shared SQL database, exactly as written.
+                                  Values from the data that was read cannot be filled in.
                                 </InlineHint>
                                 <Form.Item
-                                  label="Destination SQL Query"
+                                  label="Destination SQL query"
                                   className="job-wide" name="destSqlQuery"
-                                  rules={[{ required: true, message: 'Destination query is required for SQL_WRITE' }]}
-                                  extra="e.g. INSERT INTO sync_log (org_id, payload) VALUES (?, ?)"
+                                  rules={[{ required: true, message: 'Enter the SQL statement to run' }]}
+                                  extra="You can use {{config.orgId}} and the date variables, for example INSERT INTO sync_log (org_id, run_date) VALUES ({{config.orgId}}, '{{date.today()}}')"
                                 >
                                   <Input.TextArea rows={4} size="middle" placeholder="INSERT INTO sync_log ..." />
                                 </Form.Item>
@@ -1891,8 +1879,7 @@ const ScheduledJobFullForm = () => {
                             {destinationType === 'MONGODB_WRITE' && (
                               <>
                                 <InlineHint>
-                                  The transformed payload is inserted or upserted into the specified MongoDB collection
-                                  using the platform connection.
+                                  Each run saves the result as one record in this collection of the gateway's own database.
                                 </InlineHint>
                                 <Form.Item
                                   label="Collection"
@@ -1901,10 +1888,10 @@ const ScheduledJobFullForm = () => {
                                 >
                                   <Input size="middle" placeholder="partnerhub_queue" />
                                 </Form.Item>
-                                <Form.Item label="Operation" name="destOperation" initialValue="insert">
+                                <Form.Item label="Write method" name="destOperation" initialValue="insert" extra="Add a new record every run, or update the record that matches a filter and add it if there is none.">
                                   <Radio.Group buttonStyle="solid">
-                                    <Radio.Button value="insert">Insert</Radio.Button>
-                                    <Radio.Button value="upsert">Upsert</Radio.Button>
+                                    <Radio.Button value="insert">Always add</Radio.Button>
+                                    <Radio.Button value="upsert">Update or add</Radio.Button>
                                   </Radio.Group>
                                 </Form.Item>
                                 <Form.Item
@@ -1914,10 +1901,10 @@ const ScheduledJobFullForm = () => {
                                   {() =>
                                     form.getFieldValue('destOperation') === 'upsert' ? (
                                       <Form.Item
-                                        label="Upsert Filter (JSON)"
+                                        label="Filter for the record to update (JSON)"
                                         className="job-wide" name="destFilter"
                                         rules={[
-                                          { required: true, message: 'Filter is required for upsert' },
+                                          { required: true, message: 'Enter a filter that finds the record to update' },
                                           {
                                             validator: (_, v) => {
                                               if (!v) return Promise.resolve();
@@ -1925,14 +1912,14 @@ const ScheduledJobFullForm = () => {
                                                 JSON.parse(v);
                                                 return Promise.resolve();
                                               } catch {
-                                                return Promise.reject('Invalid JSON');
+                                                return Promise.reject('This is not complete JSON');
                                               }
                                             },
                                           },
                                         ]}
-                                        extra='e.g. {"patientId": "{{patientId}}"}'
+                                        extra='Used exactly as written; values from the data are not filled in. For example {"report": "daily-summary"}'
                                       >
-                                        <Input.TextArea rows={2} size="middle" placeholder='{"customerId": "..."}' />
+                                        <Input.TextArea rows={2} size="middle" placeholder='{"report": "daily-summary"}' />
                                       </Form.Item>
                                     ) : null
                                   }
@@ -1957,9 +1944,9 @@ const ScheduledJobFullForm = () => {
                         <Card className="console-margin-top-2" size="small">
                           {destinationType !== 'HTTP_API' ? (
                             <InlineHint>
-                              Authentication not required — the selected destination type (
-                              {DESTINATION_TYPES.find((d) => d.value === destinationType)?.label}) does not make
-                              outbound HTTP requests.
+                              No sign-in is needed for the destination{' '}
+                              {DESTINATION_TYPES.find((d) => d.value === destinationType)?.label}. Only a web address
+                              needs one.
                             </InlineHint>
                           ) : (
                             <AuthenticationFields
@@ -2008,7 +1995,7 @@ const ScheduledJobFullForm = () => {
                           </div>
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
-                              Job Type:
+                              Category:
                             </Text>
                             <Text strong>{form.getFieldValue('type') || <Text type="secondary">Not set</Text>}</Text>
                           </div>
@@ -2018,7 +2005,7 @@ const ScheduledJobFullForm = () => {
                             </Text>
                             <StatusBadge
                               status={form.getFieldValue('isActive') ? 'ACTIVE' : 'PAUSED'}
-                              label={form.getFieldValue('isActive') ? 'Active' : 'Paused'}
+                              label={form.getFieldValue('isActive') ? 'Active' : 'Off'}
                               variant={form.getFieldValue('isActive') ? 'success' : 'neutral'}
                             />
                           </div>
@@ -2046,9 +2033,9 @@ const ScheduledJobFullForm = () => {
                         <Space direction="vertical" size="small" className="console-width-full-indent-4">
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
-                              Schedule Type:
+                              Runs:
                             </Text>
-                            <Text code>{scheduleType}</Text>
+                            <Text strong>{scheduleText({ type: scheduleType, expression: form.getFieldValue('cronExpression'), timezone: form.getFieldValue('timezone'), intervalMs: scheduleType === 'INTERVAL' ? form.getFieldValue('intervalMs') : undefined })}</Text>
                           </div>
                           {scheduleType === 'CRON' && form.getFieldValue('cronExpression') && (
                             <div className="console-flex-gap-2">
@@ -2060,18 +2047,10 @@ const ScheduledJobFullForm = () => {
                               </Text>
                             </div>
                           )}
-                          {scheduleType === 'INTERVAL' && form.getFieldValue('intervalMs') && (
+                          {scheduleType === 'CRON' && form.getFieldValue('timezone') && (
                             <div className="console-flex-gap-2">
                               <Text type="secondary" className="console-label-min-width">
-                                Interval:
-                              </Text>
-                              <Text strong>{form.getFieldValue('intervalMs')}ms</Text>
-                            </div>
-                          )}
-                          {form.getFieldValue('timezone') && (
-                            <div className="console-flex-gap-2">
-                              <Text type="secondary" className="console-label-min-width">
-                                Timezone:
+                                Time zone:
                               </Text>
                               <Text>{form.getFieldValue('timezone')}</Text>
                             </div>
@@ -2123,7 +2102,7 @@ const ScheduledJobFullForm = () => {
                                         {form.getFieldValue('sqlConnectionString')?.substring(0, 30)}...
                                       </Text>
                                     ) : (
-                                      <Text type="secondary">Platform database (default)</Text>
+                                      <Text type="secondary">Shared database of the gateway</Text>
                                     )}
                                   </div>
                                   {form.getFieldValue('sqlQuery') && (
@@ -2391,6 +2370,17 @@ const ScheduledJobFullForm = () => {
                             </Button>
                           }
                         >
+                          {runsFailed ? (
+                            <StatePanel
+                              size="compact"
+                              glyph="disrupted"
+                              tone="critical"
+                              title="The runs could not be loaded"
+                              description={`${executionsFailure instanceof Error ? executionsFailure.message : 'The request failed.'} This does not mean the job has not run.`}
+                              actions={<AstryxButton label="Try again" variant="secondary" onClick={() => void refetchExecutions()} />}
+                            />
+                          ) : (
+                          <>
                           <ModernTable
                             dataSource={(executions || []).map((log: any, index: number) => ({
                               ...log,
@@ -2480,6 +2470,8 @@ const ScheduledJobFullForm = () => {
                             Showing the {Math.min((executions || []).length, 20)} most recent run(s). Full console
                             output for each run is under Scheduled jobs, Runs.
                           </Text>
+                          </>
+                          )}
                         </Card>
                       ),
                     },
@@ -2515,8 +2507,10 @@ const ScheduledJobFullForm = () => {
       </Form>
       </div>
       {!isCreate && job && <RecentRuns runs={executions || []} loading={executionsLoading}
+        failed={runsFailed} onRetry={() => void refetchExecutions()}
         onHistory={() => { setDetailView('form'); setActiveTabKey('history'); }} />}
       </div>
+      )}
       {discardOpen && <AlertDialog isOpen title="Discard unsaved changes?"
         description="Your edits to this scheduled job will be lost." actionLabel="Discard changes"
         cancelLabel="Keep editing" onOpenChange={setDiscardOpen} onAction={leave} />}
@@ -2530,7 +2524,7 @@ const ScheduledJobFullForm = () => {
             ) : (
               <GatewayIcon name="CloseCircleOutlined" className="console-text-error" />
             )}
-            <span>Data Source Test Result</span>
+            <span>Data source test</span>
           </Space>
         }
         open={testModalOpen}
@@ -2574,12 +2568,12 @@ const ScheduledJobFullForm = () => {
             {testResult.success ? (
               <>
                 <div>
-                  <StatusBadge status="SUCCESS" label="Connection successful" />
+                  <StatusBadge status="SUCCESS" label="The test worked" />
                   {testResult.message && <Text className="console-margin-left-2">{testResult.message}</Text>}
                 </div>
 
                 <div>
-                  <Text strong>Records Fetched: </Text>
+                  <Text strong>Records read: </Text>
                   <Text code>{testResult.recordsFetched}</Text>
                   {testResult.limitedRecords && <Text type="secondary"> (first 10 records shown)</Text>}
                 </div>
@@ -2694,7 +2688,7 @@ const ScheduledJobFullForm = () => {
               <>
                 <Banner
                   status="error"
-                  title="Connection failed"
+                  title="The test did not work"
                   description={testResult.error || 'An error occurred while testing the data source.'}
                 />
 
@@ -2770,7 +2764,7 @@ const ScheduledJobFullForm = () => {
         <>
           {pendingSavePayload && <AlertDialog isOpen
             title="Save changes?"
-            description={`You changed ${changedFields.map(key => key.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ')}. Changes apply from the next run.`}
+            description={`You changed ${[...new Set(changedFields.map(key => FIELD_NAMES[key] ?? key.replace(/([A-Z])/g, ' $1').toLowerCase()))].join(', ')}. Changes apply from the next run.`}
             actionLabel="Save" actionVariant="primary" cancelLabel="Keep editing"
             isActionLoading={publishChanges.isPending}
             onOpenChange={open => { if (!open && !publishChanges.isPending) setPendingSavePayload(null); }}

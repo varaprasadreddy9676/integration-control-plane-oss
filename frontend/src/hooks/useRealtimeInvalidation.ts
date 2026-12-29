@@ -7,7 +7,12 @@ import { publishRealtimeEvent } from '../services/realtime-events';
 
 let source: EventSource | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
-let connected = false;
+/**
+ * `idle`: nothing to connect to (signed out, or no organization open). `off`: switched off on the server.
+ * `connecting`: never connected yet. `lost`: was live and dropped. Only `lost` is worth telling people about.
+ */
+export type RealtimeState = 'idle' | 'connecting' | 'connected' | 'lost' | 'off';
+let state: RealtimeState = 'idle';
 let hasConnected = false;
 let lastEventId = '';
 let attempt = 0;
@@ -18,11 +23,11 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-const getSnapshot = () => connected;
-const setConnected = (value: boolean) => {
-  if (connected === value) return;
-  connected = value;
-  publishRealtimeEvent({ view: 'all', connected: value });
+const setState = (next: RealtimeState) => {
+  if (state === next) return;
+  const wasConnected = state === 'connected';
+  state = next;
+  if (wasConnected !== (next === 'connected')) publishRealtimeEvent({ view: 'all', connected: next === 'connected' });
   listeners.forEach((listener) => listener());
 };
 
@@ -58,7 +63,7 @@ function closeCurrent() {
   timer = null;
   source?.close();
   source = null;
-  setConnected(false);
+  setState('idle');
 }
 
 const QUERY_KEYS_BY_VIEW: Record<string, string[][]> = {
@@ -131,6 +136,12 @@ function invalidateViews(queryClient: ReturnType<typeof useQueryClient>, view: s
   queueRefresh(queryClient, mappedKeys);
 }
 
+function retryLater(queryClient: ReturnType<typeof useQueryClient>, activeRun: number) {
+  setState(hasConnected ? 'lost' : 'connecting');
+  const delay = Math.min(30_000, 500 * (2 ** Math.min(attempt++, 6)));
+  timer = setTimeout(() => { void connect(queryClient, activeRun); }, delay);
+}
+
 async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun: number) {
   try {
     const { ticket } = await createRealtimeTicket();
@@ -142,7 +153,7 @@ async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun
       attempt = 0;
       const isReopen = hasConnected;
       hasConnected = true;
-      setConnected(true);
+      setState('connected');
       // Catch up after reconnects, including when the server restarted and its
       // in-memory SSE replay IDs were reset while this browser was offline.
       if (isReopen) invalidateViews(queryClient, 'all');
@@ -161,15 +172,13 @@ async function connect(queryClient: ReturnType<typeof useQueryClient>, activeRun
       if (activeRun !== runId) return next.close();
       next.close();
       source = null;
-      setConnected(false);
-      const delay = Math.min(30_000, 500 * (2 ** Math.min(attempt++, 6)));
-      timer = setTimeout(() => { void connect(queryClient, activeRun); }, delay);
+      retryLater(queryClient, activeRun);
     };
-  } catch {
+  } catch (error) {
     if (activeRun !== runId) return;
-    setConnected(false);
-    const delay = Math.min(30_000, 500 * (2 ** Math.min(attempt++, 6)));
-    timer = setTimeout(() => { void connect(queryClient, activeRun); }, delay);
+    // 404: live updates are switched off on this server, so asking again changes nothing.
+    if ((error as { statusCode?: number } | null)?.statusCode === 404) setState('off');
+    else retryLater(queryClient, activeRun);
   }
 }
 
@@ -193,6 +202,7 @@ export function useRealtimeInvalidation() {
     hasConnected = false;
     lastEventId = '';
     if (requiresRealtime) {
+      setState('connecting');
       void connect(queryClient, currentRun);
     }
     return () => {
@@ -203,6 +213,6 @@ export function useRealtimeInvalidation() {
   }, [isAuthenticated, token, orgId, queryClient, requiresRealtime]);
 }
 
-export function useRealtimeIsConnected() {
-  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+export function useRealtimeState(): RealtimeState {
+  return useSyncExternalStore(subscribe, () => state, () => 'idle' as const);
 }

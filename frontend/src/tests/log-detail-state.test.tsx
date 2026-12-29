@@ -5,7 +5,15 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from '../app/theme-provider';
 import { LogDetailRoute } from '../features/logs/routes/LogDetailRoute';
 
-const { getLogByIdMock } = vi.hoisted(() => ({ getLogByIdMock: vi.fn() }));
+const { getLogByIdMock, authUser } = vi.hoisted(() => ({
+  getLogByIdMock: vi.fn(),
+  authUser: { role: 'ORG_ADMIN' as string },
+}));
+
+vi.mock('../utils/auth-storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../utils/auth-storage')>()),
+  getAuthUser: () => authUser,
+}));
 
 vi.mock('../services/api', () => ({
   getLogById: getLogByIdMock,
@@ -41,6 +49,7 @@ const renderRoute = () => {
 describe('LogDetailRoute states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authUser.role = 'ORG_ADMIN';
   });
 
   it('shows a retryable error instead of leaving skeletons indefinitely', async () => {
@@ -217,5 +226,17 @@ describe('LogDetailRoute states', () => {
     renderRoute();
     const notice = await screen.findByRole('region', { name: 'Why this delivery failed' });
     expect(within(notice).getByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('hides Retry and Edit payload for read-only roles', async () => {
+    authUser.role = 'VIEWER';
+    getLogByIdMock.mockResolvedValue({
+      id: 'record-1', integrationName: 'Orders to billing', eventType: 'ORDER_PLACED', direction: 'OUTBOUND', status: 'FAILED', responseStatus: 503,
+      attemptCount: 1, createdAt: '2026-11-22T10:00:00.000Z', originalPayload: { order: 1 },
+    });
+    renderRoute();
+    const notice = await screen.findByRole('region', { name: 'Why this delivery failed' });
+    expect(within(notice).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit payload' })).not.toBeInTheDocument();
   });
 });

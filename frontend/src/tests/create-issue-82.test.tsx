@@ -18,6 +18,7 @@ const saved = vi.hoisted(() => ({
 }));
 vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ tenant: { name: 'Test' } }) }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ADMIN' } }) }));
+vi.mock('../utils/auth-storage', () => ({ getAuthUser: () => ({ role: 'ORG_ADMIN' }) }));
 vi.mock('../services/api', async (original) => ({
   ...(await original<typeof api>()),
   getIntegrationById: vi.fn(async () => saved),
@@ -137,7 +138,7 @@ it.each([
     declaration: { kind: 'simulation', target, networkEffects: 'none' },
   } as api.IntegrationDraftSimulateResponse);
   openPage('/integrations/saved?created=1');
-  fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
   await waitFor(() => expect(api.simulateIntegrationDraft).toHaveBeenCalledWith('saved', {}, 'outbound'));
   if (allowed) {
     await waitFor(() => expect(api.enableIntegration).toHaveBeenCalledWith('saved', saved.updatedAt));
@@ -164,7 +165,7 @@ it.each([true, false])('checks the guided draft and respects publish conflicts (
     integration: { ...saved, updatedAt: '2026-01-02T00:00:00Z' },
   } as Awaited<ReturnType<typeof api.publishIntegrationDraft>>);
   openPage('/integrations/saved?created=1&guidedDraft=2');
-  fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
   await waitFor(() =>
     expect(api.publishIntegrationDraft).toHaveBeenCalledWith(
       'saved',
@@ -200,5 +201,5 @@ it('does not offer activation before creation or through the new record edit foo
   openPage('/integrations/saved?created=1');
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
   expect(await screen.findByRole('button', { name: 'Save' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
 });

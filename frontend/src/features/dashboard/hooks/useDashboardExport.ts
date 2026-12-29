@@ -140,6 +140,7 @@ export const useDashboardExport = () => {
     download: boolean = true
   ): Promise<Blob | void> => {
     setIsExporting(true);
+    let hideProgress: (() => void) | undefined;
 
     try {
       const {
@@ -157,7 +158,7 @@ export const useDashboardExport = () => {
       }
 
       // Show loading message
-      const loadingMessage = message.loading(`Generating ${format.toUpperCase()}...`, 0);
+      hideProgress = message.loading(`Generating ${format.toUpperCase()}…`, 0);
 
       // Capture the element as canvas
       const { default: html2canvas } = await import('html2canvas');
@@ -171,8 +172,6 @@ export const useDashboardExport = () => {
         windowWidth: targetElement.scrollWidth,
         windowHeight: targetElement.scrollHeight
       });
-
-      loadingMessage();
 
       if (format === 'png') {
         // Export as PNG
@@ -252,9 +251,10 @@ export const useDashboardExport = () => {
       }
     } catch (error) {
       console.error('Export failed:', error);
-      message.error(`Failed to export dashboard: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      message.error(`The ${format.toUpperCase()} was not made. Try again, or use your browser's Print.`);
       throw error;
     } finally {
+      hideProgress?.();
       setIsExporting(false);
     }
   };

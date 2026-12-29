@@ -13,7 +13,7 @@ describe('ModernTable empty state', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByText('No records found')).toBeInTheDocument();
+    expect(screen.getByText('Nothing to show')).toBeInTheDocument();
     expect(container.querySelector('.state-panel')).toBeInTheDocument();
   });
 

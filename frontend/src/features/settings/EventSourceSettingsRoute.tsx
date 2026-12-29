@@ -18,6 +18,7 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -52,13 +53,14 @@ import {
   testEventSourceConnection,
   upsertEventSourceConfig,
 } from '../../services/api';
+import { confirmAction } from '../../utils/confirm-action';
 import { formatDateTime } from '../../utils/format';
 
 const TEST_CONNECTION_HINTS: Record<string, string> = {
-  mysql: 'Checks database credentials, table access, and column mappings. Nothing is saved.',
-  kafka: 'Checks broker connectivity and topic access. Nothing is saved.',
-  http_push: 'Validates the HTTP push queue settings locally. Nothing is saved.',
-  hl7_mllp: 'Validates the listener, TLS, and message settings. Nothing is saved.',
+  mysql: 'Checks the login, the table and the columns you chose. Nothing is saved.',
+  kafka: 'Checks that the brokers answer and the topic can be read. Nothing is saved.',
+  http_push: 'Checks these settings. Nothing is saved.',
+  hl7_mllp: 'Checks the listener, encryption and message settings. Nothing is saved.',
 };
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -179,6 +181,7 @@ export function validateSource(values: Values): SourceErrors {
         need('database', 'Database name is required');
       }
       need('table', 'Table name is required');
+      for (const field of MAPPING_FIELDS) if (field.required) need(`columnMapping.${field.key}`, `Choose the column for ${field.label}`);
       break;
     case 'kafka':
       if (!normalizeDelimitedList(values.brokers).length) errors.brokers = 'At least one broker is required';
@@ -209,12 +212,12 @@ export function validateSource(values: Values): SourceErrors {
 // ---------------------------------------------------------------------------
 
 const MAPPING_FIELDS = [
-  { key: 'id', label: 'Row ID', required: true, description: 'Auto-increment primary key. Used as the polling cursor.', example: 'id' },
-  { key: 'orgId', label: 'Org ID', required: true, description: 'Column that identifies the organization. Used to scope queries.', example: 'org_id' },
-  { key: 'eventType', label: 'Event type', required: true, description: 'Column containing the event type string, for example OP_VISIT_CREATED.', example: 'transaction_type' },
-  { key: 'payload', label: 'Payload', required: true, description: 'Column with the event JSON payload (varchar or json type).', example: 'message' },
-  { key: 'orgUnitId', label: 'Org unit ID', required: false, description: 'Sub-entity or branch identifier.', example: 'orgUnitId' },
-  { key: 'timestamp', label: 'Timestamp', required: false, description: 'Event creation time.', example: 'timestamp' },
+  { key: 'id', label: 'Row ID', required: true, description: 'The number that goes up with every new row. The gateway uses it to remember how far it has read.', example: 'id' },
+  { key: 'orgId', label: 'Org ID', required: true, description: 'The column that says which organization a row belongs to.', example: 'org_id' },
+  { key: 'eventType', label: 'Event type', required: true, description: 'The column that says what happened, for example OP_VISIT_CREATED.', example: 'transaction_type' },
+  { key: 'payload', label: 'Payload', required: true, description: 'The column that holds the event itself, as JSON.', example: 'message' },
+  { key: 'orgUnitId', label: 'Org unit ID', required: false, description: 'The branch or department the row belongs to.', example: 'orgUnitId' },
+  { key: 'timestamp', label: 'Timestamp', required: false, description: 'When the row was created.', example: 'timestamp' },
 ];
 
 interface FormApi {
@@ -225,7 +228,7 @@ interface FormApi {
 
 const statusFor = (form: FormApi, path: string) => (form.errors[path] ? { type: 'error' as const, message: form.errors[path] } : undefined);
 
-function TextField({ form, path, label, placeholder, description, type, optional }: { form: FormApi; path: string; label: string; placeholder?: string; description?: string; type?: 'password'; optional?: boolean }) {
+function TextField({ form, path, label, placeholder, description, type, optional, required }: { form: FormApi; path: string; label: string; placeholder?: string; description?: string; type?: 'password'; optional?: boolean; required?: boolean }) {
   return (
     <TextInput
       label={label}
@@ -234,6 +237,7 @@ function TextField({ form, path, label, placeholder, description, type, optional
       description={description}
       type={type}
       isOptional={optional}
+      isRequired={required}
       status={statusFor(form, path)}
       onChange={(value) => form.set(path, value)}
     />
@@ -261,14 +265,16 @@ function SwitchField({ form, path, label, description }: { form: FormApi; path: 
   return <Switch label={label} description={description} value={Boolean(getIn(form.values, path))} onChange={(value) => form.set(path, value)} />;
 }
 
-function ColumnField({ form, path, label, description, placeholder, columns }: { form: FormApi; path: string; label: string; description: string; placeholder: string; columns: ColumnMeta[] }) {
-  if (!columns.length) return <TextField form={form} path={path} label={label} description={description} placeholder={placeholder} />;
+function ColumnField({ form, path, label, description, placeholder, columns, required }: { form: FormApi; path: string; label: string; description: string; placeholder: string; columns: ColumnMeta[]; required: boolean }) {
+  if (!columns.length) return <TextField form={form} path={path} label={label} description={description} placeholder={placeholder} required={required} />;
   return (
     <Selector
       label={label}
       description={description}
       placeholder={placeholder}
       hasClear
+      isRequired={required}
+      status={statusFor(form, path)}
       value={getIn(form.values, path) ?? null}
       options={columns.map((c) => ({ value: c.name, label: `${c.name} · ${c.type}${c.nullable ? ' (nullable)' : ''}${c.key ? ` [${c.key}]` : ''}` }))}
       onChange={(value) => form.set(path, value)}
@@ -301,11 +307,11 @@ function MysqlFields({ form, discoveredColumns, discovering, onDiscover, orgId, 
       </Stack>
 
       {discoveredColumns.length > 0 && (
-        <Banner status="success" title={`${discoveredColumns.length} columns discovered from table`} description="Pick columns from the lists below, or type a name by hand." />
+        <Banner status="success" title={`${discoveredColumns.length} columns discovered from table`} description="Pick them from the lists below." />
       )}
 
       <Divider label="Column mapping" />
-      <Text type="supporting" color="secondary">Map each standard event field to the column in your table. Run Discover columns to pick from a list.</Text>
+      <Text type="supporting" color="secondary">Say which column of your table holds what. The first four are required. Press Discover columns to pick from a list.</Text>
       <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
         {MAPPING_FIELDS.map((field) => (
           <ColumnField
@@ -318,12 +324,13 @@ function MysqlFields({ form, discoveredColumns, discovering, onDiscover, orgId, 
               : field.description}
             placeholder={`e.g. ${field.example}`}
             columns={discoveredColumns}
+            required={field.required}
           />
         ))}
       </Grid>
 
-      <Divider label="Row filters" />
-      <Text type="supporting" color="secondary">Optionally limit which rows are processed. Leave blank to process every row for your organization.</Text>
+      <Section title="Optional row filters">
+      <Text type="supporting" color="secondary">Leave these empty to read every row of your organization.</Text>
       <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
         <TextField form={form} path="orgUnitIdFilter" label="Org unit ID filter" placeholder="e.g. 101, 205, 310" optional
           description="Only rows whose org unit ID is one of these. Comma-separated." />
@@ -336,12 +343,15 @@ function MysqlFields({ form, discoveredColumns, discovering, onDiscover, orgId, 
           onChange={(value: string[]) => form.set('eventTypeFilter', value)}
         />
       </Grid>
+      </Section>
 
+      <Section title="Polling speed and amount">
       <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
-        <NumberField form={form} path="pollIntervalMs" label="Poll interval (ms)" min={500} max={300000} placeholder="5000" description="How often to check for new rows. Default 5000." />
-        <NumberField form={form} path="batchSize" label="Batch size" min={1} max={500} placeholder="10" description="Rows fetched per poll. Default 10." />
+        <NumberField form={form} path="pollIntervalMs" label="Poll interval (ms)" min={500} max={300000} placeholder="5000" description="How often to look for new rows, in thousandths of a second. Default 5000 (5 seconds)." />
+        <NumberField form={form} path="batchSize" label="Batch size" min={1} max={500} placeholder="10" description="The most rows to read each time. Default 10." />
         <NumberField form={form} path="sourceReadLagMs" label="Read delay (ms)" min={0} max={120000} step={1000} placeholder="0" description="Wait this long before reading a new row, so one still being written is not skipped. Needs the Timestamp column. Default 0." />
       </Grid>
+      </Section>
     </Stack>
   );
 }
@@ -352,12 +362,17 @@ function KafkaFields({ form }: { form: FormApi }) {
       <TextField form={form} path="brokers" label="Brokers" placeholder="kafka1.example.com:9092, kafka2.example.com:9092" description="Comma-separated broker addresses (host:port)." />
       <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
         <TextField form={form} path="topic" label="Topic" placeholder="events.outbound" />
-        <TextField form={form} path="groupId" label="Consumer group ID" placeholder="ig-org-145" description="Defaults to ig-org-{orgId} when empty." optional />
-        <TextField form={form} path="clientId" label="Client ID" placeholder="integration-gateway" optional />
-        <SwitchField form={form} path="fromBeginning" label="Consume from beginning" description="Read every message from the start of the topic. Only on first connect." />
-        <NumberField form={form} path="sessionTimeout" label="Session timeout (ms)" min={1000} placeholder="30000" />
-        <NumberField form={form} path="heartbeatInterval" label="Heartbeat interval (ms)" min={100} placeholder="3000" />
       </Grid>
+      <Section title="Advanced Kafka settings">
+      <Text type="supporting" color="secondary">These options control how Kafka tracks this connection and how it starts reading messages.</Text>
+      <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
+        <TextField form={form} path="groupId" label="Consumer group ID" placeholder="ig-org-145" description="Kafka uses this name to remember how far the gateway has read. Leave empty to use ig-org- and your organization number." optional />
+        <TextField form={form} path="clientId" label="Client ID" placeholder="integration-gateway" description="The name the gateway shows in the Kafka logs." optional />
+        <SwitchField form={form} path="fromBeginning" label="Consume from beginning" description="Read every message from the start of the topic. Only on first connect." />
+        <NumberField form={form} path="sessionTimeout" label="Session timeout (ms)" min={1000} placeholder="30000" description="How long Kafka waits for a sign of life before it treats the gateway as gone." />
+        <NumberField form={form} path="heartbeatInterval" label="Heartbeat interval (ms)" min={100} placeholder="3000" description="How often the gateway tells Kafka it is alive. Keep it well below the session timeout." />
+      </Grid>
+      </Section>
     </Stack>
   );
 }
@@ -368,16 +383,15 @@ function HttpPushFields({ form }: { form: FormApi }) {
       <InlineHint>
         External systems send events with <Text as="span" type="code">POST /api/v1/events/push</Text> and your organization's API key. Accepted events are queued durably and retried automatically when processing fails.
       </InlineHint>
-      <Collapsible trigger={<Text weight="semibold">Advanced queue settings</Text>}>
-        <Stack paddingBlockStart={3}>
+      <Section title="Advanced HTTP push settings">
+      <Text type="supporting" color="secondary">These settings control how queued events are picked up and retried.</Text>
         <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
           <NumberField form={form} path="pollIntervalMs" label="Poll interval (ms)" min={100} step={100} placeholder="1000" description="How often the gateway checks for queued events." />
-          <NumberField form={form} path="batchSize" label="Batch size" min={1} max={100} placeholder="10" description="Most events claimed in one poll." />
+          <NumberField form={form} path="batchSize" label="Batch size" min={1} max={100} placeholder="10" description="The most events to process at a time." />
           <NumberField form={form} path="maxAttempts" label="Maximum attempts" min={1} max={100} placeholder="5" description="An event is marked failed after this many attempts." />
-          <NumberField form={form} path="staleAfterMs" label="Stale claim timeout (ms)" min={1000} step={1000} placeholder="300000" description="Claims older than this are recovered after a restart." />
+          <NumberField form={form} path="staleAfterMs" label="Stale claim timeout (ms)" min={1000} step={1000} placeholder="300000" description="An event that was being processed for longer than this, for example during a restart, is tried again." />
         </Grid>
-        </Stack>
-      </Collapsible>
+      </Section>
     </Stack>
   );
 }
@@ -386,22 +400,14 @@ function Hl7MllpFields({ form }: { form: FormApi }) {
   return (
     <Stack gap={4}>
       <InlineHint>
-        External systems send HL7 v2 messages over MLLP/TCP. The gateway parses each message, replies with an HL7 ACK or NACK, and routes the parsed payload through normal event processing.
+        Other systems send HL7 v2 messages to the address and port below. The gateway answers each one with accepted (ACK) or refused (NACK) and handles it like any other event.
       </InlineHint>
       <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
-        <TextField form={form} path="host" label="Listen host" placeholder="0.0.0.0" />
-        <NumberField form={form} path="port" label="Listen port" min={1} max={65535} placeholder="2575" />
-        <TextField form={form} path="ackSendingApp" label="ACK sending app" placeholder="INTEGRATION_GATEWAY" optional />
-        <TextField form={form} path="ackSendingFacility" label="ACK sending facility" placeholder="Optional facility name" optional />
-        <NumberField form={form} path="idleTimeoutMs" label="Socket idle timeout (ms)" min={1000} max={300000} placeholder="30000" />
-        <NumberField form={form} path="maxMessageBytes" label="Max message size (bytes)" min={1024} max={10485760} placeholder="5242880" />
-        <NumberField form={form} path="duplicateWindowMs" label="Duplicate window (ms)" min={1000} max={86400000} placeholder="21600000"
-          description="Message control IDs (MSH-10) accepted recently are acknowledged without reprocessing during this window." />
-        <SwitchField form={form} path="listenerLockEnabled" label="Primary listener lock" description="Turn on when several workers may run this source. Only one holds the listener lease at a time." />
-        <NumberField form={form} path="listenerLockTtlMs" label="Listener lock TTL (ms)" min={5000} max={300000} placeholder="30000" />
+        <TextField form={form} path="host" label="Listen host" placeholder="0.0.0.0" description="The network address of this server to listen on. 0.0.0.0 means all of them." />
+        <NumberField form={form} path="port" label="Listen port" min={1} max={65535} placeholder="2575" description="The port the other system connects to." />
         <TextArea
           label="Allowed source IPs / CIDRs"
-          description="Optional allowlist. Leave blank to accept any network source that can reach the listener."
+          description="Which systems may send. One address or range per line. Leave empty to accept any system that can reach this port."
           placeholder={'10.10.20.50\n10.10.0.0/16'}
           isOptional
           value={String(form.values.allowedSourceIps ?? '')}
@@ -409,32 +415,50 @@ function Hl7MllpFields({ form }: { form: FormApi }) {
         />
       </Grid>
 
-      <Divider label="TLS" />
+      <Section title="Advanced HL7 settings">
+      <Text type="supporting" color="secondary">These options change message handling, duplicate checks and which sender certificates are accepted.</Text>
       <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
-        <SwitchField form={form} path="tls.enabled" label="Enable TLS" description="Use TLS/MLLP instead of plain TCP/MLLP. The server certificate and key must be readable by the backend process." />
-        <SwitchField form={form} path="tls.requestCert" label="Request client certificate" description="Turn on for mutual TLS, when the sender must present a client certificate." />
+        <TextField form={form} path="ackSendingApp" label="ACK sending app" placeholder="INTEGRATION_GATEWAY" description="The application name written in the answers." optional />
+        <TextField form={form} path="ackSendingFacility" label="ACK sending facility" placeholder="Optional facility name" description="The facility name written in the answers." optional />
+        <NumberField form={form} path="idleTimeoutMs" label="Socket idle timeout (ms)" min={1000} max={300000} placeholder="30000" description="A connection without messages for this long is closed." />
+        <NumberField form={form} path="maxMessageBytes" label="Max message size (bytes)" min={1024} max={10485760} placeholder="5242880" description="Larger messages are refused." />
+        <NumberField form={form} path="duplicateWindowMs" label="Duplicate window (ms)" min={1000} max={86400000} placeholder="21600000"
+          description="A message with the same control ID (MSH-10) within this time is accepted but not handled twice." />
+        <SwitchField form={form} path="listenerLockEnabled" label="Primary listener lock" description="Turn on when more than one gateway may run this source. Only one of them listens at a time." />
+        <NumberField form={form} path="listenerLockTtlMs" label="Listener lock TTL (ms)" min={5000} max={300000} placeholder="30000" description="How long until another gateway takes over when the listening one stops." />
+      </Grid>
+      </Section>
+
+      <Section title="Encrypted connection (TLS)">
+      <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
+        <SwitchField form={form} path="tls.enabled" label="Enable TLS" description="Encrypts the messages on the way. Needs a certificate and key file on this server." />
+        <SwitchField form={form} path="tls.requestCert" label="Request client certificate" description="The sending system must then identify itself with its own certificate." />
         <TextField form={form} path="tls.keyPath" label="TLS key path" placeholder="/etc/integration-control-plane/hl7.key" optional />
         <TextField form={form} path="tls.certPath" label="TLS certificate path" placeholder="/etc/integration-control-plane/hl7.crt" optional />
         <TextField form={form} path="tls.caPath" label="Client CA path" placeholder="/etc/integration-control-plane/client-ca.crt" optional />
-        <SwitchField form={form} path="tls.rejectUnauthorized" label="Reject unauthorized clients" />
+        <SwitchField form={form} path="tls.rejectUnauthorized" label="Reject unauthorized clients" description="Refuses senders whose certificate is not trusted." />
       </Grid>
+      </Section>
 
+      <Section title="Event names for message types" forceOpen={Boolean(form.errors.messageTypeMapping)}>
       <TextArea
         label="Message type mapping"
-        description={'Optional JSON object, for example {"ORM^O01":"RIS_ORDER_CREATED"}. Defaults to HL7_ORM_O01 style event names.'}
+        description={'Which event each HL7 message type becomes, as JSON, for example {"ORM^O01":"RIS_ORDER_CREATED"}. Without an entry the event is named like HL7_ORM_O01.'}
         placeholder={'{\n  "ORM^O01": "RIS_ORDER_CREATED",\n  "ORU^R01": "RIS_REPORT_READY"\n}'}
         isOptional
         value={String(form.values.messageTypeMapping ?? '')}
         status={statusFor(form, 'messageTypeMapping')}
         onChange={(value) => form.set('messageTypeMapping', value)}
       />
+      </Section>
     </Stack>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, forceOpen = false }: { title: string; children: ReactNode; forceOpen?: boolean }) {
+  const [isOpen, setIsOpen] = useState(false);
   return (
-    <Collapsible trigger={<Text weight="semibold">{title}</Text>}>
+    <Collapsible isOpen={isOpen || forceOpen} onOpenChange={setIsOpen} trigger={<Text weight="semibold">{title}</Text>}>
       <Stack gap={2} paddingBlockStart={3}>{children}</Stack>
     </Collapsible>
   );
@@ -489,7 +513,7 @@ function TestResultPanel({ result }: { result: EventSourceTestResult }) {
       )}
       {result.sampleEvent && (
         <Section title="Sample event (normalized)">
-          <pre style={{ margin: 0, overflowX: 'auto', fontSize: 'var(--console-type-caption)' }}>{JSON.stringify(result.sampleEvent, null, 2)}</pre>
+          <CodeBlock code={JSON.stringify(result.sampleEvent, null, 2)} language="json" isWrapped width="100%" />
         </Section>
       )}
     </Stack>
@@ -521,12 +545,15 @@ export const EventSourceSettingsRoute = () => {
   const [testing, setTesting] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
+  /** A change to the running source that was not saved because its test failed. */
+  const [notSaved, setNotSaved] = useState(false);
 
   const sourceType: string = values.type ?? 'none';
   const form: FormApi = {
     values,
     errors,
     set: (path, value) => {
+      setNotSaved(false);
       setValues((prev) => setIn(prev, path, value));
       setErrors((prev) => {
         if (!prev[path]) return prev;
@@ -542,7 +569,7 @@ export const EventSourceSettingsRoute = () => {
   }, [orgId]);
 
   // Load existing config. A 404 means "not configured yet", which is not an error.
-  const { data: currentConfig, isLoading, error: loadError } = useQuery({
+  const { data: currentConfig, isLoading, isFetching, error: loadError, refetch } = useQuery({
     queryKey: ['eventSourceConfig', orgId],
     queryFn: async () => {
       try {
@@ -570,6 +597,7 @@ export const EventSourceSettingsRoute = () => {
       setValues(toFormValues(currentConfig.type, currentConfig.config || {}));
       setErrors({});
       setTestResult(null);
+      setNotSaved(false);
       setDiscoveredColumns([]);
     } else if (currentConfig === null) {
       setValues({ type: 'none' });
@@ -590,21 +618,65 @@ export const EventSourceSettingsRoute = () => {
     onError: (err: any) => notify.error(err?.message || 'Failed to save configuration'),
   });
 
-  const handleTypeChange = (type: string) => {
-    setValues(defaultsFor(type));
+  /** What the form shows for a type before anyone types: the saved settings, or an empty source. */
+  const startValues = (type: string) => (currentConfig?.type === type ? toFormValues(type, currentConfig.config || {}) : defaultsFor(type));
+
+  const handleTypeChange = async (type: string) => {
+    if (type === sourceType) return;
+    const typed = JSON.stringify(dropEmpty(values)) !== JSON.stringify(dropEmpty(startValues(sourceType)));
+    if (typed && !(await confirmAction({
+      title: 'Discard what you typed?',
+      content: `What you changed for ${SOURCE_LABEL[sourceType] ?? 'this source'} is not saved and will be lost.`,
+      okText: 'Discard and switch',
+      isDanger: true,
+    }))) return;
+    setValues(startValues(type));
     setErrors({});
     setTestResult(null);
+    setNotSaved(false);
     setDiscoveredColumns([]);
   };
 
-  const handleSave = () => {
+  const isComplete = () => {
     const found = validateSource(values);
     setErrors(found);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) notify.error('Fill in the marked fields first.');
+    return Object.keys(found).length === 0;
+  };
+
+  const handleSave = async () => {
+    setNotSaved(false);
+    if (!isComplete()) return;
+    if (currentConfig) {
+      if (currentConfig.type !== values.type && !(await confirmAction({
+        title: `Switch to ${SOURCE_LABEL[sourceType]}?`,
+        content: `${SOURCE_LABEL[currentConfig.type] ?? 'The current source'} stops, and new events come from ${SOURCE_LABEL[sourceType]} only. The new settings are tested first.`,
+        okText: 'Test and switch',
+      }))) return;
+      // Saving replaces the running source at once, so it is tested first.
+      if (!(await runTest())) { setNotSaved(true); return; }
+    }
+    saveMutation.mutate(fromFormValues(values));
+  };
+
+  const saveAnyway = async () => {
+    if (!isComplete()) return;
+    if (!(await confirmAction({
+      title: 'Save although the test failed?',
+      content: 'The running source is replaced with settings that did not pass the test. New events may stop arriving until this is fixed.',
+      okText: 'Save anyway',
+      isDanger: true,
+    }))) return;
+    setNotSaved(false);
     saveMutation.mutate(fromFormValues(values));
   };
 
   const handleTest = async () => {
+    setNotSaved(false);
+    if (isComplete()) await runTest();
+  };
+
+  const runTest = async (): Promise<boolean> => {
     setTesting(true);
     setTestResult(null);
     activityTracker.track({ event: ACTIVITY_EVENTS.BUTTON_CLICKED, action: 'event-source-test-clicked', metadata: { orgId } });
@@ -613,8 +685,10 @@ export const EventSourceSettingsRoute = () => {
       const result = await testEventSourceConnection(type, config);
       setTestResult(result);
       if (result.success && result.columnMeta && result.columnMeta.length > 0) setDiscoveredColumns(result.columnMeta);
+      return result.success;
     } catch (err: any) {
-      setTestResult({ success: false, error: err?.message, code: 'REQUEST_FAILED' });
+      setTestResult({ success: false, error: err?.message ?? 'The test could not be run.' });
+      return false;
     } finally {
       setTesting(false);
     }
@@ -667,8 +741,24 @@ export const EventSourceSettingsRoute = () => {
     );
   }
 
-  const statusBadge = currentConfig?.isActive
-    ? <StatusBadge status="SUCCESS" label="Active" variant="success" size="small" />
+  // Not knowing the saved source is not the same as having none, so there is no form to fill in.
+  if (loadError && currentConfig === undefined) {
+    return (
+      <PageTemplate title="Event source" compact>
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          title="Could not load the event source"
+          description="A source may be set up and running. Nothing was changed."
+          actions={<Button label="Try again" variant="secondary" isLoading={isFetching} onClick={() => void refetch()} />}
+        />
+      </PageTemplate>
+    );
+  }
+
+  const savedLabel = currentConfig ? SOURCE_LABEL[currentConfig.type] ?? currentConfig.type : '';
+  const statusBadge = currentConfig
+    ? <StatusBadge label={currentConfig.isActive ? 'Active' : 'Set up, not active'} variant={currentConfig.isActive ? 'success' : 'warning'} size="small" />
     : <StatusBadge label="Not configured" variant="neutral" size="small" />;
 
   return (
@@ -718,7 +808,7 @@ export const EventSourceSettingsRoute = () => {
             </Card>
           )}
 
-          {loadError && <Banner status="warning" title="Could not load existing configuration" description={(loadError as any)?.message} />}
+          {loadError && <Banner status="warning" title="Could not refresh the event source" description="What you see below may be out of date." endContent={<Button label="Try again" variant="secondary" size="sm" isLoading={isFetching} onClick={() => void refetch()} />} />}
 
           <Panel title="Configure event source">
             <Stack gap={4}>
@@ -732,7 +822,7 @@ export const EventSourceSettingsRoute = () => {
                   { value: 'http_push', label: 'HTTP push (inbound webhook)' },
                   { value: 'hl7_mllp', label: 'HL7 MLLP listener' },
                 ]}
-                onChange={handleTypeChange}
+                onChange={(type) => void handleTypeChange(type)}
               />
 
               {sourceType === 'mysql' && (
@@ -741,7 +831,14 @@ export const EventSourceSettingsRoute = () => {
               {sourceType === 'kafka' && <KafkaFields form={form} />}
               {sourceType === 'http_push' && <HttpPushFields form={form} />}
               {sourceType === 'hl7_mllp' && <Hl7MllpFields form={form} />}
-              {sourceType === 'none' && (
+              {sourceType === 'none' && currentConfig && (
+                <Banner
+                  status="warning"
+                  title={`${savedLabel} is still set up${currentConfig.isActive ? ' and running' : ''}`}
+                  description="Choosing None here does not stop it. To stop it, use Remove configuration below."
+                />
+              )}
+              {sourceType === 'none' && !currentConfig && (
                 <InlineHint>No event source configured. Events are not ingested automatically. Choose a source type above to set one up.</InlineHint>
               )}
 
@@ -749,32 +846,47 @@ export const EventSourceSettingsRoute = () => {
 
               <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
                 {sourceType !== 'none' && (
-                  <Button label="Test connection" variant="secondary" isLoading={testing} tooltip={TEST_CONNECTION_HINTS[sourceType] ?? 'Validates this source configuration. Nothing is saved.'} onClick={() => void handleTest()} />
+                  <PermissionGuard feature="event_source" operation="write">
+                    <Button label="Save" variant="primary" isLoading={saveMutation.isPending} isDisabled={testing} onClick={() => void handleSave()} />
+                  </PermissionGuard>
                 )}
                 {sourceType !== 'none' && (
-                  <PermissionGuard feature="event_source" operation="write">
-                    <Button label="Save configuration" variant="primary" isLoading={saveMutation.isPending} onClick={handleSave} />
-                  </PermissionGuard>
-                )}
-                {currentConfig && (
-                  <PermissionGuard feature="event_source" operation="delete">
-                    <Button label="Remove configuration" variant="destructive" onClick={() => setConfirmRemove(true)} />
-                  </PermissionGuard>
+                  <Button label="Test connection" variant="secondary" isLoading={testing} isDisabled={saveMutation.isPending} onClick={() => void handleTest()} />
                 )}
                 <Button label="Reload" variant="ghost" onClick={() => void queryClient.invalidateQueries({ queryKey: ['eventSourceConfig', orgId] })} />
               </Stack>
-              {sourceType !== 'none' && <Text type="supporting" color="secondary">{TEST_CONNECTION_HINTS[sourceType]}</Text>}
+              {sourceType !== 'none' && <Text type="supporting" color="secondary">{TEST_CONNECTION_HINTS[sourceType]}{currentConfig ? ' Save runs this test first, because a saved change replaces the running source at once.' : ''}</Text>}
+
+              {notSaved && (
+                <Banner
+                  status="warning"
+                  title="Not saved, because the test failed"
+                  description={`${savedLabel} keeps running with its old settings. Fix the problem below and save again.`}
+                  endContent={<Button label="Save anyway" variant="secondary" size="sm" onClick={() => void saveAnyway()} />}
+                />
+              )}
 
               {testResult && <TestResultPanel result={testResult} />}
             </Stack>
           </Panel>
+
+          {currentConfig && (
+            <PermissionGuard feature="event_source" operation="delete">
+              <Panel title="Stop this event source">
+                <Stack gap={3}>
+                  <Text>{`Removing the configuration stops ${savedLabel} for this organization. No new events arrive until a source is set up again.`}</Text>
+                  <div><Button label="Remove configuration" variant="destructive" onClick={() => setConfirmRemove(true)} /></div>
+                </Stack>
+              </Panel>
+            </PermissionGuard>
+          )}
         </Stack>
 
         <ConfirmDialog
           isOpen={confirmRemove}
           onClose={() => setConfirmRemove(false)}
           title="Remove event source configuration?"
-          description="The adapter for this organization is stopped. You can set it up again at any time."
+          description={`${savedLabel} stops now and no new events arrive for this organization. To use it again, you have to enter its settings again.`}
           actionLabel="Remove"
           destructive
           isBusy={removing}

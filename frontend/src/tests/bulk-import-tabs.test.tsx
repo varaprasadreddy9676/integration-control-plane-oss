@@ -48,6 +48,50 @@ describe('BulkImportModal tabs', () => {
     expect(parseEventsJson('{"events":[{}]}').events).toHaveLength(1);
   });
 
+  const submit = async (button: string, answer: unknown) => {
+    const { bulkImportEventsJSON } = await import('../services/api');
+    const call = vi.mocked(bulkImportEventsJSON);
+    if (answer instanceof Error) call.mockRejectedValue(answer);
+    else call.mockResolvedValue(answer as any);
+    const handlers = { onClose: vi.fn(), onSuccess: vi.fn() };
+    render(<BulkImportModal open {...handlers} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'JSON Input' }));
+    fireEvent.change(screen.getByPlaceholderText(/Paste JSON array/), { target: { value: '[{"eventType":"A"}]' } });
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    return handlers;
+  };
+  const answer = (successful: number, duplicates = 0) => ({
+    success: true,
+    summary: { total: successful + duplicates, successful, failed: 0, duplicates },
+    results: { successful: [], failed: [], duplicates: Array.from({ length: duplicates }, () => ({})) },
+  });
+
+  it('says that imported events are not sent to any integration', () => {
+    render(<BulkImportModal open onClose={vi.fn()} onSuccess={vi.fn()} />);
+    expect(screen.getByText(/recorded only. They are not sent to any integration/)).toBeInTheDocument();
+  });
+
+  it('a check says nothing was imported', async () => {
+    const { onSuccess } = await submit('Validate only', answer(2));
+    expect(await screen.findByText('Check finished: all 2 events are valid. Nothing was imported.')).toBeInTheDocument();
+    expect(screen.queryByText(/Import successful/)).toBeNull();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('stays open to say that nothing was added when every event was already recorded', async () => {
+    const { onSuccess, onClose } = await submit('Import events', answer(0, 2));
+    expect(await screen.findByText('Nothing was imported')).toBeInTheDocument();
+    expect(screen.getByText('2 events already recorded')).toBeInTheDocument();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('shows the reason and the rows when the request is refused', async () => {
+    await submit('Import events', Object.assign(new Error('No events found'), { details: { parseErrors: [{ row: 2, error: 'Missing payload' }] } }));
+    expect(await screen.findByText('The import failed')).toBeInTheDocument();
+    expect(screen.getByText('Row 2: Missing payload')).toBeInTheDocument();
+  });
+
   it('shows the first ten row errors and counts the rest', async () => {
     const { bulkImportEventsJSON } = await import('../services/api');
     const failed = Array.from({ length: 12 }, (_, index) => ({ index, eventType: 'A', error: 'bad', code: 'X' }));

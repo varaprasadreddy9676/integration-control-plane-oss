@@ -7,10 +7,17 @@ const asyncHandler = require('../utils/async-handler');
 const { ValidationError, NotFoundError, ConflictError, ForbiddenError } = require('../utils/errors');
 const config = require('../config');
 const mongodb = require('../mongodb');
-const { getRateLimitStatus, resetRateLimit } = require('../middleware/rate-limiter');
+const { resetRateLimit } = require('../middleware/rate-limiter');
 const { MemoryMonitor } = require('../services/memory-monitor');
-const { auditUser, auditOrg, auditConfig, auditAdmin } = require('../middleware/audit');
-const { normalizeRequestPolicy } = require('../services/request-policy');
+const { auditUser, auditOrg, auditConfig, auditAdmin, auditData } = require('../middleware/audit');
+const {
+  getEffectiveRequestPolicy,
+  getTrafficRateLimit,
+  normalizeRequestPolicy,
+  validateRequestPolicy,
+} = require('../services/request-policy');
+const { canAccessAllOrgs } = require('../rbac/permissions');
+const { passwordError } = require('../utils/password-rule');
 const { createExportJobStore, exportSettings, parseBooleanQuery, writeFileChunk } = require('../services/export-jobs');
 const { applyCursorHint } = require('../utils/index-hints');
 const { passwordChangeFields } = require('../utils/password-change');
@@ -42,6 +49,13 @@ const assertMayManageSuperAdmin = (req, ...roles) => {
   // Compared as text: a role sent as ['SUPER_ADMIN'] is looked up the same way.
   if (roles.some((role) => String(role) === 'SUPER_ADMIN') && req.user?.role !== 'SUPER_ADMIN') {
     throw new ForbiddenError('Only a super admin can manage super admin accounts');
+  }
+};
+
+// ADMIN works across every organization, so, as in routes/users.js, only a super admin may hand it out.
+const assertMayGrantAdmin = (req, role) => {
+  if (String(role) === 'ADMIN' && req.user?.role !== 'SUPER_ADMIN') {
+    throw new ForbiddenError('Only a super admin can give someone the Admin role');
   }
 };
 
@@ -84,6 +98,59 @@ const normalizeRateLimitStatus = (status) => {
   };
 };
 
+/** Where a new limit is stored: inbound traffic reads it from the request policy once an integration has one. */
+const rateLimitFields = (doc, limits) => ({
+  rateLimits: limits,
+  ...(doc.requestPolicy && typeof doc.requestPolicy === 'object' ? { 'requestPolicy.rateLimit': limits } : {}),
+});
+
+/** Requests counted in the current window, against the limit the traffic really uses. */
+const readRateLimitUsage = async (db, doc, limits) => {
+  if (!limits?.enabled) {
+    return normalizeRateLimitStatus({ enabled: false, windowSeconds: limits?.windowSeconds });
+  }
+  const windowMs = (limits.windowSeconds || 60) * 1000;
+  const maxRequests = limits.maxRequests || 100;
+  const windowStart = new Date(Math.floor(Date.now() / windowMs) * windowMs);
+  const entry = await db
+    .collection('rate_limits')
+    .findOne({ integrationConfigId: doc._id, orgId: doc.orgId, windowStart });
+  const current = entry?.requestCount || 0;
+  return normalizeRateLimitStatus({
+    enabled: true,
+    current,
+    limit: maxRequests,
+    remaining: Math.max(0, maxRequests - current),
+    resetAt: new Date(windowStart.getTime() + windowMs),
+    windowSeconds: limits.windowSeconds,
+  });
+};
+
+/** A bulk change that is not limited to one organization must say so on purpose. */
+const assertBulkScope = (filters, confirmAll) => {
+  if (filters.orgId && !parsePositiveInt(filters.orgId)) {
+    throw new ValidationError('orgId must be a positive integer');
+  }
+  if (!filters.orgId && !confirmAll) {
+    throw new ValidationError('confirmAll is required when the change reaches every organization');
+  }
+};
+
+const findBulkTargets = (db, query) =>
+  db
+    .collection('integration_configs')
+    .find(query, { projection: { orgId: 1, direction: 1, requestPolicy: 1, rateLimits: 1 } })
+    .toArray();
+
+const countOrganizations = (docs) => new Set(docs.map((doc) => doc.orgId)).size;
+
+// Matches the limit in use (see getTrafficRateLimit), not a stored copy that inbound traffic ignores.
+const RATE_LIMIT_ON = [
+  { direction: 'INBOUND', 'requestPolicy.rateLimit.enabled': true },
+  { direction: 'INBOUND', 'requestPolicy.rateLimit': { $exists: false }, 'rateLimits.enabled': true },
+  { direction: { $ne: 'INBOUND' }, 'rateLimits.enabled': true },
+];
+
 const buildRateLimitQuery = (filters = {}) => {
   const conditions = [];
   const orgId = filters.orgId ? Number(filters.orgId) : undefined;
@@ -101,13 +168,7 @@ const buildRateLimitQuery = (filters = {}) => {
 
   if (enabledFilter !== undefined) {
     const enabled = enabledFilter === 'true' || enabledFilter === true;
-    if (enabled) {
-      conditions.push({ 'rateLimits.enabled': true });
-    } else {
-      conditions.push({
-        $or: [{ rateLimits: { $exists: false } }, { 'rateLimits.enabled': false }],
-      });
-    }
+    conditions.push(enabled ? { $or: RATE_LIMIT_ON } : { $nor: RATE_LIMIT_ON });
   }
 
   if (search) {
@@ -495,13 +556,14 @@ router.post(
       throw new ValidationError('email, password, and role are required');
     }
     assertMayManageSuperAdmin(req, role);
+    assertMayGrantAdmin(req, role);
 
     const normalizedEmail = String(email).trim().toLowerCase();
     if (!normalizedEmail.includes('@')) {
       throw new ValidationError('Invalid email');
     }
 
-    if (role !== 'SUPER_ADMIN' && (!orgId || !Number.isFinite(Number(orgId)))) {
+    if (!canAccessAllOrgs(role) && (!orgId || !Number.isFinite(Number(orgId)))) {
       throw new ValidationError('orgId is required for organization-scoped users');
     }
 
@@ -510,12 +572,14 @@ router.post(
       throw new ValidationError('User already exists');
     }
 
+    const weakPassword = passwordError(password);
+    if (weakPassword) throw new ValidationError(weakPassword);
     const passwordHash = await bcrypt.hash(password, 10);
     const created = await data.createUser({
       email: normalizedEmail,
       passwordHash,
       role,
-      orgId: role === 'SUPER_ADMIN' ? null : Number(orgId),
+      orgId: canAccessAllOrgs(role) ? null : Number(orgId),
     });
 
     log('info', 'Admin created user', {
@@ -542,6 +606,7 @@ router.put(
       throw new NotFoundError('User not found');
     }
     assertMayManageSuperAdmin(req, existing.role, role);
+    if (existing.role !== 'ADMIN') assertMayGrantAdmin(req, role);
 
     const updates = {};
     if (email) updates.email = String(email).trim().toLowerCase();
@@ -561,15 +626,16 @@ router.put(
       }
     }
 
-    if (nextRole !== 'SUPER_ADMIN' && (!nextOrgId || !Number.isFinite(Number(nextOrgId)))) {
+    if (!canAccessAllOrgs(nextRole) && (!nextOrgId || !Number.isFinite(Number(nextOrgId)))) {
       throw new ValidationError('orgId is required for organization-scoped users');
     }
 
-    if (nextRole === 'SUPER_ADMIN') {
+    const becomesGlobal = canAccessAllOrgs(nextRole) && nextRole !== existing.role;
+    if (nextRole === 'SUPER_ADMIN' || becomesGlobal) {
       nextOrgId = null;
     }
 
-    if (orgId !== undefined || nextRole === 'SUPER_ADMIN') {
+    if (orgId !== undefined || nextRole === 'SUPER_ADMIN' || becomesGlobal) {
       updates.orgId = nextOrgId;
     }
 
@@ -635,6 +701,8 @@ router.post(
     }
     assertMayManageSuperAdmin(req, existing.role);
 
+    const weakPassword = passwordError(password);
+    if (weakPassword) throw new ValidationError(weakPassword);
     const passwordHash = await bcrypt.hash(password, 10);
     const updated = await data.updateUser(id, { passwordHash, ...passwordChangeFields(req, id) });
     if (!updated) {
@@ -1034,27 +1102,16 @@ router.get(
     const query = buildRateLimitQuery({ orgId, direction, enabled: enabledFilter, search });
 
     const db = await mongodb.getDbSafe();
-    const [items, total] = await Promise.all([
+    const [items, total, orgIds] = await Promise.all([
       db.collection('integration_configs').find(query).sort({ updatedAt: -1 }).skip(offset).limit(limit).toArray(),
       db.collection('integration_configs').countDocuments(query),
+      db.collection('integration_configs').distinct('orgId', query),
     ]);
 
     const results = await Promise.all(
       items.map(async (doc) => {
-        const rateLimits = doc.rateLimits || null;
-        let status = null;
-        if (rateLimits?.enabled) {
-          status = normalizeRateLimitStatus(await getRateLimitStatus(doc._id.toString(), doc.orgId));
-        } else {
-          status = normalizeRateLimitStatus({
-            enabled: false,
-            current: 0,
-            limit: null,
-            remaining: null,
-            resetAt: null,
-            windowSeconds: rateLimits?.windowSeconds ?? null,
-          });
-        }
+        const rateLimits = getTrafficRateLimit(doc);
+        const status = await readRateLimitUsage(db, doc, rateLimits);
 
         return {
           id: doc._id.toString(),
@@ -1074,6 +1131,7 @@ router.get(
     res.json({
       items: results,
       total,
+      organizations: orgIds.length,
       page,
       limit,
     });
@@ -1098,48 +1156,45 @@ router.post(
       throw new ValidationError('Request policies can only be bulk applied to INBOUND integrations');
     }
 
-    const db = await mongodb.getDbSafe();
-    const query = buildRateLimitQuery({ ...filters, direction: 'INBOUND' });
-    if (!confirmAll && (!filters || Object.keys(filters).length === 0)) {
-      throw new ValidationError('confirmAll is required when applying to all inbound integrations');
+    const invalid = validateRequestPolicy(requestPolicy);
+    if (invalid) {
+      throw new ValidationError(invalid);
+    }
+    assertBulkScope(filters, confirmAll);
+
+    // Only what was sent is changed. A missing allowlist keeps the one each integration has: clearing it
+    // would open the integration to every caller, so that takes an explicit empty list.
+    const normalized = normalizeRequestPolicy(requestPolicy);
+    const applied = {};
+    for (const key of ['allowedIpCidrs', 'allowedBrowserOrigins', 'rateLimit']) {
+      if (requestPolicy[key] === undefined) continue;
+      if (Array.isArray(requestPolicy[key]) && requestPolicy[key].length > 0 && normalized[key].length === 0) {
+        throw new ValidationError(`requestPolicy.${key} has no usable entry`);
+      }
+      applied[key] = normalized[key];
+    }
+    if (Object.keys(applied).length === 0) {
+      throw new ValidationError('requestPolicy must contain an allowlist or a rate limit');
     }
 
+    const db = await mongodb.getDbSafe();
+    const targets = await findBulkTargets(db, buildRateLimitQuery({ ...filters, direction: 'INBOUND' }));
+    const matched = targets.length;
     const updatedAt = new Date();
-    const normalizedPolicy = normalizeRequestPolicy(requestPolicy, requestPolicy.rateLimit);
     let modified = 0;
-    let matched = 0;
 
-    const cursor = db.collection('integration_configs').find(query, {
-      projection: { requestPolicy: 1, rateLimits: 1 },
-    });
-
-    while (await cursor.hasNext()) {
-      const doc = await cursor.next();
-      if (!doc) continue;
-      matched += 1;
-
-      const nextPolicy =
-        mode === 'merge'
-          ? normalizeRequestPolicy(
-              {
-                ...(doc.requestPolicy || {}),
-                ...normalizedPolicy,
-                rateLimit: {
-                  ...((doc.requestPolicy && doc.requestPolicy.rateLimit) || doc.rateLimits || {}),
-                  ...(normalizedPolicy?.rateLimit || {}),
-                },
-              },
-              doc.rateLimits
-            )
-          : normalizedPolicy;
-
-      const updateDoc = {
-        requestPolicy: nextPolicy,
-        rateLimits: nextPolicy?.rateLimit || null,
-        updatedAt,
-      };
-
-      const result = await db.collection('integration_configs').updateOne({ _id: doc._id }, { $set: updateDoc });
+    for (const doc of targets) {
+      const current = getEffectiveRequestPolicy(doc);
+      const nextPolicy = { ...current, ...applied };
+      if (applied.rateLimit && mode === 'merge') {
+        nextPolicy.rateLimit = normalizeRateLimits(requestPolicy.rateLimit, current.rateLimit);
+      }
+      const result = await db
+        .collection('integration_configs')
+        .updateOne(
+          { _id: doc._id },
+          { $set: { requestPolicy: nextPolicy, rateLimits: nextPolicy.rateLimit, updatedAt } }
+        );
       modified += result.modifiedCount || 0;
     }
 
@@ -1157,17 +1212,23 @@ router.post(
       adminRole: req.user?.role || null,
       filters: { ...filters, direction: 'INBOUND' },
       mode,
-      requestPolicy: normalizedPolicy,
+      requestPolicy: applied,
       matched,
       modified,
       createdAt: new Date(),
     });
+    await auditConfig.rateLimitBulkApplied(
+      req,
+      targets.map((doc) => doc._id.toString()),
+      { requestPolicy: applied }
+    );
 
     res.json({
       matched,
       modified,
+      organizations: countOrganizations(targets),
       mode,
-      requestPolicy: normalizedPolicy,
+      requestPolicy: applied,
       direction: 'INBOUND',
     });
   })
@@ -1187,61 +1248,37 @@ router.post(
       throw new ValidationError('rateLimits object required');
     }
 
+    assertBulkScope(filters, confirmAll);
+
+    // Merge keeps each integration's own value for a field that was not sent.
+    const sent = Object.fromEntries(
+      ['enabled', 'maxRequests', 'windowSeconds']
+        .filter((key) => rateLimits[key] !== undefined)
+        .map((key) => [key, rateLimits[key]])
+    );
+    if (mode === 'merge' && Object.keys(sent).length === 0) {
+      throw new ValidationError('rateLimits fields required for merge mode');
+    }
+    const payload = mode === 'merge' ? sent : normalizeRateLimits(rateLimits);
+
     const db = await mongodb.getDbSafe();
-    const query = buildRateLimitQuery(filters);
-    if (!confirmAll && (!filters || Object.keys(filters).length === 0)) {
-      throw new ValidationError('confirmAll is required when applying to all integrations');
-    }
+    // Read first: once the limits change, a filter such as "enabled" no longer finds the same integrations.
+    const targets = await findBulkTargets(db, buildRateLimitQuery(filters));
     const updatedAt = new Date();
-
-    let updateDoc;
-    let payload = null;
-
-    if (mode === 'merge') {
-      const partial = {};
-      if (rateLimits.enabled !== undefined) partial['rateLimits.enabled'] = !!rateLimits.enabled;
-      if (rateLimits.maxRequests !== undefined) {
-        const value = Number(rateLimits.maxRequests);
-        partial['rateLimits.maxRequests'] = Number.isFinite(value) ? Math.max(1, value) : 100;
-      }
-      if (rateLimits.windowSeconds !== undefined) {
-        const value = Number(rateLimits.windowSeconds);
-        partial['rateLimits.windowSeconds'] = Number.isFinite(value) ? Math.max(1, value) : 60;
-      }
-
-      if (Object.keys(partial).length === 0) {
-        throw new ValidationError('rateLimits fields required for merge mode');
-      }
-
-      // Guard against MongoDB path update errors when existing docs have rateLimits: null.
-      // Nested updates like "rateLimits.enabled" fail on null parent values.
-      const hasRateLimitFieldUpdate = Object.keys(partial).some((key) => key.startsWith('rateLimits.'));
-      if (hasRateLimitFieldUpdate) {
-        const nullRateLimitsQuery =
-          Object.keys(query).length === 0 ? { rateLimits: null } : { $and: [query, { rateLimits: null }] };
-
-        await db.collection('integration_configs').updateMany(nullRateLimitsQuery, {
-          $set: {
-            rateLimits: normalizeRateLimits(),
-            updatedAt,
-          },
-        });
-      }
-
-      updateDoc = { $set: { ...partial, updatedAt } };
-      payload = partial;
-    } else {
-      const normalized = normalizeRateLimits(rateLimits);
-      updateDoc = { $set: { rateLimits: normalized, updatedAt } };
-      payload = normalized;
+    let modified = 0;
+    for (const doc of targets) {
+      const limits = mode === 'merge' ? normalizeRateLimits(sent, getTrafficRateLimit(doc) || {}) : payload;
+      const updated = await db
+        .collection('integration_configs')
+        .updateOne({ _id: doc._id }, { $set: { ...rateLimitFields(doc, limits), updatedAt } });
+      modified += updated.modifiedCount || 0;
     }
-
-    const result = await db.collection('integration_configs').updateMany(query, updateDoc);
+    const matched = targets.length;
 
     log('info', 'Admin bulk rate limit update', {
       adminId: req.user?.id,
-      matched: result.matchedCount,
-      modified: result.modifiedCount,
+      matched,
+      modified,
       mode,
     });
 
@@ -1253,22 +1290,21 @@ router.post(
       filters,
       mode,
       rateLimits: payload,
-      matched: result.matchedCount,
-      modified: result.modifiedCount,
+      matched,
+      modified,
       createdAt: new Date(),
     });
 
-    const affectedIds = await db
-      .collection('integration_configs')
-      .find(query, { projection: { _id: 1 } })
-      .limit(500)
-      .toArray()
-      .then((docs) => docs.map((d) => d._id.toString()));
-    await auditConfig.rateLimitBulkApplied(req, affectedIds, payload);
+    await auditConfig.rateLimitBulkApplied(
+      req,
+      targets.map((doc) => doc._id.toString()),
+      payload
+    );
 
     res.json({
-      matched: result.matchedCount,
-      modified: result.modifiedCount,
+      matched,
+      modified,
+      organizations: countOrganizations(targets),
       mode,
       rateLimits: payload,
     });
@@ -1283,9 +1319,7 @@ router.post(
     const confirmAll = req.body?.confirmAll === true;
     const query = buildRateLimitQuery(filters);
     const db = await mongodb.getDbSafe();
-    if (!confirmAll && (!filters || Object.keys(filters).length === 0)) {
-      throw new ValidationError('confirmAll is required when resetting all integrations');
-    }
+    assertBulkScope(filters, confirmAll);
 
     const integrations = await db
       .collection('integration_configs')
@@ -1363,6 +1397,7 @@ router.get(
       count: null,
       createdAt: new Date(),
     });
+    await auditData.exported(req, 'rate_limit', { filters: { orgId, direction, enabled: enabledFilter, search } });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="rate-limits.csv"');
@@ -1378,11 +1413,11 @@ router.get(
     try {
       for await (const doc of cursor) {
         if (disconnected) break;
-        const rateLimits = doc.rateLimits || {};
+        const rateLimits = getTrafficRateLimit(doc) || {};
         let status = null;
         if (rateLimits.enabled) {
           try {
-            status = normalizeRateLimitStatus(await getRateLimitStatus(doc._id.toString(), doc.orgId));
+            status = await readRateLimitUsage(db, doc, rateLimits);
           } catch (error) {
             // A stale counter must not make a configuration export unusable.
             log('warn', 'Rate-limit status unavailable during export', { integrationId: doc._id.toString(), error: error.message });
@@ -1697,11 +1732,12 @@ router.patch(
       throw new NotFoundError('Integration not found');
     }
 
-    const nextLimits = normalizeRateLimits(input, existing.rateLimits);
+    const currentLimits = getTrafficRateLimit(existing);
+    const nextLimits = normalizeRateLimits(input, currentLimits || {});
 
     await db
       .collection('integration_configs')
-      .updateOne({ _id: mongodb.toObjectId(id) }, { $set: { rateLimits: nextLimits, updatedAt: new Date() } });
+      .updateOne({ _id: mongodb.toObjectId(id) }, { $set: { ...rateLimitFields(existing, nextLimits), updatedAt: new Date() } });
 
     log('info', 'Admin updated rate limits', {
       adminId: req.user?.id,
@@ -1710,7 +1746,7 @@ router.patch(
       enabled: nextLimits.enabled,
     });
 
-    await auditConfig.rateLimitUpdated(req, id, { before: existing.rateLimits, after: nextLimits });
+    await auditConfig.rateLimitUpdated(req, id, { before: currentLimits, after: nextLimits });
     res.json({ rateLimits: nextLimits });
   })
 );
@@ -1868,38 +1904,105 @@ router.get(
   })
 );
 
+/**
+ * Read connection details from a request. A blank password means the saved one, but only for the same
+ * server and user: it must never be sent anywhere else.
+ */
+const readMysqlCredentials = async (body) => {
+  const { host, user, password, database, port, connectionLimit, queueLimit } = body || {};
+
+  if (!host || typeof host !== 'string') throw new ValidationError('host is required');
+  if (!user || typeof user !== 'string') throw new ValidationError('user is required');
+  if (!database || typeof database !== 'string') throw new ValidationError('database is required');
+  if (password && typeof password !== 'string') throw new ValidationError('password is required');
+
+  const credentials = {
+    host: host.trim(),
+    port: port ? Number(port) : 3306,
+    user: user.trim(),
+    password: password || '',
+    database: database.trim(),
+  };
+  if (!credentials.password) {
+    const saved = (await require('../data/system-config').getSystemConfig())?.db;
+    const sameLogin =
+      saved?.host === credentials.host &&
+      Number(saved?.port || 3306) === credentials.port &&
+      saved?.user === credentials.user;
+    if (!saved?.password || !sameLogin) {
+      throw new ValidationError('Enter the password. The saved one is only used for the same host, port and username.');
+    }
+    credentials.password = saved.password;
+  }
+  if (connectionLimit !== undefined) credentials.connectionLimit = Math.min(20, Math.max(1, Number(connectionLimit)));
+  if (queueLimit !== undefined) credentials.queueLimit = Math.min(200, Math.max(0, Number(queueLimit)));
+  return credentials;
+};
+
+/** Try the details on a connection of their own. Throws when the database does not answer. */
+const tryMysqlConnection = async ({ host, port, user, password, database }) => {
+  // Not event-source-tester: that needs a full event source (table, columnMapping, etc.).
+  const pool = require('mysql2/promise').createPool({
+    host,
+    port,
+    user,
+    password,
+    database,
+    connectionLimit: 2,
+    waitForConnections: true,
+    connectTimeout: 10000,
+  });
+  try {
+    const conn = await pool.getConnection();
+    await conn.query('SELECT 1');
+    conn.release();
+  } finally {
+    await pool.end().catch(() => {});
+  }
+};
+
 // PUT /api/v1/admin/mysql-pool
 router.put(
   '/mysql-pool',
   asyncHandler(async (req, res) => {
-    const { host, user, password, database, port, connectionLimit, queueLimit } = req.body || {};
+    const credentials = await readMysqlCredentials(req.body);
+    const unchanged = (reason) =>
+      res.status(400).json({
+        success: false,
+        error: `Nothing was saved, and the old connection is still used. The new details did not work: ${reason}`,
+      });
 
-    if (!host || typeof host !== 'string') throw new ValidationError('host is required');
-    if (!user || typeof user !== 'string') throw new ValidationError('user is required');
-    if (!password || typeof password !== 'string') throw new ValidationError('password is required');
-    if (!database || typeof database !== 'string') throw new ValidationError('database is required');
-
-    const credentials = {
-      host: String(host).trim(),
-      port: port ? Number(port) : 3306,
-      user: String(user).trim(),
-      password: String(password),
-      database: String(database).trim(),
-    };
-    if (connectionLimit !== undefined) credentials.connectionLimit = Math.min(20, Math.max(1, Number(connectionLimit)));
-    if (queueLimit !== undefined) credentials.queueLimit = Math.min(200, Math.max(0, Number(queueLimit)));
+    try {
+      await tryMysqlConnection(credentials);
+    } catch (err) {
+      return unchanged(err.message);
+    }
 
     const systemConfigData = require('../data/system-config');
     const before = await systemConfigData.getMysqlPoolConfig();
 
-    await systemConfigData.upsertMysqlPoolConfig(credentials);
-
+    // Switch first and store last, so a failure at either step leaves the old details in use and on record.
     const db = require('../db');
+    const previous = { ...(config.db || {}) };
+    const goBack = async () => {
+      // reinitPool merges into the shared settings, so take out what the new details added first.
+      for (const key of Object.keys(config.db || {})) if (!(key in previous)) delete config.db[key];
+      if (previous.host) await db.reinitPool(previous);
+      else {
+        Object.assign(config.db || {}, previous);
+        await db.closePool();
+      }
+    };
     const result = await db.reinitPool(credentials);
-
     if (!result.success) {
-      // Roll back the saved config? Leave it — admin can correct and retry.
-      return res.status(400).json({ success: false, error: result.error });
+      await goBack();
+      return unchanged(result.error);
+    }
+    try {
+      await systemConfigData.upsertMysqlPoolConfig(credentials);
+    } catch (err) {
+      await goBack();
+      throw err;
     }
 
     await require('../data').refreshMysqlAvailability();
@@ -1922,43 +2025,12 @@ router.put(
 router.post(
   '/mysql-pool/test',
   asyncHandler(async (req, res) => {
-    const { host, user, password, database, port, connectionLimit, queueLimit } = req.body || {};
-
-    if (!host || typeof host !== 'string') throw new ValidationError('host is required');
-    if (!user || typeof user !== 'string') throw new ValidationError('user is required');
-    if (!password || typeof password !== 'string') throw new ValidationError('password is required');
-    if (!database || typeof database !== 'string') throw new ValidationError('database is required');
-
-    // Direct connection test — do not use event-source-tester which requires
-    // a full event source config (table, columnMapping, etc.).
-    const mysql = require('mysql2/promise');
-    let pool;
+    const credentials = await readMysqlCredentials(req.body);
     try {
-      pool = mysql.createPool({
-        host: String(host).trim(),
-        port: port ? Number(port) : 3306,
-        user: String(user).trim(),
-        password: String(password),
-        database: String(database).trim(),
-        connectionLimit: 2,
-        waitForConnections: true,
-        connectTimeout: 10000,
-      });
-      const conn = await pool.getConnection();
-      await conn.query('SELECT 1');
-      conn.release();
-      res.json({
-        success: true,
-        message: `Connected to ${String(database).trim()} on ${String(host).trim()} successfully.`,
-      });
+      await tryMysqlConnection(credentials);
+      res.json({ success: true, message: `Connected to ${credentials.database} on ${credentials.host} successfully.` });
     } catch (err) {
       res.json({ success: false, error: err.message, code: err.code || 'CONNECTION_FAILED' });
-    } finally {
-      if (pool) {
-        try {
-          await pool.end();
-        } catch (_) {}
-      }
     }
   })
 );

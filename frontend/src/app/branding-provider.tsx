@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getUIConfig, updateAdminUiConfig } from '../services/api';
 import { getAuthToken, getAuthUser, isAuthChange, type AuthUser } from '../utils/auth-storage';
 import { canReadUiConfig } from '../utils/permissions';
+import { useTenant } from './tenant-context';
 import {
   DEFAULT_BRANDING,
   brandingDocumentTitle,
@@ -13,7 +14,7 @@ import {
 
 interface BrandingContextValue {
   branding: Branding;
-  /** Persists organisation branding (administrators). */
+  /** Persists the branding of the whole gateway, for all organizations (administrators). */
   updateBranding: (next: Partial<Branding>) => Promise<void>;
   isSaving: boolean;
 }
@@ -28,6 +29,7 @@ const BrandingContext = createContext<BrandingContextValue>({
 
 export const BrandingProvider = ({ children }: { children: ReactNode }) => {
   const queryClient = useQueryClient();
+  const { orgId } = useTenant();
   const [isSaving, setIsSaving] = useState(false);
   const [authState, setAuthState] = useState<{ token: string | null; user: AuthUser | null }>(() => ({
     token: getAuthToken(),
@@ -50,7 +52,7 @@ export const BrandingProvider = ({ children }: { children: ReactNode }) => {
   const canFetchUiConfig = Boolean(authState.token) && canReadUiConfig(authState.user);
 
   const { data } = useQuery({
-    queryKey: ['ui-branding', authState.user?.role ?? null],
+    queryKey: ['ui-branding', authState.user?.role ?? null, orgId],
     queryFn: getUIConfig,
     enabled: canFetchUiConfig,
     staleTime: 5 * 60_000,

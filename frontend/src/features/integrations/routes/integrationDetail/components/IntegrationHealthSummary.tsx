@@ -24,7 +24,7 @@ function resolveState(
   health: IntegrationHealth | undefined,
   available: boolean
 ): { label: string; variant: StatusBadgeVariant } {
-  if (!isActive) return { label: 'Paused', variant: 'neutral' };
+  if (!isActive) return { label: 'Off', variant: 'neutral' };
   if (holdPaused) return { label: 'Holding', variant: 'warning' };
   if (!available) return { label: 'Health unavailable', variant: 'neutral' };
   if (!health || health.status === 'never') return { label: 'No activity in 7 days', variant: 'neutral' };

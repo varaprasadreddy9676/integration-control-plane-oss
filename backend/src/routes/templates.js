@@ -30,12 +30,27 @@ router.post('/catalog/:catalogId/build', (req, res) => {
   }
 });
 
+const AUTH_TYPE_ALIASES = {
+  BEARER_TOKEN: 'BEARER',
+  BASIC_AUTH: 'BASIC',
+  OAUTH: 'OAUTH2',
+};
+
+const normalizeTemplateAuthType = (value) => AUTH_TYPE_ALIASES[value] || value;
+const normalizeTemplateEventType = (value) => {
+  if (Array.isArray(value)) return value.find((item) => typeof item === 'string' && item.trim())?.trim() || '';
+  return typeof value === 'string' ? value.trim() : '';
+};
+
+const isBuiltInTemplate = (template) =>
+  Boolean(template && (template.isBuiltIn === true || template.isCustom === false));
+
 // Get all available templates (hardcoded + custom)
 router.get(
   '/',
   asyncHandler(async (req, res) => {
     try {
-      const { category, includeInactive = false } = req.query;
+      const { category, includeInactive } = req.query;
 
       // Get custom templates from database (hardcoded templates are now deprecated)
       const customTemplates = await data.listCustomTemplates(req.orgId);
@@ -48,8 +63,8 @@ router.get(
         availableTemplates = availableTemplates.filter((template) => template.category === category);
       }
 
-      // Filter inactive templates if not requested
-      if (includeInactive !== 'true') {
+      // Include inactive templates by default so staff see them as "Off".
+      if (includeInactive === 'false') {
         availableTemplates = availableTemplates.filter((template) => template.isActive);
       }
 
@@ -126,12 +141,12 @@ router.get(
   asyncHandler(async (req, res) => {
     try {
       const { category } = req.params;
-      const { includeInactive = false } = req.query;
+      const { includeInactive } = req.query;
 
       let categoryTemplates = await templates.getTemplatesByCategory(req.orgId, category);
 
-      // Filter inactive templates if not requested
-      if (includeInactive !== 'true') {
+      // Include inactive templates by default so staff see them as "Off".
+      if (includeInactive === 'false') {
         categoryTemplates = categoryTemplates.filter((template) => template.isActive);
       }
 
@@ -227,14 +242,18 @@ router.post(
         });
       }
 
-      // Build integration config from template with overrides
+      // Build integration config from template with overrides. Created turned off unless asked,
+      // so staff can review settings and credentials before live traffic flows.
       const __KEEP_integrationConfig__ = {
         name: overrides.name || template.name,
-        eventType: replacePlaceholders(overrides.eventType || template.eventType, overrides.placeholders),
+        eventType: replacePlaceholders(
+          normalizeTemplateEventType(overrides.eventType || template.eventType),
+          overrides.placeholders
+        ),
         scope: overrides.scope || 'INCLUDE_CHILDREN',
         targetUrl: replacePlaceholders(overrides.targetUrl || template.targetUrl, overrides.placeholders),
         httpMethod: overrides.httpMethod || template.httpMethod,
-        outgoingAuthType: overrides.outgoingAuthType || template.authType,
+        outgoingAuthType: normalizeTemplateAuthType(overrides.outgoingAuthType || template.authType),
         outgoingAuthConfig: replacePlaceholdersInObject(
           overrides.outgoingAuthConfig || template.authConfig,
           overrides.placeholders
@@ -248,7 +267,7 @@ router.post(
           overrides.placeholders
         ),
         actions: replacePlaceholdersInObject(overrides.actions || template.actions, overrides.placeholders),
-        isActive: overrides.isActive !== undefined ? overrides.isActive : true,
+        isActive: overrides.isActive === true,
         description: overrides.description || template.description,
       };
 
@@ -263,7 +282,9 @@ router.post(
       });
 
       res.status(201).json({
-        message: 'Integration created successfully from template',
+        message: createdIntegration.isActive
+          ? 'Integration created from template'
+          : 'Integration created turned off from template. Review its settings and turn it on when ready.',
         integration: maskIntegrationSecrets(createdIntegration),
         template: {
           id: templateId,
@@ -603,16 +624,23 @@ router.put(
     try {
       const { templateId } = req.params;
 
-      // Only allow updating custom templates
-      if (!templateId.startsWith('custom_')) {
+      const beforeTemplate = await data.getCustomTemplate(req.orgId, templateId);
+      if (!beforeTemplate) {
+        return res.status(404).json({
+          error: 'Template not found',
+          code: 'TEMPLATE_NOT_FOUND',
+        });
+      }
+
+      // Only allow updating custom templates in this organization.
+      if (isBuiltInTemplate(beforeTemplate)) {
         return res.status(403).json({
           error: 'Cannot modify built-in templates',
           code: 'FORBIDDEN',
         });
       }
 
-      const beforeTemplate = await data.getCustomTemplate(req.orgId, templateId).catch(() => null);
-      const body = restoreMaskedSecrets(req.body || {}, beforeTemplate || {});
+      const body = restoreMaskedSecrets(req.body || {}, beforeTemplate);
       if (containsSecretMask(body)) {
         return res.status(400).json({
           error: 'A hidden value could not be matched to a stored one. Enter it again.',
@@ -698,15 +726,21 @@ router.delete(
     try {
       const { templateId } = req.params;
 
-      // Only allow deleting custom templates
-      if (!templateId.startsWith('custom_')) {
+      const beforeTemplate = await data.getCustomTemplate(req.orgId, templateId);
+      if (!beforeTemplate) {
+        return res.status(404).json({
+          error: 'Template not found',
+          code: 'TEMPLATE_NOT_FOUND',
+        });
+      }
+
+      // Only allow deleting custom templates in this organization.
+      if (isBuiltInTemplate(beforeTemplate)) {
         return res.status(403).json({
           error: 'Cannot delete built-in templates',
           code: 'FORBIDDEN',
         });
       }
-
-      const beforeTemplate = await data.getCustomTemplate(req.orgId, templateId).catch(() => null);
 
       const deleted = await data.deleteTemplate(req.orgId, templateId);
 

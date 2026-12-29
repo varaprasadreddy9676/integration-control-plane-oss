@@ -74,7 +74,7 @@ describe('hold, send held and cancel held on the integrations list', () => {
     fireEvent.click(await screen.findByText('Stop and discard new events'));
     expect(await screen.findByText(/dropped, not held/)).toBeInTheDocument();
     expect(mockApi.disableIntegration).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Disable and drop new events' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off and drop new events' }));
     await waitFor(() => expect(mockApi.disableIntegration).toHaveBeenCalledWith('out-1', UPDATED));
   });
 
@@ -152,7 +152,7 @@ describe('hold, send held and cancel held on the integrations list', () => {
     expect(inherited).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(inherited);
     expect(mockApi.holdIntegration).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('switch', { name: 'Enable Orders feed' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Turn on Orders feed' }));
     await waitFor(() => expect(mockApi.enableIntegration).toHaveBeenCalledWith('out-1', UPDATED));
     expect(mockApi.sendHeldNow).not.toHaveBeenCalled();
   });
@@ -166,7 +166,7 @@ it.each([false, true])('uses the live pause control in the detail header (read-o
   vi.clearAllMocks();
   const { IntegrationPageHeader } = await import('../features/integrations/routes/integrationDetail/components/IntegrationPageHeader');
   const props = {
-    isPortalSession, isCreate: false, isEditMode: false, isSaving: false, isMultiAction: false,
+    isPortalSession, canEdit: !isPortalSession, isCreate: false, isEditMode: false, isSaving: false, isMultiAction: false,
     existingIntegration: row({}) as unknown as import('../mocks/types').IntegrationConfig,
     spacing: {}, colors: {}, onSave: vi.fn(), onTest: vi.fn(), onCancelEdit: vi.fn(), onEnterEditMode: vi.fn(),
     onDuplicate: vi.fn(), onExport: vi.fn(), onImport: vi.fn(),

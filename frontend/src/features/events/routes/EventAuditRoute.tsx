@@ -1,5 +1,6 @@
 import { AUDIT_TRAIL_WARNING, TEST_LABELS } from '../../testing/testLabels';
 import { useMemo, useState } from 'react';
+import dayjs from 'dayjs';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -34,7 +35,7 @@ import {
   getEventTypes,
 } from '../../../services/api';
 import type { EventAuditRecord } from '../../../mocks/types';
-import { formatDateTimeWithSeconds, formatNumber } from '../../../utils/format';
+import { formatDate, formatDateTimeWithSeconds, formatNumber } from '../../../utils/format';
 import { createExportProgress } from '../../../utils/export-progress';
 import { cssVar } from '../../../design-system/utils';
 import { EventAuditDrawer } from '../components/EventAuditDrawer';
@@ -56,9 +57,11 @@ const skipCategoryOptions = [
   'INTEGRATION_SKIPPED',
   'WORKER_ERROR',
   'TEST_EVENT',
+  'IMPORTED_RECORD_ONLY',
 ];
 const sourceOptions = ['mysql', 'kafka', 'sqs', 'http'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isDay = (value: string) => DAY.test(value) && dayjs(value).format('YYYY-MM-DD') === value;
 const PAGE_SIZES = ['10', '20', '50', '100'];
 
 const SOURCE_NAMES: Record<string, string> = { mysql: 'MySQL', kafka: 'Kafka', sqs: 'SQS', http: 'HTTP', http_push: 'HTTP' };
@@ -66,7 +69,13 @@ const sourceName = (source?: string) => (source ? SOURCE_NAMES[source.toLowerCas
 
 /** The two typed days as a date range, or null when either is blank or not a day (YYYY-MM-DD). */
 export function dayRange(from: string, to: string): [string, string] | null {
-  return DAY.test(from) && DAY.test(to) ? [from, to] : null;
+  return isDay(from) && isDay(to) ? [from, to] : null;
+}
+
+/** Those days as exact times in the reader's time zone, the one the table shows. The last day counts in full. */
+export function dayBounds(range: [string, string] | null): { startDate?: string; endDate?: string } {
+  if (!range) return {};
+  return { startDate: dayjs(range[0]).startOf('day').toISOString(), endDate: dayjs(range[1]).endOf('day').toISOString() };
 }
 
 export interface TestEventsForm {
@@ -155,14 +164,9 @@ export const EventAuditRoute = () => {
   const [testForm, setTestForm] = useState<TestEventsForm>(emptyTestForm());
   const [testErrors, setTestErrors] = useState<{ orgId?: string; orgUnitRid?: string }>({});
 
-  const hoursBack = useMemo(() => {
-    if (!dateRange) return 24;
-    const start = new Date(dateRange[0]).getTime();
-    const end = new Date(dateRange[1]).getTime();
-    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return 24;
-    const diffHours = Math.ceil((end - start) / (1000 * 60 * 60));
-    return Math.max(1, diffHours);
-  }, [dateRange]);
+  const { startDate, endDate } = useMemo(() => dayBounds(dateRange), [dateRange]);
+  // What is typed stays as typed, so a space in the middle survives; only the request is trimmed.
+  const searchTerm = search.trim();
 
   const {
     data: stats,
@@ -170,17 +174,17 @@ export const EventAuditRoute = () => {
     error: statsError,
     refetch: refetchStats,
   } = useQuery({
-    queryKey: ['event-audit-stats', statusFilter, sourceFilter, eventTypeFilter, skipCategoryFilter, dateRange, search],
+    // The status filter is left out: these counts are what the status is chosen from.
+    queryKey: ['event-audit-stats', sourceFilter, eventTypeFilter, skipCategoryFilter, dateRange, searchTerm],
     queryFn: () =>
       getEventAuditStats({
-        hoursBack,
-        status: statusFilter,
+        hoursBack: 24, // used only when no days are chosen
         source: sourceFilter,
         eventType: eventTypeFilter,
         skipCategory: skipCategoryFilter,
-        startDate: dateRange?.[0],
-        endDate: dateRange?.[1],
-        search: search || undefined,
+        startDate,
+        endDate,
+        search: searchTerm || undefined,
       }),
     staleTime: 30_000, // backend already caches for 30s — match it on the client
   });
@@ -198,7 +202,7 @@ export const EventAuditRoute = () => {
       eventTypeFilter,
       skipCategoryFilter,
       dateRange,
-      search,
+      searchTerm,
       page,
       pageSize,
     ],
@@ -208,9 +212,9 @@ export const EventAuditRoute = () => {
         source: sourceFilter,
         eventType: eventTypeFilter,
         skipCategory: skipCategoryFilter,
-        startDate: dateRange?.[0],
-        endDate: dateRange?.[1],
-        search: search || undefined,
+        startDate,
+        endDate,
+        search: searchTerm || undefined,
         limit: pageSize,
         page,
       }),
@@ -249,9 +253,9 @@ export const EventAuditRoute = () => {
           eventType: eventTypeFilter,
           source: sourceFilter,
           skipCategory: skipCategoryFilter,
-          search: search || undefined,
-          startDate: dateRange?.[0],
-          endDate: dateRange?.[1],
+          search: searchTerm || undefined,
+          startDate,
+          endDate,
           timeoutMs: 120000,
         },
         { onProgress }
@@ -285,8 +289,8 @@ export const EventAuditRoute = () => {
 
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const resetPage = () => setPage(1);
-  const dayStatus = (value: string) => (value && !DAY.test(value) ? { type: 'error' as const, message: 'Use YYYY-MM-DD' } : undefined);
-  const filtered = Boolean(statusFilter || sourceFilter || eventTypeFilter || skipCategoryFilter || dateRange || search);
+  const dayStatus = (value: string) => (value && !isDay(value) ? { type: 'error' as const, message: 'Use YYYY-MM-DD' } : undefined);
+  const filtered = Boolean(statusFilter || sourceFilter || eventTypeFilter || skipCategoryFilter || dateRange || searchTerm);
   const patchTest = (change: Partial<TestEventsForm>) => {
     setTestForm((prev) => ({ ...prev, ...change }));
     setTestErrors({});
@@ -304,13 +308,13 @@ export const EventAuditRoute = () => {
           <Button label="Refresh" variant="secondary" size="sm" isLoading={eventsFetching || statsFetching} onClick={() => { refetchEvents(); refetchStats(); }} />
           <DropdownMenu button={{ label: 'More', size: 'sm', variant: 'secondary' }}>
             <DropdownMenuItem label="Export as CSV" isDisabled={exportLoading} onClick={() => void handleExportCsv()} />
-            {mayImport && <DropdownMenuItem label="Import events" description="Real events: they may be sent to integrations" onClick={() => setImportModalOpen(true)} />}
+            {mayImport && <DropdownMenuItem label="Import events" description="Adds them to this audit only. Nothing is sent." onClick={() => setImportModalOpen(true)} />}
             {mayInsertTests && <DropdownMenuItem label="Insert test events" description="Real events: they may be sent to integrations" onClick={() => { setTestForm(emptyTestForm(orgId)); setTestErrors({}); setTestModalOpen(true); }} />}
           </DropdownMenu>
         </Stack>
       }
     >
-      <div className="event-audit-stats">
+      {!statsError && <div className="event-audit-stats">
         <StatPillRow
           activeFilter={statusFilter}
           onFilterChange={(value) => {
@@ -318,14 +322,19 @@ export const EventAuditRoute = () => {
             resetPage();
           }}
           items={[
-            { title: 'All', value: total, tone: cssVar.text.secondary, filterValue: null },
+            { title: 'All', value: stats?.totalReceived, tone: cssVar.text.secondary, filterValue: null },
             { title: 'Delivered', value: stats?.delivered, tone: colors.success[600], filterValue: 'DELIVERED' },
             { title: 'Skipped', value: stats?.skipped, tone: colors.warning[700], filterValue: 'SKIPPED' },
             { title: 'Failed', value: stats?.failed, tone: colors.error[600], filterValue: 'FAILED' },
             { title: 'Stuck', value: stats?.stuck, tone: colors.warning[600], filterValue: 'STUCK' },
           ]}
         />
-      </div>
+        <Text type="supporting" color="secondary" display="block">
+          {dateRange
+            ? `Counts are for ${formatDate(startDate)} to ${formatDate(endDate)}.`
+            : 'Counts are for the last 24 hours. The list below shows all dates until you fill in both days.'}
+        </Text>
+      </div>}
 
       <Card className="event-audit-filter-panel" padding={3}>
         <Stack direction="horizontal" gap={2} align="end" wrap="wrap">
@@ -335,7 +344,7 @@ export const EventAuditRoute = () => {
           <Selector label="Filter by skip category" isLabelHidden placeholder="Skip reason" hasClear value={skipCategoryFilter ?? null} options={skipCategoryOptions.map((category) => ({ value: category, label: SKIP_REASONS[category] ?? category }))} onChange={(value) => { setSkipCategoryFilter(value ?? undefined); resetPage(); }} />
           <TextInput label="From day" isLabelHidden placeholder="From YYYY-MM-DD" value={fromDay} status={dayStatus(fromDay)} onChange={(value) => { setFromDay(value); resetPage(); }} />
           <TextInput label="To day" isLabelHidden placeholder="To YYYY-MM-DD" value={toDay} status={dayStatus(toDay)} onChange={(value) => { setToDay(value); resetPage(); }} />
-          <TextInput label="Search events" isLabelHidden type="search" placeholder="Search events" hasClear value={search} onChange={(value) => { setSearch(value.trim()); resetPage(); }} />
+          <TextInput label="Search events" isLabelHidden type="search" placeholder="Search events" hasClear value={search} onChange={(value) => { setSearch(value); resetPage(); }} />
         </Stack>
       </Card>
 
@@ -464,7 +473,6 @@ export const EventAuditRoute = () => {
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
         onSuccess={() => {
-          setImportModalOpen(false);
           refetchEvents();
           refetchStats();
         }}

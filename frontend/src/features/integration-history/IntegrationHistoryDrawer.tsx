@@ -33,6 +33,7 @@ const MAX_FIELD_TAGS = 3;
 interface IntegrationHistoryDrawerProps {
   open: boolean;
   integrationId: string;
+  canRestore?: boolean;
   initialRevision?: number | null;
   onClose: () => void;
   /** Called after a restore so the page can reload the integration. */
@@ -114,6 +115,7 @@ const RevisionItem = ({
 export const IntegrationHistoryDrawer = ({
   open,
   integrationId,
+  canRestore = false,
   initialRevision = null,
   onClose,
   onRestored,
@@ -201,6 +203,10 @@ export const IntegrationHistoryDrawer = ({
     mutationFn: (revision: number) => compareIntegrationRevision(integrationId, revision),
     onError: (error: Error) => message.error(error.message || 'Could not compare the revision'),
   });
+
+  useEffect(() => {
+    shadow.reset();
+  }, [selected]);
 
   const openRestoreReview = (revision: number) => {
     setRestoreConflict(null);
@@ -346,14 +352,14 @@ export const IntegrationHistoryDrawer = ({
                     >
                       Run both
                     </Button>
-                    <Button
+                    {canRestore && <Button
                       type="primary"
                       icon={<GatewayIcon name="RollbackOutlined" />}
                       loading={restore.isPending}
                       onClick={() => openRestoreReview(selected)}
                     >
                       Restore revision {selected} as a new revision
-                    </Button>
+                    </Button>}
                   </Space>
                 )}
               </div>
@@ -362,6 +368,7 @@ export const IntegrationHistoryDrawer = ({
             {shadow.data && (
               <div className="console-stack-vertical-gap-2 console-margin-top-2" aria-live="polite">
                 <Text weight="semibold">
+                  Revision {selected}:{' '}
                   {shadow.data.same
                     ? 'Both versions answer the same event identically.'
                     : `${shadow.data.differences.length} difference${shadow.data.differences.length === 1 ? '' : 's'} on the same event`}
@@ -404,6 +411,7 @@ export const IntegrationHistoryDrawer = ({
         isError={restoreReviewQuery.isError}
         conflictError={restoreConflict}
         isRestoring={restore.isPending}
+        canRestore={canRestore}
         onClose={() => {
           setRestoreConflict(null);
           setReviewRevision(null);

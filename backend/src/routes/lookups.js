@@ -567,6 +567,43 @@ router.put(
 );
 
 /**
+ * @route DELETE /api/v1/lookups/bulk
+ * @desc Bulk delete lookups. Must stay above DELETE /:id, which would take "bulk" as an id.
+ * @query orgId (required)
+ * @body { ids: ["id1", "id2", ...] }
+ */
+router.delete(
+  '/bulk',
+  asyncHandler(async (req, res) => {
+    const { orgId } = req.query;
+    const { ids } = req.body;
+
+    if (!orgId) {
+      return res.status(400).json({
+        success: false,
+        error: 'orgId query parameter is required',
+      });
+    }
+
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'ids array is required',
+      });
+    }
+
+    const result = await bulkDeleteLookups(parseInt(orgId, 10), ids);
+
+    await auditLookup.bulkDeleted(req, null, result.deletedCount ?? ids.length);
+
+    res.json({
+      success: true,
+      data: result,
+    });
+  })
+);
+
+/**
  * @route DELETE /api/v1/lookups/:id
  * @desc Delete lookup
  * @query orgId (required)
@@ -651,43 +688,6 @@ router.post(
     const result = await bulkCreateLookups(parseInt(orgId, 10), lookups, options);
 
     await auditLookup.bulkImported(req, type, result.inserted || result.count || result.created || lookups.length);
-
-    res.json({
-      success: true,
-      data: result,
-    });
-  })
-);
-
-/**
- * @route DELETE /api/v1/lookups/bulk
- * @desc Bulk delete lookups
- * @query orgId (required)
- * @body { ids: ["id1", "id2", ...] }
- */
-router.delete(
-  '/bulk',
-  asyncHandler(async (req, res) => {
-    const { orgId } = req.query;
-    const { ids } = req.body;
-
-    if (!orgId) {
-      return res.status(400).json({
-        success: false,
-        error: 'orgId query parameter is required',
-      });
-    }
-
-    if (!Array.isArray(ids) || ids.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'ids array is required',
-      });
-    }
-
-    const result = await bulkDeleteLookups(parseInt(orgId, 10), ids);
-
-    await auditLookup.bulkDeleted(req, null, result.deletedCount || ids.length);
 
     res.json({
       success: true,

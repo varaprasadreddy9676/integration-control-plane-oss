@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from '../app/theme-provider';
 
@@ -65,11 +65,24 @@ describe('system logs screen', () => {
 
   it('asks before clearing the current log files', async () => {
     renderRoute();
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }));
-    expect(await screen.findByText(/archives and truncates the current app\/access log files/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear log files' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Clear log files for the whole gateway?');
+    expect(dialog).toHaveTextContent('in every organization');
     expect(api.clearSystemLogs).not.toHaveBeenCalled();
-    api.clearSystemLogs.mockResolvedValue({});
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Logs' }));
+    api.clearSystemLogs.mockResolvedValue({ archived: 'app.log.archive' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear log files' }));
     await waitFor(() => expect(api.clearSystemLogs).toHaveBeenCalled());
+  });
+
+  it('exports with the status filter and reports the number the server wrote', async () => {
+    api.getSystemLogs.mockResolvedValue({ logs: [log({ message: '[POLL #7] failed', level: 'error' })], stats: { total: 1, error: 1 }, pollStats: { total: 1, withErrors: 1, withWarnings: 0, healthy: 0 } });
+    api.exportSystemLogsToCsv.mockResolvedValue({ written: 4210 });
+    renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'With Errors 1, filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export filtered (CSV)' }));
+    await waitFor(() => expect(api.exportSystemLogsToCsv).toHaveBeenCalledWith(expect.objectContaining({ status: 'error', source: 'app' }), expect.anything()));
+    expect(await screen.findByText('Downloaded 4,210 log lines')).toBeInTheDocument();
   });
 });

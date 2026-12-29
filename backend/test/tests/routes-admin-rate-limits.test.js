@@ -4,7 +4,8 @@ const express = require('express');
 const request = require('supertest');
 
 const mockIntegrationCollection = {
-  updateMany: jest.fn(),
+  updateOne: jest.fn(),
+  findOne: jest.fn(),
   find: jest.fn(),
 };
 
@@ -83,6 +84,7 @@ jest.mock('../../src/services/memory-monitor', () => ({
 
 const mockAuditConfig = {
   rateLimitBulkApplied: jest.fn(async () => {}),
+  rateLimitUpdated: jest.fn(async () => {}),
 };
 
 jest.mock('../../src/middleware/audit', () => ({
@@ -90,6 +92,7 @@ jest.mock('../../src/middleware/audit', () => ({
   auditOrg: { created: jest.fn(), updated: jest.fn(), deleted: jest.fn() },
   auditConfig: mockAuditConfig,
   auditAdmin: { passwordChanged: jest.fn() },
+  auditData: { exported: jest.fn(async () => {}) },
 }));
 
 jest.mock('../../src/data', () => ({
@@ -118,52 +121,128 @@ function buildApp(userOverride = { id: 'admin-1', role: 'SUPER_ADMIN', orgId: nu
   return app;
 }
 
+const id = (value) => ({ toString: () => value });
+const given = (...docs) =>
+  mockIntegrationCollection.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue(docs) });
+const writes = () => mockIntegrationCollection.updateOne.mock.calls.map(([, update]) => update.$set);
+
 describe('Admin Rate Limits Routes', () => {
   beforeEach(() => {
     jest.resetModules();
     jest.clearAllMocks();
-    mockDb.collection.mockClear();
-    mockIntegrationCollection.updateMany.mockReset();
+    mockIntegrationCollection.updateOne.mockReset().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    mockIntegrationCollection.findOne.mockReset();
     mockIntegrationCollection.find.mockReset();
-    mockAdminAuditCollection.insertOne.mockReset();
   });
 
-  it('bulk-apply merge handles integrations with rateLimits: null', async () => {
-    mockIntegrationCollection.updateMany
-      .mockResolvedValueOnce({ matchedCount: 2, modifiedCount: 2 }) // pre-normalize null docs
-      .mockResolvedValueOnce({ matchedCount: 4, modifiedCount: 4 }); // requested merge update
-
-    mockIntegrationCollection.find.mockReturnValue({
-      limit: jest.fn().mockReturnValue({
-        toArray: jest.fn().mockResolvedValue([{ _id: { toString: () => 'int-1' } }]),
-      }),
-    });
-
-    mockAdminAuditCollection.insertOne.mockResolvedValue({ acknowledged: true });
-
-    const app = buildApp();
-    const res = await request(app).post('/api/v1/admin/rate-limits/bulk-apply').send({
-      filters: {},
+  it('bulk disable reaches the limit each kind of traffic uses and keeps the other values', async () => {
+    given(
+      { _id: id('out'), orgId: 1, direction: 'OUTBOUND', rateLimits: null },
+      {
+        _id: id('in'),
+        orgId: 2,
+        direction: 'INBOUND',
+        rateLimits: { enabled: false, maxRequests: 1, windowSeconds: 1 },
+        requestPolicy: {
+          allowedIpCidrs: ['10.0.0.0/8'],
+          rateLimit: { enabled: true, maxRequests: 7, windowSeconds: 30 },
+        },
+      }
+    );
+    const res = await request(buildApp()).post('/api/v1/admin/rate-limits/bulk-apply').send({
+      filters: { enabled: true },
       rateLimits: { enabled: false },
       mode: 'merge',
       confirmAll: true,
     });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      matched: 4,
-      modified: 4,
-      mode: 'merge',
+    expect(res.body).toMatchObject({ matched: 2, modified: 2, organizations: 2, mode: 'merge' });
+    const [outbound, inbound] = writes();
+    expect(outbound.rateLimits).toEqual({ enabled: false, maxRequests: 100, windowSeconds: 60 });
+    expect(outbound).not.toHaveProperty(['requestPolicy.rateLimit']);
+    const off = { enabled: false, maxRequests: 7, windowSeconds: 30 };
+    expect(inbound).toMatchObject({ rateLimits: off, 'requestPolicy.rateLimit': off });
+    expect(inbound).not.toHaveProperty('requestPolicy');
+    expect(mockAuditConfig.rateLimitBulkApplied).toHaveBeenCalledWith(expect.anything(), ['out', 'in'], {
+      enabled: false,
+    });
+  });
+
+  it.each([
+    ['/rate-limits/bulk-apply', { rateLimits: { enabled: true } }],
+    ['/rate-limits/bulk-reset', {}],
+    ['/request-policies/bulk-apply', { requestPolicy: { rateLimit: { enabled: true } } }],
+  ])('%s refuses to reach every organization unless told to', async (path, body) => {
+    const app = buildApp();
+    for (const filters of [{}, { enabled: true }, { orgId: 'abc' }]) {
+      const res = await request(app).post(`/api/v1/admin${path}`).send({ ...body, filters });
+      expect(res.status).toBe(400);
+    }
+    expect(mockIntegrationCollection.find).not.toHaveBeenCalled();
+  });
+
+  it('changes the limit an inbound integration is really checked against', async () => {
+    const stored = {
+      _id: id('in'),
+      orgId: 2,
+      direction: 'INBOUND',
+      requestPolicy: { rateLimit: { enabled: false, maxRequests: 5, windowSeconds: 10 } },
+    };
+    mockIntegrationCollection.findOne.mockResolvedValue(stored);
+    const res = await request(buildApp())
+      .patch('/api/v1/admin/rate-limits/in')
+      .send({ rateLimits: { enabled: true } });
+    const next = { enabled: true, maxRequests: 5, windowSeconds: 10 };
+    expect(res.body.rateLimits).toEqual(next);
+
+    const { getEffectiveRequestPolicy } = require('../../src/services/request-policy');
+    const [saved] = writes();
+    const after = {
+      ...stored,
+      rateLimits: saved.rateLimits,
+      requestPolicy: { ...stored.requestPolicy, rateLimit: saved['requestPolicy.rateLimit'] },
+    };
+    expect(getEffectiveRequestPolicy(after).rateLimit).toEqual(next);
+  });
+
+  describe('request policy', () => {
+    const inbound = {
+      _id: id('in'),
+      orgId: 2,
+      direction: 'INBOUND',
+      requestPolicy: {
+        allowedIpCidrs: ['10.0.0.0/8'],
+        allowedBrowserOrigins: ['https://portal.example.test'],
+        rateLimit: { enabled: false, maxRequests: 5, windowSeconds: 10 },
+      },
+    };
+    const apply = (requestPolicy, mode = 'override') =>
+      request(buildApp())
+        .post('/api/v1/admin/request-policies/bulk-apply')
+        .send({ requestPolicy, mode, filters: { orgId: 2 } });
+
+    it.each(['override', 'merge'])('leaves allowlists that were not sent alone (%s)', async (mode) => {
+      given(inbound);
+      const res = await apply({ rateLimit: { enabled: true, maxRequests: 9, windowSeconds: 60 } }, mode);
+      expect(res.status).toBe(200);
+      expect(writes()[0].requestPolicy).toEqual({
+        ...inbound.requestPolicy,
+        rateLimit: { enabled: true, maxRequests: 9, windowSeconds: 60 },
+      });
+      expect(mockAuditConfig.rateLimitBulkApplied).toHaveBeenCalledTimes(1);
     });
 
-    expect(mockIntegrationCollection.updateMany).toHaveBeenCalledTimes(2);
-    expect(mockIntegrationCollection.updateMany.mock.calls[0][0]).toEqual({ rateLimits: null });
-    expect(mockIntegrationCollection.updateMany.mock.calls[1][1]).toMatchObject({
-      $set: {
-        'rateLimits.enabled': false,
-      },
+    it('clears an allowlist only for an explicit empty list', async () => {
+      given(inbound);
+      await apply({ allowedIpCidrs: [] });
+      expect(writes()[0].requestPolicy).toEqual({ ...inbound.requestPolicy, allowedIpCidrs: [] });
     });
-    expect(mockAuditConfig.rateLimitBulkApplied).toHaveBeenCalledTimes(1);
+
+    it.each([[['not-an-ip']], [['']]])('refuses %j instead of opening the integration to everyone', async (list) => {
+      given(inbound);
+      expect((await apply({ allowedIpCidrs: list })).status).toBe(400);
+      expect(mockIntegrationCollection.updateOne).not.toHaveBeenCalled();
+    });
   });
 });
-

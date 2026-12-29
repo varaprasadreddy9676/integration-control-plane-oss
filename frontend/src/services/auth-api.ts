@@ -15,7 +15,11 @@ export function getSsoConfig(): Promise<SsoConfig> {
     ssoConfigRequest = fetch(`${API_BASE_URL}/auth/sso/config`)
       .then((response) => handleResponse(response, 'Could not load sign-in options'))
       .then((result) => ({ providers: Array.isArray(result.providers) ? result.providers : [] }))
-      .catch(() => ({ providers: [] }));
+      .catch((error) => {
+        // Forget the failure, so the next call asks again.
+        ssoConfigRequest = null;
+        throw error;
+      });
   }
   return ssoConfigRequest;
 }
@@ -99,6 +103,15 @@ export async function demoLogin(): Promise<LoginResponse> {
     body: JSON.stringify({}),
   });
   return handleResponse(response, 'Demo sign-in failed');
+}
+
+export async function changeMyPassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/users/${encodeURIComponent(userId)}/password`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getAuthToken()}` },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  await handleResponse(response, 'Your password was not changed. Try again.');
 }
 
 export async function getMe(): Promise<LoginResponse> {

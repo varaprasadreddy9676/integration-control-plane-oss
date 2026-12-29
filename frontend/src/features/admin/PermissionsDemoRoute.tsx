@@ -11,6 +11,7 @@ import { TitledCard } from '../../components/common/TitledCard';
 import { usePermissions } from '../../hooks/usePermissions';
 import { FEATURES, OPERATIONS } from '../../utils/permissions';
 import { featureLabel, roleLabel } from '../../utils/labels';
+import { BUILT_IN_ROLES } from './role-descriptions';
 
 type Operation = 'read' | 'write' | 'delete' | 'execute' | 'configure' | 'export';
 
@@ -34,15 +35,6 @@ const OPERATION_COLUMNS: { key: Operation; header: string; op: string }[] = [
 ];
 
 const hasAny = (row: PermissionRow) => OPERATION_COLUMNS.some(({ key }) => row[key]);
-
-const ROLES: [string, string][] = [
-  ['SUPER_ADMIN', 'Global access'],
-  ['ADMIN', 'Manages every organization'],
-  ['ORG_ADMIN', 'Manages one organization'],
-  ['INTEGRATION_EDITOR', 'Can edit integrations'],
-  ['VIEWER', 'Read-only access'],
-  ['ORG_USER', 'Basic user'],
-];
 
 const OPERATION_HELP: [string, string][] = [
   ['Read', 'View and list items'],
@@ -131,8 +123,8 @@ export const PermissionsDemoRoute = () => {
             </Stack>
             <Stack gap={1}>
               <Heading level={5} accessibilityLevel={2}>Available roles</Heading>
-              {ROLES.map(([name, meaning]) => (
-                <Text key={name}>{`${roleLabel(name)}: ${meaning}`}</Text>
+              {BUILT_IN_ROLES.map(({ role, description }) => (
+                <Text key={role}>{`${roleLabel(role)}: ${description}`}</Text>
               ))}
             </Stack>
             <Stack gap={1}>

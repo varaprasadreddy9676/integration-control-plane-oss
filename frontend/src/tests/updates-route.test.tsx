@@ -13,6 +13,9 @@ const api = vi.hoisted(() => ({
   applyUpdate: vi.fn(),
   getUpdateLog: vi.fn(),
   restartGateway: vi.fn(),
+  getComponentsAvailability: vi.fn(),
+  getInstanceVersion: vi.fn(),
+  runComponentAction: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ role: 'ORG_USER' }));
 
@@ -49,6 +52,8 @@ describe('Updates screen', () => {
     vi.clearAllMocks();
     auth.role = 'SUPER_ADMIN';
     api.getUpdates.mockResolvedValue(behind);
+    api.getComponentsAvailability.mockResolvedValue({ enabled: false });
+    api.getInstanceVersion.mockResolvedValue({ version: '2.1.0', latest: null, updateAvailable: null, updateCheck: 'unavailable' });
   });
 
   it('is restricted to platform administrators and asks for nothing', async () => {
@@ -62,7 +67,26 @@ describe('Updates screen', () => {
     api.getUpdates.mockResolvedValue({ installed: false, busy: false, stalled: false });
     await renderRoute();
     expect(await screen.findByText('Updates are not set up on this server')).toBeInTheDocument();
+    expect(await screen.findByText('Running now: 2.1.0')).toBeInTheDocument();
+    expect(screen.getByText('Could not look up the latest release.')).toBeInTheDocument();
+    expect(screen.getByText('For server administrators')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update now' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restart the gateway' })).not.toBeInTheDocument();
+  });
+
+  it('without the updater, still updates where the server allows it, after asking', async () => {
+    api.getUpdates.mockResolvedValue({ installed: false, busy: false, stalled: false });
+    api.getComponentsAvailability.mockResolvedValue({ enabled: true });
+    api.runComponentAction.mockResolvedValue({ ok: true, result: { installed: A, latest: B, updateAvailable: true } });
+    await renderRoute();
+    expect(screen.queryByRole('button', { name: 'Update now' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Update now' }));
+    expect(await screen.findByText(/aaaaaaaa is replaced by bbbbbbbb/)).toBeInTheDocument();
+    expect(api.runComponentAction).toHaveBeenCalledTimes(1);
+    const buttons = screen.getAllByRole('button', { name: 'Update now' });
+    await userEvent.click(buttons[buttons.length - 1]);
+    await waitFor(() => expect(api.runComponentAction).toHaveBeenLastCalledWith('update.apply'));
   });
 
   it('shows what is running, what is new and how many changes', async () => {

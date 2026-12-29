@@ -11,10 +11,12 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useQueryClient } from '@tanstack/react-query';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { useAuth } from '../../../app/auth-context';
 import { useTenant } from '../../../app/tenant-context';
+import { FEATURES, hasFeatureAccess, OPERATIONS } from '../../../utils/permissions';
 import { createInboundIntegration, getApiBaseUrl } from '../../../services/api';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { VisualFieldMapper } from '../../integrations/components/VisualFieldMapper';
@@ -46,7 +48,9 @@ export function InboundGuidedCreateRoute() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { orgId } = useTenant();
-  const readonly = Boolean((user as any)?.isPortalSession || user?.role === 'VIEWER');
+  const readonly =
+    Boolean((user as any)?.isPortalSession) ||
+    !hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE);
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
@@ -64,6 +68,8 @@ export function InboundGuidedCreateRoute() {
   const [shapeResponse, setShapeResponse] = useState(false);
   const [result, setResult] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [infoMessage, setInfoMessage] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -96,8 +102,116 @@ export function InboundGuidedCreateRoute() {
     [name, address, auth, action, targetUrl, method, channel, mapping.rows.length]
   );
 
+  const hasChanges = Boolean(
+    name.trim() ||
+      address.trim() ||
+      targetUrl.trim() ||
+      Object.values(authConfig).some(Boolean) ||
+      Object.values(communicationValues).some(Boolean) ||
+      mapping.rows.length > 0 ||
+      responseMapping.rows.length > 0
+  );
+
+  const clearFieldError = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const fullFormState = () => {
+    const configKey =
+      provider === 'SMTP' ? 'smtp' : provider === 'META' ? 'meta' : provider === 'MSG91' ? 'msg91' : 'fcm';
+    const commConfig = Object.fromEntries(Object.entries(communicationValues).filter(([, value]) => value));
+    if (provider === 'SMTP' && commConfig.port) commConfig.port = Number(commConfig.port) as any;
+    return {
+      name,
+      type: address,
+      inboundAuthType: auth,
+      inboundAuthConfig:
+        auth === 'NONE'
+          ? {}
+          : auth === 'API_KEY'
+            ? { headerName: authConfig.headerName || 'x-api-key', apiKey: authConfig.apiKey || '' }
+            : authConfig,
+      actionType: action,
+      targetUrl,
+      httpMethod: method,
+      requestTransformScript: mapping.rows.length ? mappingToScript(mapping.rows) : '',
+      responseTransformScript: shapeResponse && responseMapping.rows.length ? mappingToScript(responseMapping.rows) : '',
+      ...(action === 'COMMUNICATION'
+        ? {
+            communicationConfig: {
+              channel,
+              provider,
+              ...(provider === 'ROUTED_EMAIL'
+                ? { senderRouting: { enabled: true, defaultProfileKey: communicationValues.defaultProfileKey } }
+                : { [configKey]: commConfig }),
+            },
+          }
+        : {}),
+    };
+  };
+
   const fullForm = () =>
-    navigate(`/inbound-integrations/new?fullForm=1${params.get('orgId') ? `&orgId=${params.get('orgId')}` : ''}`);
+    navigate(`/inbound-integrations/new?fullForm=1${params.get('orgId') ? `&orgId=${params.get('orgId')}` : ''}`, {
+      state: { duplicate: fullFormState() },
+    });
+
+  const buildCallerExample = () => {
+    const exampleMethod = action === 'HTTP' ? method : 'POST';
+    const parts: string[] = [`curl -X ${exampleMethod} '${fullUrl}'`];
+    if (auth === 'API_KEY') {
+      const headerName = (authConfig.headerName || 'x-api-key').trim() || 'x-api-key';
+      parts.push(`-H '${headerName}: <API_KEY>'`);
+    } else if (auth === 'BEARER') {
+      parts.push(`-H 'X-API-Key: <GATEWAY_API_KEY>'`);
+      parts.push(`-H 'Authorization: Bearer <TOKEN>'`);
+    } else if (auth === 'BASIC') {
+      parts.push(`-H 'X-API-Key: <GATEWAY_API_KEY>'`);
+      parts.push(`-H 'Authorization: Basic <BASE64_USER_PASS>'`);
+    } else if (auth === 'HMAC') {
+      parts.push(`-H 'X-Integration-ID: <MESSAGE_ID>'`);
+      parts.push(`-H 'X-Integration-Timestamp: <UNIX_TIMESTAMP>'`);
+      parts.push(`-H 'X-Integration-Signature: <V1_HMAC_SIGNATURE>'`);
+    }
+    if (exampleMethod !== 'GET') {
+      parts.push(`-H 'Content-Type: application/json'`);
+      parts.push(`-d '${JSON.stringify(payloadSample)}'`);
+    }
+    return `Save this integration before testing. Caller command:\n${parts.join(' ')}`;
+  };
+
+  const validateStep = (targetStep: number): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    if (targetStep === 0) {
+      if (!name.trim()) errs.name = 'Enter a name.';
+      if (!address.trim()) errs.address = 'Enter an address.';
+      else if (!/^[a-z0-9-]+$/.test(address.trim())) errs.address = 'Use lowercase letters, numbers, and hyphens only.';
+    } else if (targetStep === 1) {
+      if (action === 'HTTP') {
+        if (!targetUrl.trim() || !/^https?:\/\//i.test(targetUrl.trim())) {
+          errs.targetUrl = 'Enter a valid http:// or https:// URL.';
+        }
+      } else {
+        for (const [key, label] of communicationFields) {
+          const val = (communicationValues[key] || '').trim();
+          if (!val) errs[`comm.${key}`] = `Enter ${label.toLowerCase()}.`;
+          else if (provider === 'SMTP' && key === 'port') {
+            const portNum = Number(val);
+            if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
+              errs[`comm.${key}`] = 'Enter a port between 1 and 65535.';
+            }
+          } else if (provider === 'MSG91' && key === 'senderId' && val.length !== 6) {
+            errs[`comm.${key}`] = 'Sender ID must be exactly 6 characters.';
+          }
+        }
+      }
+    }
+    return errs;
+  };
 
   const makePayload = () => {
     const requestScript = mapping.rows.length ? mappingToScript(mapping.rows) : '';
@@ -183,8 +297,21 @@ export function InboundGuidedCreateRoute() {
     }
   };
 
-  const next = () => setStep((value) => Math.min(STEPS.length - 1, value + 1));
-  const back = () => setStep((value) => Math.max(0, value - 1));
+  const next = () => {
+    const errs = validateStep(step);
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setErrorMessage('');
+    setStep((value) => Math.min(STEPS.length - 1, value + 1));
+  };
+  const back = () => {
+    setFieldErrors({});
+    setStep((value) => Math.max(0, value - 1));
+  };
+  const handleCancel = () => {
+    if (hasChanges) setConfirmLeave(true);
+    else navigate('/inbound-integrations');
+  };
   const select = (
     label: string,
     value: string,
@@ -196,8 +323,21 @@ export function InboundGuidedCreateRoute() {
     value: string,
     onChange: (value: string) => void,
     type: 'text' | 'password' | 'url' = 'text',
-    placeholder?: string
-  ) => <TextInput label={label} value={value} type={type} placeholder={placeholder} onChange={onChange} />;
+    placeholder?: string,
+    errorKey?: string
+  ) => (
+    <TextInput
+      label={label}
+      value={value}
+      type={type}
+      placeholder={placeholder}
+      status={errorKey && fieldErrors[errorKey] ? { type: 'error', message: fieldErrors[errorKey] } : undefined}
+      onChange={(nextValue) => {
+        if (errorKey) clearFieldError(errorKey);
+        onChange(nextValue);
+      }}
+    />
+  );
 
   const communicationFields =
     provider === 'SMTP'
@@ -243,8 +383,8 @@ export function InboundGuidedCreateRoute() {
             {step === 0 && (
               <Card padding={4}>
                 <VStack gap={3}>
-                  {textInput('Name', name, setName, 'text', 'For example, Order updates')}
-                  {textInput('Address', address, setAddress, 'text', 'order-updates')}
+                  {textInput('Name', name, setName, 'text', 'For example, Order updates', 'name')}
+                  {textInput('Address', address, setAddress, 'text', 'order-updates', 'address')}
                   <VStack gap={2}>
                     <Text color="secondary">Callers will use this URL</Text>
                     <HStack align="center" wrap="wrap" gap={2}>
@@ -315,7 +455,7 @@ export function InboundGuidedCreateRoute() {
                   ])}
                   {action === 'HTTP' ? (
                     <>
-                      {textInput('Service URL', targetUrl, setTargetUrl, 'url', 'https://api.example.com/events')}
+                      {textInput('Service URL', targetUrl, setTargetUrl, 'url', 'https://api.example.com/events', 'targetUrl')}
                       {select(
                         'Method',
                         method,
@@ -365,7 +505,9 @@ export function InboundGuidedCreateRoute() {
                           label,
                           communicationValues[key] || '',
                           (value) => setCommunicationValues({ ...communicationValues, [key]: value }),
-                          ['password', 'accessToken', 'authKey', 'privateKey'].includes(key) ? 'password' : 'text'
+                          ['password', 'accessToken', 'authKey', 'privateKey'].includes(key) ? 'password' : 'text',
+                          undefined,
+                          `comm.${key}`
                         )
                       )}
                     </>
@@ -409,11 +551,7 @@ export function InboundGuidedCreateRoute() {
                     label="Show caller example (no request sent)"
                     variant="secondary"
                     isDisabled={readonly}
-                    onClick={() =>
-                      setResult(
-                        `Save this integration before testing. Caller command:\ncurl -X POST '${fullUrl}' -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: application/json' -d '${JSON.stringify(payloadSample)}'`
-                      )
-                    }
+                    onClick={() => setResult(buildCallerExample())}
                   />
                 </VStack>
               </Card>
@@ -424,9 +562,9 @@ export function InboundGuidedCreateRoute() {
                 <VStack gap={3}>
                   <Heading level={3}>Review before creating</Heading>
                   <Text>{liveSentence}</Text>
-                  <StatusBadge label="Created inactive" variant="neutral" size="small" />
+                  <StatusBadge label="Created turned off" variant="neutral" size="small" />
                   <Text color="secondary">
-                    Inbound integrations are created inactive so you can verify your configuration before callers send live requests.
+                    Inbound integrations are created turned off so you can check your settings before callers send live requests.
                   </Text>
                 </VStack>
               </Card>
@@ -437,7 +575,7 @@ export function InboundGuidedCreateRoute() {
             <HStack justify="between" align="center" className="easy-create__footer">
               <Button label="Back" variant="secondary" isDisabled={step === 0} onClick={back} />
               <HStack gap={2} align="center">
-                <Button label="Cancel" variant="ghost" onClick={() => navigate('/inbound-integrations')} />
+                <Button label="Cancel" variant="ghost" onClick={handleCancel} />
                 {step < STEPS.length - 1 ? (
                   <Button label="Next" variant="primary" onClick={next} />
                 ) : (
@@ -457,10 +595,22 @@ export function InboundGuidedCreateRoute() {
             sentence={liveSentence}
             draftStatus="unsaved"
             checkStatus="untested"
-            defaultsNote="Created inactive · Safe defaults applied · Back never discards your work."
+            defaultsNote="Created turned off · Safe defaults applied · Back never discards your work."
           />
         </div>
       </VStack>
+      <ConfirmDialog
+        isOpen={confirmLeave}
+        title="Leave without creating?"
+        description="Your entries will be lost."
+        actionLabel="Leave"
+        destructive
+        onClose={() => setConfirmLeave(false)}
+        onConfirm={() => {
+          setConfirmLeave(false);
+          navigate('/inbound-integrations');
+        }}
+      />
     </PageTemplate>
   );
 }

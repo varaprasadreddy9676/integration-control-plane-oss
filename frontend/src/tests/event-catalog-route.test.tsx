@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from '@/components/common/controls';
 
 const mockApi = {
-  getAllEventTypes: vi.fn(),
+  getEventTypeCatalog: vi.fn(),
   deleteEventType: vi.fn(),
   importEventTemplates: vi.fn(),
 };
@@ -85,7 +85,7 @@ describe('EventCatalogRoute', () => {
   });
 
   it('ignores cached outbound event-type strings and renders the catalog response', async () => {
-    mockApi.getAllEventTypes.mockResolvedValue([
+    mockApi.getEventTypeCatalog.mockResolvedValue([
       {
         eventType: 'BILL_CREATED',
         orgId: null,
@@ -122,7 +122,7 @@ describe('EventCatalogRoute', () => {
       expect(screen.getByText('Bill Created')).toBeInTheDocument();
     });
 
-    expect(mockApi.getAllEventTypes).toHaveBeenCalledTimes(1);
+    expect(mockApi.getEventTypeCatalog).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Billing')).toBeInTheDocument();
   });
 });

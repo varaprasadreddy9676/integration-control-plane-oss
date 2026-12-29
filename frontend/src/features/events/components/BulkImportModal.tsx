@@ -48,6 +48,7 @@ interface ImportResult {
 interface BulkImportModalProps {
   open: boolean;
   onClose: () => void;
+  /** Called when at least one event was added to the audit. The dialog may stay open to show problems. */
   onSuccess: () => void;
 }
 
@@ -55,7 +56,7 @@ const JSON_PLACEHOLDER = `Paste JSON array or object with events array:
 [
   {
     "eventType": "APPOINTMENT_SCHEDULED",
-    "tenantId": 12345,
+    "orgId": 12345,
     "payload": {
       "entityId": 100,
       "doctorId": 50,
@@ -81,6 +82,27 @@ export function parseEventsJson(text: string): { events?: unknown[]; error?: str
 
 const FIRST = 10;
 
+const events = (count: number) => (count === 1 ? '1 event' : `${count} events`);
+
+/** What really happened, for the banner title. Checking never imports anything, and importing never sends anything. */
+export function importOutcome(result: ImportResult, checkOnly: boolean): { title: string; status: 'success' | 'warning' | 'error'; clean: boolean } {
+  const { total, successful, failed, duplicates } = result.summary;
+  const unread = result.parseErrors?.length ?? 0;
+  const clean = failed === 0 && duplicates === 0 && unread === 0 && successful === total;
+  const status = clean ? 'success' : successful > 0 ? 'warning' : 'error';
+  if (checkOnly) {
+    return {
+      clean,
+      status,
+      title: clean
+        ? `Check finished: ${total === 1 ? 'the event is' : `all ${total} events are`} valid. Nothing was imported.`
+        : 'Check finished with problems. Nothing was imported.',
+    };
+  }
+  if (successful === 0) return { clean, status, title: 'Nothing was imported' };
+  return { clean, status, title: clean ? `${events(successful)} added to the audit` : `${events(successful)} added to the audit, some were left out` };
+}
+
 /** The first few problems, then how many more there are. */
 function Problems({ lines, noun }: { lines: string[]; noun: string }) {
   return (
@@ -98,20 +120,28 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
   const [file, setFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [checkOnly, setCheckOnly] = useState(false);
+  const [requestError, setRequestError] = useState<{ message: string; rows: string[] } | null>(null);
   const [importMode, setImportMode] = useState<'file' | 'json'>('file');
   const [jsonInput, setJsonInput] = useState('');
   const [continueOnError, setContinueOnError] = useState(true);
 
+  const clearOutcome = () => {
+    setResult(null);
+    setRequestError(null);
+  };
+
   const handleClose = () => {
     setFile(null);
     setJsonInput('');
-    setResult(null);
+    clearOutcome();
     onClose();
   };
 
   const handleImport = async (validateOnly: boolean) => {
     setImporting(true);
-    setResult(null);
+    clearOutcome();
+    setCheckOnly(validateOnly);
 
     try {
       let data: ImportResult;
@@ -137,21 +167,17 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
 
       setResult(data);
 
-      if (data.success && !validateOnly) {
-        notify.success(`Successfully imported ${data.summary.successful} events`);
-        onSuccess();
+      if (validateOnly) return;
+      if (data.summary.successful > 0) onSuccess();
+      if (importOutcome(data, false).clean) {
+        notify.success(`${events(data.summary.successful)} added to the audit. Nothing was sent.`);
         handleClose();
-      } else if (validateOnly) {
-        if (data.summary.failed === 0) {
-          notify.success(`Validation complete. All ${data.summary.total} events are valid.`);
-        } else {
-          notify.warning(`Validation complete. ${data.summary.failed} events have errors.`);
-        }
-      } else if (data.summary.failed > 0) {
-        notify.warning(`Partial import: ${data.summary.successful} successful, ${data.summary.failed} failed, ${data.summary.duplicates} duplicates`);
       }
     } catch (error: any) {
-      notify.error('Import failed: ' + (error.message || 'Unknown error'));
+      setRequestError({
+        message: error.message || 'The server did not say why. Try again.',
+        rows: (error.details?.parseErrors ?? []).map((err: { row: number; error: string }) => `Row ${err.row}: ${err.error}`),
+      });
     } finally {
       setImporting(false);
     }
@@ -162,15 +188,16 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
       <Button key={format} label={label} variant="secondary" size="sm" onClick={() => downloadImportTemplate(format)} />
     ));
 
-  const clean = result && result.summary.failed === 0 && result.summary.duplicates === 0;
+  const outcome = result && importOutcome(result, checkOnly);
+  const notReached = result ? result.summary.total - result.summary.successful - result.summary.failed - result.summary.duplicates : 0;
 
   return (
     <Dialog isOpen={open} onOpenChange={(next) => { if (!next && !importing) handleClose(); }} aria-label="Import events" purpose="form" width={900}>
       <Stack gap={4} padding={4}>
-        <Text type="large">Bulk import events</Text>
+        <Text type="large">Import events</Text>
         <Banner
-          title="Import up to 1000 events at once"
-          description="Events will be processed through existing OUTBOUND integrations automatically. Supported formats: CSV, Excel (XLSX/XLS), JSON."
+          title="Imported events are recorded only. They are not sent to any integration."
+          description="They appear in the event audit as skipped. You can import up to 1,000 events at once from a CSV, Excel or JSON file."
           status="info"
         />
 
@@ -180,7 +207,7 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
           value={importMode}
           onChange={(key) => {
             setImportMode(key as 'file' | 'json');
-            setResult(null);
+            clearOutcome();
           }}
           hasDivider
         >
@@ -190,7 +217,7 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
 
         <div id="file-upload-panel" role="tabpanel" aria-labelledby="file-upload-tab" hidden={importMode !== 'file'} tabIndex={0}>
           <Stack gap={3}>
-            <FileInput label="Select file (CSV, Excel, JSON)" accept=".csv,.xlsx,.xls,.json" value={file} onChange={(files) => { setFile(Array.isArray(files) ? files[0] ?? null : files); setResult(null); }} />
+            <FileInput label="Select file (CSV, Excel, JSON)" accept=".csv,.xlsx,.xls,.json" value={file} onChange={(files) => { setFile(Array.isArray(files) ? files[0] ?? null : files); clearOutcome(); }} />
             <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
               <Text weight="semibold">Download templates:</Text>
               {templateButtons([{ format: 'xlsx', label: 'Excel' }, { format: 'csv', label: 'CSV' }, { format: 'json', label: 'JSON' }])}
@@ -200,25 +227,44 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
 
         <div id="json-input-panel" role="tabpanel" aria-labelledby="json-input-tab" hidden={importMode !== 'json'} tabIndex={0}>
           <Stack gap={3}>
-            <TextArea label="Events JSON" placeholder={JSON_PLACEHOLDER} rows={12} value={jsonInput} onChange={(value) => { setJsonInput(value); setResult(null); }} />
+            <TextArea label="Events JSON" placeholder={JSON_PLACEHOLDER} rows={12} value={jsonInput} onChange={(value) => { setJsonInput(value); clearOutcome(); }} />
             <div>{templateButtons([{ format: 'json', label: 'Download JSON template' }])}</div>
           </Stack>
         </div>
 
-        <CheckboxInput label="Continue on error (import valid events even if some fail)" value={continueOnError} onChange={setContinueOnError} />
+        <CheckboxInput label="Import the valid events even if others have problems" description="When this is off, the import stops at the first problem. Events before it are still added." value={continueOnError} onChange={setContinueOnError} />
 
-        {importing && <Text color="secondary">Processing import…</Text>}
+        {importing && <Text color="secondary">{checkOnly ? 'Checking events…' : 'Importing events…'}</Text>}
 
-        {result && (
+        {requestError && (
+          <Banner
+            status="error"
+            title={checkOnly ? 'The events could not be checked' : 'The import failed'}
+            description={
+              <Stack gap={2}>
+                <Text>{requestError.message}</Text>
+                {requestError.rows.length > 0 && <Problems noun="rows" lines={requestError.rows} />}
+              </Stack>
+            }
+          />
+        )}
+
+        {result && outcome && (
           <Stack gap={3}>
             <Banner
-              status={result.success ? 'success' : result.summary.successful > 0 ? 'warning' : 'error'}
-              title={`Import ${clean ? 'successful' : 'completed with issues'}`}
-              description={`Total ${result.summary.total} · Successful ${result.summary.successful} · Duplicates ${result.summary.duplicates} · Failed ${result.summary.failed}`}
+              status={outcome.status}
+              title={outcome.title}
+              description={[
+                `Total ${result.summary.total}`,
+                `${checkOnly ? 'Valid' : 'Added'} ${result.summary.successful}`,
+                ...(checkOnly ? [] : [`Already recorded ${result.summary.duplicates}`]),
+                `With problems ${result.summary.failed}`,
+                ...(notReached > 0 ? [`Not looked at ${notReached} (stopped at the first problem)`] : []),
+              ].join(' · ')}
             />
 
             {result.parseErrors && result.parseErrors.length > 0 && (
-              <Banner status="warning" title={`${result.parseErrors.length} parse errors`} description={<Problems noun="parse errors" lines={result.parseErrors.map((err) => `Row ${err.row}: ${err.error}`)} />} />
+              <Banner status="warning" title={`${result.parseErrors.length} ${result.parseErrors.length === 1 ? 'row' : 'rows'} could not be read`} description={<Problems noun="rows" lines={result.parseErrors.map((err) => `Row ${err.row}: ${err.error}`)} />} />
             )}
 
             {result.results.failed.length > 0 && (
@@ -226,11 +272,7 @@ export const BulkImportModal = ({ open, onClose, onSuccess }: BulkImportModalPro
             )}
 
             {result.results.duplicates.length > 0 && (
-              <Banner status="warning" title={`${result.results.duplicates.length} duplicate events skipped`} description="Events with duplicate eventKey were skipped to avoid reprocessing." />
-            )}
-
-            {result.summary.successful > 0 && clean && (
-              <Banner status="success" title="All events imported successfully" description="They are now processed and sent to the integrations that listen for them." />
+              <Banner status="warning" title={`${events(result.results.duplicates.length)} already recorded`} description="The audit already has these events, so they were not added again." />
             )}
           </Stack>
         )}

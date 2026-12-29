@@ -12,23 +12,34 @@ vi.mock('../app/tenant-context', () => ({
 }));
 
 // Follow the actual router declarations, including feature-gated paths and redirects.
-const routes = Array.from(app.matchAll(/<Route path="([^"]+)" element=\{<(\w+)([^>]*)/g), ([, path, name, props]) => ({
+const routes = [
+  ...Array.from(app.matchAll(/<Route path="([^"]+)" element=\{<(\w+)([^>]*)/g), ([, path, name, props]) => ({
   path,
   name,
   props,
   pattern: path,
-}));
+  })),
+  // The dashboard declaration selects DashboardRoute or PortalStart with a ternary,
+  // so the simple component-name matcher above cannot identify its normal page.
+  { path: '/dashboard', name: 'DashboardRoute', props: '', pattern: '/dashboard' },
+];
 const modules = import.meta.glob<Record<string, ComponentType<{ mode?: string }>>>('../features/**/*{Route,Page}.tsx');
 it('accounts for every route declaration', () => {
   expect(routes).toHaveLength(57);
-  expect(routes.length).toBe(app.match(/<Route\s/g)?.length);
+  expect(routes.length).toBe(app.match(/<Route path=/g)?.length);
+});
+
+it('accounts for the removed versions screen through its History redirect', () => {
+  expect(routes).toContainEqual(expect.objectContaining({ path: '/versions/:integrationName/*', name: 'LegacyVersionsRedirect' }));
+  expect(app).toContain('`/integrations/${encodeURIComponent(integration.id)}?history=1`');
+  expect(app).toContain('return <Navigate to="/integrations" replace />');
 });
 
 const creationRoutes = routes
   .filter(({ path }) => ['/integrations/:id', '/inbound-integrations/:id'].includes(path))
   .map((route) => ({ ...route, path: route.path.replace(':id', 'new') }));
 
-it.each([...routes, ...creationRoutes])('$path renders one page header with the declared slots', async (entry) => {
+it.each([...routes.filter(({ name }) => name !== 'LegacyVersionsRedirect' && name !== 'Navigate'), ...creationRoutes])('$path renders one page header with the declared slots', async (entry) => {
   const target = entry.props.match(/to="([^"]+)"/)?.[1];
   const route = target ? routes.find((r) => r.path === target.split('?')[0])! : entry;
   const files = Object.keys(modules).filter((file) => file.endsWith('/' + route.name + '.tsx'));

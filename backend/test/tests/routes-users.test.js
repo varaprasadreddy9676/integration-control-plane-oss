@@ -157,7 +157,7 @@ describe('Users Routes', () => {
     it.each(['ADMIN', 'SUPER_ADMIN'])('prevents an org admin from creating a %s', async (role) => {
       global.__usersRouteActor = { id: 'org-admin', role: 'ORG_ADMIN', orgId: 1, permissions: ['users:assign_permissions'] };
       const res = await request(app).post('/api/v1/users').send({
-        email: 'root@example.com', password: 'SecurePass123', role, permissions: [],
+        email: 'root@example.com', password: 'SecurePass123!', role, permissions: [],
       });
       expect(res.status).toBe(400);
       expect(mockData.createUser).not.toHaveBeenCalled();
@@ -166,7 +166,7 @@ describe('Users Routes', () => {
     it('prevents an org admin from granting permissions they do not hold', async () => {
       global.__usersRouteActor = { id: 'org-admin', role: 'ORG_ADMIN', orgId: 1, permissions: ['users:assign_permissions', 'users:view'] };
       const res = await request(app).post('/api/v1/users').send({
-        email: 'newuser@example.com', password: 'SecurePass123', role: 'ORG_USER', permissions: ['integration:delete'],
+        email: 'newuser@example.com', password: 'SecurePass123!', role: 'ORG_USER', permissions: ['integration:delete'],
       });
       expect(res.status).toBe(400);
       expect(mockData.createUser).not.toHaveBeenCalled();
@@ -176,7 +176,7 @@ describe('Users Routes', () => {
         .post('/api/v1/users')
         .send({
           email: 'newuser@example.com',
-          password: 'SecurePass123',
+          password: 'SecurePass123!',
           name: 'New User',
           role: 'ORG_ADMIN',
           orgId: 1
@@ -191,7 +191,7 @@ describe('Users Routes', () => {
     it('returns 400 when email is missing', async () => {
       const res = await request(app)
         .post('/api/v1/users')
-        .send({ password: 'SecurePass123', role: 'ORG_ADMIN' });
+        .send({ password: 'SecurePass123!', role: 'ORG_ADMIN' });
 
       expect(res.status).toBe(400);
       expect(res.body).toHaveProperty('error');
@@ -208,7 +208,7 @@ describe('Users Routes', () => {
     it('returns 400 when role is invalid', async () => {
       const res = await request(app)
         .post('/api/v1/users')
-        .send({ email: 'test@example.com', password: 'Pass123', role: 'INVALID_ROLE' });
+        .send({ email: 'test@example.com', password: 'SecurePass123!', role: 'INVALID_ROLE' });
 
       expect(res.status).toBe(400);
     });
@@ -220,13 +220,45 @@ describe('Users Routes', () => {
         .post('/api/v1/users')
         .send({
           email: 'user@example.com',
-          password: 'SecurePass123',
+          password: 'SecurePass123!',
           role: 'ORG_ADMIN',
           orgId: 1
         });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toContain('already exists');
+    });
+  });
+
+  describe('password rule', () => {
+    const weak = 'secret123';
+    const strong = 'SecurePass123!';
+
+    it('refuses a weak password for a new user', async () => {
+      const res = await request(app).post('/api/v1/users').send({ email: 'a@example.com', password: weak, role: 'ORG_ADMIN', orgId: 1 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/12 and 128 characters/);
+      expect(mockData.createUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses a weak new password, and a wrong current one, when someone changes their own', async () => {
+      global.__usersRouteActor = { id: 'user-123', role: 'ORG_USER', orgId: 1 };
+      const passwordHash = await require('bcryptjs').hash('Current-Pass-1', 4);
+      mockData.getUserById.mockResolvedValue({ ...mockUserDoc, passwordHash });
+      const change = (body) => request(app).put('/api/v1/users/user-123/password').send(body);
+      expect((await change({ currentPassword: 'Current-Pass-1', newPassword: weak })).status).toBe(400);
+      const wrong = await change({ currentPassword: 'nope', newPassword: strong });
+      expect(wrong.body.error).toBe('Current password is incorrect');
+      expect(mockData.updateUser).not.toHaveBeenCalled();
+      expect((await change({ currentPassword: 'Current-Pass-1', newPassword: strong })).status).toBe(200);
+      expect(mockData.updateUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('explains that an account without a password signs in elsewhere', async () => {
+      global.__usersRouteActor = { id: 'user-123', role: 'ORG_USER', orgId: 1 };
+      mockData.getUserById.mockResolvedValue({ ...mockUserDoc, passwordHash: null });
+      const res = await request(app).put('/api/v1/users/user-123/password').send({ currentPassword: 'x', newPassword: strong });
+      expect(res.body.error).toMatch(/signs in through your organization/);
     });
   });
 

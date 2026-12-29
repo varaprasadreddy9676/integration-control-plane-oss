@@ -4,6 +4,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
 
+const auth = vi.hoisted(() => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }));
+vi.mock('../app/auth-context', () => ({ useAuth: () => auth }));
+
 const api = vi.hoisted(() => ({
   getScheduledIntegrations: vi.fn(),
   getScheduledIntegrationStats: vi.fn(),
@@ -12,11 +15,12 @@ const api = vi.hoisted(() => ({
   bulkDeleteScheduledIntegrations: vi.fn(),
   updateScheduledIntegration: vi.fn(),
   retryScheduledIntegration: vi.fn(),
+  getScheduledRetryEligibility: vi.fn(),
   exportScheduledIntegrationsToCsv: vi.fn(),
 }));
 vi.mock('../services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/api')>()), ...api }));
 
-import { ScheduledIntegrationsRoute, parseScheduleTime, visibleDeliveries } from '../features/scheduled/routes/ScheduledIntegrationsRoute';
+import { ScheduledIntegrationsRoute, cancelSummary, parseScheduleTime, visibleDeliveries } from '../features/scheduled/routes/ScheduledIntegrationsRoute';
 
 const row = (over: any) => ({ id: 'r1', integrationName: 'Reminder', integrationConfigId: 'c1', eventType: 'APPOINTMENT', targetUrl: 'https://x.example.test', status: 'PENDING', scheduledFor: '2030-01-01T10:00:00Z', createdAt: '2029-12-01T10:00:00Z', ...over });
 
@@ -39,9 +43,11 @@ describe('delayed delivery rules', () => {
 describe('delayed deliveries screen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.user = { role: 'ORG_ADMIN', orgId: 1 };
     HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
     api.getScheduledIntegrationStats.mockResolvedValue({ total: 2, pending: 1, overdue: 0, sent: 0, failed: 1, cancelled: 0 });
+    api.getScheduledRetryEligibility.mockResolvedValue({ eligible: true, verdict: 'safe', reasons: [], requires: [], original: null, current: null, deliveryLogId: null });
     api.getIntegrations.mockResolvedValue([]);
   });
 
@@ -71,18 +77,69 @@ describe('delayed deliveries screen', () => {
     expect(await screen.findByText('At least 3 characters required')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: 'Upstream recovered' } });
     fireEvent.click(screen.getByRole('button', { name: 'Retry now' }));
-    await waitFor(() => expect(api.retryScheduledIntegration).toHaveBeenCalledWith('f1', 'Upstream recovered'));
+    await waitFor(() => expect(api.retryScheduledIntegration).toHaveBeenCalledWith('f1', 'Upstream recovered', { confirmChangedTarget: false }));
   });
 
-  it('confirms before bulk cancelling the selected deliveries', async () => {
+  it('shows an error panel with Try again when the list fails to load', async () => {
+    api.getScheduledIntegrations.mockRejectedValue(new Error('Database unavailable'));
+    renderRoute();
+    expect(await screen.findByText('The delayed deliveries could not be loaded')).toBeInTheDocument();
+    expect(screen.getByText(/Database unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText(/all clear/i)).toBeNull();
+  });
+
+  it('blocks retry when the partner may already have the message', async () => {
+    api.getScheduledIntegrations.mockResolvedValue([row({ id: 'f1', status: 'FAILED', errorMessage: 'timeout' })]);
+    api.getScheduledRetryEligibility.mockResolvedValue({
+      eligible: true,
+      verdict: 'check_first',
+      reasons: ['Previous attempt timed out'],
+      requires: ['partner_check'],
+      original: null,
+      current: null,
+      deliveryLogId: 'log-9',
+    });
+    renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Check first/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: 'Upstream recovered' } });
+    expect(screen.getByRole('button', { name: 'Retry now' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('warns that cancelling a repeating delivery ends the series and names the rows', () => {
+    const text = cancelSummary([row({ id: 'p1', recurringConfig: { intervalMs: 3600000 } }), row({ id: 'p2' })] as any);
+    expect(text).toContain('One of them repeats: its later deliveries are not sent either.');
+    expect(text).toContain('Reminder (APPOINTMENT)');
+  });
+
+  it('confirms before bulk cancelling the selected deliveries and names them', async () => {
     api.getScheduledIntegrations.mockResolvedValue([row({ id: 'p1' }), row({ id: 'p2' })]);
     api.bulkDeleteScheduledIntegrations.mockResolvedValue({ deletedCount: 2, failedIds: [] });
     renderRoute();
-    fireEvent.click(await screen.findByLabelText(/Select all 2 shown/));
-    fireEvent.click(await screen.findByRole('button', { name: 'Bulk cancel' }));
-    expect(await screen.findByText(/Cancel 2 scheduled event\(s\)\? This cannot be undone\./)).toBeInTheDocument();
+    fireEvent.click(await screen.findByLabelText(/Select all 2 waiting on this page/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel 2 deliveries' }));
+    expect(await screen.findByText('Cancel 2 deliveries?')).toBeInTheDocument();
     expect(api.bulkDeleteScheduledIntegrations).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel events' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel deliveries' }));
     await waitFor(() => expect(api.bulkDeleteScheduledIntegrations).toHaveBeenCalledWith(['p1', 'p2']));
+  });
+
+  it('clears ticked rows when the search changes and hides write actions for viewers', async () => {
+    api.getScheduledIntegrations.mockResolvedValue([row({ id: 'p1' }), row({ id: 'p2', status: 'FAILED' })]);
+    const { unmount } = renderRoute();
+    fireEvent.click(await screen.findByLabelText(/Select all 1 waiting on this page/));
+    expect(await screen.findByRole('button', { name: 'Cancel 1 delivery' })).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/Search name/), { target: { value: 'Reminder' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel 1 delivery' })).toBeNull());
+    unmount();
+
+    auth.user = { role: 'VIEWER', orgId: 1 };
+    renderRoute();
+    await screen.findAllByText('Reminder');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Reschedule/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });

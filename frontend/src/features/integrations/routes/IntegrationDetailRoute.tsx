@@ -43,6 +43,7 @@ import { useMultiActionValidation } from './integrationDetail/hooks/useMultiActi
 import { useAutoExpandSections } from './integrationDetail/hooks/useAutoExpandSections';
 import { useSamplePayload } from './integrationDetail/hooks/useSamplePayload';
 import { useIntegrationTest } from './integrationDetail/hooks/useIntegrationTest';
+import { FEATURES, OPERATIONS, hasFeatureAccess } from '../../../utils/permissions';
 import { useIntegrationImportExport } from './integrationDetail/hooks/useIntegrationImportExport';
 import { IntegrationPageHeader } from './integrationDetail/components/IntegrationPageHeader';
 import { IntegrationHealthSummary } from './integrationDetail/components/IntegrationHealthSummary';
@@ -127,6 +128,7 @@ const IntegrationDetailForm = () => {
   // The script is the transformation; empty means the event is sent as it is.
   const [scriptValue, setScriptValue] = useState('');
   const [mappingDefinition, setMappingDefinition] = useState<MappingDefinition | null>(null);
+  const editorBaseline = useRef({ script: '', mapping: null as MappingDefinition | null, responseScript: '', responseEnabled: false });
   // For an integration that runs on steps: what the classic tabs showed when it loaded, to write back only what changes.
   const classicOnLoad = useRef<ClassicSteps | null>(null);
   const [responseTransformEnabled, setResponseTransformEnabled] = useState(false);
@@ -194,12 +196,18 @@ const IntegrationDetailForm = () => {
     setSampleInput('');
     setSampleOutput('Awaiting preview…');
     setResponseTransformEnabled(false);
+    editorBaseline.current = { script: '', mapping: null, responseScript: '', responseEnabled: false };
   }, [id]);
 
   const [sampleInput, setSampleInput] = useState<string>('');
   const [sampleOutput, setSampleOutput] = useState<string>('Awaiting preview…');
   const [isSigningModalOpen, setIsSigningModalOpen] = useState(false);
   const [multiActionMode, setMultiActionMode] = useState(false);
+
+  const hasUnsavedChanges = () => form.isFieldsTouched() || scriptValue !== editorBaseline.current.script ||
+    JSON.stringify(mappingDefinition) !== JSON.stringify(editorBaseline.current.mapping) ||
+    responseTransformEnabled !== editorBaseline.current.responseEnabled ||
+    responseTransformScript !== editorBaseline.current.responseScript;
 
 
   const {
@@ -331,7 +339,7 @@ const IntegrationDetailForm = () => {
     const loadedIntegration = effectiveIntegration || existingIntegration;
     if (!loadedIntegration) return;
     // Never overwrite unsaved in-progress form edits during background/realtime refetches.
-    if (isEditMode && form.isFieldsTouched()) return;
+    if (isEditMode && hasUnsavedChanges()) return;
     if (loadedIntegration) {
       setMultiActionMode(Boolean(loadedIntegration.actions && loadedIntegration.actions.length > 0));
       // Transform CUSTOM_HEADERS object format to array format for Form.List
@@ -415,18 +423,20 @@ const IntegrationDetailForm = () => {
         transformation: normalizedTransformation,
         actions: normalizedActions,
       });
-      if ((loadedIntegration.transformation as any)?.script) {
-        setScriptValue((loadedIntegration.transformation as any).script);
-      }
+      setScriptValue((loadedIntegration.transformation as any)?.script ?? '');
       const savedMapping = (loadedIntegration.transformation as any)?.mappingDefinition;
       setMappingDefinition(savedMapping?.version === 1 && Array.isArray(savedMapping.rows) ? savedMapping : null);
 
       // Load response transformation
       const responseScript = (loadedIntegration as any).responseTransformation?.script;
-      if (responseScript && responseScript.trim()) {
-        setResponseTransformScript(responseScript);
-        setResponseTransformEnabled(true);
-      }
+      editorBaseline.current = {
+        script: (loadedIntegration.transformation as any)?.script ?? '',
+        mapping: savedMapping?.version === 1 && Array.isArray(savedMapping.rows) ? savedMapping : null,
+        responseScript: responseScript?.trim() ? responseScript : '',
+        responseEnabled: Boolean(responseScript?.trim()),
+      };
+      setResponseTransformScript(responseScript?.trim() ? responseScript : '');
+      setResponseTransformEnabled(Boolean(responseScript?.trim()));
 
       // On steps already (old settings cleared): the classic tabs show and edit its steps.
       const onSteps =
@@ -436,7 +446,7 @@ const IntegrationDetailForm = () => {
         const classic = classicFromSteps((loadedIntegration as any).stages);
         classicOnLoad.current = classic;
         setResponseTransformEnabled(classic.response.on);
-        if (classic.response.script) setResponseTransformScript(classic.response.script);
+        setResponseTransformScript(classic.response.script || '');
         form.setFieldsValue({
           deliveryFollowUp: {
             enabled: classic.followUp.on,
@@ -617,7 +627,7 @@ const firstTime = addHours(now(), 1);
       }
 
       if (values.timeoutMs < 500 || values.timeoutMs > 60000) {
-        messageApi.error('Timeout must be between 500 and 60000 ms.');
+        messageApi.error('Use a request timeout from 0.5 to 60 seconds.');
         return;
       }
       if (values.retryCount < 0 || values.retryCount > 10) {
@@ -851,6 +861,7 @@ const firstTime = addHours(now(), 1);
   const { handleTest } = useIntegrationTest({
     existingIntegration,
     messageApi,
+    confirm: (options) => modal.confirm(options),
   });
 
   // View/Edit mode handlers — turns the same tabs into fields in place (#82 item 1).
@@ -870,10 +881,10 @@ const firstTime = addHours(now(), 1);
   // expensive failure this screen has. Cancel already confirms; this covers
   // closing or reloading the tab. Asked of the form at unload time rather than
   // tracked in state — see the hook for why a flag latches on here.
-  useUnsavedChangesWarning(() => isEditMode && form.isFieldsTouched());
+  useUnsavedChangesWarning(() => isEditMode && hasUnsavedChanges());
 
   const handleCancelEdit = () => {
-    if (form.isFieldsTouched()) {
+    if (hasUnsavedChanges()) {
       modal.confirm({
         title: 'Discard unsaved changes?',
         content: 'You have unsaved changes. Discarding will reset all fields to their last saved values.',
@@ -882,6 +893,10 @@ const firstTime = addHours(now(), 1);
         cancelText: 'Keep editing',
         onOk: () => {
           form.resetFields();
+          setScriptValue((existingIntegration?.transformation as any)?.script ?? '');
+          setMappingDefinition((existingIntegration?.transformation as any)?.mappingDefinition ?? null);
+          setResponseTransformScript((existingIntegration as any)?.responseTransformation?.script ?? '');
+          setResponseTransformEnabled(Boolean((existingIntegration as any)?.responseTransformation?.script?.trim()));
           setClearedSecrets(draftState?.draft?.clearedSecrets || []);
           setRevertedSecrets([]);
           setIsEditMode(false);
@@ -1013,7 +1028,8 @@ const firstTime = addHours(now(), 1);
       try {
         parsedSample = JSON.parse(sampleInput);
       } catch {
-        parsedSample = {};
+        messageApi.error('Sample data is not valid JSON. Fix it before testing.');
+        return;
       }
     }
     try {
@@ -1054,9 +1070,11 @@ const firstTime = addHours(now(), 1);
   const parseSampleForSim = (): Record<string, unknown> => {
     if (!sampleInput.trim()) return {};
     try {
-      return JSON.parse(sampleInput);
+      const parsed = JSON.parse(sampleInput);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      return parsed;
     } catch {
-      return {};
+      throw new Error('Sample data is not valid JSON. Fix it before testing.');
     }
   };
 
@@ -1259,7 +1277,9 @@ const firstTime = addHours(now(), 1);
   const draft = draftState?.draft;
   const guidedDraft = draft && !draft.staleBase && draft.version === Number(createParams.get('guidedDraft'));
   const canActivate = existingIntegration?.isActive === false && !existingIntegration.holdPaused &&
-    !isPortalSession && !isEditMode && draftState && (!draft || guidedDraft);
+    !isPortalSession && hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) &&
+    hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.EXECUTE) &&
+    !isEditMode && draftState && (!draft || guidedDraft);
   const activateCreated = async () => {
     if (!id || !canActivate || activating) return;
     setActivating(true);
@@ -1373,23 +1393,29 @@ const firstTime = addHours(now(), 1);
               onDuplicate={handleDuplicate}
               onExport={handleExport}
               onImport={handleImport}
-              onOpenFlowBuilder={!isCreate && id && isFeatureEnabled('integrationFlowBuilderEnabled') ? handleOpenFlowBuilder : undefined}
+              onOpenFlowBuilder={!isCreate && id && hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && isFeatureEnabled('integrationFlowBuilderEnabled') ? handleOpenFlowBuilder : undefined}
               flowBuilderBlocked={flowIssues.length > 0}
               canRevealCredentials={!isCreate && user?.role === 'SUPER_ADMIN'}
               onRevealCredentials={!isCreate && user?.role === 'SUPER_ADMIN' ? () => void handleRevealCredentialsFromMenu() : undefined}
-              onCheckCredential={!isCreate && id ? () => void handleCheckCredentialFromMenu() : undefined}
+              onCheckCredential={!isCreate && id && hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && !isPortalSession ? () => void handleCheckCredentialFromMenu() : undefined}
               isPortalSession={isPortalSession}
+              canEdit={hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && !isPortalSession}
+              canExecute={hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.EXECUTE) && !isPortalSession}
+              canExport={hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.READ) && !isPortalSession}
               liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? undefined}
               draft={draftState?.draft ?? null}
               historyButton={
-                <IntegrationHistoryButton
-                  integrationId={isCreate ? undefined : id}
-                  onRestored={() => {
-                    queryClient.invalidateQueries({ queryKey: ['integration', id] });
-                    queryClient.invalidateQueries({ queryKey: ['integration-draft', id] });
-                    queryClient.invalidateQueries({ queryKey: ['integration-draft-review', id] });
-                  }}
-                />
+                ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN', 'INTEGRATION_EDITOR'].includes(user?.role || '') && !isPortalSession ? (
+                  <IntegrationHistoryButton
+                    integrationId={isCreate ? undefined : id}
+                    openOnLoad={createParams.get('history') === '1'}
+                    onRestored={() => {
+                      queryClient.invalidateQueries({ queryKey: ['integration', id] });
+                      queryClient.invalidateQueries({ queryKey: ['integration-draft', id] });
+                      queryClient.invalidateQueries({ queryKey: ['integration-draft-review', id] });
+                    }}
+                  />
+                ) : null
               }
               healthSummary={
                 !isCreate && existingIntegration ? (
@@ -1427,8 +1453,8 @@ const firstTime = addHours(now(), 1);
                       !existingIntegration.isActive && createParams.get('duplicated') === '1'
                         ? 'Duplicated as inactive'
                         : existingIntegration.isActive
-                          ? 'Integration is active'
-                          : 'Integration created as inactive'
+                          ? 'Integration is On'
+                          : 'Integration created Off'
                     }
                     description={
                       !existingIntegration.isActive && createParams.get('duplicated') === '1'
@@ -1444,7 +1470,7 @@ const firstTime = addHours(now(), 1);
                         <AstryxButton
                           size="sm"
                           variant="primary"
-                          label="Activate"
+                        label="Turn on"
                           isLoading={activating}
                           isDisabled={activating}
                           onClick={activateCreated}
@@ -1468,7 +1494,8 @@ const firstTime = addHours(now(), 1);
                     liveRevision={draftState?.liveRevision ?? (existingIntegration as any)?.liveRevision ?? 1}
                     draft={draftState?.draft ?? null}
                     isEditMode={isEditMode}
-                    isReadOnly={isPortalSession}
+                    isReadOnly={isPortalSession || !hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE)}
+                    canEdit={hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && !isPortalSession}
                     isSimulating={simulateDraftMutation.isPending}
                     isDiscarding={discardDraftMutation.isPending}
                     onSimulate={handleSimulateDraft}
@@ -1547,7 +1574,7 @@ const firstTime = addHours(now(), 1);
                   isSaving={isSaving}
                   isTesting={simulateDraftMutation.isPending}
                   isActiveValue={isActiveValue}
-                  canTest={!isCreate}
+                  canTest={!isCreate && hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.EXECUTE) && !isPortalSession}
                   canSave={!(isCreate && isPortalSession) && (!isMultiAction || (multiActionValidationErrors.length === 0 && hasActions))}
                   spacing={spacing}
                   token={token}
@@ -1595,7 +1622,7 @@ const firstTime = addHours(now(), 1);
                   formAlerts={
                     <FormAlerts
                       isDisabled={!isCreate && isActiveValue === false}
-                      disabledReason="This integration is paused. Enable it to process events."
+                      disabledReason="This integration is off. New events are dropped. Turn it on to process them."
                       spacing={spacing}
                     />
                   }

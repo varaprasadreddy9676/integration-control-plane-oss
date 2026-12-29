@@ -636,8 +636,8 @@ router.get(
       source: req.query.source,
       skipCategory: req.query.skipCategory,
       search: req.query.search,
-      startDate: req.query.startDate ? new Date(req.query.startDate) : undefined,
-      endDate: req.query.endDate ? new Date(req.query.endDate) : undefined,
+      startDate: req.query.startDate || undefined,
+      endDate: req.query.endDate || undefined,
       limit: parseInt(req.query.limit, 10) || 50,
       page: parseInt(req.query.page, 10) || 1,
     };
@@ -679,8 +679,11 @@ const upload = multer({
   },
 });
 
+const IMPORT_RECORD_ONLY_REASON = 'Imported for the record only. It was not sent to any integration.';
+
 /**
- * Process bulk import of events
+ * Process bulk import of events. Imported events are only added to the event audit: nothing is delivered,
+ * so they are stored with a final status and never look like events that got stuck.
  * @param {Array} events - Array of event objects to import
  * @param {Number} orgId - Organization ID from auth
  * @param {Object} options - Processing options
@@ -759,7 +762,9 @@ async function processImport(events, orgId, options = {}) {
         orgId: eventData.orgId || orgId,
         eventType: eventData.eventType,
         eventKey,
-        status: 'RECEIVED',
+        status: 'SKIPPED',
+        skipCategory: 'IMPORTED_RECORD_ONLY',
+        skipReason: IMPORT_RECORD_ONLY_REASON,
         receivedAt: new Date(),
         receivedAtBucket: data.getBucketTimestamp(new Date()),
         payloadHash: data.hashPayload(eventData.payload),
@@ -774,21 +779,21 @@ async function processImport(events, orgId, options = {}) {
         timeline: [
           {
             ts: new Date(),
-            stage: 'RECEIVED',
-            details: 'Event imported via bulk import',
+            stage: 'SKIPPED',
+            details: IMPORT_RECORD_ONLY_REASON,
           },
         ],
       };
 
       // Insert into MongoDB (handles duplicates gracefully)
       try {
-        await data.recordEventAudit(auditRecord);
+        await data.recordEventAudit(auditRecord, { throwOnDuplicate: true });
 
         results.successful.push({
           index: i,
           eventId,
           eventType: eventData.eventType,
-          status: 'RECEIVED',
+          status: 'RECORDED',
         });
         summary.successful++;
       } catch (error) {

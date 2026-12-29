@@ -1,5 +1,6 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -10,6 +11,8 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { useAuth } from '../../app/auth-context';
+import { useTenant } from '../../app/tenant-context';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { FilterBar } from '../../components/common/FilterBar';
 import { MetaTag } from '../../components/common/MetaTag';
@@ -61,6 +64,11 @@ const STATUS_OPTIONS = [
 
 export const ApiKeysRoute = () => {
   const queryClient = useQueryClient();
+  const { orgId } = useTenant();
+  const { user } = useAuth();
+  // A key belongs to one organization. A super admin may still look at every key without choosing one.
+  const needsOrg = !orgId;
+  const canList = !needsOrg || user?.role === 'SUPER_ADMIN';
   const notify = useNotify();
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'revoked'>('all');
@@ -88,11 +96,11 @@ export const ApiKeysRoute = () => {
     }
   };
 
-  const { data: keys = [], isLoading, error, refetch } = useQuery({ queryKey: ['api-keys'], queryFn: listApiKeys });
+  const { data: keys = [], isLoading, error, refetch } = useQuery({ queryKey: ['api-keys', orgId], queryFn: listApiKeys, enabled: canList });
 
   const filteredKeys = keys.filter((key) => {
     const search = searchText.trim().toLowerCase();
-    const matchesSearch = !search || key.name.toLowerCase().includes(search) || key.prefix.toLowerCase().includes(search);
+    const matchesSearch = !search || key.name.toLowerCase().includes(search) || (key.createdBy ?? '').toLowerCase().includes(search) || key.prefix.toLowerCase().includes(search);
     const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? !key.revokedAt : Boolean(key.revokedAt));
     return matchesSearch && matchesStatus;
   });
@@ -150,10 +158,10 @@ export const ApiKeysRoute = () => {
       className="api-key-workspace"
       contentClassName="api-key-workspace__content"
       title="API keys"
-      description="Personal access tokens for scripts, CI pipelines, or MCP clients. A key authenticates as you, with the same role and org access, and can be revoked at any time."
+      description="Keys let a script or another system use this gateway without signing in. You can revoke a key at any time."
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">
-          <Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />
+          <Button label="Refresh" variant="secondary" isDisabled={!canList} isLoading={isLoading} onClick={() => void refetch()} />
           <Button
             label="Download MCP Server"
             variant="secondary"
@@ -161,16 +169,23 @@ export const ApiKeysRoute = () => {
             tooltip="Get the MCP server package (zip) to run with Claude Code, Codex, or any MCP client. Pair it with an API key from this page."
             onClick={() => void handleDownloadMcpServer()}
           />
-          <Button label="Create API Key" variant="primary" onClick={() => setIsCreateOpen(true)} />
+          <Button label="Create API Key" variant="primary" isDisabled={needsOrg} onClick={() => setIsCreateOpen(true)} />
         </Stack>
       }
     >
       <Stack gap={4}>
+        {needsOrg && (
+          <Banner
+            status="info"
+            title="Choose an organization first"
+            description="A new key belongs to one organization. Choose it with the organization switcher at the top of the page, then create the key."
+          />
+        )}
         <FilterBar
           rightSlot={filtered ? <Button label="Clear filters" variant="ghost" size="sm" onClick={() => { setSearchText(''); setStatusFilter('all'); }} /> : null}
         >
           <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
-            <TextInput label="Search API keys" placeholder="Name or key prefix" value={searchText} onChange={setSearchText} />
+            <TextInput label="Search API keys" placeholder="Name, owner or start of the key" value={searchText} onChange={setSearchText} />
             <Selector label="Status" value={statusFilter} options={STATUS_OPTIONS} onChange={(value) => setStatusFilter(value as typeof statusFilter)} />
           </Grid>
         </FilterBar>
@@ -180,11 +195,11 @@ export const ApiKeysRoute = () => {
             status="error"
             title="Could not load API keys"
             description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
-            endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />}
+            endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refetch()} />}
           />
         )}
 
-        <section aria-label="API key directory">
+        {canList && <section aria-label="API key directory">
           <Stack direction="horizontal" justify="between" align="center" wrap="wrap">
             <Text weight="semibold">API keys</Text>
             <Text type="supporting" color="secondary">
@@ -193,14 +208,14 @@ export const ApiKeysRoute = () => {
           </Stack>
           {isLoading ? (
             <Text color="secondary">Loading API keys</Text>
-          ) : filteredKeys.length === 0 && !error ? (
+          ) : error && keys.length === 0 ? null : filteredKeys.length === 0 ? (
             <StatePanel
               glyph="searching"
               tone="neutral"
               size="compact"
               title={keys.length ? 'No API keys match these filters' : 'No API keys yet'}
-              description={keys.length ? 'Change or clear a filter to see the full list.' : 'Create one to authenticate scripts, CI pipelines, or MCP clients as yourself.'}
-              actions={keys.length ? undefined : <Button label="Create API Key" variant="primary" onClick={() => setIsCreateOpen(true)} />}
+              description={keys.length ? 'Change or clear a filter to see the full list.' : 'Create one for a script or a system that needs to use this gateway.'}
+              actions={keys.length || needsOrg ? undefined : <Button label="Create API Key" variant="primary" onClick={() => setIsCreateOpen(true)} />}
             />
           ) : (
             <RowTable<ApiKey>
@@ -229,6 +244,7 @@ export const ApiKeysRoute = () => {
                       <MetaTag variant="neutral">{roleLabel(key.role)}</MetaTag>
                     ),
                 },
+                { key: 'owner', header: 'Owner', render: (key) => <Text>{key.createdBy || 'Unknown'}</Text> },
                 { key: 'created', header: 'Created', render: (key) => <Text>{formatDateTime(key.createdAt)}</Text> },
                 {
                   key: 'used',
@@ -255,7 +271,7 @@ export const ApiKeysRoute = () => {
               ]}
             />
           )}
-        </section>
+        </section>}
       </Stack>
 
       <Dialog isOpen={isCreateOpen} onOpenChange={setIsCreateOpen} aria-label="Create API key" purpose="form" width={480}>
@@ -290,9 +306,9 @@ export const ApiKeysRoute = () => {
             <TextInput label="New API key" isReadOnly value={shownKey} onChange={() => {}} />
             <Button label="Copy" variant="secondary" onClick={() => createdKey && void handleCopy(createdKey.key)} />
           </Stack>
-          <Collapsible trigger={<Text weight="semibold">Use with an MCP client (Claude Code, Codex, Cursor)</Text>}>
+          <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">Use with an MCP client (Claude Code, Codex, Cursor)</Text>}>
             <Stack gap={2} paddingBlockStart={2}>
-              <ol style={{ paddingLeft: 'var(--spacing-5)', margin: 0 }}>
+              <ol>
                 <li>
                   Click <Text as="span" weight="semibold">Download MCP Server</Text> on this page and unzip it.
                 </li>
@@ -308,9 +324,7 @@ export const ApiKeysRoute = () => {
               </ol>
               {createdKey && (
                 <>
-                  <pre style={{ fontFamily: 'monospace', fontSize: 'var(--console-type-caption)', margin: 0, overflowX: 'auto', maxHeight: 260 }}>
-                    {buildMcpConfigSnippet(createdKey.key)}
-                  </pre>
+                  <CodeBlock code={buildMcpConfigSnippet(createdKey.key)} language="json" maxHeight={260} width="100%" hasCopyButton={false} />
                   <div>
                     <Button label="Copy config" variant="secondary" size="sm" onClick={() => void handleCopy(buildMcpConfigSnippet(createdKey.key))} />
                   </div>
@@ -328,7 +342,7 @@ export const ApiKeysRoute = () => {
         isOpen={pending?.action === 'revoke'}
         onClose={() => setPending(null)}
         title="Revoke this API key?"
-        description="Anything using this key will immediately lose access. This cannot be undone."
+        description={`Anything that uses "${pending?.key.name ?? ''}" loses access at once. This cannot be undone.`}
         actionLabel="Revoke"
         destructive
         isBusy={revokeMutation.isPending}

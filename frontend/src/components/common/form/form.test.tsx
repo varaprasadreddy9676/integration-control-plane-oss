@@ -21,6 +21,16 @@ describe('form paths', () => {
 });
 
 describe('form rules', () => {
+  it('accepts a typed number as a number, and compares its value with min and max', async () => {
+    const rule = { type: 'number' as const, min: 60, max: 100 };
+    expect(await runRule(rule, '75', 'Wait')).toBeNull();
+    expect(await runRule(rule, 75, 'Wait')).toBeNull();
+    expect(await runRule(rule, '5', 'Wait')).toBe('Wait must be at least 60');
+    expect(await runRule(rule, '101', 'Wait')).toBe('Wait must be at most 100');
+    expect(await runRule(rule, 'abc', 'Wait')).toBe('Wait must be a number');
+    expect(await runRule(rule, '  ', 'Wait')).toBe('Wait must be a number');
+  });
+
   it('checks required, type, length and custom validators', async () => {
     expect(await runRule({ required: true }, '', 'Name')).toBe('Name is required');
     expect(await runRule({ required: true, message: 'Say it' }, undefined, 'Name')).toBe('Say it');

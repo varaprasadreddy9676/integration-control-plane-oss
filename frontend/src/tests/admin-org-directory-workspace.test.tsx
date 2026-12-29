@@ -5,11 +5,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
 
-const api = vi.hoisted(() => ({ listAdminOrgSummaries: vi.fn() }));
+const api = vi.hoisted(() => ({ listAdminOrgSummaries: vi.fn(), deleteAdminOrg: vi.fn(), listPortalProfiles: vi.fn(), getIntegrations: vi.fn(async () => []), getInboundIntegrations: vi.fn(async () => []) }));
 
 vi.mock('../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/api')>()),
-  listAdminOrgSummaries: api.listAdminOrgSummaries,
+  ...api,
 }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'SUPER_ADMIN' } }) }));
 
@@ -83,7 +83,28 @@ describe('Admin organization directory workspace', () => {
     api.listAdminOrgSummaries.mockRejectedValue(new Error('Directory offline'));
     await renderRoute();
     expect(await screen.findByText('Could not load organizations')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('names the organization and what blocks deleting it', async () => {
+    api.deleteAdminOrg.mockRejectedValue(Object.assign(new Error('delete with force=true'), { statusCode: 409, details: { details: { activeUsers: 2, integrations: 1 } } }));
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete org 145' }));
+    expect(await screen.findByText('Delete North Clinic (145)?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('North Clinic (145) is still in use')).toBeInTheDocument();
+    expect(screen.getByText(/It still has 2 active users and 1 integration/)).toBeInTheDocument();
+    expect(screen.queryByText(/force=true/)).not.toBeInTheDocument();
+  });
+
+  it('says portal profiles could not be loaded instead of showing none', async () => {
+    api.listPortalProfiles.mockRejectedValueOnce(new Error('down')).mockResolvedValue([]);
+    await renderRoute();
+    expect(await screen.findAllByRole('button', { name: 'Units of org 33' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Portal profiles of org 33' }));
+    expect(await screen.findByText('Could not load portal profiles')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No portal profiles yet')).toBeInTheDocument();
   });
 
   it('explains an empty directory', async () => {

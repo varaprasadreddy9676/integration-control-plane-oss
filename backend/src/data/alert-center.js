@@ -31,7 +31,10 @@ function buildAlertCenterQuery(orgId, filters = {}) {
       query.createdAt.$gte = new Date(filters.startDate);
     }
     if (filters.endDate) {
-      query.createdAt.$lte = new Date(filters.endDate);
+      const end = new Date(filters.endDate);
+      // A bare date means that whole day; a date with a time is used as it is.
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(filters.endDate))) end.setUTCHours(23, 59, 59, 999);
+      query.createdAt.$lte = end;
     }
   }
 

@@ -1,16 +1,18 @@
-import { Badge } from '@astryxdesign/core/Badge';
+import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import dayjs from 'dayjs';
 import type { IntegrationDraft } from '../../../../../services/api';
 import { formatDateTime } from '../../../../../utils/format';
+import { ConfirmDialog } from '../../../../../components/common/ConfirmDialog';
+import { StatusBadge } from '../../../../../components/common/StatusBadge';
 
 interface IntegrationDraftBannerProps {
   liveRevision: number;
   draft: IntegrationDraft | null;
   isEditMode?: boolean;
   isReadOnly?: boolean;
+  canEdit?: boolean;
   isSimulating?: boolean;
   isDiscarding?: boolean;
   onSimulate: () => void;
@@ -28,11 +30,13 @@ export const IntegrationDraftBanner = ({
   draft,
   isEditMode = false,
   isReadOnly = false,
+  canEdit = false,
   isDiscarding = false,
   onReviewPublish,
   onDiscard,
   onContinueEdit,
 }: IntegrationDraftBannerProps) => {
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   if (!draft) return null;
 
   const savedTime = draft.lastSavedAt ? formatDateTime(draft.lastSavedAt) : null;
@@ -53,14 +57,14 @@ export const IntegrationDraftBanner = ({
         <Stack direction="horizontal" align="center" wrap="wrap" gap={2}>
           <Text weight="medium">{label}</Text>
           {draft.staleBase && (
-            <Badge label={`Out of date · Live is v${liveRevision}`} variant="warning" />
+            <StatusBadge label={`Out of date · Live is v${liveRevision}`} variant="warning" size="small" />
           )}
           {draft.checkStatus === 'failed' && (
-            <Badge label="Last test failed" variant="error" />
+            <StatusBadge label="Last test failed" variant="error" size="small" />
           )}
         </Stack>
 
-        {!isReadOnly && (
+        {!isReadOnly && canEdit && (
           <Stack direction="horizontal" align="center" wrap="wrap" gap={2}>
             {!isEditMode && (
               <Button
@@ -75,11 +79,21 @@ export const IntegrationDraftBanner = ({
               variant="ghost"
               label="Discard"
               isLoading={isDiscarding}
-              onClick={onDiscard}
+              onClick={() => setConfirmDiscard(true)}
             />
           </Stack>
         )}
       </Stack>
+      <ConfirmDialog
+        isOpen={confirmDiscard}
+        onClose={() => setConfirmDiscard(false)}
+        title="Discard unpublished changes?"
+        description="This deletes all unpublished changes for this integration. The live version will stay as it is."
+        actionLabel="Discard changes"
+        destructive
+        isBusy={isDiscarding}
+        onConfirm={async () => { setConfirmDiscard(false); onDiscard(); }}
+      />
     </section>
   );
 };

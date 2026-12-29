@@ -136,22 +136,22 @@ router.post(
     const db = mongodb.getDb();
 
     // Get configuration
-    const config = await db.collection('daily_report_config').findOne({
+    const reportConfig = await db.collection('daily_report_config').findOne({
       $or: [{ orgId }, { entityParentRid: orgId }],
     });
 
-    if (!config) {
+    if (!reportConfig) {
       throw new APIError('Daily report configuration not found. Please configure first.', 404);
     }
 
-    if (!config.enabled) {
+    if (!reportConfig.enabled) {
       throw new APIError('Daily reports are disabled for this org', 400);
     }
 
     logger.info(`[DailyReports] Test report requested for org ${orgId}`);
 
     // Send report immediately
-    const result = await dailyReportsScheduler.sendDailyReport(config);
+    const result = await dailyReportsScheduler.sendDailyReport(reportConfig);
 
     if (!result.success) {
       throw new APIError(`Failed to send test report: ${result.error}`, 500);

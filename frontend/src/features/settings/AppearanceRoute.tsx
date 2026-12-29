@@ -3,13 +3,15 @@ import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { resolveThemeTokens } from '@astryxdesign/core/theme/tokens';
 import { Theme as AstryxTheme } from '@astryxdesign/core/theme';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { Panel } from '../../design-system/primitives';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useNotify } from '../../hooks/useNotify';
+import { useAuth } from '../../app/auth-context';
 import { useThemeMode } from '../../app/theme-provider';
 import { useBranding } from '../../app/branding-provider';
-import { DEFAULT_BRANDING } from '../../app/branding';
+import { DEFAULT_BRANDING, isLogoAddress } from '../../app/branding';
 import {
   THEME_PACK_LIST,
   THEME_PACKS,
@@ -60,6 +62,9 @@ const colorsFor = (packId: ThemePackId, mode: Mode) => {
 export const AppearanceRoute = () => {
   const { pack, setPack, mode, setMode } = useThemeMode();
   const { branding, updateBranding, isSaving } = useBranding();
+  const { user } = useAuth();
+  const canBrand = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const message = useNotify();
   const [draft, setDraft] = useState({
     productName: branding.productName,
@@ -75,6 +80,24 @@ export const AppearanceRoute = () => {
     });
   }, [branding]);
 
+  const logoValid = isLogoAddress(draft.logoUrl);
+
+  const save = async (next: { productName: string; workspaceName: string; logoUrl: string }, done: string) => {
+    try {
+      await updateBranding(next);
+      message.success(done);
+    } catch (error) {
+      message.error(error instanceof Error && error.message ? `Branding was not changed: ${error.message}` : 'Branding was not changed. Try again.');
+    }
+  };
+  const resetBranding = async () => {
+    await save(
+      { productName: DEFAULT_BRANDING.productName, workspaceName: DEFAULT_BRANDING.workspaceName ?? '', logoUrl: DEFAULT_BRANDING.logoUrl ?? '' },
+      'Branding reset for all organizations'
+    );
+    setConfirmingReset(false);
+  };
+
   const previews = useMemo(
     () =>
       THEME_PACK_LIST.map((entry) => {
@@ -89,20 +112,20 @@ export const AppearanceRoute = () => {
   return (
     <PageTemplate
       title="Appearance"
-      description="Your theme and mode apply to you in this browser only. Organization branding is set further down."
+      description="Your theme and mode apply to you, in this browser only."
       contentClassName="appearance-page"
     >
       <Panel
         title="Your theme"
-        description="Each preview is rendered from the theme's own tokens, in the mode you are using."
+        description="Each picture shows the theme in the mode you are using now."
       >
 
-        <div className="appearance-grid" role="radiogroup" aria-label="Theme">
+        <div className="appearance-grid" role="group" aria-label="Theme">
           {previews.map(({ entry, passes }) => (
             <div
               key={entry.id}
-              role="radio"
-              aria-checked={pack === entry.id}
+              role="button"
+              aria-pressed={pack === entry.id}
               tabIndex={0}
               className="appearance-card"
               onClick={() => setPack(entry.id)}
@@ -134,7 +157,7 @@ export const AppearanceRoute = () => {
                   {entry.name}
                   {pack === entry.id && <span className="appearance-current">Current</span>}
                   <span className={`appearance-aa ${passes ? 'is-pass' : 'is-fail'}`}>
-                    {passes ? 'AA' : 'Check'}
+                    {passes ? 'Easy to read' : 'Low contrast'}
                   </span>
                 </span>
                 <span className="appearance-card-desc">{entry.description}</span>
@@ -156,6 +179,7 @@ export const AppearanceRoute = () => {
                 label={value === 'light' ? 'Light' : 'Dark'}
                 variant={mode === value ? 'primary' : 'secondary'}
                 size="sm"
+                aria-pressed={mode === value}
                 onClick={() => setMode(value)}
               />
             ))}
@@ -164,52 +188,37 @@ export const AppearanceRoute = () => {
 
       </Panel>
 
-      <Panel
-        title="Organization branding"
-        description="The wordmark in the navigation, the login screen and the browser title. This applies to everyone in the organization and only administrators can change it."
-      >
-        <div className="appearance-field">
-          <TextInput label="Product name" value={draft.productName} onChange={(value) => setDraft((current) => ({ ...current, productName: value }))} />
-        </div>
-        <div className="appearance-field">
-          <TextInput label="Workspace wordmark" isOptional placeholder="Shown above the product name" value={draft.workspaceName} onChange={(value) => setDraft((current) => ({ ...current, workspaceName: value }))} />
-        </div>
-        <div className="appearance-field">
-          <TextInput label="Logo URL" isOptional placeholder="https://…" value={draft.logoUrl} onChange={(value) => setDraft((current) => ({ ...current, logoUrl: value }))} />
-        </div>
-        <div className="appearance-actions">
-          <Button
-            label="Save branding"
-            variant="primary"
-            size="sm"
-            isDisabled={isSaving}
-            onClick={() => {
-              updateBranding({
-                productName: draft.productName,
-                workspaceName: draft.workspaceName,
-                logoUrl: draft.logoUrl,
-              })
-                .then(() => message.success('Branding saved'))
-                .catch(() => message.error('Could not save branding. Administrators only.'));
-            }}
-          />
-          <Button
-            label="Reset to deployment default"
-            variant="secondary"
-            size="sm"
-            isDisabled={isSaving}
-            onClick={() => {
-              updateBranding({
-                productName: DEFAULT_BRANDING.productName,
-                workspaceName: DEFAULT_BRANDING.workspaceName ?? '',
-                logoUrl: DEFAULT_BRANDING.logoUrl ?? '',
-              })
-                .then(() => message.success('Branding reset'))
-                .catch(() => message.error('Could not reset branding. Administrators only.'));
-            }}
-          />
-        </div>
-      </Panel>
+      {canBrand && (
+        <Panel
+          title="Branding for all organizations"
+          description="The name and logo in the menu, on the sign-in page and in the browser tab. Everyone in every organization sees them."
+        >
+          <div className="appearance-field">
+            <TextInput label="Product name" value={draft.productName} onChange={(value) => setDraft((current) => ({ ...current, productName: value }))} />
+          </div>
+          <div className="appearance-field">
+            <TextInput label="Name above the product name" isOptional placeholder="For example your hospital group" value={draft.workspaceName} onChange={(value) => setDraft((current) => ({ ...current, workspaceName: value }))} />
+          </div>
+          <div className="appearance-field">
+            <TextInput label="Logo address" isOptional status={logoValid ? undefined : { type: 'error', message: 'Enter a full address that starts with https://' }} placeholder="https://…" value={draft.logoUrl} onChange={(value) => setDraft((current) => ({ ...current, logoUrl: value }))} />
+          </div>
+          <div className="appearance-actions">
+            <Button label="Save branding" variant="primary" size="sm" isDisabled={isSaving || !logoValid} onClick={() => void save(draft, 'Branding saved for all organizations')} />
+            <Button label="Reset to original" variant="secondary" size="sm" isDisabled={isSaving} onClick={() => setConfirmingReset(true)} />
+          </div>
+        </Panel>
+      )}
+
+      <ConfirmDialog
+        isOpen={confirmingReset}
+        onClose={() => setConfirmingReset(false)}
+        title="Reset branding for all organizations?"
+        description={`Everyone will see "${DEFAULT_BRANDING.productName}" instead of "${branding.productName}". The name above it and the logo go back to the original too.`}
+        actionLabel="Reset branding"
+        destructive
+        isBusy={isSaving}
+        onConfirm={resetBranding}
+      />
     </PageTemplate>
   );
 };

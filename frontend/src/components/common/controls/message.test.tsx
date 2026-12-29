@@ -11,10 +11,11 @@ const finishExits = () =>
     fireEvent(row, Object.assign(new Event('transitionend', { bubbles: true }), { propertyName: 'grid-template-rows' }))
   );
 
-const shown = () => [...document.querySelectorAll('.ui-message')].map((node) => node.textContent);
+const shown = () => [...document.querySelectorAll('[data-toast-id]')].map((node) => node.textContent);
 
 afterEach(() => {
   act(() => message.destroy());
+  finishExits();
   message.config({ duration: 3, maxCount: 3 });
 });
 
@@ -62,6 +63,28 @@ describe('message', () => {
     await waitFor(() => expect(shown()).toEqual([]));
   });
 
+  it('keeps errors until they are dismissed, once each, and never drops them for newer messages', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<App />);
+      act(() => {
+        message.error('Not saved', 1);
+        message.error('Not saved');
+        message.open({ key: 'export', type: 'error', content: 'Export failed', duration: 2 });
+        ['one', 'two', 'three', 'four'].forEach((text) => message.info(text, 0));
+      });
+      act(() => vi.advanceTimersByTime(60_000));
+      finishExits();
+      await waitFor(() => expect(shown().sort()).toEqual(['Export failed', 'Not saved', 'four', 'three', 'two']));
+      const row = [...document.querySelectorAll('[data-toast-id]')].find((node) => node.textContent === 'Not saved')!;
+      fireEvent.click(row.querySelector('button')!);
+      finishExits();
+      await waitFor(() => expect(shown()).not.toContain('Not saved'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('takes content with a working button through useMessage', async () => {
     const undo = vi.fn();
     const Canvas = () => {
@@ -79,7 +102,7 @@ describe('message', () => {
     act(() => {
       message.error('Failed to send');
     });
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Email' }).querySelector('.ui-message')).toHaveTextContent('Failed to send'));
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Email' }).querySelector('[data-toast-id]')).toHaveTextContent('Failed to send'));
   });
 
   it('is the same object from useApp', () => {

@@ -4,6 +4,11 @@ const { log } = require('../logger');
 const asyncHandler = require('../utils/async-handler');
 const { executeSchedulingScript } = require('../services/scheduler');
 const { auditScheduledIntegration } = require('../middleware/audit');
+const mongodb = require('../mongodb');
+const config = require('../config');
+const { sendingPausedResponse } = require('../services/sending-guard');
+const eligibility = require('../processor/replay-eligibility');
+const { scheduledRetryEligibility, assertScheduledRetryAllowed } = require('../services/scheduled-retry-eligibility');
 
 const router = express.Router();
 require('./route-authorization').authorizeRouter(router, {
@@ -445,6 +450,14 @@ router.patch(
       scheduledFor: scheduledForDate,
     });
 
+    if (success?.code === 'NOT_WAITING') {
+      const error = success.status === 'PROCESSING'
+        ? 'This delivery is being sent now, so its time cannot be changed.'
+        : success.status === 'FAILED'
+          ? 'This delivery was already tried and failed. Use Retry to send it again.'
+          : 'This delivery was already sent or cancelled. Nothing was changed.';
+      return res.status(409).json({ error, code: 'NOT_WAITING' });
+    }
     if (!success) {
       return res.status(404).json({
         error: 'Scheduled integration not found',
@@ -462,6 +475,32 @@ router.patch(
       message: 'Scheduled integration updated successfully',
       scheduledFor: scheduledForDate.toISOString(),
     });
+  })
+);
+
+/** The failed row a person asked to send again, or the answer that says why there is none. */
+async function findScheduledRow(req) {
+  const { ObjectId } = require('mongodb');
+  if (!ObjectId.isValid(req.params.id)) return { status: 400, body: { error: 'Invalid id', code: 'VALIDATION_ERROR' } };
+  const db = await mongodb.getDbSafe();
+  if (!db) return { status: 503, body: { error: 'Database unavailable', code: 'DB_UNAVAILABLE' } };
+  const collection = db.collection('scheduled_integrations');
+  const row = await collection.findOne({ _id: new ObjectId(req.params.id), orgId: req.orgId });
+  if (!row) return { status: 404, body: { error: 'Scheduled integration not found', code: 'NOT_FOUND' } };
+  return { row, collection };
+}
+
+/**
+ * GET /api/v1/scheduled-integrations/:id/retry-eligibility
+ * May this delivery be sent again, and what would the person need to do first? Read only.
+ */
+router.get(
+  '/:id/retry-eligibility',
+  asyncHandler(async (req, res) => {
+    const found = await findScheduledRow(req);
+    if (!found.row) return res.status(found.status).json(found.body);
+    const { integration: _integration, ...result } = await scheduledRetryEligibility(req.orgId, found.row, req.user);
+    return res.json({ scheduledId: req.params.id, ...result });
   })
 );
 
@@ -483,27 +522,11 @@ router.post(
       });
     }
 
-    // Fetch existing record to verify it is FAILED
-    const db = await require('../mongodb').getDbSafe();
-    if (!db) {
-      return res.status(503).json({ error: 'Database unavailable', code: 'DB_UNAVAILABLE' });
-    }
-    const { ObjectId } = require('mongodb');
-    let docId;
-    try {
-      docId = new ObjectId(id);
-    } catch {
-      return res.status(400).json({ error: 'Invalid id', code: 'VALIDATION_ERROR' });
-    }
+    if (config.sending?.paused) return sendingPausedResponse(res);
 
-    const existing = await db.collection('scheduled_integrations').findOne({
-      _id: docId,
-      orgId: req.orgId,
-    });
-
-    if (!existing) {
-      return res.status(404).json({ error: 'Scheduled integration not found', code: 'NOT_FOUND' });
-    }
+    const found = await findScheduledRow(req);
+    if (!found.row) return res.status(found.status).json(found.body);
+    const { row: existing, collection } = found;
 
     if (existing.status !== 'FAILED') {
       return res.status(400).json({
@@ -512,13 +535,28 @@ router.post(
       });
     }
 
+    // The same check every resend gets, whatever the screen showed: the partner may already have this message.
+    let verdict;
+    try {
+      verdict = await assertScheduledRetryAllowed(req.orgId, existing, req.user, { satisfied: eligibility.satisfiedBy(req.body) });
+    } catch (error) {
+      if (error instanceof eligibility.ReplayBlockedError) return res.status(error.status || 409).json(eligibility.blockedBody(error));
+      throw error;
+    }
+    // A single send goes to the address stored on the row. The person confirmed the current destination, so use that one.
+    const currentTarget = verdict.reasonCodes.includes('TARGET_CHANGED') && !verdict.integration.actions?.length
+      ? { targetUrl: verdict.integration.targetUrl, httpMethod: verdict.integration.httpMethod || existing.httpMethod }
+      : {};
+
     // Reschedule to 30 seconds from now so it fires on the next worker tick
     const retryAt = new Date(Date.now() + 30_000);
 
-    await db.collection('scheduled_integrations').updateOne(
-      { _id: docId },
+    // Still failed, and still the row that was checked: two clicks or an automatic resend must not queue it twice.
+    const updated = await collection.updateOne(
+      { _id: existing._id, orgId: req.orgId, status: 'FAILED', updatedAt: existing.updatedAt ?? null },
       {
         $set: {
+          ...currentTarget,
           status: 'PENDING',
           scheduledFor: retryAt,
           errorMessage: null,
@@ -530,6 +568,12 @@ router.post(
         },
       }
     );
+    if (updated.matchedCount === 0) {
+      return res.status(409).json({
+        error: 'This delivery changed while you were looking at it. Nothing was queued. Refresh the list and check its status.',
+        code: 'CHANGED_MEANWHILE',
+      });
+    }
 
     log('info', 'Scheduled integration retried', {
       orgId: req.orgId,
@@ -553,9 +597,9 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { reason } = req.body;
+    const reason = req.body?.reason;
 
-    const success = await data.deleteScheduledIntegration(req.orgId, id);
+    const success = await data.deleteScheduledIntegration(req.orgId, id, { reason });
 
     if (success?.code === 'ALREADY_PROCESSING') {
       return res.status(409).json({

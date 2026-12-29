@@ -133,23 +133,25 @@ export const DeliverySettingsSectionEnhanced = ({ uiConfig, spacing }: DeliveryS
             <Form.Item
               name="timeoutMs"
               label="Request Timeout"
+              getValueProps={(milliseconds) => ({ value: typeof milliseconds === 'number' ? milliseconds / 1000 : undefined })}
+              normalize={(seconds) => (seconds == null || seconds === '' ? seconds : Math.round(Number(seconds) * 1000))}
               rules={[
                 { required: true, message: 'Timeout is required' },
                 {
                   type: 'number',
                   min: uiConfig?.validationRules.timeout.min ?? 500,
                   max: uiConfig?.validationRules.timeout.max ?? 60000,
-                  message: `Must be between ${uiConfig?.validationRules.timeout.min ?? 500}-${uiConfig?.validationRules.timeout.max ?? 60000} ms`,
+                  message: `Use a timeout from ${((uiConfig?.validationRules.timeout.min ?? 500) / 1000).toLocaleString()} to ${((uiConfig?.validationRules.timeout.max ?? 60000) / 1000).toLocaleString()} seconds.`,
                 },
               ]}
             >
               <InputNumber
-                min={uiConfig?.validationRules.timeout.min ?? 500}
-                max={uiConfig?.validationRules.timeout.max ?? 60000}
-                step={uiConfig?.validationRules.timeout.step ?? 500} className="console-width-full"
-                addonAfter="ms"
+                min={(uiConfig?.validationRules.timeout.min ?? 500) / 1000}
+                max={(uiConfig?.validationRules.timeout.max ?? 60000) / 1000}
+                step={(uiConfig?.validationRules.timeout.step ?? 500) / 1000} className="console-width-full"
+                addonAfter="seconds"
                 size="middle"
-                placeholder={String(uiConfig?.validationRules.timeout.default ?? 30000)}
+                placeholder={String((uiConfig?.validationRules.timeout.default ?? 30000) / 1000)}
               />
             </Form.Item>
           </Col>

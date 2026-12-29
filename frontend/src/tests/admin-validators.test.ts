@@ -1,24 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { validateRole } from '../features/admin/RoleManagementRoute';
 import { sortCollections } from '../features/admin/StorageStatsRoute';
 import { dayBoundary } from '../features/settings/AdminAuditLogsRoute';
-import { splitPolicyLines, validateLimit } from '../features/settings/AdminRateLimitsRoute';
-import { validateUser } from '../features/settings/UserManagementRoute';
+import { describePolicyChanges, describeReach, policyChanges, splitPolicyLines, validateLimit } from '../features/settings/AdminRateLimitsRoute';
+import { assignableRoles, validateUser } from '../features/settings/UserManagementRoute';
 
 describe('administration form rules', () => {
   it('requires an email, a password for new users and an org for non-admins', () => {
     const base = { email: '', password: '', role: 'ORG_ADMIN', orgId: null, isActive: true } as any;
-    expect(validateUser(base, true)).toEqual({ email: 'Email is required', password: 'Password is required', orgId: 'Org ID is required for non-admin users' });
+    expect(validateUser(base, true)).toEqual({ email: 'Email is required', password: 'Password is required', orgId: 'Choose the organization this person works in' });
     expect(validateUser({ ...base, email: 'a@example.test', role: 'ADMIN' }, false)).toEqual({});
+    expect(validateUser({ ...base, email: 'a@example.test', role: 'SUPER_ADMIN' }, false)).toEqual({});
   });
 
-  it('requires a role name, description and scope', () => {
-    expect(validateRole({ name: ' ', description: '', scope: '' })).toEqual({ name: 'Please enter a role name', description: 'Please enter a description', scope: 'Please select a scope' });
-    expect(validateRole({ name: 'Support', description: 'Reads logs', scope: 'global' })).toEqual({});
+  it('offers only the roles the server accepts from this person', () => {
+    expect(assignableRoles('SUPER_ADMIN')).toEqual(['ADMIN', 'ORG_ADMIN', 'INTEGRATION_EDITOR', 'VIEWER', 'ORG_USER']);
+    expect(assignableRoles('ADMIN')).not.toContain('ADMIN');
+    expect(assignableRoles('ADMIN', 'ADMIN')[0]).toBe('ADMIN');
+    expect(assignableRoles('SUPER_ADMIN', 'SUPER_ADMIN')[0]).toBe('SUPER_ADMIN');
+  });
+
+  it('leaves blank access lists alone and removes them only on purpose', () => {
+    const form = { ips: '', origins: '', clearIps: false, clearOrigins: false, setLimit: false, enabled: true, maxRequests: 100, windowSeconds: 60 };
+    expect(policyChanges(form)).toEqual({});
+    expect(policyChanges({ ...form, ips: '10.0.0.1' })).toEqual({ allowedIpCidrs: ['10.0.0.1'] });
+    expect(policyChanges({ ...form, clearIps: true })).toEqual({ allowedIpCidrs: [] });
+    expect(describePolicyChanges({ ...form, clearIps: true })).toMatch(/Calls from any IP address will be accepted.*Browser addresses: stays as it is/);
+  });
+
+  it('says how much a bulk action reaches', () => {
+    expect(describeReach({ total: 1, organizations: 1 })).toBe('1 integration in 1 organization');
+    expect(describeReach({ total: 1200, organizations: 3 })).toMatch(/^1.200 integrations in 3 organizations$/);
   });
 
   it('requires positive rate limit values', () => {
-    expect(validateLimit({ maxRequests: 0, windowSeconds: null })).toEqual({ maxRequests: 'Max requests required', windowSeconds: 'Window duration required' });
+    expect(validateLimit({ maxRequests: 0, windowSeconds: null })).toEqual({ maxRequests: 'Enter how many requests are allowed', windowSeconds: 'Enter the number of seconds' });
     expect(validateLimit({ maxRequests: 10, windowSeconds: 60 })).toEqual({});
   });
 

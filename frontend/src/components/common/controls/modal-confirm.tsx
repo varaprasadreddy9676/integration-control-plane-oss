@@ -1,7 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { LegacyButtonProps } from '../LegacyButton';
-import { Icon } from '../Icon';
 import { ModalDialog } from './ModalDialog';
 import { ensureOverlayHost, registerOverlayLayer } from './overlay-host';
 
@@ -103,25 +102,20 @@ const ConfirmDialog = ({ entry }: { entry: ConfirmEntry }) => {
     <ModalDialog
       isConfirm
       open={isOpen}
-      width={options.width ?? 416}
+      width={options.width ?? 400}
       className="ui-modal--confirm"
-      title={
-        <span className="ui-modal__confirm-title">
-          <span className={`ui-modal__confirm-icon${isInfo ? ' ui-modal__confirm-icon--info' : ''}`} aria-hidden="true">
-            <Icon name={isInfo ? 'InfoCircleOutlined' : 'ExclamationCircleOutlined'} />
-          </span>
-          <span>{options.title}</span>
-        </span>
-      }
+      title={options.title}
       onOk={() => void runOk()}
       onCancel={cancel}
       okText={options.okText}
-      cancelText={options.cancelText}
+      // Same words and starting point as the shared ConfirmDialog: the safe choice has the focus,
+      // unless a field in the content asks for it.
+      cancelText={options.cancelText ?? 'Keep as is'}
+      cancelButtonProps={{ type: 'text', ...({ 'data-autofocus': '' } as LegacyButtonProps) }}
       confirmLoading={isWorking}
       okButtonProps={{
         danger: options.okType === 'danger',
-        // Enter confirms, as it always has here; a field in the content that asks for focus wins.
-        ...({ 'data-autofocus': '' } as LegacyButtonProps),
+        ...(isInfo ? ({ 'data-autofocus': '' } as LegacyButtonProps) : {}),
         ...options.okButtonProps,
       }}
       hasCancel={!isInfo}

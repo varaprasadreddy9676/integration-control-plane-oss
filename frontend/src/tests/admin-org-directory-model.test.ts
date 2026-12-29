@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_ENTITY, entityPayload, filterOrgs, parseTags, validateEntity, validatePhone } from '../features/admin/org-directory/model';
+import { describeInUse, EMPTY_ENTITY, entityPayload, filterOrgs, parseTags, validateEntity, validatePhone } from '../features/admin/org-directory/model';
 import { parseOrigins } from '../features/admin/org-directory/PortalProfilesDrawer';
 
 describe('organization directory rules', () => {
@@ -22,8 +22,8 @@ describe('organization directory rules', () => {
     expect(validateEntity('org', 'create', { ...EMPTY_ENTITY, name: 'A', code: 'B', phone: 'x' })).toEqual({ phone: 'Invalid phone format' });
   });
 
-  it('leaves blank optional fields out of the payload', () => {
-    expect(entityPayload({ ...EMPTY_ENTITY, name: ' Northstar ', code: ' NS ', tags: 'a, A, b' })).toEqual({
+  it('leaves blanks out for a new entry, and sends them to clear a field when editing', () => {
+    expect(entityPayload({ ...EMPTY_ENTITY, name: ' Northstar ', code: ' NS ', tags: 'a, A, b' }, 'create')).toEqual({
       name: 'Northstar',
       code: 'NS',
       email: undefined,
@@ -33,6 +33,12 @@ describe('organization directory rules', () => {
       region: undefined,
       timezone: undefined,
     });
+    expect(entityPayload({ ...EMPTY_ENTITY, name: 'N', code: 'C' }, 'edit')).toEqual({ name: 'N', code: 'C', email: null, phone: null, address: null, tags: [], region: null, timezone: null });
+  });
+
+  it('says in plain words what keeps an organization from being deleted', () => {
+    expect(describeInUse({ activeUsers: 1, integrations: 3 })).toMatch(/^It still has 1 active user and 3 integrations\./);
+    expect(describeInUse({ activeUsers: 0, integrations: 1 })).toMatch(/^It still has 1 integration\./);
   });
 
   it('filters organizations by text and by every wanted tag', () => {

@@ -10,6 +10,9 @@ vi.mock('../services/api', () => ({
   updateAdminUiConfig: vi.fn(),
 }));
 
+const tenant = vi.hoisted(() => ({ orgId: 1 }));
+vi.mock('../app/tenant-context', () => ({ useTenant: () => tenant }));
+
 const Probe = () => {
   const { branding, updateBranding } = useBranding();
   return (
@@ -79,6 +82,19 @@ describe('BrandingProvider', () => {
       expect(screen.getByTestId('workspace-name')).toHaveTextContent('ACME');
       expect(document.title).toBe('ACME · Acme Gateway');
     });
+  });
+
+  it('does not show values fetched for the previous organization', async () => {
+    vi.mocked(getUIConfig).mockResolvedValue({ branding: { productName: 'First', workspaceName: null, logoUrl: null } } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = () => <QueryClientProvider client={client}><BrandingProvider><Probe /></BrandingProvider></QueryClientProvider>;
+    const { rerender } = render(tree());
+    await waitFor(() => expect(screen.getByTestId('product-name')).toHaveTextContent('First'));
+    vi.mocked(getUIConfig).mockResolvedValue({ branding: { productName: 'Second', workspaceName: null, logoUrl: null } } as never);
+    tenant.orgId = 2;
+    rerender(tree());
+    await waitFor(() => expect(screen.getByTestId('product-name')).toHaveTextContent('Second'));
+    tenant.orgId = 1;
   });
 
   it('falls back to DEFAULT_BRANDING when getUIConfig rejects', async () => {

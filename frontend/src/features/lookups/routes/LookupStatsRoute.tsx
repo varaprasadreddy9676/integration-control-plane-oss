@@ -83,11 +83,13 @@ export const LookupStatsRoute = () => {
                 <section className="lookup-stats-section">
                   <div className="lookup-stats-section-heading">
                     <div>
-                      <Text weight="semibold">Most used mapping types</Text>
-                      <Text type="supporting" color="secondary">Volume by type</Text>
+                      <Text weight="semibold">Largest mapping types</Text>
+                      <Text type="supporting" color="secondary">Mappings in each type</Text>
                     </div>
                   </div>
-                  {mostUsedTypesData.length ? (
+                  {isLoading ? (
+                    <LoadingState />
+                  ) : mostUsedTypesData.length ? (
                     <BarChart
                       data={mostUsedTypesData}
                       xAxisKey="name"

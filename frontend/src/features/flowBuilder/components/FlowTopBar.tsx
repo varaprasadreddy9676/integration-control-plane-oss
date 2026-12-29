@@ -5,10 +5,9 @@
  */
 
 import React from 'react';
-import { Space, Dropdown, Input, Switch, Tooltip } from '@/components/common/controls';
+import { Space, Input, Switch, Tooltip } from '@/components/common/controls';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
-import type { MenuProps } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import type { FlowState, FlowValidationResult } from '../state/flowTypes';
 import { Button } from '../../../components/common/LegacyButton';
@@ -62,34 +61,6 @@ export const FlowTopBar: React.FC<FlowTopBarProps> = ({
       setIsEditingName(false);
     }
   };
-
-  // Settings dropdown menu
-  const settingsMenuItems: MenuProps['items'] = [
-    {
-      key: 'rate-limits',
-      label: 'Configure Rate Limits',
-      icon: <GatewayIcon name="SettingOutlined" />,
-    },
-    {
-      key: 'advanced',
-      label: 'Advanced Settings',
-      icon: <GatewayIcon name="SettingOutlined" />,
-    },
-    {
-      type: 'divider',
-    },
-    {
-      key: 'export-json',
-      label: 'Export as JSON',
-      icon: <GatewayIcon name="CodeOutlined" />,
-    },
-    {
-      key: 'version-history',
-      label: 'Version History',
-      icon: <GatewayIcon name="HistoryOutlined" />,
-      disabled: true,
-    },
-  ];
 
   const canSave = validation.errors.length === 0;
   const canTest = validation.errors.length === 0;
@@ -237,10 +208,6 @@ export const FlowTopBar: React.FC<FlowTopBarProps> = ({
           Steps
         </Button>
 
-        {/* Settings dropdown */}
-        <Dropdown menu={{ items: settingsMenuItems }} placement="bottomRight">
-          <Button icon={<GatewayIcon name="SettingOutlined" />} aria-label="Flow settings" title="Flow settings" />
-        </Dropdown>
       </Space>
     </div>
   );

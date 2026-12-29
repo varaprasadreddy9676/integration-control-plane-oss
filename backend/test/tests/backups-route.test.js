@@ -40,7 +40,7 @@ describe('backups routes', () => {
     await mockDb.collection('backup_runs').insertOne({ _id: 'r1', status: 'ok', startedAt: new Date() });
     const res = await request(app(scheduler())).get('/backups').set('x-role', 'SUPER_ADMIN').expect(200);
     expect(res.body.settings.enabled).toBe(false);
-    expect(res.body.destinationTypes).toEqual(['local']);
+    expect(res.body.destinationTypes).toEqual(['local', 's3']);
     expect(res.body.runs[0].status).toBe('ok');
   });
 
@@ -62,6 +62,19 @@ describe('backups routes', () => {
   it('tests a destination without saving it', async () => {
     const res = await request(app(scheduler())).post('/backups/test-destination').set('x-role', 'SUPER_ADMIN').send({ destination: { type: 'local', path: require('os').tmpdir() } }).expect(200);
     expect(res.body.ok).toBe(true);
+  });
+
+  it('never sends the secret key to the browser', async () => {
+    const destination = { type: 's3', bucket: 'my-backups', region: 'ap-south-1', accessKeyId: 'AKIA', secretAccessKey: 'very-secret' };
+    const res = await request(app(scheduler())).put('/backups/settings').set('x-role', 'SUPER_ADMIN').send({ destination }).expect(200);
+    expect(res.body.settings.destination.hasSecretKey).toBe(true);
+    expect(res.text).not.toMatch(/very-secret|Encrypted/);
+  });
+
+  it('says why the storage cannot be read, instead of showing no backups', async () => {
+    const sch = { ...scheduler(), restorePoints: async () => { throw new Error('The bucket is in another region.'); } };
+    const res = await request(app(sch)).get('/backups').set('x-role', 'SUPER_ADMIN').expect(200);
+    expect(res.body).toMatchObject({ restorePoints: [], destinationError: 'The bucket is in another region.' });
   });
 
   it('lists what can be restored', async () => {

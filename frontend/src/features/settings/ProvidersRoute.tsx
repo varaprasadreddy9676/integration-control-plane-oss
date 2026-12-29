@@ -19,6 +19,7 @@ import { FilterBar } from '../../components/common/FilterBar';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
 import { useNotify } from '../../hooks/useNotify';
+import { usePermissions } from '../../hooks/usePermissions';
 import { createProvider, deleteProvider, listProviders, updateProvider, type Provider } from '../../services/api';
 import { formatDateTime } from '../../utils/format';
 
@@ -30,6 +31,9 @@ export const ProvidersRoute = () => {
   const { orgId } = useTenant();
   const notify = useNotify();
   const queryClient = useQueryClient();
+  const { editIntegration, deleteIntegration } = usePermissions();
+  const mayEdit = editIntegration();
+  const mayDelete = deleteIntegration();
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
@@ -112,12 +116,12 @@ export const ProvidersRoute = () => {
   return (
     <PageTemplate
       className="provider-workspace"
-      title="Providers"
-      description="Manage the list of provider names used to tag and filter integrations."
+      title="Integration providers"
+      description="The companies your integrations connect to, such as a messaging or lab vendor. Use these names to tag and filter integrations. They do not affect sign-in or email."
       actions={
         <Stack direction="horizontal" gap={2}>
           <Button label="Refresh" variant="secondary" isLoading={isLoading} onClick={() => void refetch()} />
-          <Button label="Add provider" variant="primary" onClick={openCreate} />
+          {mayEdit && <Button label="Add provider" variant="primary" onClick={openCreate} />}
         </Stack>
       }
     >
@@ -143,32 +147,40 @@ export const ProvidersRoute = () => {
           </Grid>
         </FilterBar>
 
-        {error && (
+        {error && providers.length > 0 && (
           <Banner
             status="error"
-            title="Could not load providers"
-            description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
-            endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />}
+            title="Could not refresh the providers"
+            description="The list below may be out of date."
+            endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refetch()} />}
           />
         )}
 
         <section className="provider-table-section" aria-label="Provider directory">
           <Stack direction="horizontal" gap={3} justify="between" align="center">
             <Text weight="semibold">Provider directory</Text>
-            <Text color="secondary">Showing {filteredProviders.length} of {providers.length}</Text>
+            <Text color="secondary">{error && !providers.length ? '' : `Showing ${filteredProviders.length} of ${providers.length}`}</Text>
           </Stack>
 
           {isLoading ? (
             <LoadingState />
+          ) : error && !providers.length ? (
+            <StatePanel
+              glyph="disrupted"
+              tone="critical"
+              title="Could not load the providers"
+              description="Nothing was changed."
+              actions={<Button label="Try again" variant="secondary" onClick={() => void refetch()} />}
+            />
           ) : rows.length === 0 ? (
             <StatePanel
               glyph="searching"
               size="regular"
               title={providers.length ? 'No providers match these filters' : 'No providers yet'}
-              description={providers.length ? 'Change or clear a filter to see the full directory.' : 'Add providers to create a controlled list for tagging integrations.'}
+              description={providers.length ? 'Change or clear a filter to see the full directory.' : mayEdit ? 'Add the companies your integrations connect to, then tag integrations with them.' : 'Someone who may edit integrations can add them.'}
               actions={providers.length
                 ? <Button label="Clear filters" variant="secondary" onClick={clearFilters} />
-                : <Button label="Add your first provider" variant="primary" onClick={openCreate} />}
+                : mayEdit && <Button label="Add your first provider" variant="primary" onClick={openCreate} />}
             />
           ) : (
             <Stack gap={1}>
@@ -182,10 +194,12 @@ export const ProvidersRoute = () => {
                     state={provider.isActive ? 'Active' : 'Inactive'}
                     tone={provider.isActive ? 'success' : 'neutral'}
                   />
-                  <Stack direction="horizontal" gap={2} wrap="wrap">
-                    <Button label={`Edit ${provider.name}`} variant="secondary" size="sm" onClick={() => openEdit(provider)} />
-                    <Button label={`Delete ${provider.name}`} variant="destructive" size="sm" onClick={() => setDeleting(provider)} />
-                  </Stack>
+                  {(mayEdit || mayDelete) && (
+                    <Stack direction="horizontal" gap={2} wrap="wrap">
+                      {mayEdit && <Button label={`Edit ${provider.name}`} variant="secondary" size="sm" onClick={() => openEdit(provider)} />}
+                      {mayDelete && <Button label={`Delete ${provider.name}`} variant="destructive" size="sm" onClick={() => setDeleting(provider)} />}
+                    </Stack>
+                  )}
                 </Stack>
               ))}
             </Stack>

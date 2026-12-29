@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ThemeProvider } from '../app/theme-provider';
 
 // The primary action stays in the page header; Astryx TabList owns narrow-screen
@@ -34,9 +34,7 @@ vi.mock('../features/inbound-integrations/routes/InboundIntegrationsRoute', () =
   InboundIntegrationsRoute: () => <div data-testid="inbound-stub" />,
 }));
 
-vi.mock('../features/scheduled-jobs/routes/ScheduledJobsRoute', () => ({
-  ScheduledJobsRoute: () => <div data-testid="scheduled-stub" />,
-}));
+const LocationProbe = () => <span data-testid="location">{useLocation().pathname + useLocation().search}</span>;
 
 describe('UnifiedIntegrationsRoute — New Integration button at narrow widths', () => {
   beforeEach(() => {
@@ -49,6 +47,7 @@ describe('UnifiedIntegrationsRoute — New Integration button at narrow widths',
       <ThemeProvider>
         <MemoryRouter initialEntries={['/integrations']}>
           <UnifiedIntegrationsRoute />
+          <LocationProbe />
         </MemoryRouter>
       </ThemeProvider>
     );
@@ -72,10 +71,16 @@ describe('UnifiedIntegrationsRoute — New Integration button at narrow widths',
 
     expect(screen.getByRole('tab', { name: 'Outbound' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Inbound' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Scheduled' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Scheduled' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Inbound' }));
     expect(screen.getByText('Proxy inbound requests with authentication and transformation.')).toBeInTheDocument();
     expect(screen.getByRole('tabpanel', { name: 'Inbound' })).toBeVisible();
+  });
+
+  it('redirects the old scheduled tab address to scheduled jobs', async () => {
+    const { UnifiedIntegrationsRoute } = await import('../features/integrations/routes/UnifiedIntegrationsRoute');
+    render(<ThemeProvider><MemoryRouter initialEntries={['/integrations?tab=scheduled&orgId=clinic']}><UnifiedIntegrationsRoute /><LocationProbe /></MemoryRouter></ThemeProvider>);
+    expect(await screen.findByTestId('location')).toHaveTextContent('/scheduled-jobs?orgId=clinic');
   });
 
   it('keeps the labelled primary action in the header at desktop widths', async () => {

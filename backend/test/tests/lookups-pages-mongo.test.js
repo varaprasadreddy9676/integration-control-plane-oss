@@ -28,4 +28,18 @@ describeMongo('lookup pages (MongoDB)', () => {
     expect(new Set(seen).size).toBe(23);
     expect(await lookups.countLookups(5, { type: 'T' })).toBe(23);
   });
+
+  it('gives the statistics page its totals, types and recent use', async () => {
+    const used = new Date('2026-12-01T00:00:00.000Z');
+    await db.collection('lookups').insertMany([
+      { orgId: 6, orgUnitRid: null, type: 'A', source: { id: 's1' }, target: { id: 't1' }, isActive: true, usageCount: 4, lastUsedAt: used },
+      { orgId: 6, orgUnitRid: 9, type: 'A', source: { id: 's2' }, target: { id: 't2' }, isActive: true, usageCount: 0, lastUsedAt: null },
+      { orgId: 6, orgUnitRid: null, type: 'B', source: { id: 's3' }, target: { id: 't3' }, isActive: false, usageCount: 0, lastUsedAt: null },
+    ]);
+    expect(await lookups.getLookupStats(6)).toEqual({
+      totalMappings: 3, activeParent: 1, activeEntity: 1, typesCount: 2,
+      mostUsedTypes: [{ type: 'A', count: 2, lastUsedAt: used.toISOString() }, { type: 'B', count: 1, lastUsedAt: null }],
+      recentlyUsed: [{ type: 'A', sourceId: 's1', targetId: 't1', usageCount: 4, lastUsedAt: used.toISOString() }],
+    });
+  });
 });

@@ -92,7 +92,7 @@ export const FormAlerts = ({
       <Banner
         key="disabled-status"
         status="warning"
-        title="Integration is paused"
+        title="Integration is off"
         description={disabledReason || 'This integration is currently inactive. Enable it to process events.'}
         isDismissable={!!onDismissDisabled}
         onDismiss={onDismissDisabled}

@@ -2,10 +2,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrandingProvider, useBranding } from '../app/branding-provider';
 import { render } from '@testing-library/react';
 import { resolveThemeTokens } from '@astryxdesign/core/theme/tokens';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider, useThemeMode } from '../app/theme-provider';
 import { THEME_PACK_LIST } from '../design-system/theme/packs';
 import { resolveThemeToken } from '../design-system/theme/resolve-theme-token';
+
+vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: null }) }));
+vi.mock('../utils/auth-storage', () => ({
+  getAuthToken: () => 'test-token',
+  getAuthUser: () => ({ role: 'SUPER_ADMIN' }),
+  isAuthChange: () => false,
+}));
 
 function Preferences() {
   const { mode, pack } = useThemeMode();
@@ -25,7 +32,7 @@ describe('Studio preferences', () => {
       localStorage.setItem('uiCorners', 'sharp');
       localStorage.setItem('density', 'small');
       const client = new QueryClient();
-      client.setQueryData(['ui-branding', null], {
+      client.setQueryData(['ui-branding', 'SUPER_ADMIN', null], {
         branding: { productName: 'Example studio', logoUrl: '/example-logo.svg' },
       });
       const expected = previous === 'contrast' ? 'contrast' : 'studio';

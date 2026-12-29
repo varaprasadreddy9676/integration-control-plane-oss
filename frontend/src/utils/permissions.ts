@@ -188,6 +188,56 @@ export function hasFeatureAccess(
   return featureOps.includes(operation);
 }
 
+type Access = [Feature, Operation];
+
+// What each page of the menu reads, as the server checks it. Pages that are not listed have no check of their own.
+const PAGE_ACCESS: Record<string, Access> = {
+  '/integrations': [FEATURES.INTEGRATIONS, 'read'],
+  '/flow-builder': [FEATURES.INTEGRATIONS, 'read'],
+  '/bulk': [FEATURES.INTEGRATIONS, 'write'],
+  '/settings/providers': [FEATURES.INTEGRATIONS, 'read'],
+  '/logs': [FEATURES.LOGS, 'read'],
+  '/events': [FEATURES.EVENTS, 'read'],
+  '/events/catalog': [FEATURES.EVENT_CATALOGUE, 'read'],
+  '/templates': [FEATURES.TEMPLATES, 'read'],
+  '/lookups': [FEATURES.LOOKUP_TABLES, 'read'],
+  '/scheduled': [FEATURES.SCHEDULED_JOBS, 'read'],
+  '/scheduled-jobs': [FEATURES.SCHEDULED_JOBS, 'read'],
+  '/dlq': [FEATURES.DLQ, 'read'],
+  '/alert-center': [FEATURES.ALERTS, 'write'],
+  '/settings/event-source': [FEATURES.EVENT_SOURCE, 'read'],
+  // Credentials have no feature of their own here; the server lets the same roles read both.
+  '/settings/sender-profiles': [FEATURES.TEMPLATES, 'read'],
+};
+
+// Creating a record at `<page>/new` needs more than reading the list.
+const CREATE_ACCESS: Record<string, Access> = {
+  '/integrations/new': [FEATURES.INTEGRATIONS, 'write'],
+  '/inbound-integrations/new': [FEATURES.INTEGRATIONS, 'write'],
+  '/flow-builder/new': [FEATURES.INTEGRATIONS, 'write'],
+  '/scheduled-jobs/new': [FEATURES.SCHEDULED_JOBS, 'write'],
+  '/templates/new': [FEATURES.TEMPLATES, 'write'],
+  '/lookups/new': [FEATURES.LOOKUP_TABLES, 'write'],
+};
+
+// The server answers these only for administrators.
+const ORG_ADMIN_PAGES = ['/admin/audit-logs', '/admin/user-activity', '/admin/api-keys'];
+
+/** Whether a role may use a console address. For menus and links, so they offer only what the server allows. */
+export function canOpenPage(role: string | undefined, path: string): boolean {
+  const page = path.split('?')[0];
+  const access = CREATE_ACCESS[page] ?? PAGE_ACCESS[page];
+  return !access || hasFeatureAccess(role, ...access);
+}
+
+/** Whether a role may read what an open address shows: detail pages follow the list they belong to. */
+export function canReadAddress(role: string | undefined, path: string): boolean {
+  if (ORG_ADMIN_PAGES.some((page) => path.startsWith(page))) return ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes(role ?? '');
+  if (path in CREATE_ACCESS || path in PAGE_ACCESS) return canOpenPage(role, path);
+  const parent = Object.keys(PAGE_ACCESS).filter((page) => path.startsWith(`${page}/`)).sort((a, b) => b.length - a.length)[0];
+  return !parent || canOpenPage(role, parent);
+}
+
 /**
  * Check if role is global (can access all organizations)
  */

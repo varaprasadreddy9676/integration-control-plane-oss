@@ -1,5 +1,5 @@
 /**
- * Sending
+ * Pause sending
  * /settings/sending
  *
  * Super admins pause or resume all sending. The choice is saved (it survives restarts) and applies after
@@ -55,7 +55,7 @@ export const SendingRoute = () => {
   }, [queryClient]);
 
   const header = {
-    title: 'Sending',
+    title: 'Pause sending',
     description: 'Pause or resume everything the gateway sends.',
     compact: true,
   };
@@ -68,6 +68,22 @@ export const SendingRoute = () => {
     );
   }
 
+  // Without the live state and the saved choice, any statement about sending would be a guess.
+  const statusUnknown = health.isError || settings.isError || typeof health.data?.sending?.paused !== 'boolean' || !settings.data;
+  if (statusUnknown && !health.isLoading && !settings.isLoading) {
+    return (
+      <PageTemplate {...header}>
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          title="Could not check whether the gateway is sending"
+          description="It may be sending or paused. Nothing was changed. If this continues, check the System status page."
+          actions={<AstryxButton label="Try again" variant="secondary" isLoading={health.isFetching || settings.isFetching} onClick={() => { void health.refetch(); void settings.refetch(); }} />}
+        />
+      </PageTemplate>
+    );
+  }
+
   const running = health.data?.sending?.paused === true;
   const saved = settings.data?.settings.find((setting) => setting.key === SETTING_KEY)?.value;
   const wanted = typeof saved === 'boolean' ? saved : running;
@@ -75,6 +91,7 @@ export const SendingRoute = () => {
   const canRestart = Boolean(updates.data?.installed);
   const restarting = Boolean(updates.data?.busy);
   const loading = health.isLoading || settings.isLoading;
+  const stale = health.isError || settings.isError;
 
   const refreshAll = async () => {
     await Promise.all([health.refetch(), settings.refetch(), updates.refetch()]);
@@ -88,7 +105,7 @@ export const SendingRoute = () => {
         await restartGateway();
         notify.success(`${pause ? 'Pausing' : 'Resuming'}: the gateway restarts now and is back in about a minute.`);
       } else {
-        notify.success('Saved. Restart the gateway to apply it.');
+        notify.warning(`Saved, but nothing has changed yet: the gateway keeps ${pause ? 'sending' : 'waiting, paused,'}. A server administrator must restart it manually before this takes effect.`);
       }
     } catch (error) {
       notify.error(error instanceof Error ? error.message : 'Could not change sending');
@@ -128,6 +145,9 @@ export const SendingRoute = () => {
   return (
     <PageTemplate {...header}>
       <Stack gap={4}>
+        {stale && (
+          <Banner status="warning" title="Could not refresh the state" description="What you see below may be out of date. Press Refresh to try again." />
+        )}
         {restarting && (
           <Banner status="info" title="The gateway is restarting" description="Press Refresh in a moment to see the result." />
         )}
@@ -135,7 +155,8 @@ export const SendingRoute = () => {
           <Banner
             status="warning"
             title={wanted ? 'Pausing is saved but not in effect yet' : 'Resuming is saved but not in effect yet'}
-            description={canRestart ? 'It applies when the gateway restarts.' : 'Restart the gateway to apply it. The host updater is not installed, so this has to be done on the server.'}
+            description={canRestart ? 'It applies when the gateway restarts.' : `The gateway keeps ${wanted ? 'sending' : 'waiting, paused,'}. A server administrator must restart it manually before this takes effect.`}
+            endContent={canRestart ? undefined : <AstryxButton label="How to restart" variant="secondary" size="sm" onClick={() => navigate('/settings/updates')} />}
           />
         )}
 
@@ -149,16 +170,16 @@ export const SendingRoute = () => {
             ) : (
               <StatusBadge label="Sending" variant="success" size="small" showIcon={false} />
             )}
-            <Text>
+            {!loading && <Text>
               {running
                 ? 'Nothing is delivered, polled or emailed. Events from MySQL sources wait and are picked up when you resume. Applications that push events to the gateway get an error until then.'
                 : 'The gateway is delivering, polling sources and running scheduled jobs.'}
-            </Text>
+            </Text>}
             <Stack direction="horizontal" gap={2} wrap="wrap">
-              {!running && !wanted && (
+              {!loading && !updates.isLoading && !running && !wanted && (
                 <AstryxButton label="Pause sending" variant="secondary" isLoading={saving} isDisabled={restarting} onClick={() => setConfirm('pause')} />
               )}
-              {running && wanted && (
+              {!updates.isLoading && running && wanted && (
                 <AstryxButton label="Resume sending" variant="primary" isLoading={saving} isDisabled={restarting} onClick={() => setConfirm('resume')} />
               )}
               {restartPending && canRestart && (
@@ -187,7 +208,9 @@ export const SendingRoute = () => {
         isOpen={confirm === 'pause'}
         onClose={() => setConfirm(null)}
         title="Pause all sending?"
-        description="The gateway restarts for about a minute and comes back paused. Nothing is delivered, polled or emailed until you resume. Applications that push events to the gateway get an error meanwhile."
+        description={`${canRestart
+          ? 'The gateway restarts for about a minute and comes back paused.'
+          : 'This only saves the choice. The gateway keeps sending until a server administrator restarts it manually. After that restart it is paused.'} While paused, nothing is delivered, polled or emailed until you resume. Applications that push events to the gateway get an error meanwhile.`}
         actionLabel="Pause sending"
         onConfirm={() => { setConfirm(null); void change(true); }}
       />
@@ -195,7 +218,9 @@ export const SendingRoute = () => {
         isOpen={confirm === 'resume'}
         onClose={() => setConfirm(null)}
         title="Resume sending?"
-        description="Make sure no other gateway is reading the same sources, or both will send. The gateway restarts for about a minute."
+        description={`Make sure no other gateway is reading the same sources, or both will send. ${canRestart
+          ? 'The gateway restarts for about a minute.'
+          : 'This only saves the choice. The gateway stays paused until a server administrator restarts it manually.'}`}
         actionLabel="Resume sending"
         onConfirm={() => { setConfirm(null); void change(false); }}
       />

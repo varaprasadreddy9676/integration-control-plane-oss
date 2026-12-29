@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
 
-vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }) }));
+const user = vi.hoisted(() => ({ role: 'ORG_ADMIN', orgId: 1 }));
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user }) }));
 
 const api = vi.hoisted(() => ({
   getLookups: vi.fn(),
@@ -57,6 +58,7 @@ describe('Lookup tables workspace', () => {
     HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
     vi.clearAllMocks();
+    user.role = 'ORG_ADMIN';
     api.getLookups.mockResolvedValue({ lookups: rows, total: rows.length });
     api.getLookupTypes.mockResolvedValue({ types: ['VISIT_TYPE', 'PAYMENT_MODE'] });
   });
@@ -117,9 +119,53 @@ describe('Lookup tables workspace', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Select all 2 shown/ }));
     expect(await screen.findByText('2 mappings selected')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
-    expect(await screen.findByText('Delete 2 mapping(s)?')).toBeInTheDocument();
+    expect(await screen.findByText('Delete 2 mappings?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.bulkDeleteLookups).toHaveBeenCalledWith(['mapping-1', 'mapping-2']));
+  });
+
+  it('says so when only the first part of the mappings is loaded', async () => {
+    api.getLookups.mockResolvedValue({ lookups: rows, total: 2500 });
+    await renderRoute();
+    expect(await screen.findByText('First 2 of 2,500 mappings')).toBeInTheDocument();
+    expect(screen.getByText('2,500')).toBeInTheDocument();
+  });
+
+  it('hides delete and selection from someone who may not delete', async () => {
+    user.role = 'INTEGRATION_EDITOR';
+    await renderRoute();
+    expect(await screen.findByRole('button', { name: 'Edit mapping OP' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete mapping/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /Select/ })).toBeNull();
+  });
+
+  it('links to the guide', async () => {
+    await renderRoute();
+    expect(await screen.findByRole('link', { name: 'View guide' })).toHaveAttribute('href', expect.stringContaining('/help/lookup-guide'));
+  });
+
+  const importFile = async () => {
+    await renderRoute();
+    await screen.findByText('Outpatient');
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import lookup mappings' });
+    fireEvent.change(dialog.querySelector('input[type="file"]')!, { target: { files: [new File(['a'], 'codes.csv', { type: 'text/csv' })] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import file' }));
+  };
+
+  it('shows what an import added and which rows it left out', async () => {
+    api.importLookups.mockResolvedValue({ imported: 3, updated: 1, skipped: 2, errors: [{ row: 4, error: 'No target code' }, { sourceId: 'X9', error: 'Too long' }] });
+    await importFile();
+    expect(await screen.findByText('Import finished, some rows were left out')).toBeInTheDocument();
+    expect(screen.getByText('Row 4: No target code')).toBeInTheDocument();
+    expect(screen.getByText('Source code X9: Too long')).toBeInTheDocument();
+  });
+
+  it('says nothing was imported, and why, when the file is refused', async () => {
+    api.importLookups.mockRejectedValue(Object.assign(new Error('No valid lookups found in file'), { details: { errors: [{ row: 2, error: 'No source code' }] } }));
+    await importFile();
+    expect(await screen.findByText('Nothing was imported')).toBeInTheDocument();
+    expect(screen.getByText('Row 2: No source code')).toBeInTheDocument();
   });
 
   it('explains an empty table and offers a first mapping', async () => {

@@ -38,6 +38,14 @@ describe('ModernTable on the in-house table', () => {
     expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'none');
   });
 
+  it('lets a column heading be clicked while the table is still loading', () => {
+    const onChange = vi.fn();
+    show({ loading: true, pagination: { pageSize: 3 }, onChange });
+    fireEvent.click(screen.getByText('Name'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
+  });
+
   it('shows placeholder rows while loading without sorting or selecting them', () => {
     show({
       loading: true,

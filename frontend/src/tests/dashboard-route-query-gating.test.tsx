@@ -1,8 +1,9 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App } from '@/components/common/controls';
+import { MemoryRouter } from 'react-router-dom';
+import { App, message } from '@/components/common/controls';
 
 const tenantState = vi.hoisted(() => ({ orgId: 33 }));
 
@@ -29,9 +30,13 @@ const mockApi = {
 
 vi.mock('../services/api', () => mockApi);
 
+const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock('../utils/navigation', () => ({
-  useNavigateWithParams: () => vi.fn(),
+  useNavigateWithParams: () => navigateMock,
 }));
+
+const signInAs = (role: string) =>
+  localStorage.setItem('integration_gateway_user', JSON.stringify({ id: 'u1', email: 'u@example.com', role }));
 
 vi.mock('../features/dashboard/hooks/useDashboardExport', () => ({
   useDashboardExport: () => ({
@@ -63,8 +68,12 @@ vi.mock('../design-system/utils', async () => ({
 }));
 
 vi.mock('../features/dashboard/components', () => ({
-  DashboardHeader: ({ onRefresh, children }: { onRefresh: () => void; children: React.ReactNode }) => (
-    <><button onClick={onRefresh}>Refresh</button>{children}</>
+  DashboardHeader: ({ onRefresh, exportMenuItems, children }: { onRefresh: () => void; exportMenuItems: any[]; children: React.ReactNode }) => (
+    <>
+      <button onClick={onRefresh}>Refresh</button>
+      {exportMenuItems.filter((item) => item.label).map((item) => <button key={item.key} onClick={item.onClick}>{item.label}</button>)}
+      {children}
+    </>
   ),
   DashboardToolbar: ({
     statusText,
@@ -114,6 +123,7 @@ describe('DashboardRoute query gating', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     tenantState.orgId = 33;
+    signInAs('ORG_ADMIN');
 
     mockApi.getUIConfig.mockResolvedValue({});
     mockApi.getUIConfigOverride.mockResolvedValue({});
@@ -147,7 +157,7 @@ describe('DashboardRoute query gating', () => {
     mockApi.getScheduledJobLogs.mockResolvedValue([]);
   });
 
-  const renderRoute = async () => {
+  const renderRoute = async (address = '/dashboard') => {
     const queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -159,7 +169,9 @@ describe('DashboardRoute query gating', () => {
     const dashboard = () => (
       <QueryClientProvider client={queryClient}>
         <App>
-          <DashboardRoute />
+          <MemoryRouter initialEntries={[address]}>
+            <DashboardRoute />
+          </MemoryRouter>
         </App>
       </QueryClientProvider>
     );
@@ -185,7 +197,7 @@ describe('DashboardRoute query gating', () => {
     });
   });
 
-  it('uses the message population instead of destination totals and hides host-like names', async () => {
+  it('uses the message population instead of destination totals and shows the real integration name', async () => {
     mockApi.getAllIntegrations.mockResolvedValue([{ id: 'letters', name: 'example.invalid', direction: 'OUTBOUND' }]);
     mockApi.getAnalyticsOverview.mockResolvedValue({
       summary: { total: 3, successful: 2, failed: 1 },
@@ -200,7 +212,8 @@ describe('DashboardRoute query gating', () => {
     await renderRoute();
     expect(await screen.findByText('1 integration needs attention')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Messages 1' })).toBeVisible();
-    expect(screen.queryByText(/example[.]invalid|KPI|Overview Tab|Acknowledge/)).toBeNull();
+    expect(screen.getByText('example.invalid')).toBeVisible();
+    expect(screen.queryByText(/KPI|Overview Tab|Acknowledge/)).toBeNull();
     expect(mockApi.getAnalyticsOverview.mock.calls[0][4]).toMatchObject({ messages: true });
   });
 
@@ -383,6 +396,50 @@ describe('DashboardRoute query gating', () => {
       }),
       undefined
     );
+  });
+
+  it('opens for a role that may not see scheduled jobs or events, and offers it no email', async () => {
+    signInAs('ORG_USER');
+    mockApi.getAllScheduledJobs.mockRejectedValue(new Error('Insufficient permissions'));
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Deliveries' }));
+    expect(await screen.findByText('Deliveries Tab')).toBeInTheDocument();
+    expect(mockApi.getAllScheduledJobs).not.toHaveBeenCalled();
+    expect(mockApi.getEventAuditStats).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Send via Email' })).toBeNull();
+  });
+
+  it('reads the period from its own address', async () => {
+    await renderRoute('/dashboard?days=30');
+    await waitFor(() => expect(mockApi.getAnalyticsOverview.mock.calls[0][0]).toBe(30));
+  });
+
+  it('shows a failed tab as failed, with a retry, and does not claim a refresh that failed', async () => {
+    mockApi.getAnalyticsErrors.mockRejectedValue(new Error('offline'));
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Errors' }));
+    expect(await screen.findByText('Could not load this view')).toBeInTheDocument();
+    expect(screen.queryByText('Errors Tab')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/Some figures could not be refreshed/)).toBeInTheDocument();
+    expect(screen.queryByText('Dashboard refreshed')).toBeNull();
+    act(() => message.destroy());
+
+    mockApi.getAnalyticsErrors.mockResolvedValue({ summary: {}, topErrors: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Errors Tab')).toBeInTheDocument();
+  });
+
+  it('says why an email was not sent and offers no PDF', async () => {
+    mockApi.sendDashboardEmail.mockRejectedValue(new Error('No mail account is set up'));
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Send via Email' }));
+    expect(screen.queryByText(/PDF attachment/)).toBeNull();
+    fireEvent.change(await screen.findByLabelText('Recipient email addresses'), { target: { value: 'a@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Email' }));
+    expect(await screen.findByText(/The email was not sent. No mail account is set up/)).toBeInTheDocument();
+    expect(mockApi.sendDashboardEmail).toHaveBeenCalledWith({ recipients: ['a@example.com'], days: 1 });
   });
 
   it('counts each integration once even though the outbound list returns every direction', async () => {

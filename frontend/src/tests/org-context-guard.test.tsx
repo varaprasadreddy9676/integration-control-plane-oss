@@ -15,13 +15,13 @@ vi.mock('../app/tenant-context', () => ({ useTenant: () => tenantState }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => authState }));
 vi.mock('../services/api', () => ({ listAdminOrgSummaries: listOrgsMock }));
 
-const renderGuard = (path = '/dashboard') => {
+const renderGuard = (path = '/dashboard', onSignOut?: () => void) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <MemoryRouter initialEntries={[path]}>
-          <OrgContextGuard><div>Protected workspace</div></OrgContextGuard>
+          <OrgContextGuard onSignOut={onSignOut}><div>Protected workspace</div></OrgContextGuard>
         </MemoryRouter>
       </ThemeProvider>
     </QueryClientProvider>
@@ -52,7 +52,7 @@ describe('OrgContextGuard', () => {
     expect(tenantState.setManualOrgId).toHaveBeenCalledWith(42);
   });
 
-  it.each(['/settings/appearance', '/settings/backups', '/settings/updates', '/settings/sending', '/settings/health-check'])(
+  it.each(['/settings/appearance', '/settings/backups', '/settings/updates', '/settings/sending', '/settings/health-check', '/system-logs', '/help', '/status/system'])(
     'lets %s open without an organization (it is not per-organization)',
     (path) => {
       authState.user = { role: 'SUPER_ADMIN' };
@@ -60,6 +60,14 @@ describe('OrgContextGuard', () => {
       expect(screen.getByText('Protected workspace')).toBeInTheDocument();
     }
   );
+
+  it('keeps people without an organization out of gateway pages, and lets them sign out', () => {
+    const signOut = vi.fn();
+    renderGuard('/system-logs', signOut);
+    expect(screen.queryByText('Protected workspace')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledOnce();
+  });
 
   it('still asks for an organization on a per-organization page', () => {
     authState.user = { role: 'SUPER_ADMIN' };

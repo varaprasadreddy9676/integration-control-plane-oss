@@ -76,7 +76,7 @@ router.get(
 
 // ---------------------------------------------------------------------------
 // POST /api/v1/field-schemas/event-types
-// Create or update an org-specific event type
+// Create an org-specific event type. An existing ID is refused; PUT changes it.
 // ---------------------------------------------------------------------------
 router.post(
   '/event-types',
@@ -109,24 +109,28 @@ router.post(
         isActive: isActive !== false,
         fields,
         ...(samplePayload !== undefined && { samplePayload }),
+        createdAt: new Date(),
         updatedAt: new Date(),
       };
 
+      // Insert only: a second create must not replace the fields of the event type already there.
       const result = await mongoDb.collection('event_types').updateOne(
         { eventType, orgId },
-        {
-          $set: eventTypeEntry,
-          $setOnInsert: { createdAt: new Date() },
-        },
+        { $setOnInsert: eventTypeEntry },
         { upsert: true }
       );
+      if (!result.upsertedCount) {
+        return res.status(409).json({
+          error: `An event type with the ID ${eventType} already exists. It may be turned off. Open it in the event catalogue to change it, or choose another ID.`,
+          code: 'EVENT_TYPE_EXISTS',
+        });
+      }
 
       invalidateCache(orgId);
       log('info', 'Org-specific event type saved', {
         eventType,
         orgId,
         fieldCount: fields.length,
-        isNew: result.upsertedCount > 0,
       });
 
       res.json({
@@ -134,7 +138,7 @@ router.post(
         eventType,
         orgId,
         fieldCount: fields.length,
-        message: result.upsertedCount > 0 ? 'Event type created' : 'Event type updated',
+        message: 'Event type created',
       });
     } catch (error) {
       log('error', 'Failed to save event type schema', { error: error.message });

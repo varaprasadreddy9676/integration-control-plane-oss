@@ -16,7 +16,7 @@ import { ConfigSection } from '../../../components/common/ConfigSection';
 import { FieldGrid } from '../../../components/common/FieldGrid';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { useNotify } from '../../../hooks/useNotify';
-import { useAuth } from '../../../app/auth-context';
+import { usePermissions } from '../../../hooks/usePermissions';
 
 export interface LookupForm {
   type: string;
@@ -50,8 +50,7 @@ export const LookupDetailRoute = () => {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const { tenant, orgId } = useTenant();
-  const { user } = useAuth();
-  const readOnly = user?.role === 'VIEWER';
+  const readOnly = !usePermissions().editLookups();
   const [form, setForm] = useState<LookupForm>(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<keyof LookupForm, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -70,6 +69,7 @@ export const LookupDetailRoute = () => {
   });
 
   const types = typesData?.types || [];
+  const units = tenant?.childEntities || [];
 
   useEffect(() => {
     if (lookup && isEditMode) {
@@ -106,16 +106,16 @@ export const LookupDetailRoute = () => {
       };
       if (isEditMode) {
         await updateLookup(id!, lookupData);
-        notify.success('Lookup mapping updated successfully');
+        notify.success('Mapping saved');
       } else {
         await createLookup(lookupData);
-        notify.success('Lookup mapping created successfully');
+        notify.success('Mapping created');
       }
       queryClient.invalidateQueries({ queryKey: ['lookups'] });
       queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
       navigate('/lookups');
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Failed to save lookup mapping');
+      notify.error(err instanceof Error ? err.message : 'The mapping could not be saved. Try again.');
     } finally {
       setIsSaving(false);
     }
@@ -128,7 +128,7 @@ export const LookupDetailRoute = () => {
     <PageTemplate
       className="lookup-editor-workspace"
       title={isEditMode ? 'Edit mapping' : 'New mapping'}
-      description={isEditMode ? 'Update the source-to-target code mapping.' : 'Add a source-to-target code mapping.'}
+      description={isEditMode ? 'Change which code is sent in place of another.' : 'Say which code to send in place of another.'}
       breadcrumb={[{ label: 'Lookup tables', path: '/lookups' }, { label: isEditMode ? 'Edit mapping' : 'New mapping' }]}
       compact
     >
@@ -161,9 +161,9 @@ export const LookupDetailRoute = () => {
             void save();
           }}
         >
-          <ConfigSection title="Mapping type" description="Group related codes under a reusable category.">
+          <ConfigSection title="Mapping type" description="The group of codes this mapping belongs to.">
             <Stack gap={3}>
-              <TextInput label="Type" isRequired placeholder="Select or enter a type" isDisabled={locked} value={form.type} status={status('type')} onChange={(value) => patch({ type: value })} />
+              <TextInput label="Type" isRequired placeholder="For example VISIT_TYPE" description="Integrations use this exact name to find the mapping. Type a new name or pick an existing one." isDisabled={locked} value={form.type} status={status('type')} onChange={(value) => patch({ type: value })} />
               {types.length > 0 && (
                 <Selector
                   label="Existing types"
@@ -181,31 +181,35 @@ export const LookupDetailRoute = () => {
           <div className="lookup-editor-columns">
             <ConfigSection title="Source system">
               <Stack gap={3}>
-                <TextInput label="Source code" isRequired placeholder="e.g. OP, DX12345" isDisabled={locked} value={form.sourceId} status={status('sourceId')} onChange={(value) => patch({ sourceId: value })} />
-                <TextInput label="Source label" isOptional placeholder="Optional display name" isDisabled={locked} value={form.sourceLabel} status={status('sourceLabel')} onChange={(value) => patch({ sourceLabel: value })} />
+                <TextInput label="Source code" isRequired placeholder="For example OP" description="The code as it arrives in the message." isDisabled={locked} value={form.sourceId} status={status('sourceId')} onChange={(value) => patch({ sourceId: value })} />
+                <TextInput label="Source label" isOptional placeholder="For example Outpatient" description="A readable name for people. It does not affect matching." isDisabled={locked} value={form.sourceLabel} status={status('sourceLabel')} onChange={(value) => patch({ sourceLabel: value })} />
               </Stack>
             </ConfigSection>
             <ConfigSection title="Target system">
               <Stack gap={3}>
-                <TextInput label="Target code" isRequired placeholder="e.g. AMB, EXT_001" isDisabled={locked} value={form.targetId} status={status('targetId')} onChange={(value) => patch({ targetId: value })} />
-                <TextInput label="Target label" isOptional placeholder="Optional display name" isDisabled={locked} value={form.targetLabel} status={status('targetLabel')} onChange={(value) => patch({ targetLabel: value })} />
+                <TextInput label="Target code" isRequired placeholder="For example AMB" description="The code that is sent instead." isDisabled={locked} value={form.targetId} status={status('targetId')} onChange={(value) => patch({ targetId: value })} />
+                <TextInput label="Target label" isOptional placeholder="For example Ambulatory" description="A readable name for people." isDisabled={locked} value={form.targetLabel} status={status('targetLabel')} onChange={(value) => patch({ targetLabel: value })} />
               </Stack>
             </ConfigSection>
           </div>
 
-          <ConfigSection title="Scope and status" description="Entity-specific mappings override the parent mapping.">
+          <ConfigSection title="Scope and status" description="A mapping for one unit is used before the mapping for the whole organization.">
             <FieldGrid minWidth={280}>
               <Selector
                 label="Applies to"
                 isDisabled={locked}
                 value={form.orgUnitRid}
                 options={[
-                  { label: 'Parent organization (default)', value: 'parent' },
-                  ...(tenant?.childEntities || []).map((entity) => ({ label: `${entity.name} (RID ${entity.rid})`, value: String(entity.rid) })),
+                  { label: 'Whole organization (default)', value: 'parent' },
+                  ...units.map((entity) => ({ label: `${entity.name} (unit ${entity.rid})`, value: String(entity.rid) })),
+                  // A unit that is no longer listed stays visible instead of looking like nothing was chosen.
+                  ...(form.orgUnitRid !== 'parent' && !units.some((entity) => String(entity.rid) === form.orgUnitRid)
+                    ? [{ label: `Unit ${form.orgUnitRid}`, value: form.orgUnitRid }]
+                    : []),
                 ]}
                 onChange={(value) => patch({ orgUnitRid: value ?? 'parent' })}
               />
-              <Switch label="Active" description="Inactive mappings remain saved but are excluded from transformations." isDisabled={locked} value={form.isActive} onChange={(value) => patch({ isActive: value })} />
+              <Switch label="Active" description="Inactive mappings are kept but not used when messages are sent." isDisabled={locked} value={form.isActive} onChange={(value) => patch({ isActive: value })} />
             </FieldGrid>
           </ConfigSection>
 

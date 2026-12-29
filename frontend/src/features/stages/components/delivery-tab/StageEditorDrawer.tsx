@@ -541,17 +541,17 @@ export const StageEditor = ({
                   </Checkbox>
                 )}
                 <Field
-                  label="Time limit (ms)"
+                  label="Time limit"
                   error={errorAt('timeoutMs')}
                   hint={inline ? 'Steps inside the delivery share one time budget.' : undefined}
                 >
                   <InputNumber
-                    aria-label="Time limit in milliseconds"
-                    min={100}
-                    step={500}
-                    value={draft.timeoutMs}
-                    placeholder={inline ? '3000' : '15000'}
-                    onChange={(v) => update({ timeoutMs: v === null ? undefined : Number(v) })}
+                    aria-label="Time limit in seconds"
+                    min={0.1}
+                    step={0.5}
+                    value={draft.timeoutMs == null ? undefined : draft.timeoutMs / 1000}
+                    placeholder={inline ? '3' : '15'}
+                    onChange={(v) => update({ timeoutMs: v === null ? undefined : Math.round(Number(v) * 1000) })}
                   />
                 </Field>
               </Space>

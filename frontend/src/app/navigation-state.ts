@@ -1,5 +1,5 @@
 // Pages that belong to the user or the whole gateway, not to one organization.
-const GLOBAL_PAGES = ['/settings/appearance', '/settings/backups', '/settings/updates', '/settings/sending', '/settings/health-check'];
+const GLOBAL_PAGES = ['/settings/appearance', '/settings/backups', '/settings/updates', '/settings/sending', '/settings/health-check', '/settings/mysql-pool', '/system-logs', '/help', '/status/system'];
 
 export const isGlobalPage = (pathname: string) =>
   GLOBAL_PAGES.some((page) => pathname === page || pathname.startsWith(`${page}/`));

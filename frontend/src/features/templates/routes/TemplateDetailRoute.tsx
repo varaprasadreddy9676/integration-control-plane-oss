@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useLocation } from 'react-router-dom';
 import { Button } from '@astryxdesign/core/Button';
+import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Grid } from '@astryxdesign/core/Grid';
-import { MultiSelector } from '@astryxdesign/core/MultiSelector';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -16,31 +16,44 @@ import { useNavigateWithParams } from '../../../utils/navigation';
 import { Panel } from '../../../design-system/primitives';
 import { MonacoEditorInput } from '../../integrations/components/MonacoEditorInput';
 import { PageTemplate } from '../../../components/common/PageTemplate';
+import { StatePanel } from '../../../components/common/StatePanel';
+import { LoadingState } from '../../../components/common/ConsoleStates';
 import { useNotify } from '../../../hooks/useNotify';
-import { getTemplateById, createTemplate, updateTemplate } from '../../../services/api';
-import { cssVar } from '../../../design-system/utils';
+import { useTenant } from '../../../app/tenant-context';
+import { getAuthUser } from '../../../utils/auth-storage';
+import { FEATURES, hasFeatureAccess, OPERATIONS } from '../../../utils/permissions';
+import { getEventTypes, getTemplateById, createTemplate, updateTemplate } from '../../../services/api';
 import { withBasePath } from '../../../utils/base-path';
 
 const CATEGORIES = ['EHR', 'PMS', 'BILLING', 'LAB', 'IMAGING', 'OTHER'];
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
-const AUTH_TYPES = ['NONE', 'API_KEY', 'BEARER_TOKEN', 'BASIC_AUTH', 'OAUTH'];
-
-const DEFAULT_EVENT_TYPES = [
-  'PATIENT_CREATED',
-  'PATIENT_UPDATED',
-  'PATIENT_DELETED',
-  'APPOINTMENT_CREATED',
-  'APPOINTMENT_UPDATED',
-  'APPOINTMENT_CANCELLED',
-  'BILL_CREATED',
-  'BILL_UPDATED',
-  'PAYMENT_RECEIVED',
-  'LAB_RESULT_AVAILABLE',
-  'PRESCRIPTION_CREATED',
-  'CLINICAL_NOTE_ADDED',
+const AUTH_TYPE_OPTIONS = [
+  { value: 'NONE', label: 'No sign-in' },
+  { value: 'API_KEY', label: 'API key' },
+  { value: 'BEARER', label: 'Bearer token' },
+  { value: 'BASIC', label: 'Username and password' },
+  { value: 'OAUTH2', label: 'OAuth 2.0' },
 ];
+const AUTH_TYPE_ALIASES: Record<string, string> = {
+  BEARER_TOKEN: 'BEARER',
+  BASIC_AUTH: 'BASIC',
+  OAUTH: 'OAUTH2',
+};
 
-const DEFAULT_SCRIPT = `// Transform integration payload
+export function normalizeTemplateAuthType(value?: string | null): string {
+  if (!value) return 'API_KEY';
+  return AUTH_TYPE_ALIASES[value] || value;
+}
+
+export function normalizeTemplateEventType(value: unknown): string {
+  if (Array.isArray(value)) {
+    const first = value.find((item) => typeof item === 'string' && item.trim());
+    return typeof first === 'string' ? first.trim() : '';
+  }
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+const SAMPLE_SCRIPT = `// Transform integration payload
 function transform(payload, context) {
   return {
     eventType: context.eventType,
@@ -53,7 +66,7 @@ export interface TemplateForm {
   name: string;
   description: string;
   category: string;
-  eventType: string[];
+  eventType: string;
   targetUrl: string;
   httpMethod: string;
   authType: string;
@@ -66,7 +79,7 @@ const EMPTY_FORM: TemplateForm = {
   name: '',
   description: '',
   category: '',
-  eventType: [],
+  eventType: '',
   targetUrl: '',
   httpMethod: 'POST',
   authType: 'API_KEY',
@@ -81,7 +94,7 @@ export function validateTemplateForm(form: TemplateForm): Partial<Record<keyof T
   if (!form.name.trim()) errors.name = 'Template name is required';
   if (!form.description.trim()) errors.description = 'Description is required';
   if (!form.category) errors.category = 'Category is required';
-  if (form.eventType.length === 0) errors.eventType = 'At least one event type is required';
+  if (!form.eventType.trim()) errors.eventType = 'Choose an event';
   if (!form.targetUrl.trim()) errors.targetUrl = 'Target URL is required';
   else {
     try {
@@ -91,8 +104,10 @@ export function validateTemplateForm(form: TemplateForm): Partial<Record<keyof T
     }
   }
   if (!form.httpMethod) errors.httpMethod = 'HTTP method is required';
-  if (!form.authType) errors.authType = 'Auth type is required';
-  if (!form.timeoutMs) errors.timeoutMs = 'Timeout is required';
+  if (!form.authType) errors.authType = 'Sign-in method is required';
+  if (!form.timeoutMs || form.timeoutMs < 1000 || form.timeoutMs > 60000) {
+    errors.timeoutMs = 'Timeout must be between 1 and 60 seconds';
+  }
   return errors;
 }
 
@@ -112,6 +127,9 @@ export const TemplateDetailRoute = () => {
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
   const notify = useNotify();
+  const { orgId } = useTenant();
+  const user = getAuthUser();
+  const canWrite = hasFeatureAccess(user?.role, FEATURES.TEMPLATES, OPERATIONS.WRITE) && !user?.isPortalSession;
   const isCreate = !id || id === 'new';
 
   const [form, setForm] = useState<TemplateForm>(EMPTY_FORM);
@@ -119,13 +137,26 @@ export const TemplateDetailRoute = () => {
   const [headersJson, setHeadersJson] = useState('{}');
   const [authConfigJson, setAuthConfigJson] = useState('{}');
   const [metadataJson, setMetadataJson] = useState('{}');
-  const [transformScript, setTransformScript] = useState(DEFAULT_SCRIPT);
+  const [useTransformScript, setUseTransformScript] = useState(false);
+  const [transformScript, setTransformScript] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  const { data: template } = useQuery({
+  const {
+    data: template,
+    isLoading,
+    isError,
+    refetch,
+    isFetching,
+  } = useQuery({
     queryKey: ['template', id],
     queryFn: () => (id && id !== 'new' ? getTemplateById(id) : Promise.resolve(null)),
     enabled: Boolean(id && id !== 'new'),
+  });
+
+  const eventCatalogQuery = useQuery({
+    queryKey: ['event-types', orgId],
+    queryFn: getEventTypes,
+    staleTime: 60_000,
   });
 
   useEffect(() => {
@@ -134,18 +165,21 @@ export const TemplateDetailRoute = () => {
       name: template.name,
       description: template.description,
       category: template.category,
-      eventType: Array.isArray(template.eventType) ? template.eventType : template.eventType ? [template.eventType] : [],
+      eventType: normalizeTemplateEventType(template.eventType),
       targetUrl: template.targetUrl || '',
       httpMethod: template.httpMethod || 'POST',
-      authType: template.authType || 'API_KEY',
-      timeoutMs: template.timeoutMs || 10000,
-      retryCount: template.retryCount || 3,
+      authType: normalizeTemplateAuthType(template.authType),
+      timeoutMs: template.timeoutMs ?? 10000,
+      retryCount: template.retryCount ?? 3,
       isActive: template.isActive !== false,
     });
     if (template.headers) setHeadersJson(JSON.stringify(template.headers, null, 2));
     if (template.authConfig) setAuthConfigJson(JSON.stringify(template.authConfig, null, 2));
     if (template.metadata) setMetadataJson(JSON.stringify(template.metadata, null, 2));
-    if (template.transformation?.script) setTransformScript(template.transformation.script);
+    const savedScript = typeof template.transformation?.script === 'string' ? template.transformation.script : '';
+    const scriptEnabled = template.transformationMode === 'SCRIPT' && savedScript.trim().length > 0;
+    setUseTransformScript(scriptEnabled);
+    setTransformScript(scriptEnabled ? savedScript : '');
   }, [template]);
 
   const patch = (change: Partial<TemplateForm>) => {
@@ -155,6 +189,7 @@ export const TemplateDetailRoute = () => {
   const status = (key: keyof TemplateForm) => (errors[key] ? { type: 'error' as const, message: errors[key] as string } : undefined);
 
   const handleSubmit = async () => {
+    if (!canWrite) return;
     const found = validateTemplateForm(form);
     setErrors(found);
     if (Object.keys(found).length) return;
@@ -170,31 +205,31 @@ export const TemplateDetailRoute = () => {
 
     setIsSaving(true);
     try {
-      const hasScript = Boolean(transformScript && transformScript.trim());
+      const hasScript = useTransformScript && Boolean(transformScript.trim());
       const templateData = {
         name: form.name,
         description: form.description,
         category: form.category,
-        eventType: form.eventType,
+        eventType: form.eventType.trim(),
         targetUrl: form.targetUrl,
         httpMethod: form.httpMethod,
-        authType: form.authType,
+        authType: normalizeTemplateAuthType(form.authType),
         authConfig: authConfig.value,
         headers: headers.value,
         timeoutMs: form.timeoutMs,
         retryCount: form.retryCount,
         transformationMode: hasScript ? 'SCRIPT' : 'NONE',
-        transformation: { mode: hasScript ? 'SCRIPT' : 'NONE', script: transformScript },
+        transformation: { mode: hasScript ? 'SCRIPT' : 'NONE', script: hasScript ? transformScript : '' },
         isActive: form.isActive,
         metadata: metadata.value,
       };
 
       if (isCreate) {
         await createTemplate(templateData as any);
-        notify.success('Template created successfully');
+        notify.success('Template created');
       } else {
         await updateTemplate(id!, templateData as any);
-        notify.success('Template updated successfully');
+        notify.success('Template updated');
       }
 
       queryClient.invalidateQueries({ queryKey: ['templates'] });
@@ -207,23 +242,78 @@ export const TemplateDetailRoute = () => {
   };
 
   const options = (values: string[]) => values.map((value) => ({ value, label: value }));
+  const catalogEventTypes = eventCatalogQuery.data ?? [];
+  const eventOptions = useMemo(() => {
+    const unique = new Set(catalogEventTypes);
+    if (form.eventType) unique.add(form.eventType);
+    return Array.from(unique).map((value) => ({ value, label: value }));
+  }, [catalogEventTypes, form.eventType]);
+  const authOptions = useMemo(() => {
+    const known = new Set(AUTH_TYPE_OPTIONS.map((item) => item.value));
+    if (form.authType && !known.has(form.authType)) {
+      return [...AUTH_TYPE_OPTIONS, { value: form.authType, label: form.authType }];
+    }
+    return AUTH_TYPE_OPTIONS;
+  }, [form.authType]);
+
+  const headerProps = {
+    title: isCreate ? 'Create Template' : template?.name || passedTitle || 'Edit Template',
+    morphTitle: !isCreate,
+    description: 'Define a reusable integration template for common integrations',
+    breadcrumb: [{ label: 'Templates', path: '/templates' }, { label: isCreate ? 'Create' : 'Edit' }],
+    compact: true,
+  };
+
+  if (!isCreate && isLoading) {
+    return (
+      <PageTemplate {...headerProps}>
+        <LoadingState />
+      </PageTemplate>
+    );
+  }
+
+  if (!isCreate && isError) {
+    return (
+      <PageTemplate {...headerProps}>
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          title="Could not load this template"
+          description="Nothing was changed. Check your connection and try again."
+          actions={<Button label="Try again" variant="secondary" isLoading={isFetching} onClick={() => void refetch()} />}
+        />
+      </PageTemplate>
+    );
+  }
+
+  if (isCreate && !canWrite) {
+    return (
+      <PageTemplate {...headerProps}>
+        <StatePanel
+          glyph="searching"
+          tone="neutral"
+          title="Access restricted"
+          description="You do not have permission to create templates."
+          actions={<Button label="Back to templates" variant="secondary" onClick={() => navigate('/templates')} />}
+        />
+      </PageTemplate>
+    );
+  }
 
   return (
     <PageTemplate
-      title={isCreate ? 'Create Template' : template?.name || passedTitle || 'Edit Template'}
-      morphTitle={!isCreate}
-      description="Define a reusable integration template for common integrations"
-      breadcrumb={[{ label: 'Templates', path: '/templates' }, { label: isCreate ? 'Create' : 'Edit' }]}
-      compact
+      {...headerProps}
       actions={
-        <Stack direction="horizontal" gap={2}>
+        <Stack direction="horizontal" gap={2} wrap="wrap">
           <Button label="Back to templates" variant="secondary" onClick={() => navigate('/templates')} />
-          <Button label={isCreate ? 'Create template' : 'Save changes'} variant="primary" isLoading={isSaving} onClick={() => void handleSubmit()} />
+          {canWrite && (
+            <Button label={isCreate ? 'Create template' : 'Save changes'} variant="primary" isLoading={isSaving} onClick={() => void handleSubmit()} />
+          )}
         </Stack>
       }
     >
       <form noValidate onSubmit={(event) => { event.preventDefault(); void handleSubmit(); }}>
-        <Grid columns={{ minWidth: 420, max: 2 }} gap={4} width="100%">
+        <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
           <Stack gap={3}>
             <Panel title="Basic Information" className="panel">
               <Stack gap={3}>
@@ -231,9 +321,38 @@ export const TemplateDetailRoute = () => {
                 <TextArea label="Description" isRequired placeholder="Describe the purpose of this template..." value={form.description} status={status('description')} onChange={(value) => patch({ description: value })} />
                 <Stack direction="horizontal" gap={4} align="end" wrap="wrap">
                   <Selector label="Category" isRequired placeholder="Select category" hasClear value={form.category || null} options={options(CATEGORIES)} status={status('category')} onChange={(value) => patch({ category: value ?? '' })} />
-                  <Switch label="Active" value={form.isActive} onChange={(value) => patch({ isActive: value })} />
+                  <Switch label="Turned on" value={form.isActive} isDisabled={!canWrite} onChange={(value) => patch({ isActive: value })} />
                 </Stack>
-                <MultiSelector label="Event types" isRequired placeholder="Select event types" value={form.eventType} options={options(DEFAULT_EVENT_TYPES)} status={status('eventType')} onChange={(value: string[]) => patch({ eventType: value })} />
+                {eventOptions.length > 0 ? (
+                  <Selector
+                    label="Event type"
+                    isRequired
+                    placeholder="Choose an event from the Event Catalog"
+                    description="Saved as a single event so new integrations match reliably."
+                    hasClear
+                    value={form.eventType || null}
+                    options={eventOptions}
+                    status={status('eventType')}
+                    onChange={(value) => patch({ eventType: value ?? '' })}
+                  />
+                ) : (
+                  <TextInput
+                    label="Event type"
+                    isRequired
+                    placeholder="e.g., PATIENT_CREATED"
+                    description={
+                      eventCatalogQuery.isError
+                        ? 'Could not load the Event Catalog. Enter one event name or try again.'
+                        : 'No events are in the Event Catalog yet. Enter one event name.'
+                    }
+                    value={form.eventType}
+                    status={status('eventType')}
+                    onChange={(value) => patch({ eventType: value })}
+                  />
+                )}
+                {eventCatalogQuery.isError && (
+                  <Button label="Retry loading events" variant="ghost" size="sm" onClick={() => void eventCatalogQuery.refetch()} />
+                )}
               </Stack>
             </Panel>
 
@@ -242,9 +361,26 @@ export const TemplateDetailRoute = () => {
                 <TextInput label="Target URL" isRequired placeholder="https://api.example.com/integration" value={form.targetUrl} status={status('targetUrl')} onChange={(value) => patch({ targetUrl: value })} />
                 <Stack direction="horizontal" gap={4} wrap="wrap">
                   <Selector label="HTTP method" isRequired value={form.httpMethod} options={options(HTTP_METHODS)} hasClear={false} onChange={(value) => patch({ httpMethod: value ?? 'POST' })} />
-                  <NumberInput label="Timeout (ms)" isRequired min={1000} max={60000} step={1000} value={form.timeoutMs} status={status('timeoutMs')} onChange={(value) => patch({ timeoutMs: value })} />
+                  <NumberInput
+                    label="Timeout (seconds)"
+                    isRequired
+                    description="How long to wait for a reply (1 to 60 seconds)."
+                    min={1}
+                    max={60}
+                    step={1}
+                    value={form.timeoutMs == null ? null : Math.round(form.timeoutMs / 1000)}
+                    status={status('timeoutMs')}
+                    onChange={(seconds) => patch({ timeoutMs: seconds == null ? null : seconds * 1000 })}
+                  />
                 </Stack>
-                <NumberInput label="Retry count" min={0} max={10} value={form.retryCount} onChange={(value) => patch({ retryCount: value })} />
+                <NumberInput
+                  label="Retries after a failure"
+                  description="0 means do not retry."
+                  min={0}
+                  max={10}
+                  value={form.retryCount}
+                  onChange={(value) => patch({ retryCount: value })}
+                />
                 <TextArea label="Custom headers (JSON)" description="JSON object with custom HTTP headers" placeholder={'{\n  "Content-Type": "application/json"\n}'} value={headersJson} onChange={setHeadersJson} />
               </Stack>
             </Panel>
@@ -253,31 +389,43 @@ export const TemplateDetailRoute = () => {
           <Stack gap={3}>
             <Panel title="Authentication" className="panel">
               <Stack gap={3}>
-                <Selector label="Authentication type" isRequired value={form.authType} options={options(AUTH_TYPES)} hasClear={false} onChange={(value) => patch({ authType: value ?? 'NONE' })} />
-                <TextArea label="Auth configuration (JSON)" description="Configuration depends on auth type (apiKey, token, username/password, etc.)" placeholder={'{\n  "apiKey": "your-key",\n  "headerName": "X-API-Key"\n}'} value={authConfigJson} onChange={setAuthConfigJson} />
+                <Selector label="Sign-in method" isRequired value={form.authType} options={authOptions} hasClear={false} onChange={(value) => patch({ authType: value ?? 'NONE' })} />
+                <TextArea label="Auth configuration (JSON)" description="Credentials depend on the sign-in method (apiKey, token, username/password, etc.)" placeholder={'{\n  "apiKey": "your-key",\n  "headerName": "X-API-Key"\n}'} value={authConfigJson} onChange={setAuthConfigJson} />
               </Stack>
             </Panel>
 
             <Panel title="Transformation" className="panel">
               <Stack gap={3}>
-                <AstryxText as="p" display="block" type="supporting" color="secondary" size="sm">
-                  Editor shortcuts: Cmd/Ctrl+F find, Cmd/Ctrl+H replace, Cmd/Ctrl+/ toggle comment, Cmd/Ctrl+D select next occurrence.
-                </AstryxText>
-                <Collapsible trigger={<AstryxText weight="semibold" size="base">Using lookup tables in scripts</AstryxText>}>
-                  <Stack gap={2}>
-                    <AstryxText type="supporting" size="sm">
-                      Use <code>lookup(sourceCode, mappingType)</code> to translate codes using your configured lookup tables:
+                <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap">
+                  <Switch
+                    label="Run a script on each request"
+                    value={useTransformScript}
+                    isDisabled={!canWrite}
+                    onChange={setUseTransformScript}
+                  />
+                  {useTransformScript && !transformScript.trim() && canWrite && (
+                    <Button label="Insert sample script" variant="ghost" size="sm" onClick={() => setTransformScript(SAMPLE_SCRIPT)} />
+                  )}
+                </Stack>
+                {!useTransformScript ? (
+                  <AstryxText as="p" display="block" type="supporting" color="secondary" size="sm">
+                    Requests are forwarded as received. Turn on the script option only if you need to reshape them.
+                  </AstryxText>
+                ) : (
+                  <>
+                    <AstryxText as="p" display="block" type="supporting" color="secondary" size="sm">
+                      Editor shortcuts: Cmd/Ctrl+F find, Cmd/Ctrl+H replace, Cmd/Ctrl+/ toggle comment, Cmd/Ctrl+D select next occurrence.
                     </AstryxText>
-                    <pre
-                      style={{
-                        background: cssVar.table.codeBg,
-                        color: cssVar.text.primary,
-                        padding: 'var(--spacing-2)',
-                        borderRadius: 4,
-                        fontSize: 'var(--console-type-caption)',
-                      }}
-                    >
-                      {`// Simple lookup
+                    <Collapsible defaultIsOpen={false} trigger={<AstryxText weight="semibold" size="base">Using lookup tables in scripts</AstryxText>}>
+                      <Stack gap={2}>
+                        <AstryxText type="supporting" size="sm">
+                          Use <code>lookup(sourceCode, mappingType)</code> to translate codes using your configured lookup tables:
+                        </AstryxText>
+                        <CodeBlock
+                          language="javascript"
+                          hasLineNumbers={false}
+                          isWrapped
+                          code={`// Simple lookup
 externalServiceCode: lookup(payload.serviceCode, 'SERVICE_CODE'),
 
 // With fallback
@@ -288,14 +436,16 @@ items: payload.items?.map(item => ({
   ...item,
   externalCode: lookup(item.code, 'ITEM_CODE')
 }))`}
-                    </pre>
-                    <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
-                      View complete lookup tables guide
-                    </a>
-                  </Stack>
-                </Collapsible>
-                <MonacoEditorInput value={transformScript} onChange={setTransformScript} height="400px" />
-                <AstryxText type="supporting" color="secondary" size="sm">JavaScript function to transform integration payloads</AstryxText>
+                        />
+                        <a href={withBasePath('/help/lookup-guide', import.meta.env.BASE_URL)} target="_blank" rel="noreferrer">
+                          View complete lookup tables guide
+                        </a>
+                      </Stack>
+                    </Collapsible>
+                    <MonacoEditorInput value={transformScript} onChange={setTransformScript} height="400px" />
+                    <AstryxText type="supporting" color="secondary" size="sm">JavaScript function to transform integration payloads</AstryxText>
+                  </>
+                )}
               </Stack>
             </Panel>
 

@@ -28,7 +28,6 @@ export function confirmAction({ title, content, okText = 'Continue', isDanger = 
         </>
       ) : content,
       okText,
-      cancelText: 'Cancel',
       okButtonProps: okButtonProps(!requireText),
       onOk: () => resolve(true),
       onCancel: () => resolve(false),

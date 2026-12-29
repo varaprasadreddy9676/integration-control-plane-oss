@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Space,
   Grid,
-  Select,
   Modal,
   Dropdown,
   Avatar,
@@ -10,7 +9,7 @@ import {
   Spin,
 } from '@/components/common/controls';
 import { Icon as GatewayIcon } from '../components/common/Icon';
-import { useLocation, Routes, Route, Navigate } from 'react-router-dom';
+import { useLocation, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { ErrorBoundary } from '../components/common/ErrorBoundary';
 import { getOrgSwitchDestination, shouldConfirmOrgSwitch, useNavigateWithParams } from '../utils/navigation';
 import { roleLabel } from '../utils/labels';
@@ -22,15 +21,21 @@ import { THEME_PACK_LIST, isThemePackId } from '../design-system/theme/packs';
 import { useAuth } from './auth-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePageViewTracking } from '../hooks/useActivityTracker';
-import { useRealtimeInvalidation, useRealtimeIsConnected } from '../hooks/useRealtimeInvalidation';
+import { useRealtimeInvalidation, useRealtimeState } from '../hooks/useRealtimeInvalidation';
 import { PortalScopeBadge } from '../components/portal/PortalScopeBadge';
 import { TenantLoadingState } from '../components/common/TenantLoadingState';
 import { TenantErrorState } from '../components/common/TenantErrorState';
 import { ToastHost } from '../components/common/ToastHost';
 import { OrgContextGuard } from '../components/OrgContextGuard';
 import { cssVar, useDesignTokens, spacingToNumber } from '../design-system/utils';
-import { listAdminOrgSummaries } from '../services/api';
+import { getIntegrations, listAdminOrgSummaries } from '../services/api';
 import { isFeatureEnabled } from '../utils/featureFlags';
+import { canOpenPage, canReadAddress } from '../utils/permissions';
+import { StatePanel } from '../components/common/StatePanel';
+import { ChangePasswordDialog } from '../features/auth/ChangePasswordDialog';
+import { landingPath } from './landing';
+import { portalHome, portalViews } from './portal-views';
+import { OrgSwitcher, orgLabel } from './OrgSwitcher';
 const CommandPalette = lazy(() =>
   import('../components/layout/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
@@ -54,6 +59,8 @@ import { SendingPausedBanner } from './SendingPausedBanner';
 
 // One list, so the menu is not rebuilt whenever the user object is refreshed.
 const NO_VIEWS: string[] = [];
+
+const SEARCH_SHORTCUT = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 // ── Lazy-loaded route chunks ────────────────────────────────────────────────
 // Each import() becomes a separate bundle chunk loaded only when first visited.
@@ -136,7 +143,18 @@ const TemplateDetailRoute = lazy(() =>
 const LookupsRoute = lazy(() => n(import('../features/lookups/routes/LookupsRoute'), 'LookupsRoute'));
 const LookupDetailRoute = lazy(() => n(import('../features/lookups/routes/LookupDetailRoute'), 'LookupDetailRoute'));
 const LookupStatsRoute = lazy(() => n(import('../features/lookups/routes/LookupStatsRoute'), 'LookupStatsRoute'));
-const VersionsRoute = lazy(() => n(import('../features/versions/routes/VersionsRoute'), 'VersionsRoute'));
+const LegacyVersionsRedirect = () => {
+  const { integrationName } = useParams<{ integrationName: string }>();
+  const { data, isLoading } = useQuery({
+    queryKey: ['legacy-version-redirect', integrationName],
+    queryFn: () => getIntegrations(),
+    enabled: Boolean(integrationName),
+  });
+  if (isLoading) return null;
+  const integration = data?.find((item) => item.id === integrationName || item.name === (integrationName || ''));
+  if (integration) return <Navigate to={`/integrations/${encodeURIComponent(integration.id)}?history=1`} replace />;
+  return <Navigate to="/integrations" replace />;
+};
 const SettingsRoute = lazy(() => n(import('../features/settings/SettingsRoute'), 'SettingsRoute'));
 const AppearanceRoute = lazy(() => n(import('../features/settings/AppearanceRoute'), 'AppearanceRoute'));
 const EventSourceSettingsRoute = lazy(() =>
@@ -180,6 +198,27 @@ export function ShellEnvironment() {
   return environment ? <span className="shell-environment">{environment}</span> : null;
 }
 
+const CREATE_PATHS: Record<string, string> = {
+  integration: '/integrations/new',
+  inbound: '/inbound-integrations/new',
+  'scheduled-job': '/scheduled-jobs/new',
+  template: '/templates/new',
+  lookup: '/lookups/new',
+  flow: '/flow-builder/new',
+};
+
+/** The overview address in a portal: go to the first page this visitor can use, or say that there is none. */
+const PortalStart = ({ home }: { home: string | null }) => {
+  const { search } = useLocation();
+  return home ? <Navigate to={{ pathname: home, search }} replace /> : (
+    <StatePanel
+      glyph="searching"
+      title="Nothing to show in this portal"
+      description="This portal link does not include a page you can open. Ask the person who sent it to add delivery logs to it."
+    />
+  );
+};
+
 export const App = () => {
   useRealtimeInvalidation();
   const { token, spacing, zIndex: zIndexTokens } = useDesignTokens();
@@ -202,6 +241,9 @@ export const App = () => {
       return [];
     }
   }, [isPortalSession, user]);
+  const portalStart = isPortalSession ? portalHome(portalAllowedViews) : null;
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const canChangePassword = !isPortalSession && !isImpersonating && !user?.isDemo;
   const { mode, setMode, toggleMode, pack, setPack } = useThemeMode();
   const { branding } = useBranding();
   const queryClient = useQueryClient();
@@ -325,12 +367,12 @@ export const App = () => {
     // Clear React Query cache
     queryClient.clear();
 
-    // Clear all localStorage items (except theme preference)
-    const themeMode = localStorage.getItem('theme-mode');
+    // Clear all localStorage items, except how the console looks on this computer (theme-provider.tsx)
+    const appearance = ['themeMode', 'uiPack'].map((key) => [key, localStorage.getItem(key)] as const);
     localStorage.clear();
-    if (themeMode) {
-      localStorage.setItem('theme-mode', themeMode);
-    }
+    appearance.forEach(([key, value]) => {
+      if (value) localStorage.setItem(key, value);
+    });
 
     // Clear sessionStorage
     sessionStorage.clear();
@@ -346,9 +388,10 @@ export const App = () => {
     role: user?.role,
     hasOrg: orgId > 0,
     portal: isPortalSession,
-    views: portalAllowedViews,
+    // An empty list means every view, so a portal with nothing to show passes a name no view has.
+    views: isPortalSession && !portalStart ? ['none'] : portalViews(portalAllowedViews),
     flows: isFeatureEnabled('integrationFlowBuilderEnabled'),
-  }), [user?.role, orgId, isPortalSession, portalAllowedViews]);
+  }), [user?.role, orgId, isPortalSession, portalStart, portalAllowedViews]);
   const activeKey = getActiveNavigationKey(location.pathname, navGroups, location.search) ?? '';
 
   const isLoginRoute = location.pathname.startsWith('/login');
@@ -380,25 +423,23 @@ export const App = () => {
     }
   }, [isAuthenticated, isSuperAdmin, location.pathname, navigate]);
 
-  const realtimeConnected = useRealtimeIsConnected();
+  const isRealtimeLost = useRealtimeState() === 'lost';
   const { data: gatewayHealth } = useGatewayHealth(user?.role);
-  const { data: adminOrgs = [] } = useQuery({
+  const { data: adminOrgs = [], isLoading: isLoadingOrgs, isError: isOrgsError, refetch: refetchOrgs } = useQuery({
     queryKey: ['adminOrgsSummary'],
     queryFn: listAdminOrgSummaries,
     enabled: isSuperAdmin || isAdmin,
     staleTime: 30 * 1000,
   });
 
-  const canCreate = !isPortalSession && user?.role !== 'VIEWER' && orgId > 0;
+  const currentOrgName = orgLabel(adminOrgs, orgId, tenant?.tenantName);
 
   const handleOrgChange = (value?: number) => {
     if (!value) {
       Modal.confirm({
-        title: 'Clear org context?',
-        content: 'You will return to the global admin view.',
-        okText: 'Clear',
-        okButtonProps: { danger: true },
-        cancelText: 'Cancel',
+        title: 'Leave this organization?',
+        content: `You will stop working in ${currentOrgName} and can choose another organization. Nothing in it changes, but unsaved changes on this page are lost.`,
+        okText: 'Leave organization',
         onOk: () => clearOrgId(),
       });
       return;
@@ -411,18 +452,18 @@ export const App = () => {
       return;
     }
 
+    const nextOrgName = orgLabel(adminOrgs, Number(value));
     Modal.confirm({
-      title: 'Switch organization?',
+      title: `Switch to ${nextOrgName}?`,
       content: orgSwitchDestination
-        ? `Switch context to Org ${value}? This record belongs to the current organization, so you will return to its list. Unsaved changes will be lost.`
-        : `Switch context to Org ${value}? Unsaved changes may be lost.`,
+        ? `The open record belongs to ${currentOrgName}, so you will see the list for ${nextOrgName} instead. Unsaved changes are lost.`
+        : `You will leave ${currentOrgName}. Unsaved changes on this page are lost.`,
       okText: 'Switch',
-      cancelText: 'Cancel',
       onOk: () => setManualOrgId(Number(value), orgSwitchDestination || undefined),
     });
   };
 
-  const createMenuItems = [
+  const createMenuItems = isPortalSession || orgId <= 0 ? [] : [
     {
       key: 'integration',
       icon: <GatewayIcon name="ApiOutlined" />,
@@ -463,7 +504,14 @@ export const App = () => {
           },
         ]
       : []),
-  ];
+  ].filter((item) => canOpenPage(user?.role, CREATE_PATHS[item.key]));
+  const canCreate = createMenuItems.length > 0;
+  const passwordMenuItem = {
+    key: 'password',
+    icon: <GatewayIcon name="LockOutlined" />,
+    label: 'Change password',
+    onClick: () => setPasswordOpen(true),
+  };
   const mobileMoreMenuItems = [
     { key: 'user', label: user?.email ?? 'Account', disabled: true },
     ...(canCreate ? [{ type: 'group' as const, label: 'Create', children: createMenuItems }] : []),
@@ -485,6 +533,7 @@ export const App = () => {
           },
         ]
       : []),
+    ...(canChangePassword ? [passwordMenuItem] : []),
     {
       key: 'theme',
       icon: mode === 'dark' ? <GatewayIcon name="SunOutlined" /> : <GatewayIcon name="MoonOutlined" />,
@@ -576,6 +625,7 @@ export const App = () => {
             label: 'My permissions',
             onClick: () => navigate('/admin/permissions'),
           },
+          ...(canChangePassword ? [passwordMenuItem] : []),
           { type: 'divider' as const },
         ]
       : []),
@@ -616,6 +666,7 @@ export const App = () => {
     <div className="app-shell">
       <ToastHost />
       <SendingPausedBanner paused={gatewayHealth?.sending?.paused === true} />
+      {passwordOpen && user && <ChangePasswordDialog userId={user.id} onClose={() => setPasswordOpen(false)} />}
       {cmdPaletteOpen && (
         <Suspense fallback={null}>
           <CommandPalette
@@ -657,28 +708,25 @@ export const App = () => {
                     {isPortalSession && <PortalScopeBadge />}
 
                     {(isSuperAdmin || isAdmin) && !isImpersonating && (
-                      <Select
-                        size="small"
-                        placeholder="Select organization"
-                        value={orgId && orgId > 0 ? orgId : undefined}
-                        className="global-org-switcher"
-                        aria-label="Organization context"
-                        style={isMobile ? { flex: 1, minWidth: 0 } : undefined}
-                        allowClear
-                        options={adminOrgs.map((org) => ({
-                          label: org.name ? `${org.name} (Org ${org.orgId})` : `Org ${org.orgId}`,
-                          value: org.orgId,
-                        }))}
+                      <OrgSwitcher
+                        orgs={adminOrgs}
+                        orgId={orgId}
+                        isLoading={isLoadingOrgs}
+                        isError={isOrgsError}
+                        onRetry={() => void refetchOrgs()}
                         onChange={handleOrgChange}
+                        label="Organization"
+                        placeholder="Select organization"
+                        className="global-org-switcher"
                       />
                     )}
                     <ShellEnvironment />
-                    {!realtimeConnected && <span role="status" className="shell-connection">Reconnecting…</span>}
+                    {isRealtimeLost && <span role="status" className="shell-connection">Reconnecting…</span>}
                   </div>
 
                   {/* Right: Actions */}
                   <Space className="product-top-nav-actions" size={spacingToNumber(spacing[2])}>
-                    <Tooltip title={`${searchLabel} (⌘K)`}>
+                    <Tooltip title={`${searchLabel} (${SEARCH_SHORTCUT})`}>
                       <Button
                         className="global-search-trigger"
                         type="default"
@@ -687,7 +735,7 @@ export const App = () => {
                         aria-label={searchLabel}
                       >
                         <span>{searchLabel}</span>
-                        {!isMobile && <kbd aria-hidden="true">⌘K</kbd>}
+                        {!isMobile && <kbd aria-hidden="true">{SEARCH_SHORTCUT}</kbd>}
                       </Button>
                     </Tooltip>
 
@@ -772,18 +820,16 @@ export const App = () => {
                   <Space className="mobile-top-actions" size={spacingToNumber(spacing[1])}>
                     <div className="shell-mobile-context">
                       {(isSuperAdmin || isAdmin) && !isImpersonating ? (
-                        <Select
-                          className="mobile-org-switcher"
-                          size="small"
-                          aria-label="Switch organization"
-                          placeholder="Select org"
-                          value={orgId > 0 ? orgId : undefined}
-                          allowClear
-                          options={adminOrgs.map((org) => ({
-                            label: org.name ? `${org.name} (Org ${org.orgId})` : `Org ${org.orgId}`,
-                            value: org.orgId,
-                          }))}
+                        <OrgSwitcher
+                          orgs={adminOrgs}
+                          orgId={orgId}
+                          isLoading={isLoadingOrgs}
+                          isError={isOrgsError}
+                          onRetry={() => void refetchOrgs()}
                           onChange={handleOrgChange}
+                          label="Switch organization"
+                          placeholder="Select organization"
+                          className="mobile-org-switcher"
                         />
                       ) : tenant?.tenantName ? (
                         <Typography.Text className="mobile-tenant-name" ellipsis>
@@ -791,7 +837,7 @@ export const App = () => {
                         </Typography.Text>
                       ) : null}
                       <ShellEnvironment />
-                      {!realtimeConnected && <span role="status" className="shell-connection">Reconnecting…</span>}
+                      {isRealtimeLost && <span role="status" className="shell-connection">Reconnecting…</span>}
                     </div>
                     <Tooltip title={searchLabel}>
                       <Button
@@ -840,7 +886,7 @@ export const App = () => {
                   <div>
                     <Typography.Text strong>Impersonation active</Typography.Text>
                     <Typography.Paragraph className="console-margin-none">
-                      You are acting as org {user?.orgId ?? 'unknown'} ({roleLabel(user?.role)}).
+                      You are working in {tenant?.tenantName ?? (user?.orgId ? `organization ${user.orgId}` : 'another organization')} as {roleLabel(user?.role)}.
                     </Typography.Paragraph>
                   </div>
                   <Button onClick={exitImpersonation}>Exit impersonation</Button>
@@ -848,11 +894,14 @@ export const App = () => {
               </div>
             )}
             <div className="content-stack">
-              <ErrorBoundary>
+              <ErrorBoundary resetKey={location.pathname}>
                 <Suspense fallback={<RouteFallback />}>
+                  {!isPortalSession && user?.role && !canReadAddress(user.role, location.pathname) ? (
+                    <StatePanel glyph="searching" title="Access restricted" description={`Your role (${roleLabel(user.role)}) cannot open this page. Ask your administrator if you need it.`} />
+                  ) : (
                   <Routes>
                     <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                    <Route path="/dashboard" element={<DashboardRoute />} />
+                    <Route path="/dashboard" element={isPortalSession ? <PortalStart home={portalStart} /> : <DashboardRoute />} />
                     <Route path="/integrations" element={<UnifiedIntegrationsRoute />} />
                     <Route path="/integrations/:id" element={<IntegrationDetailRoute />} />
                     <Route path="/inbound-integrations" element={<Navigate to="/integrations?tab=inbound" replace />} />
@@ -882,7 +931,7 @@ export const App = () => {
                     <Route path="/templates/new" element={<TemplateDetailRoute />} />
                     <Route path="/templates/:id" element={<TemplateDetailRoute />} />
                     <Route path="/bulk" element={<BulkOperationsRoute />} />
-                    <Route path="/versions/:integrationName" element={<VersionsRoute />} />
+                    <Route path="/versions/:integrationName/*" element={<LegacyVersionsRedirect />} />
                     <Route path="/settings" element={<SettingsRoute />} />
                     <Route path="/settings/appearance" element={<AppearanceRoute />} />
                     <Route path="/settings/event-source" element={<EventSourceSettingsRoute />} />
@@ -910,6 +959,7 @@ export const App = () => {
                     <Route path="/help/lookup-guide" element={<LookupGuideRoute />} />
                     <Route path="*" element={<Navigate to="/dashboard" replace />} />
                   </Routes>
+                  )}
                 </Suspense>
               </ErrorBoundary>
             </div>
@@ -952,7 +1002,7 @@ export const App = () => {
   }
 
   if (isLoginRoute) {
-    if (isAuthenticated && location.pathname !== '/login/sso') return <Navigate to="/dashboard" replace />;
+    if (isAuthenticated && location.pathname !== '/login/sso') return <Navigate to={landingPath(user, sessionStorage.getItem('auth_redirect'))} replace />;
     return location.pathname === '/login/sso' ? <LoginSsoRoute /> : <LoginRoute />;
   }
 
@@ -961,7 +1011,7 @@ export const App = () => {
   }
 
   return (
-    <OrgContextGuard>
+    <OrgContextGuard onSignOut={handleLogout}>
       {canSkipTenant ? (
         renderShell()
       ) : error ? (

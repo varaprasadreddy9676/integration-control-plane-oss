@@ -21,7 +21,16 @@ function buildEventAuditQuery(orgId, filters = {}) {
   if (filters.startDate || filters.endDate) {
     query.receivedAt = {};
     if (filters.startDate) query.receivedAt.$gte = new Date(filters.startDate);
-    if (filters.endDate) query.receivedAt.$lte = new Date(filters.endDate);
+    if (filters.endDate) {
+      const end = new Date(filters.endDate);
+      // A date without a time means that whole day.
+      if (/^\d{4}-\d{2}-\d{2}$/.test(filters.endDate)) {
+        end.setUTCDate(end.getUTCDate() + 1);
+        query.receivedAt.$lt = end;
+      } else {
+        query.receivedAt.$lte = end;
+      }
+    }
   }
 
   if (filters.search) {
@@ -143,9 +152,10 @@ async function wasProcessedUnderLegacyId(orgId, legacyEventId, payload) {
 }
 
 /**
- * Create event audit record (with uniqueness safety)
+ * Create event audit record (with uniqueness safety).
+ * A duplicate returns the existing record's id, or throws code 11000 when the caller must report it.
  */
-async function recordEventAudit(auditData) {
+async function recordEventAudit(auditData, { throwOnDuplicate = false } = {}) {
   if (!useMongo()) {
     return fallbackDisabledError('recordEventAudit:mongo');
   }
@@ -172,6 +182,7 @@ async function recordEventAudit(auditData) {
         sourceId: auditData.sourceId,
         eventKey: auditData.eventKey,
       });
+      if (throwOnDuplicate) throw err;
 
       // Return existing record ID
       const db = await mongodb.getDbSafe();

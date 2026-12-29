@@ -31,6 +31,12 @@ const isUrl = (value: string) => {
   }
 };
 
+/** A number, or typed text that is one: some inputs hand over what was typed as text. */
+const asNumber = (value: unknown): number | null => {
+  if (typeof value === 'string' && value.trim() !== '') value = Number(value);
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+};
+
 const sizeOf = (value: unknown) => (typeof value === 'number' ? value : (value as { length?: number })?.length ?? 0);
 
 /**
@@ -48,7 +54,12 @@ export const runRule = async (rule: FormRule, value: unknown, label: string): Pr
   if (rule.whitespace && typeof value === 'string' && value.trim() === '') return fail(`${label} cannot be empty`);
   if (rule.type === 'email' && !(typeof value === 'string' && EMAIL.test(value))) return fail(`${label} is not a valid email`);
   if (rule.type === 'url' && !(typeof value === 'string' && isUrl(value))) return fail(`${label} is not a valid URL`);
-  if (rule.type === 'number' && typeof value !== 'number') return fail(`${label} must be a number`);
+  if (rule.type === 'number') {
+    const number = asNumber(value);
+    if (number === null) return fail(`${label} must be a number`);
+    // min and max are about the number itself, not the length of the text.
+    value = number;
+  }
   if (rule.type === 'array' && !Array.isArray(value)) return fail(`${label} must be a list`);
   if (rule.type === 'boolean' && typeof value !== 'boolean') return fail(`${label} must be true or false`);
 

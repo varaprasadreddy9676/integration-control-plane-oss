@@ -26,6 +26,8 @@ import { useTenant } from '../../../app/tenant-context';
 import { useNotify } from '../../../hooks/useNotify';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { copyTextToClipboard } from '../../../utils/clipboard';
+import { getAuthUser } from '../../../utils/auth-storage';
+import { FEATURES, hasFeatureAccess, OPERATIONS } from '../../../utils/permissions';
 
 const CATEGORY_ICON: Record<string, React.ReactNode> = {
   Messaging: <GatewayIcon name="MessageOutlined" aria-hidden />,
@@ -102,6 +104,9 @@ export const QuickSetupSection = () => {
   const notify = useNotify();
   const navigate = useNavigateWithParams();
   const { orgId } = useTenant();
+  const user = getAuthUser();
+  const canCreateIntegration =
+    hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && !user?.isPortalSession;
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [active, setActive] = useState<TemplateCatalogEntry | null>(null);
@@ -203,7 +208,9 @@ export const QuickSetupSection = () => {
                   />
                   {/* The page's primary action is Create Template in the header;
                       a starting point offers a quiet way in. */}
-                  <Button label="Set up" variant="secondary" size="sm" onClick={() => open(template)} aria-label={`Set up ${serviceName(template)}`} />
+                  {canCreateIntegration && (
+                    <Button label="Set up" variant="secondary" size="sm" onClick={() => open(template)} aria-label={`Set up ${serviceName(template)}`} />
+                  )}
                 </Stack>
               </div>
             </Stack>

@@ -324,6 +324,47 @@ describe('Scheduled Job edit — tab gating and Monaco layout on an already-comp
     expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('shows a saved interval in minutes and saves typed minutes as milliseconds', async () => {
+    const job = await mockApi.getScheduledJobById();
+    mockApi.getScheduledJobById.mockResolvedValue({ ...job, schedule: { type: 'INTERVAL', intervalMs: 90000 } });
+    mockApi.simulateIntegrationDraft.mockResolvedValue({ passed: true });
+    mockApi.publishIntegrationDraft.mockResolvedValue({ conflict: false, revision: 2 });
+    fireEvent.click(await openJob());
+    fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }));
+    const minutes = await screen.findByLabelText('Run every (minutes)');
+    expect(minutes).toHaveValue('1.5');
+    // Looking at it does not change it.
+    fireEvent.focus(minutes);
+    fireEvent.blur(minutes);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(minutes, { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/You changed interval\./)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockApi.saveIntegrationDraft).toHaveBeenCalledWith(
+      'job', expect.objectContaining({ changes: { schedule: { intervalMs: 900000 } } }), 'scheduled'
+    ));
+  });
+
+  it('shows a load failure as a failure, with a way to try again', async () => {
+    const job = await mockApi.getScheduledJobById();
+    mockApi.getScheduledJobById.mockReset().mockRejectedValueOnce(new Error('Database is busy')).mockResolvedValue(job);
+    const { ScheduledJobDetailRoute } = await import('../features/scheduled-jobs/routes/ScheduledJobDetailRoute');
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App>
+          <MemoryRouter initialEntries={['/scheduled-jobs/job']}>
+            <Routes><Route path="/scheduled-jobs/:id" element={<ScheduledJobDetailRoute />} /></Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText('This scheduled job could not be loaded')).toBeVisible();
+    expect(screen.getByText('Database is busy')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeVisible();
+  });
+
   it('run now asks before running', async () => {
     mockApi.executeScheduledJob.mockResolvedValue({});
     await openJob();
@@ -527,6 +568,15 @@ describe('Scheduled Job — Execution History tab', () => {
     await openHistoryTab();
 
     expect(await screen.findByText('No executions yet')).toBeInTheDocument();
+  });
+
+  it('does not call a failed load "no executions"', async () => {
+    mockApi.getScheduledJobLogs.mockRejectedValue(new Error('Timed out'));
+    await renderRoute();
+    await openHistoryTab();
+    expect(await screen.findByText('The runs could not be loaded')).toBeInTheDocument();
+    expect(screen.queryByText('No executions yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('No runs yet')).not.toBeInTheDocument();
   });
 
   it('requests the logs for this job id rather than reading the job document', async () => {

@@ -36,10 +36,10 @@
 .overview-bucket > div { width:100%; }
 .overview-bucket > div button { color:var(--color-error-text); font-size:var(--console-type-caption); }
 .overview-bar { display:flex; flex-direction:column; gap:var(--spacing-1); align-items:center; height:10em; justify-content:flex-end; font-size:var(--console-type-caption); font-weight:400; }
-.overview-bar i, .overview-rank i { display:block; background:var(--color-accent-text); border-radius:var(--radius-control); }
-.overview-bar i { width:var(--spacing-4); min-height:var(--spacing-1); }
+.overview-bar-plot { width:var(--spacing-4); height:75%; overflow:visible; }
+.overview-bar-plot rect, .overview-rank-plot rect { fill:var(--color-accent-text); }
 /* Names in one column, so every bar starts at the same place. */
 .overview-rank { display:grid; grid-template-columns:minmax(0, 18rem) minmax(var(--spacing-4), 1fr); }
 .overview-rank button { justify-content:flex-start; padding-inline:0; text-align:start; }
-.overview-rank > div { background:var(--color-bg-subtle); border-radius:var(--radius-control); }
-.overview-rank i { height:var(--spacing-2); }
+.overview-rank-track { background:var(--color-bg-subtle); border-radius:var(--radius-control); overflow:hidden; }
+.overview-rank-plot { display:block; width:100%; height:var(--spacing-2); }

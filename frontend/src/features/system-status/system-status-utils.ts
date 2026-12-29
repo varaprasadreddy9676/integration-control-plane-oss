@@ -94,16 +94,16 @@ export function getEventSourceConfigurationPresentation(
 ): StatusPresentation {
   const state = String(configuration?.state || '').toLowerCase();
   if (!configuration?.configured || state === 'not_configured') {
-    return { tone: 'info', color: 'blue', label: 'Not Configured' };
+    return { tone: 'info', color: 'blue', label: 'Not set up' };
   }
   if (state === 'error') {
-    return { tone: 'error', color: 'red', label: 'Configuration Error' };
+    return { tone: 'error', color: 'red', label: 'Has a problem' };
   }
   if (state === 'running') {
-    return { tone: 'healthy', color: 'green', label: 'Configured & Running' };
+    return { tone: 'healthy', color: 'green', label: 'Running' };
   }
   if (state === 'configured') {
-    return { tone: 'neutral', color: 'default', label: 'Configured' };
+    return { tone: 'warning', color: 'orange', label: 'Set up, not running' };
   }
   return { tone: 'unknown', color: 'default', label: 'Unknown' };
 }

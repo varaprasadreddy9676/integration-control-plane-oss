@@ -35,7 +35,7 @@ export const DeliveryReliabilitySummary = ({
             <Text color="secondary" className="console-label-min-width">
               Request Timeout:
             </Text>
-            <Text weight="semibold">{timeoutMs} ms</Text>
+            <Text weight="semibold">{(timeoutMs / 1000).toLocaleString()} seconds</Text>
           </div>
           <div className="console-flex-gap-2">
             <Text color="secondary" className="console-label-min-width">

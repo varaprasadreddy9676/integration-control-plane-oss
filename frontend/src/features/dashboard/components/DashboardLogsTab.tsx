@@ -28,7 +28,7 @@ export const DashboardLogsTab = ({ logsLoading, logs, noDataHint, onViewAll }: D
         title={<DashboardSectionTitle title="Recent Failures" subtitle="Most recent failed deliveries" />}
         extra={
           <Button type="text" size="small" onClick={onViewAll}>
-            All deliveries
+            All failed deliveries
           </Button>
         }
         styles={{ body: { padding: spacing[4] } }}

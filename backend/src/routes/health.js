@@ -49,7 +49,7 @@ function createHealthRouter({ apiPrefix = '/api/v1', healthTimeoutMs = 5000, get
   router.get(`${scopedHealthPath}/details`, authMiddleware, deliveryPermission, async (_req, res) => {
     try {
       const result = await withTimeoutFallback(getDependencies(), healthTimeoutMs, timedOutHealth());
-      return res.status(result.statusCode || 200).json(result);
+      return res.status(result.statusCode || 200).json({ ...result, sending: { paused: config.sending.paused } });
     } catch (_error) {
       return res.status(503).json({ status: 'critical', timestamp: new Date().toISOString(), error: 'Dependency health check failed' });
     }

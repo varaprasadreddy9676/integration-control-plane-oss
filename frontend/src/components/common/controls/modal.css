@@ -62,23 +62,6 @@
   padding: var(--spacing-2) var(--spacing-6);
 }
 
-.ui-modal__confirm-title {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-3);
-}
-
-.ui-modal__confirm-icon {
-  display: inline-flex;
-  flex: none;
-  padding-top: var(--spacing-1);
-  color: var(--color-warning);
-}
-
-.ui-modal__confirm-icon--info {
-  color: var(--color-info);
-}
-
 @media (max-width: 767px) {
   .ui-modal__header {
     padding-inline: var(--spacing-4) var(--spacing-2);

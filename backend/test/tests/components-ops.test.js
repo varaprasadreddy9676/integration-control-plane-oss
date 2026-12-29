@@ -61,10 +61,10 @@ describe('demo ops agent allowlist', () => {
 });
 
 describe('backend component ops authorization and audit', () => {
-  const appFor = (role, execute, audit) => {
+  const appFor = (role, execute, audit, logged = async () => {}) => {
     const app = express(); app.use(express.json());
     app.use((req, _res, next) => { req.user = { id: 'user-1', email: 'operator@example.invalid', role }; next(); });
-    app.use('/components', createComponentsOpsRouter({ execute, getAuditDb: () => ({ collection: () => ({ insertOne: audit }) }) }));
+    app.use('/components', createComponentsOpsRouter({ execute, getAuditDb: () => ({ collection: () => ({ insertOne: audit }) }), audit: logged }));
     return app;
   };
 
@@ -79,6 +79,19 @@ describe('backend component ops authorization and audit', () => {
     const audit = jest.fn(async (entry) => { record = entry; });
     await request(appFor('SUPER_ADMIN', execute, audit)).post('/components/action').send({ action: 'status' }).expect(200);
     expect(record).toMatchObject({ action: 'component_operation', resourceId: 'status', adminId: 'user-1', adminRole: 'SUPER_ADMIN', success: true });
+  });
+
+  it('records changes, and failed ones, for the Audit log page but not mere look-ups', async () => {
+    const logged = jest.fn(async () => {});
+    const execute = jest.fn(async (action) => { if (action === 'restart.clickhouse') throw new Error('It did not start.'); return {}; });
+    const app = appFor('SUPER_ADMIN', execute, jest.fn(async () => {}), logged);
+    await request(app).post('/components/action').send({ action: 'status' }).expect(200);
+    expect(logged).not.toHaveBeenCalled();
+    await request(app).post('/components/action').send({ action: 'restart.mongodb' }).expect(200);
+    await request(app).post('/components/action').send({ action: 'restart.clickhouse' }).expect(502);
+    expect(logged.mock.calls.map(([entry]) => [entry.resourceId, entry.success, entry.errorMessage])).toEqual([
+      ['restart.mongodb', true, null], ['restart.clickhouse', false, 'It did not start.'],
+    ]);
   });
 });
 

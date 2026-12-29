@@ -14,6 +14,7 @@ import { ListPager } from '../../../components/common/ListPager';
 import { RowTable, type RowTableColumn } from '../../../components/common/RowTable';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { PageTemplate } from '../../../components/common/PageTemplate';
+import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 
 import { getAllScheduledJobs } from '../../../services/api';
@@ -49,7 +50,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
   const [statusFilter, setStatusFilter] = useState<'active' | 'paused' | undefined>();
 
   // Fetch scheduled jobs
-  const { data: jobs = [], isLoading } = useQuery({
+  const { data: jobs = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ['scheduled-jobs', orgId],
     queryFn: () => getAllScheduledJobs(orgId!),
     enabled: isActive,
@@ -184,7 +185,9 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
     >
       <div className="job-toolbar">
         <Text color="secondary">
-          {jobs.length} total · {jobs.filter((job) => job.isActive).length} active
+          {isLoading || isError
+            ? ''
+            : `${jobs.length} total · ${jobs.filter((job) => job.isActive).length} active`}
         </Text>
         <SearchInput
           value={searchQuery}
@@ -235,6 +238,16 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
           refreshLabel="Refresh scheduled jobs"
         />
       </div>
+      {isError ? (
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          title="Scheduled jobs could not be loaded"
+          description={`${error instanceof Error ? error.message : 'The request failed.'} Jobs that are on keep running.`}
+          actions={<Button label="Try again" variant="secondary" onClick={() => void refetch()} />}
+        />
+      ) : (
+      <>
       <RowTable
         label="Scheduled jobs"
         columns={columns}
@@ -254,6 +267,8 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
           setPage(1);
         }}
       />
+      </>
+      )}
     </PageTemplate>
   );
 };

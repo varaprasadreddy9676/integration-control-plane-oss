@@ -34,6 +34,7 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { OperationReceipt, useOperationReceipts } from '../../../components/common/OperationReceipt';
 import { describeReplay, newOperationKey } from '../utils/replayOutcome';
 import { extractIntegrationRevisionStamp, matchIntegrationRevision } from '../utils/revisionMatch';
+import { wasNotSent } from '../utils/recovery';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
 import { outcomeLabel, recipientLabel } from '../utils/outcomeLabel';
 import { useObjectLink } from '../../../utils/object-links';
@@ -65,6 +66,8 @@ const writeStoredPanels = (storageKey: string, keys: string[]) => {
   }
 };
 
+const NO_ANSWER = 'There was no clear answer, so the message may have been sent. Check with the partner before sending again.';
+
 const DIRECTIONS: Record<string, string> = {
   OUTBOUND: 'Outbound',
   INBOUND: 'Inbound',
@@ -83,10 +86,14 @@ export const LogDetailRoute = () => {
   const { orgId } = useTenant();
   const objectLink = useObjectLink(orgId);
   const backToDeliveriesUrl = objectLink({ type: 'deliveries' }, { preserveFilters: true });
+  const checkLink = objectLink({ type: 'delivery', id: String(id) });
   const isPortalSession = Boolean((getAuthUser() as { isPortalSession?: boolean } | null)?.isPortalSession);
   const [replayConfirmOpen, setReplayConfirmOpen] = useState(false);
   const [replayPayloadOpen, setReplayPayloadOpen] = useState(false);
   const [replaying, setReplaying] = useState(false);
+  // A retry got no answer, so the message may have been sent: no second retry from this page.
+  const [openOutcomeId, setOpenOutcomeId] = useState<string | null>(null);
+  const outcomeOpen = Boolean(id) && openOutcomeId === id;
   const [openPanels, setOpenPanels] = useState<string[]>(() =>
     readStoredPanels(LOG_DETAIL_PANELS_KEY, DEFAULT_OPEN_PANELS)
   );
@@ -94,7 +101,7 @@ export const LogDetailRoute = () => {
     readStoredPanels(LOG_DETAIL_ATTEMPT_PANELS_KEY, DEFAULT_FIRST_ATTEMPT_PANELS)
   );
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error: loadError, refetch } = useQuery({
     queryKey: ['log', id],
     queryFn: () => (id ? getLogById(id) : Promise.resolve(undefined)),
     enabled: Boolean(id),
@@ -159,6 +166,7 @@ export const LogDetailRoute = () => {
       recordReceipt(id, response);
       const { tone, text } = describeReplay(response);
       message[tone](text);
+      if (response.state === 'outcome_unknown' || response.state === 'running') setOpenOutcomeId(id);
       setReplayConfirmOpen(false);
       await Promise.all([
         refetch(),
@@ -166,7 +174,9 @@ export const LogDetailRoute = () => {
         queryClient.invalidateQueries({ queryKey: ['delivery-stages', id] }),
       ]);
     } catch (error: any) {
-      message.error(error?.message || 'Could not retry this delivery');
+      setReplayConfirmOpen(false);
+      if (wasNotSent(error)) message.error(`Not sent. ${error?.message || 'The gateway refused this retry.'}`);
+      else setOpenOutcomeId(id);
     } finally {
       setReplaying(false);
     }
@@ -174,21 +184,32 @@ export const LogDetailRoute = () => {
 
   const handleReplayWithPayload = async (options: { payload: unknown; reason: string; force: boolean }) => {
     if (!id) return;
+    if (outcomeOpen) throw new Error(NO_ANSWER);
     setReplaying(true);
+    let sent = false;
     try {
       const response = await retryLog(id, { ...options, operationKey: newOperationKey() });
+      sent = true;
       recordReceipt(id, response);
       const { tone, text } = describeReplay(response);
-      message[tone](text);
-      setReplayPayloadOpen(false);
+      const accepted = response.state === 'completed' && response.result?.partner === 'accepted';
+      if (response.state === 'outcome_unknown' || response.state === 'running') setOpenOutcomeId(id);
+      if (accepted) {
+        message[tone](text);
+        setReplayPayloadOpen(false);
+      }
       await Promise.all([
         refetch(),
         queryClient.invalidateQueries({ queryKey: ['delivery-trace', id] }),
         queryClient.invalidateQueries({ queryKey: ['delivery-stages', id] }),
       ]);
+      // The editor stays open, with the correction, until the partner accepted it.
+      if (!accepted) throw new Error(text);
     } catch (error: any) {
-      message.error(error?.message || 'Could not retry this delivery');
-      throw error;
+      if (sent) throw error;
+      if (wasNotSent(error)) throw new Error(`Not sent. ${error?.message || 'The gateway refused this retry.'}`);
+      setOpenOutcomeId(id);
+      throw new Error(NO_ANSWER);
     } finally {
       setReplaying(false);
     }
@@ -580,7 +601,8 @@ export const LogDetailRoute = () => {
       /\[REDACTED(?::|\])/i.test(JSON.stringify((data as { originalPayload?: unknown } | undefined)?.originalPayload ?? null))
   );
   const canReplay = Boolean(
-    data && ['FAILED', 'ABANDONED'].includes(data.status) && !isScriptJob && !isPortalSession
+    data && ['FAILED', 'ABANDONED'].includes(data.status) && !isScriptJob && !isPortalSession && !outcomeOpen &&
+      ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN', 'INTEGRATION_EDITOR'].includes(String(getAuthUser()?.role))
   );
   const originalPayload = (data as { originalPayload?: unknown } | undefined)?.originalPayload;
 
@@ -655,7 +677,7 @@ export const LogDetailRoute = () => {
           glyph="disrupted"
           tone="critical"
           title="Could not load the delivery"
-          description="Nothing was changed. Try again."
+          description={loadError instanceof Error ? loadError.message : 'Nothing was changed. Try again.'}
           actions={
             <Button size="small" icon={<GatewayIcon name="ReloadOutlined" />} onClick={() => void refetch()}>
               Retry
@@ -689,6 +711,14 @@ export const LogDetailRoute = () => {
                   />
                 ))}
             </div>
+          )}
+          {outcomeOpen && (
+            <Banner
+              status="warning"
+              title="It is not known whether the partner received the retry"
+              description="There was no clear answer, so the message may have been sent. Check with the partner before sending again."
+              endContent={<Link to={checkLink}>Open in the delivery list</Link>}
+            />
           )}
           {['FAILED', 'ABANDONED'].includes(String(displayStatus)) && (
             <DeliveryFailureNotice
@@ -1437,6 +1467,7 @@ export const LogDetailRoute = () => {
         okText="Retry"
         description="This sends it for real, with the integration as it is set up now."
         confirmLoading={replaying}
+        checkLink={checkLink}
         onConfirm={({ confirmChangedTarget }) => handleReplay({ confirmChangedTarget })}
         onCancel={() => setReplayConfirmOpen(false)}
       />

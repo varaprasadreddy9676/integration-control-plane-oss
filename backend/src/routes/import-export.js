@@ -368,6 +368,7 @@ router.post(
               results.failed.push({
                 index: i,
                 integrationId: importedIntegration.id,
+                name: importedIntegration.name,
                 error: 'Failed to update existing integration',
               });
               results.summary.failed++;
@@ -392,6 +393,7 @@ router.post(
         } catch (error) {
           results.failed.push({
             index: i,
+            name: importedIntegration?.name,
             integration: importedIntegration,
             error: error.message,
           });
@@ -582,6 +584,13 @@ router.post('/validate', (req, res) => {
   }
 });
 
+function isScriptModeWithoutScript(integration) {
+  const mode = String(integration?.transformationMode || integration?.transformation?.mode || '').toUpperCase();
+  if (mode !== 'SCRIPT') return false;
+  const script = integration?.transformation?.script;
+  return typeof script !== 'string' || script.trim().length === 0;
+}
+
 // Helper functions
 function sanitizeIntegrationForExport(integration, includeSensitive = false, format = 'standard') {
   const sanitized = {
@@ -590,10 +599,24 @@ function sanitizeIntegrationForExport(integration, includeSensitive = false, for
     targetUrl: integration.targetUrl,
     httpMethod: integration.httpMethod,
     authType: integration.outgoingAuthType || integration.authType,
-    eventType: integration.type,
+    eventType: integration.type || integration.eventType,
     isActive: integration.isActive,
     timeoutMs: integration.timeoutMs,
     retryCount: integration.retryCount,
+    actionDelayMs: integration.actionDelayMs ?? null,
+    circuitBreakerThreshold: integration.circuitBreakerThreshold ?? null,
+    circuitRecoveryTimeMs: integration.circuitRecoveryTimeMs ?? null,
+    scope: integration.scope || 'INCLUDE_CHILDREN',
+    excludedOrgUnits: Array.isArray(integration.excludedOrgUnits) ? integration.excludedOrgUnits : [],
+    deliveryMode: integration.deliveryMode || 'IMMEDIATE',
+    schedulingConfig: integration.schedulingConfig || null,
+    resourceType: integration.resourceType || null,
+    subjectExtraction: integration.subjectExtraction || null,
+    subjectMapping: integration.subjectMapping || null,
+    lifecycleRules: integration.lifecycleRules || null,
+    conditionConfig: integration.conditionConfig || null,
+    cancelOnEvents: Array.isArray(integration.cancelOnEvents) ? integration.cancelOnEvents : [],
+    responseRules: Array.isArray(integration.responseRules) ? integration.responseRules : null,
     transformationMode: integration.transformationMode,
     headers: integration.headers,
     metadata: integration.metadata || {},
@@ -613,24 +636,15 @@ function sanitizeIntegrationForExport(integration, includeSensitive = false, for
     sanitized.id = integration.id;
   }
 
-  // Include sensitive data only if requested
-  if (includeSensitive) {
-    sanitized.authConfig = integration.outgoingAuthConfig || integration.authConfig;
-    sanitized.transformation = integration.transformation;
-  } else {
-    // Mask every credential field (auth passwords/keys/tokens, and CUSTOM_HEADERS
-    // values, which the old fixed apiKey/clientSecret/token/password list here
-    // missed entirely and exported in the clear).
-    if (integration.outgoingAuthConfig || integration.authConfig) {
-      sanitized.authConfig = maskOutgoingAuthConfig(integration.outgoingAuthConfig || integration.authConfig);
-    }
-    if (integration.transformation) {
-      sanitized.transformation = {
-        mode: integration.transformationMode,
-        hasScript: !!integration.transformation.script,
-        scriptLength: integration.transformation.script?.length || 0,
-      };
-    }
+  // Credentials and secrets are never exported; maskIntegrationSecrets below masks
+  // secret fields, headers and URL credentials.
+  if (integration.outgoingAuthConfig || integration.authConfig) {
+    sanitized.authConfig = includeSensitive
+      ? integration.outgoingAuthConfig || integration.authConfig
+      : maskOutgoingAuthConfig(integration.outgoingAuthConfig || integration.authConfig);
+  }
+  if (integration.transformation && typeof integration.transformation === 'object') {
+    sanitized.transformation = { ...integration.transformation };
   }
 
   // Credentials in the URL and headers are masked like the auth config.
@@ -649,18 +663,29 @@ function sanitizeIntegrationForExport(integration, includeSensitive = false, for
 function prepareIntegrationForImport(importedIntegration, options, orgId, existingIntegration = null) {
   const prepared = { ...importedIntegration };
 
-  // Remove system fields that shouldn't be imported
+  // Remove system and secret fields that must never be imported from a file
   delete prepared.id;
   delete prepared.createdAt;
   delete prepared.updatedAt;
+  delete prepared.signingSecret;
+  delete prepared.signingSecrets;
+  delete prepared._cachedToken;
+  delete prepared._tokenRefreshToken;
+  delete prepared._tokenSettingsKey;
 
   // Normalize org identity
   prepared.orgId = orgId;
 
+  // Accept older exports that stored eventType without type
+  if (!prepared.type && prepared.eventType) {
+    prepared.type = Array.isArray(prepared.eventType) ? prepared.eventType[0] : prepared.eventType;
+  }
+
   // Normalize auth fields to outgoingAuthType/outgoingAuthConfig (the only ones
   // create/update actually store — see data/integrations.js addIntegration).
   if (prepared.authType && !prepared.outgoingAuthType) {
-    prepared.outgoingAuthType = prepared.authType === 'BEARER_TOKEN' ? 'BEARER' : prepared.authType;
+    const legacyAuthMap = { BEARER_TOKEN: 'BEARER', BASIC_AUTH: 'BASIC', OAUTH: 'OAUTH2' };
+    prepared.outgoingAuthType = legacyAuthMap[prepared.authType] || prepared.authType;
   }
   if (prepared.authConfig && !prepared.outgoingAuthConfig) {
     prepared.outgoingAuthConfig = prepared.authConfig;
@@ -686,9 +711,18 @@ function prepareIntegrationForImport(importedIntegration, options, orgId, existi
     prepared.isActive = options.activateImported;
   }
 
-  // Ensure transformation is properly formatted
-  if (prepared.transformation && typeof prepared.transformation === 'object') {
-    if (prepared.transformation.script) {
+  // Refuse a script-mode record when no script is present (and none can be restored).
+  if (isScriptModeWithoutScript(prepared)) {
+    const existingScript = existingIntegration?.transformation?.script;
+    if (typeof existingScript === 'string' && existingScript.trim().length > 0) {
+      prepared.transformation = { ...prepared.transformation, mode: 'SCRIPT', script: existingScript };
+    } else {
+      throw new Error(
+        'This integration uses script mode, but the file does not include a script. Export it again or turn off script mode before importing.'
+      );
+    }
+  } else if (prepared.transformation && typeof prepared.transformation === 'object') {
+    if (typeof prepared.transformation.script === 'string' && prepared.transformation.script.trim().length > 0) {
       prepared.transformationMode = 'SCRIPT';
     }
   }
@@ -720,6 +754,7 @@ function validateImportData(importData, format) {
     } else {
       // Validate each integration
       importData.integrations.forEach((integration, index) => {
+        const label = integration.name ? `"${integration.name}"` : `at index ${index}`;
         if (!integration.name) {
           errors.push(`Integration at index ${index}: Missing name`);
           valid = false;
@@ -728,15 +763,21 @@ function validateImportData(importData, format) {
         if (!integration.targetUrl) {
           // An integration with actions names its targets per action.
           if (!hasActions) {
-            errors.push(`Integration at index ${index}: Missing targetUrl`);
+            errors.push(`Integration ${label}: Missing target URL`);
             valid = false;
           }
         } else if (!isValidUrl(integration.targetUrl)) {
-          errors.push(`Integration at index ${index}: Invalid targetUrl`);
+          errors.push(`Integration ${label}: Invalid target URL`);
           valid = false;
         }
-        if (!integration.type) {
-          warnings.push(`Integration at index ${index}: Missing eventType`);
+        if (isScriptModeWithoutScript(integration)) {
+          errors.push(
+            `Integration ${label}: Uses script mode, but the file does not include a script. Export it again or turn off script mode before importing.`
+          );
+          valid = false;
+        }
+        if (!integration.type && !integration.eventType) {
+          warnings.push(`Integration ${label}: Missing event type`);
         }
       });
     }

@@ -6,8 +6,11 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { fillMaskedValues, hasMaskedValues } from '../../../utils/credentials';
 import { IntegrationContextRail } from '../../integrations/components/IntegrationContextRail';
 import { InboundState, InboundSwitch } from '../components/InboundSwitch';
-import { InboundSummary, duplicateDefaults } from '../components/InboundSummary';
+import { InboundSummary, duplicateDefaults, isEmailInbound } from '../components/InboundSummary';
 import { InboundSaveDialog } from '../components/InboundSaveDialog';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
+import { StatePanel } from '../../../components/common/StatePanel';
+import { LoadingState } from '../../../components/common/ConsoleStates';
 import { IntegrationHistoryButton } from '../../integration-history';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useNavigateWithParams } from '../../../utils/navigation';
@@ -44,7 +47,7 @@ import {
   getLogs,
   createInboundIntegration,
   getUIConfig,
-  testInboundRuntime,
+  testInboundIntegration,
   listSenderProfiles,
   getInboundIntegrationCredentials,
   getApiBaseUrl,
@@ -75,7 +78,7 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Banner } from '@astryxdesign/core/Banner';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { getAuthUser } from '../../../utils/auth-storage';
-import { canReadUiConfig } from '../../../utils/permissions';
+import { canReadUiConfig, FEATURES, hasFeatureAccess, OPERATIONS } from '../../../utils/permissions';
 import { InboundGuidedCreateRoute } from './InboundGuidedCreateRoute';
 
 const { Text, Paragraph } = Typography;
@@ -221,14 +224,31 @@ const InboundIntegrationFullForm = () => {
   const communicationProvider = Form.useWatch(['communicationConfig', 'provider'], form); // SMTP, GMAIL_OAUTH, etc.
   const senderRoutingEnabled = communicationProvider === 'ROUTED_EMAIL';
 
-  const { data: integration, isLoading } = useQuery({
+  const {
+    data: integration,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery({
     queryKey: ['inbound-integration', id],
     queryFn: () => getInboundIntegration(id!),
     enabled: !isCreate,
     staleTime: 30_000,
   });
 
-  const readOnly = user?.isPortalSession || user?.role === 'VIEWER' || integration?.isInherited;
+  const canWrite =
+    hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) &&
+    !user?.isPortalSession &&
+    !integration?.isInherited;
+  const canDelete =
+    hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.DELETE) &&
+    !user?.isPortalSession &&
+    !integration?.isInherited;
+  const canTest =
+    hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.EXECUTE) && !user?.isPortalSession;
+  const readOnly = !canWrite;
+  const [confirmRealTest, setConfirmRealTest] = useState(false);
   const { data: runs } = useQuery({
     queryKey: ['integration-context-runs', id],
     queryFn: () => getLogs({ integrationId: id!, limit: 5 }),
@@ -789,9 +809,7 @@ return {
     const communicationAction = integrationConfig.actions?.find((a: any) => a.kind === 'COMMUNICATION');
     const communicationConfig = communicationAction?.communicationConfig || {};
     const isEmailCommunication =
-      integrationConfig.type === 'EMAIL' ||
-      communicationConfig.channel === 'EMAIL' ||
-      integrationConfig.actions?.some((a: any) => a.kind === 'COMMUNICATION');
+      integrationConfig.type === 'EMAIL' || communicationConfig.channel === 'EMAIL';
     const isRoutedEmail =
       communicationConfig.provider === 'ROUTED_EMAIL' && communicationConfig.senderRouting?.enabled === true;
     const senderField = communicationConfig.senderRouting?.sourceField || 'from';
@@ -853,18 +871,29 @@ return {
   };
 
   const handleTestRuntime = async () => {
-    if (!integration) return;
-    const hide = messageApi.loading('Testing runtime endpoint...', 0);
+    const targetId = id || integration?.id || integration?._id;
+    if (!integration || !targetId) return;
+    const hide = messageApi.loading('Sending real test call...', 0);
     try {
-      await testInboundRuntime({
-        type: integration.type,
-        httpMethod: integration.httpMethod,
-      });
+      const response = (await testInboundIntegration(targetId)) as any;
       hide();
-      messageApi.success('Runtime call succeeded');
+      const statusText = response?.status ? ` (HTTP ${response.status})` : '';
+      if (response?.success === false) {
+        const reason = response.details || response.error || 'The destination rejected the request.';
+        messageApi.error(`Test failed${statusText}: ${reason}`);
+        return;
+      }
+      messageApi.success(`Test succeeded${statusText}.`);
     } catch (error: any) {
       hide();
-      messageApi.error(error.message || 'Runtime call failed');
+      const reason =
+        error?.data?.details ||
+        error?.details ||
+        error?.response?.data?.details ||
+        error?.response?.data?.error ||
+        error?.message ||
+        'Could not reach the destination.';
+      messageApi.error(`Test failed: ${reason}`);
     }
   };
 
@@ -881,7 +910,6 @@ return {
 
     try {
       setIsSendingTest(true);
-      const { testInboundIntegration } = await import('../../../services/api');
 
       const payload: Record<string, string> = {
         to: testEmailAddress,
@@ -892,32 +920,47 @@ return {
         payload.from = testFromEmail;
       }
 
-      const response = (await testInboundIntegration(integration._id, payload)) as any;
+      const response = (await testInboundIntegration(id || integration._id, payload)) as any;
 
-      if (response.success) {
+      if (response?.success) {
         const messageId = response.messageId || response.response?.messageId;
         messageApi.success(
           messageId
-            ? `Test email sent successfully! Message ID: ${messageId}`
-            : response.message || 'Test email sent successfully!'
+            ? `Test email sent. Message ID: ${messageId}`
+            : response.message || 'Test email sent.'
         );
-        setTestEmailModalOpen(false); // Close modal on success
+        setTestEmailModalOpen(false);
       } else {
-        messageApi.error(response.error || 'Test email failed');
+        const reason = response?.details || response?.error || 'The mail server did not accept the email.';
+        messageApi.error(`Test email failed: ${reason}`);
       }
     } catch (error: any) {
       const errorMsg =
-        error.response?.data?.error || error.response?.data?.details || error.message || 'Failed to send test email';
-      messageApi.error(errorMsg);
+        error?.data?.details ||
+        error?.details ||
+        error?.response?.data?.details ||
+        error?.response?.data?.error ||
+        error?.message ||
+        'Failed to send test email';
+      messageApi.error(`Test email failed: ${errorMsg}`);
     } finally {
       setIsSendingTest(false);
     }
   };
 
-  // Populate form when editing
+  // Populate form when editing or when values are carried over from the guided form / duplicate
   useEffect(() => {
     if (isCreate && location.state?.duplicate) {
-      form.setFieldsValue(location.state.duplicate);
+      const seed = location.state.duplicate;
+      form.setFieldsValue(seed);
+      if (typeof seed.requestTransformScript === 'string' && seed.requestTransformScript.trim()) {
+        setRequestTransformScript(seed.requestTransformScript);
+        setRequestTransformEnabled(true);
+      }
+      if (typeof seed.responseTransformScript === 'string' && seed.responseTransformScript.trim()) {
+        setResponseTransformScript(seed.responseTransformScript);
+        setResponseTransformEnabled(true);
+      }
     }
     if (integration && !isCreate && !editing) {
       form.resetFields();
@@ -1005,22 +1048,41 @@ return {
         { name: 'streamResponse', errors: [] },
       ]);
 
-      // Validate only COMMUNICATION-specific fields
+      // Validate only COMMUNICATION-specific fields for the chosen provider
+      const providerFields =
+        communicationProvider === 'ROUTED_EMAIL'
+          ? [['communicationConfig', 'senderRouting', 'defaultProfileId']]
+          : communicationProvider === 'META'
+            ? [
+                ['communicationConfig', 'meta', 'phoneNumberId'],
+                ['communicationConfig', 'meta', 'accessToken'],
+              ]
+            : communicationProvider === 'FCM'
+              ? [
+                  ['communicationConfig', 'fcm', 'projectId'],
+                  ['communicationConfig', 'fcm', 'clientEmail'],
+                  ['communicationConfig', 'fcm', 'privateKey'],
+                ]
+              : communicationProvider === 'MSG91'
+                ? [
+                    ['communicationConfig', 'msg91', 'authKey'],
+                    ['communicationConfig', 'msg91', 'senderId'],
+                  ]
+                : [
+                    ['communicationConfig', 'smtp', 'host'],
+                    ['communicationConfig', 'smtp', 'port'],
+                    ['communicationConfig', 'smtp', 'username'],
+                    ['communicationConfig', 'smtp', 'password'],
+                    ['communicationConfig', 'smtp', 'fromEmail'],
+                  ];
+
       await form.validateFields([
         'name',
         'type',
         'actionType',
         ['communicationConfig', 'channel'],
         ['communicationConfig', 'provider'],
-        ...(communicationProvider === 'ROUTED_EMAIL'
-          ? [['communicationConfig', 'senderRouting', 'defaultProfileId']]
-          : [
-              ['communicationConfig', 'smtp', 'host'],
-              ['communicationConfig', 'smtp', 'port'],
-              ['communicationConfig', 'smtp', 'username'],
-              ['communicationConfig', 'smtp', 'password'],
-              ['communicationConfig', 'smtp', 'fromEmail'],
-            ]),
+        ...providerFields,
       ]);
 
       // Restore original values (remove dummy HTTP values)
@@ -1033,8 +1095,19 @@ return {
         streamResponse: originalValues.streamResponse,
       });
     } else {
-      // For HTTP integrations, validate all fields normally
-      await form.validateFields();
+      // HTTP integrations need their address and request settings. Validate only
+      // those fields so dormant communication settings cannot block an HTTP save.
+      await form.validateFields([
+        'name',
+        'type',
+        'actionType',
+        'targetUrl',
+        'httpMethod',
+        'timeout',
+        'retryCount',
+        'contentType',
+        'streamResponse',
+      ]);
     }
 
     return form.getFieldsValue();
@@ -1071,8 +1144,9 @@ return {
         mode: 'SCRIPT',
         script: requestScript,
       },
+      // New inbound integrations are created turned off so settings can be checked before live calls.
       // Editing never changes whether it is on; only the switch does.
-      isActive: isCreate ? true : integration?.isActive !== false,
+      isActive: isCreate ? false : integration?.isActive !== false,
     };
 
     const requestPolicy = {
@@ -1175,7 +1249,7 @@ return {
 
       if (isCreate) {
         await createInboundIntegration(payload);
-        messageApi.success('Inbound integration created successfully');
+        messageApi.success('Inbound integration created turned off. Review its settings and turn it on when ready.');
         queryClient.invalidateQueries({ queryKey: ['inbound-integrations'] });
         navigate('/inbound-integrations');
       } else {
@@ -1396,6 +1470,67 @@ return {
     });
   };
 
+  if (!isCreate && isLoading) {
+    return (
+      <PageTemplate
+        title={passedTitle || 'Inbound integration'}
+        breadcrumb={[{ label: 'Inbound integrations', path: '/inbound-integrations' }, { label: 'Details' }]}
+        dense
+      >
+        <LoadingState />
+      </PageTemplate>
+    );
+  }
+
+  if (!isCreate && isError) {
+    return (
+      <PageTemplate
+        title={passedTitle || 'Inbound integration'}
+        breadcrumb={[{ label: 'Inbound integrations', path: '/inbound-integrations' }, { label: 'Details' }]}
+        dense
+      >
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          title="Could not load this inbound integration"
+          description="Nothing was changed. Check your connection and try again."
+          actions={<Action label="Try again" variant="secondary" isLoading={isFetching} onClick={() => void refetch()} />}
+        />
+      </PageTemplate>
+    );
+  }
+
+  const hasTestAction = canTest && (!integration?.actions?.length || isEmailInbound(integration));
+  const authLabel = (value?: string) => {
+    const labels: Record<string, string> = {
+      NONE: 'No sign-in',
+      API_KEY: 'API key',
+      BEARER: 'Bearer token',
+      BASIC: 'Username and password',
+      HMAC: 'Signed request',
+      OAUTH1: 'OAuth 1.0',
+      OAUTH2: 'OAuth 2.0',
+      CUSTOM: 'Custom',
+      CUSTOM_HEADERS: 'Custom headers',
+    };
+    return (value && labels[value]) || value || 'No sign-in';
+  };
+  const channelLabel = (value?: string) =>
+    ({ EMAIL: 'Email', SMS: 'Text message', WHATSAPP: 'WhatsApp message', PUSH: 'Push notification' }[value || ''] ||
+      value ||
+      'Email');
+  const providerLabel = (value?: string) =>
+    ({ SMTP: 'SMTP', ROUTED_EMAIL: 'Saved sender profile', META: 'Meta WhatsApp', MSG91: 'MSG91', FCM: 'Firebase' }[
+      value || ''
+    ] ||
+      value ||
+      'SMTP');
+  const formatTimeoutSeconds = (ms?: number) => {
+    const seconds = (ms ?? 10000) / 1000;
+    const text = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+    return `${text} ${seconds === 1 ? 'second' : 'seconds'}`;
+  };
+
   return (
     <PageTemplate
       className="inbound-integration-detail-template configuration-workspace"
@@ -1422,21 +1557,28 @@ return {
               onRestored={() => queryClient.invalidateQueries({ queryKey: ['inbound-integration', id] })} />
             <DropdownMenu button={{ label: 'Test', variant: 'secondary', size: 'sm' }}>
               <DropdownMenuItem label="Copy curl" onClick={handleCopyCurl} />
-              {integration.actions?.length
-                ? <DropdownMenuItem label="Send test email" onClick={handleOpenTestEmailModal} />
-                : <DropdownMenuItem label="Test runtime" onClick={handleTestRuntime} />}
+              {hasTestAction && isEmailInbound(integration) && (
+                <DropdownMenuItem label="Send test email" isDisabled={!integration.isActive} onClick={handleOpenTestEmailModal} />
+              )}
+              {hasTestAction && !integration.actions?.length && (
+                <DropdownMenuItem label="Send real test call" isDisabled={!integration.isActive} onClick={() => setConfirmRealTest(true)} />
+              )}
             </DropdownMenu>
-            {!readOnly && <>
+            {canWrite && (
               <Action label="Edit" variant="primary" size="sm" isDisabled={revealing} onClick={() => {
                 setDetailView('form');
                 setEditing(true);
               }} />
+            )}
+            {(canWrite || canDelete || user?.role === 'SUPER_ADMIN') && (
               <DropdownMenu button={{ label: 'More', variant: 'ghost', size: 'sm' }}>
                 {user?.role === 'SUPER_ADMIN' && <DropdownMenuItem label="Reveal credentials" isDisabled={revealing} onClick={reveal} />}
-                <DropdownMenuItem label="Duplicate" onClick={() => navigate('/inbound-integrations/new?fullForm=1', { state: { duplicate: duplicateDefaults(integration) } })} />
-                <DropdownMenuItem label="Delete" variant="destructive" onClick={remove} />
+                {canWrite && (
+                  <DropdownMenuItem label="Duplicate" onClick={() => navigate('/inbound-integrations/new?fullForm=1', { state: { duplicate: duplicateDefaults(integration) } })} />
+                )}
+                {canDelete && <DropdownMenuItem label="Delete" variant="destructive" onClick={remove} />}
               </DropdownMenu>
-            </>}
+            )}
           </Stack>
         </section>
       )}
@@ -1588,14 +1730,14 @@ return {
                             </Tooltip>
                           </Space>
                         }
-                        extra={<ConfigFieldHelp>The last part of the URL callers use.</ConfigFieldHelp>}
+                        extra={<ConfigFieldHelp>The last part of the URL callers use. Use lowercase letters, numbers, and hyphens only.</ConfigFieldHelp>}
                         rules={[
-                          { required: true, message: 'Type is required' },
+                          { required: true, message: 'Address is required' },
                           ...(isCreate
                             ? [
                                 {
                                   pattern: /^[a-z0-9-]+$/,
-                                  message: 'Type must be lowercase alphanumeric with hyphens only',
+                                  message: 'Use lowercase letters, numbers, and hyphens only',
                                 },
                               ]
                             : []),
@@ -1763,6 +1905,8 @@ return {
                         <InlineHint>Use a Firebase service account with the FCM HTTP v1 API.</InlineHint>
                       ) : communicationChannel === 'SMS' ? (
                         <InlineHint>Select an SMS provider, then enter its credentials.</InlineHint>
+                      ) : senderRoutingEnabled ? (
+                        <InlineHint>Choose which saved sender profile sends emails from this address.</InlineHint>
                       ) : (
                         <InlineHint>Enter the SMTP connection and credential details below.</InlineHint>
                       )}
@@ -2090,7 +2234,7 @@ return {
 
                     <div className="console-flex-between">
                       <Button size="middle" onClick={() => setActiveTab('http')}>
-                        Back to Provider Config
+                        Back to {actionType === 'COMMUNICATION' ? 'Provider Config' : 'Target API'}
                       </Button>
                       <Button type="default" size="middle" onClick={() => setActiveTab('request-transform')}>
                         Continue to Request Transform
@@ -2393,7 +2537,7 @@ return {
                         <div className="console-flex-center-gap-2-margin-bottom-3">
                           <GatewayIcon name="MailOutlined" className="console-title-accent" />
                           <Text strong className="console-type-section">
-                            Communication Configuration
+                            Message settings
                           </Text>
                         </div>
                         <Space direction="vertical" size="small" className="console-width-full-indent-4">
@@ -2401,44 +2545,85 @@ return {
                             <Text type="secondary" className="console-label-min-width">
                               Channel:
                             </Text>
-                            <Text code>{form.getFieldValue(['communicationConfig', 'channel']) || 'EMAIL'}</Text>
+                            <Text>{channelLabel(form.getFieldValue(['communicationConfig', 'channel']) || 'EMAIL')}</Text>
                           </div>
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
                               Provider:
                             </Text>
-                            <Text code>{form.getFieldValue(['communicationConfig', 'provider']) || 'SMTP'}</Text>
+                            <Text>{providerLabel(form.getFieldValue(['communicationConfig', 'provider']) || 'SMTP')}</Text>
                           </div>
-                          <div className="console-flex-gap-2">
-                            <Text type="secondary" className="console-label-min-width">
-                              SMTP Host:
-                            </Text>
-                            <Text strong>
-                              {form.getFieldValue(['communicationConfig', 'smtp', 'host']) || (
-                                <Text type="secondary">Not set</Text>
-                              )}
-                            </Text>
-                          </div>
-                          <div className="console-flex-gap-2">
-                            <Text type="secondary" className="console-label-min-width">
-                              SMTP Port:
-                            </Text>
-                            <Text>
-                              {form.getFieldValue(['communicationConfig', 'smtp', 'port']) || (
-                                <Text type="secondary">Not set</Text>
-                              )}
-                            </Text>
-                          </div>
-                          <div className="console-flex-gap-2">
-                            <Text type="secondary" className="console-label-min-width">
-                              From Email:
-                            </Text>
-                            <Text>
-                              {form.getFieldValue(['communicationConfig', 'smtp', 'fromEmail']) || (
-                                <Text type="secondary">Not set</Text>
-                              )}
-                            </Text>
-                          </div>
+                          {(form.getFieldValue(['communicationConfig', 'channel']) || 'EMAIL') === 'EMAIL' &&
+                            (form.getFieldValue(['communicationConfig', 'provider']) || 'SMTP') === 'SMTP' && (
+                              <>
+                                <div className="console-flex-gap-2">
+                                  <Text type="secondary" className="console-label-min-width">
+                                    SMTP Host:
+                                  </Text>
+                                  <Text strong>
+                                    {form.getFieldValue(['communicationConfig', 'smtp', 'host']) || (
+                                      <Text type="secondary">Not set</Text>
+                                    )}
+                                  </Text>
+                                </div>
+                                <div className="console-flex-gap-2">
+                                  <Text type="secondary" className="console-label-min-width">
+                                    SMTP Port:
+                                  </Text>
+                                  <Text>
+                                    {form.getFieldValue(['communicationConfig', 'smtp', 'port']) || (
+                                      <Text type="secondary">Not set</Text>
+                                    )}
+                                  </Text>
+                                </div>
+                                <div className="console-flex-gap-2">
+                                  <Text type="secondary" className="console-label-min-width">
+                                    From Email:
+                                  </Text>
+                                  <Text>
+                                    {form.getFieldValue(['communicationConfig', 'smtp', 'fromEmail']) || (
+                                      <Text type="secondary">Not set</Text>
+                                    )}
+                                  </Text>
+                                </div>
+                              </>
+                            )}
+                          {form.getFieldValue(['communicationConfig', 'provider']) === 'ROUTED_EMAIL' && (
+                            <div className="console-flex-gap-2">
+                              <Text type="secondary" className="console-label-min-width">
+                                Default sender profile:
+                              </Text>
+                              <Text>
+                                {senderProfiles.find(
+                                  (p) => p.id === form.getFieldValue(['communicationConfig', 'senderRouting', 'defaultProfileId'])
+                                )?.name || <Text type="secondary">Not set</Text>}
+                              </Text>
+                            </div>
+                          )}
+                          {form.getFieldValue(['communicationConfig', 'provider']) === 'META' && (
+                            <div className="console-flex-gap-2">
+                              <Text type="secondary" className="console-label-min-width">
+                                Phone Number ID:
+                              </Text>
+                              <Text>{form.getFieldValue(['communicationConfig', 'meta', 'phoneNumberId']) || <Text type="secondary">Not set</Text>}</Text>
+                            </div>
+                          )}
+                          {form.getFieldValue(['communicationConfig', 'provider']) === 'FCM' && (
+                            <div className="console-flex-gap-2">
+                              <Text type="secondary" className="console-label-min-width">
+                                Project ID:
+                              </Text>
+                              <Text>{form.getFieldValue(['communicationConfig', 'fcm', 'projectId']) || <Text type="secondary">Not set</Text>}</Text>
+                            </div>
+                          )}
+                          {form.getFieldValue(['communicationConfig', 'provider']) === 'MSG91' && (
+                            <div className="console-flex-gap-2">
+                              <Text type="secondary" className="console-label-min-width">
+                                Sender ID:
+                              </Text>
+                              <Text>{form.getFieldValue(['communicationConfig', 'msg91', 'senderId']) || <Text type="secondary">Not set</Text>}</Text>
+                            </div>
+                          )}
                         </Space>
                       </div>
                     ) : (
@@ -2446,7 +2631,7 @@ return {
                         <div className="console-flex-center-gap-2-margin-bottom-3">
                           <GatewayIcon name="SendOutlined" className="console-title-accent" />
                           <Text strong className="console-type-section">
-                            Target API Configuration
+                            Destination settings
                           </Text>
                         </div>
                         <Space direction="vertical" size="small" className="console-width-full-indent-4">
@@ -2460,25 +2645,25 @@ return {
                           </div>
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
-                              HTTP Method:
+                              Method:
                             </Text>
-                            <Text code>{form.getFieldValue('httpMethod') || 'POST'}</Text>
+                            <Text>{form.getFieldValue('httpMethod') || 'POST'}</Text>
                           </div>
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
                               Timeout:
                             </Text>
-                            <Text>{form.getFieldValue('timeout') || 10000}ms</Text>
+                            <Text>{formatTimeoutSeconds(form.getFieldValue('timeout'))}</Text>
                           </div>
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
-                              Retry Count:
+                              Retries after a failure:
                             </Text>
                             <Text>{form.getFieldValue('retryCount') ?? 3}</Text>
                           </div>
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
-                              Content-Type:
+                              Request format:
                             </Text>
                             <Text>{form.getFieldValue('contentType') || 'application/json'}</Text>
                           </div>
@@ -2494,9 +2679,9 @@ return {
                           )}
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
-                              Stream Response:
+                              Pass response straight through:
                             </Text>
-                            <Text>{form.getFieldValue('streamResponse') ? 'Enabled' : 'Disabled'}</Text>
+                            <Text>{form.getFieldValue('streamResponse') ? 'On' : 'Off'}</Text>
                           </div>
                         </Space>
                       </div>
@@ -2509,19 +2694,19 @@ return {
                       <div className="console-flex-center-gap-2-margin-bottom-3">
                         <GatewayIcon name="LockOutlined" className="console-title-accent" />
                         <Text strong className="console-type-section">
-                          Authentication
+                          Sign-in settings
                         </Text>
                       </div>
                       <Space direction="vertical" size="small" className="console-width-full-indent-4">
                         <div className="console-flex-gap-2">
                           <Text type="secondary" className="console-label-min-width">
-                            Inbound Auth Type:
+                            Caller sign-in:
                           </Text>
-                          <Text code>{authType || 'NONE'}</Text>
+                          <Text>{authLabel(authType)}</Text>
                         </div>
                         <div className="console-flex-gap-2">
                           <Text type="secondary" className="console-label-min-width">
-                            Security Posture:
+                            Security posture:
                           </Text>
                           <Tooltip title={getSecurityPosture(authType).tip}>
                             <Text>{getSecurityPosture(authType).label}</Text>
@@ -2530,9 +2715,9 @@ return {
                         {form.getFieldValue('actionType') !== 'COMMUNICATION' && (
                           <div className="console-flex-gap-2">
                             <Text type="secondary" className="console-label-min-width">
-                              Target API Auth Type:
+                              Destination sign-in:
                             </Text>
-                            <Text code>{outgoingAuthTypeValue || 'NONE'}</Text>
+                            <Text>{authLabel(outgoingAuthTypeValue)}</Text>
                           </div>
                         )}
                       </Space>
@@ -2595,26 +2780,31 @@ return {
                           <Text type="secondary" className="console-label-min-width">
                             Status:
                           </Text>
-                          <Text>{form.getFieldValue(['rateLimits', 'enabled']) ? 'Enabled' : 'Disabled'}</Text>
+                          <Text>{form.getFieldValue(['requestPolicy', 'rateLimit', 'enabled']) ? 'On' : 'Off'}</Text>
                         </div>
-                        {form.getFieldValue(['rateLimits', 'enabled']) && (
+                        {form.getFieldValue(['requestPolicy', 'rateLimit', 'enabled']) && (
                           <>
                             <div className="console-flex-gap-2">
                               <Text type="secondary" className="console-label-min-width">
                                 Max Requests:
                               </Text>
-                              <Text>{form.getFieldValue(['rateLimits', 'maxRequests']) || 100}</Text>
+                              <Text>{form.getFieldValue(['requestPolicy', 'rateLimit', 'maxRequests']) || 100}</Text>
                             </div>
                             <div className="console-flex-gap-2">
                               <Text type="secondary" className="console-label-min-width">
                                 Window (seconds):
                               </Text>
-                              <Text>{form.getFieldValue(['rateLimits', 'windowSeconds']) || 60}</Text>
+                              <Text>{form.getFieldValue(['requestPolicy', 'rateLimit', 'windowSeconds']) || 60}</Text>
                             </div>
                           </>
                         )}
                       </Space>
                     </ConfigSection>
+                    <Banner
+                      status="info"
+                      title="Created turned off"
+                      description="Review your settings before turning this integration on."
+                    />
                   </Space>
                 </div>
               ),
@@ -2627,7 +2817,7 @@ return {
           <Space className="configuration-save-actions" size="small" wrap>
             <Action label="Cancel" variant="secondary" isDisabled={isSaving} onClick={handleCancel} />
             <Action label={isCreate ? 'Create' : 'Save changes'} variant="primary"
-              onClick={() => form.submit()} isLoading={isSaving}
+            onClick={() => void handleSubmit()} isLoading={isSaving}
               isDisabled={isCreate ? !basicComplete || !httpComplete : !dirty} />
           </Space>
         </div>}
@@ -2760,6 +2950,18 @@ return {
           <InlineHint tone="warning">This sends immediately using the saved SMTP configuration.</InlineHint>
         </Space>
       </Modal>
+      <ConfirmDialog
+        isOpen={confirmRealTest}
+        title={`Send a real test call to ${integration?.name ?? 'this integration'}?`}
+        description={`This sends a real request to ${integration?.targetUrl || 'the configured destination'}.`}
+        actionLabel="Send real test call"
+        onClose={() => setConfirmRealTest(false)}
+        onConfirm={() => {
+          setConfirmRealTest(false);
+          void handleTestRuntime();
+        }}
+      />
+
       {!isCreate && id && (
         <>
           {pendingSaveDelta && <InboundSaveDialog changes={pendingSaveDelta.changes} busy={isSaving}

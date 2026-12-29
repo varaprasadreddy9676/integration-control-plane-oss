@@ -102,6 +102,7 @@ export interface ScheduledIntegration {
   lifecycleRules?: LifecycleRule[];
   conditionConfig?: ConditionConfig | null;
   recurringConfig?: Record<string, unknown>;
+  cancelReason?: string | null;
   deliveryLogId?: string;
   retryReason?: string;
   retriedAt?: string;
@@ -581,12 +582,13 @@ export interface LookupStats {
 }
 
 export interface LookupImportResult {
-  message: string;
   imported: number;
   updated: number;
   skipped: number;
+  /** `row` for a row that could not be read, `sourceId` for one that could not be saved. */
   errors: Array<{
-    row: number;
+    row?: number;
+    sourceId?: string;
     error: string;
   }>;
 }

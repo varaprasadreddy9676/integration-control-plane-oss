@@ -216,6 +216,22 @@ describe('Lookups Routes', () => {
     });
   });
 
+  describe('DELETE /api/v1/lookups/bulk', () => {
+    it('deletes the selected lookups and reports how many were removed', async () => {
+      mockCollection.deleteMany.mockResolvedValueOnce({ deletedCount: 2 });
+      mockCollection.deleteOne.mockClear();
+
+      const res = await request(app)
+        .delete('/api/v1/lookups/bulk')
+        .query({ orgId: '1' })
+        .send({ ids: ['a', 'b'] });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({ deletedCount: 2, failedIds: [] });
+      expect(mockCollection.deleteOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('DELETE /api/v1/lookups/:id', () => {
     it('returns 200 when deleting existing lookup', async () => {
       mockCollection.deleteOne.mockResolvedValue({ deletedCount: 1 });

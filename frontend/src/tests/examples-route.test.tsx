@@ -10,6 +10,8 @@ vi.mock('../services/api', () => ({
   runGalleryExample: vi.fn(),
 }));
 
+vi.mock('../utils/auth-storage', () => ({ getAuthUser: () => ({ role: 'ORG_ADMIN' }) }));
+
 const sample = {
   id: 'simple-webhook', order: 1, title: 'Simple webhook', goal: 'Send an event to a webhook.',
   audience: 'New users', tags: ['outbound', 'starter'],

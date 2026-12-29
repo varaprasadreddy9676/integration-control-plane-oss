@@ -9,7 +9,7 @@ const backupCrypto = require('../../src/utils/instance-backup-crypto');
 describe('instance settings registry', () => {
   test('validates supported values and rejects unknown keys', () => {
     expect(settings.validate('rateLimitMaxRequests', 250)).toBe(250);
-    expect(() => settings.validate('rateLimitMaxRequests', 0)).toThrow(/integer/);
+    expect(() => settings.validate('rateLimitMaxRequests', 0)).toThrow(/Global requests per window must be a whole number from 1 to 100000/);
     expect(() => settings.validate('logLevel', 'trace')).toThrow(/unsupported/);
     expect(() => settings.validate('notASetting', 'x')).toThrow(/Unknown/);
     expect(settings.validate('memoryHeapThresholdMB', null)).toBeNull();
@@ -53,6 +53,17 @@ describe('instance settings registry', () => {
     expect(config.logging.level).toBe(defaultLevel);
     settings.applyRuntime('logLevel', previousLevel);
     settings.clearCache();
+  });
+
+  test('describes a setting: what it does, its range, its default and whether a saved value still waits for a restart', () => {
+    const running = config.stages.poolSize;
+    const spec = settings.registry.stagePoolSize;
+    expect(settings.publicSetting('stagePoolSize', running)).toMatchObject({ min: spec.min, max: spec.max, defaultValue: spec.default, awaitsRestart: false });
+    expect(settings.publicSetting('stagePoolSize', running + 1).awaitsRestart).toBe(true);
+    expect(settings.publicSetting('logLevel', 'debug')).toMatchObject({ values: expect.arrayContaining(['info', 'debug']), awaitsRestart: false });
+    for (const key of Object.keys(settings.registry).filter((name) => !name.startsWith('smtp'))) {
+      expect(settings.publicSetting(key, null).description).not.toBe('');
+    }
   });
 
   test('redacts secrets in history values', () => {

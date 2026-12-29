@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
+import { formatDateTimeWithSeconds } from '../utils/format';
 
 const api = vi.hoisted(() => ({ getSystemStatus: vi.fn() }));
 vi.mock('../services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/api')>()), ...api }));
@@ -13,6 +14,7 @@ vi.mock('../features/system-status/ServiceStatusStrip', () => ({ ServiceStatusSt
 import { SystemStatusRoute } from '../features/system-status/routes/SystemStatusRoute';
 
 const status = {
+  timestamp: '2026-12-28T10:15:30Z',
   scope: 'org',
   overall: { status: 'warning', alertCount: { total: 2 }, summary: { deliveries24h: 120, failed24h: 3, pendingCount: 0, successRate24h: 97.5, p95ResponseTimeMs: 800 } },
   alerts: [{ type: 'DELIVERY_FAILING', severity: 'warning', message: 'Deliveries to the sample partner are failing' }],
@@ -44,14 +46,18 @@ describe('system status screen', () => {
       </ThemeProvider>
     );
 
-  it('shows the health drivers and figures on the overview', async () => {
+  it('says in plain sentences what needs attention, with a next step, and when it was checked', async () => {
     api.getSystemStatus.mockResolvedValue(status);
     renderRoute();
-    expect(await screen.findByText('Health Drivers')).toBeInTheDocument();
-    expect(screen.getByText('Warning alerts active')).toBeInTheDocument();
-    expect(screen.getByText('Overall Health')).toBeInTheDocument();
+    expect(await screen.findByText('What needs attention')).toBeInTheDocument();
+    expect(screen.getByText('Some deliveries are failing')).toBeInTheDocument();
+    expect(screen.getByText('3 deliveries of 120 failed in the last 24 hours.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open failed deliveries' })).toBeInTheDocument();
+    expect(screen.getByText('Some background work is not running')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Technical figures' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Overall')).toBeInTheDocument();
     expect(screen.getByText('Deliveries (24h)')).toBeInTheDocument();
-    expect(screen.getByText('Viewing: Northstar', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Northstar.*Checked ${formatDateTimeWithSeconds(status.timestamp)}`))).toBeInTheDocument();
   });
 
   it('lists workers, then alerts and checks, on their own tabs', async () => {
@@ -60,14 +66,31 @@ describe('system status screen', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Workers' }));
     expect(await screen.findByText('Delivery worker')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Alerts' }));
-    expect(await screen.findByText('Deliveries to the sample partner are failing')).toBeInTheDocument();
-    expect(screen.getByText('database')).toBeInTheDocument();
+    expect((await screen.findAllByText('Deliveries to the sample partner are failing')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Database')).toBeInTheDocument();
   });
 
   it('says when the status cannot be loaded', async () => {
     api.getSystemStatus.mockRejectedValue(new Error('Status service unreachable'));
     renderRoute();
-    expect(await screen.findByText('Failed to load system status')).toBeInTheDocument();
-    expect(screen.getByText('Status service unreachable')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load the system status')).toBeInTheDocument();
+    expect(screen.queryByText('No system status data')).not.toBeInTheDocument();
+    api.getSystemStatus.mockResolvedValue(status);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('What needs attention')).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ state: 'not_configured', configured: false }, 'No event source is set up'],
+    [{ state: 'configured', configured: true, sourceType: 'mysql' }, 'MySQL polling is set up but not running'],
+    [{ state: 'error', configured: true, sourceType: 'kafka', error: { errorMessage: 'Broker unreachable' } }, 'Kafka consumer is set up but could not start'],
+  ])('tells an event source that is not set up from one that is not running (%o)', async (configuration, title) => {
+    api.getSystemStatus.mockResolvedValue({ ...status, eventSources: { configuration, orgAdapters: [], manager: {} } });
+    renderRoute();
+    // Only a source that should run and does not is a problem on the overview.
+    await screen.findByText('What needs attention');
+    expect(screen.queryAllByText(title)).toHaveLength(configuration.configured ? 1 : 0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Event sources' }));
+    expect((await screen.findAllByText(title)).length).toBeGreaterThan(0);
   });
 });

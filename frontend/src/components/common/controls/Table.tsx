@@ -68,7 +68,8 @@ export function Table<T = any>(props: TableProps<T>) {
   ) => {
     const nextSort = next.sort === undefined ? sort : next.sort;
     const nextFilters = next.filters ?? filters;
-    const rows = arrangeRows(allRows, columns, nextFilters, nextSort);
+    // While loading, the rows are placeholders with nothing to compare.
+    const rows = loading ? allRows : arrangeRows(allRows, columns, nextFilters, nextSort);
     onChange?.(
       {
         ...pager.config,
@@ -172,7 +173,7 @@ export function Table<T = any>(props: TableProps<T>) {
                 {pageRows.length === 0 ? (
                   <tr className="ui-table-placeholder">
                     <td className="ui-table-cell" colSpan={columnCount}>
-                      {props.locale?.emptyText ?? 'No data'}
+                      {props.locale?.emptyText ?? 'Nothing to show'}
                     </td>
                   </tr>
                 ) : (

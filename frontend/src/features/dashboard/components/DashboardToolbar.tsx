@@ -14,6 +14,8 @@ interface DashboardToolbarProps {
   setIntegrationId: (value: string | undefined) => void;
   integrationOptions?: Array<{ label: string; value: string; direction?: string; provider?: string }>;
   statusText: string;
+  /** False when this person may not see scheduled jobs. */
+  hasScheduled?: boolean;
 }
 
 export const DashboardToolbar = ({
@@ -28,6 +30,7 @@ export const DashboardToolbar = ({
   setIntegrationId,
   integrationOptions = [],
   statusText,
+  hasScheduled = true,
 }: DashboardToolbarProps) => {
   return (
     <section className="dashboard-toolbar">
@@ -52,7 +55,7 @@ export const DashboardToolbar = ({
             { label: 'All', value: 'ALL' },
             { label: 'Outbound', value: 'OUTBOUND' },
             { label: 'Inbound', value: 'INBOUND' },
-            { label: 'Scheduled', value: 'SCHEDULED' },
+            ...(hasScheduled ? [{ label: 'Scheduled', value: 'SCHEDULED' }] : []),
           ]}
         />
         <Select

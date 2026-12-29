@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const sourceRoot = path.resolve(import.meta.dirname, '..');
 const CLOCK_ONLY = new Set(['components/common/RefreshCountdown.tsx', 'components/common/LiveRunNotice.tsx']);
-// API retry backoff waits for authenticated SSE to reopen; abort deadlines cancel the active request.
+// API retry backoff, abort deadlines, and the progress of an export someone is waiting for while live updates are off.
 const REQUEST_TIMEOUT = new Set(['services/api.ts']);
 
 async function sourceFiles(directory: string): Promise<string[]> {

@@ -9,7 +9,7 @@ import {
 describe('system-status-utils', () => {
   it('keeps not_configured separate from error', () => {
     expect(getEventSourceConfigurationPresentation({ configured: false, state: 'not_configured' })).toMatchObject({
-      label: 'Not Configured',
+      label: 'Not set up',
       color: 'blue',
     });
   });

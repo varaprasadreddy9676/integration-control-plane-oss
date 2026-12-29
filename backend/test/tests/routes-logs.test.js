@@ -551,6 +551,25 @@ describe('Logs Routes', () => {
       expect(res.status).toBe(404);
       expect(res.body.code).toBe('NOT_FOUND');
     });
+
+    it('requires logs:export rather than logs:delete for exporting selected logs', async () => {
+      mockCollection.findOne.mockResolvedValue(mockLogDoc);
+      const editorApp = buildAppWithRequestMutator((req) => {
+        req.user = { ...req.user, role: 'INTEGRATION_EDITOR' };
+      });
+      const editorRes = await request(editorApp)
+        .post('/api/v1/logs/export/selected')
+        .send({ ids: ['log-id-456'], format: 'json' });
+      expect(editorRes.status).toBe(200);
+
+      const viewerApp = buildAppWithRequestMutator((req) => {
+        req.user = { ...req.user, role: 'VIEWER' };
+      });
+      const viewerRes = await request(viewerApp)
+        .post('/api/v1/logs/export/selected')
+        .send({ ids: ['log-id-456'], format: 'json' });
+      expect(viewerRes.status).toBe(403);
+    });
   });
 });
 

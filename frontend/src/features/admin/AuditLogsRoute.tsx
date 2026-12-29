@@ -124,7 +124,7 @@ export const AuditLogsRoute = () => {
 
   return (
     <PageTemplate
-      title="Audit logs"
+      title="Audit log"
       description="Track all system activities and user actions"
       actions={
         <Stack direction="horizontal" gap={2} wrap="wrap">

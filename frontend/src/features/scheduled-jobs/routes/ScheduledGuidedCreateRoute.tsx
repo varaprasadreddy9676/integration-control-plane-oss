@@ -25,6 +25,7 @@ import { SentencePreviewCard } from '../../integrations/routes/newIntegration/Se
 import { buildScheduledSentence } from '../../integrations/routes/newIntegration/sentenceBuilder';
 import '../../integrations/routes/easy-create.css';
 import { formatDateTimeInZone } from '../../../utils/format';
+import { getNextExecutions, timeZoneOptions } from '../components/schedule';
 
 const exampleRows = [
   { id: 101, status: 'ready', amount: 25.5 },
@@ -39,54 +40,26 @@ const cronFor = (preset: string, time: string) => {
 };
 
 const upcoming = (schedule: any, timezone: string) => {
-  const formatRun = (date: Date) =>
-    formatDateTimeInZone(date, timezone);
   if (schedule.type === 'INTERVAL')
-    return [1, 2, 3].map((i) => formatRun(new Date(Date.now() + schedule.intervalMs * i)));
-  const match = schedule.expression.match(/^(\d+) (\d+) \* \* (\*|1-5)$/);
-  if (!match) return ['Next runs are calculated after saving this custom schedule.'];
-  const [, minute, hour, days] = match;
-  const now = new Date();
-  const localDateParts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const datePart = (type: string) => Number(localDateParts.find((part) => part.type === type)?.value);
-  const start = new Date(Date.UTC(datePart('year'), datePart('month') - 1, datePart('day')));
-  const found: string[] = [];
-  for (let offset = 0; offset < 14 && found.length < 3; offset++) {
-    const day = new Date(start);
-    day.setUTCDate(start.getUTCDate() + offset);
-    const weekday = day.getUTCDay();
-    if (days === '1-5' && weekday > 5) continue;
-    const targetTime = Date.UTC(
-      day.getUTCFullYear(),
-      day.getUTCMonth(),
-      day.getUTCDate(),
-      Number(hour),
-      Number(minute)
-    );
-    let candidate = targetTime;
-    for (let correction = 0; correction < 2; correction++) {
-      const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      }).formatToParts(new Date(candidate));
-      const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
-      candidate += targetTime - Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'));
-    }
-    const run = new Date(candidate);
-    if (run.getTime() > Date.now()) found.push(formatRun(run));
+    return [1, 2, 3].map((i) => formatDateTimeInZone(new Date(Date.now() + schedule.intervalMs * i), timezone));
+  try {
+    return getNextExecutions(schedule.expression, timezone, 3).map((run) => formatDateTimeInZone(run, timezone));
+  } catch {
+    return []; // An unfinished cron expression has no next run yet.
   }
-  return found;
 };
+
+/** Typed JSON, or the sentence saying what is wrong with it. An empty box stands for `empty`. */
+export function readJson<T>(text: string, empty: T, fits: (value: unknown) => boolean, expected: string): { value: T; error?: string } {
+  if (!text.trim()) return { value: empty };
+  try {
+    const value = JSON.parse(text);
+    return fits(value) ? { value } : { value: empty, error: expected };
+  } catch {
+    return { value: empty, error: `This is not complete JSON yet. ${expected}` };
+  }
+}
+const isObject = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const STEPS: StepDefinition[] = [
   { title: 'When', description: 'Choose when this job runs.' },
@@ -136,6 +109,7 @@ export function ScheduledGuidedCreateRoute() {
       preset === 'custom' ? { type: 'CRON', expression: customCron, timezone } : { ...cronFor(preset, time), timezone },
     [preset, customCron, time, timezone]
   );
+  const zones = useMemo(() => timeZoneOptions(timezone), [timezone]);
   const runs = useMemo(() => upcoming(schedule, timezone), [schedule, timezone]);
   const liveSentence = useMemo(
     () =>
@@ -154,9 +128,14 @@ export function ScheduledGuidedCreateRoute() {
   const fullForm = () =>
     navigate(`/scheduled-jobs/new?fullForm=1${params.get('orgId') ? `&orgId=${params.get('orgId')}` : ''}`);
 
+  const headers = readJson<Record<string, unknown>>(apiHeaders, {}, isObject, 'Write it as {"Name": "value"}.');
+  const pipeline = readJson<unknown[]>(mongoPipeline, [], Array.isArray, 'Write a list of steps in square brackets, or [] to read everything.');
+  const sourceError = source === 'API' ? headers.error : source === 'MONGODB' ? pipeline.error : undefined;
+  const fieldError = (message?: string) => (message ? { type: 'error' as const, message } : undefined);
+
   const dataSource: any =
     source === 'API'
-      ? { type: 'API', url: apiUrl, method: apiMethod, headers: JSON.parse(apiHeaders || '{}') }
+      ? { type: 'API', url: apiUrl, method: apiMethod, headers: headers.value }
       : source === 'SQL'
         ? { type: 'SQL', query: sqlQuery, ...(sqlConnectionString ? { connectionString: sqlConnectionString } : {}) }
         : {
@@ -164,11 +143,11 @@ export function ScheduledGuidedCreateRoute() {
             connectionString: mongoConnectionString,
             database: mongoDatabase,
             collection: mongoCollection,
-            pipeline: JSON.parse(mongoPipeline || '[]'),
+            pipeline: pipeline.value,
           };
 
   const trySource = async () => {
-    if (readonly) return;
+    if (readonly || sourceError) return;
     setErrorMessage('');
     setInfoMessage('');
     setTesting(true);
@@ -192,6 +171,10 @@ export function ScheduledGuidedCreateRoute() {
     setErrorMessage('');
     if (!name.trim() || !targetUrl.trim()) {
       setErrorMessage('Add a job name and destination URL.');
+      return;
+    }
+    if (sourceError) {
+      setErrorMessage('Go back to "Get the data" and correct the field marked there.');
       return;
     }
     setSaving(true);
@@ -276,10 +259,25 @@ export function ScheduledGuidedCreateRoute() {
                   {['day', 'weekday'].includes(preset) && (
                     <TimeInput label="Time" value={time as ISOTimeString} onChange={(nextVal) => nextVal && setTime(nextVal)} />
                   )}
-                  {preset === 'custom' && input('Cron expression', customCron, setCustomCron)}
-                  {input('Timezone', timezone, setTimezone)}
+                  {preset === 'custom' && (
+                    <TextInput
+                      label="Cron expression"
+                      description="Five parts: minute, hour, day of month, month, day of week. For example, 0 9 * * 1-5 means 09:00 on weekdays."
+                      value={customCron}
+                      onChange={setCustomCron}
+                    />
+                  )}
+                  <Selector
+                    label="Time zone"
+                    description="The times above are in this time zone."
+                    hasSearch
+                    value={timezone}
+                    options={zones}
+                    onChange={(value) => value && setTimezone(value)}
+                  />
                   <VStack gap={1} className="easy-create__sample">
                     <Text>Next 3 runs</Text>
+                    {runs.length === 0 && <Text>The next runs cannot be shown for this cron expression. Check it before you create the job.</Text>}
                     {runs.map((run, index) => (
                       <Text key={`${run}-${index}`}>
                         {run} ({timezone})
@@ -307,12 +305,18 @@ export function ScheduledGuidedCreateRoute() {
                         setApiMethod,
                         ['GET', 'POST'].map((value) => ({ value, label: value }))
                       )}
-                      <TextArea label="Headers (JSON)" rows={3} value={apiHeaders} onChange={setApiHeaders} />
+                      <TextArea label="Headers (JSON)" description="Extra headers the API asks for. Leave as {} if there are none." rows={3} value={apiHeaders} status={fieldError(headers.error)} onChange={setApiHeaders} />
                     </>
                   )}
                   {source === 'SQL' && (
                     <>
-                      {input('Database connection string', sqlConnectionString, setSqlConnectionString, 'password')}
+                      <TextInput
+                        label="Database connection string"
+                        description="For example mysql://user:password@host:3306/database. Only a super admin may leave it empty, to use the gateway's shared database."
+                        type="password"
+                        value={sqlConnectionString}
+                        onChange={setSqlConnectionString}
+                      />
                       <TextArea
                         label="SQL query"
                         rows={6}
@@ -327,14 +331,14 @@ export function ScheduledGuidedCreateRoute() {
                       {input('Connection string', mongoConnectionString, setMongoConnectionString, 'password')}
                       {input('Database', mongoDatabase, setMongoDatabase)}
                       {input('Collection', mongoCollection, setMongoCollection)}
-                      <TextArea label="Pipeline (JSON)" rows={5} value={mongoPipeline} onChange={setMongoPipeline} />
+                      <TextArea label="Pipeline (JSON)" description="The MongoDB aggregation steps that choose and shape the records. [] reads the whole collection." rows={5} value={mongoPipeline} status={fieldError(pipeline.error)} onChange={setMongoPipeline} />
                     </>
                   )}
                   <HStack gap={2} align="center" wrap="wrap">
                     <Button
                       label={TEST_LABELS.previewQueryAndTransform}
                       variant="secondary"
-                      isDisabled={readonly}
+                      isDisabled={readonly || Boolean(sourceError)}
                       isLoading={testing}
                       onClick={trySource}
                     />
@@ -406,7 +410,7 @@ export function ScheduledGuidedCreateRoute() {
               <HStack gap={2} align="center">
                 <Button label="Cancel" variant="ghost" onClick={() => navigate(`/scheduled-jobs?orgId=${orgId}`)} />
                 {step < STEPS.length - 1 ? (
-                  <Button label="Next" variant="primary" onClick={() => setStep((current) => Math.min(STEPS.length - 1, current + 1))} />
+                  <Button label="Next" variant="primary" isDisabled={step === 1 && Boolean(sourceError)} onClick={() => setStep((current) => Math.min(STEPS.length - 1, current + 1))} />
                 ) : (
                   <Button label="Create" variant="primary" isDisabled={readonly} isLoading={saving} onClick={create} />
                 )}

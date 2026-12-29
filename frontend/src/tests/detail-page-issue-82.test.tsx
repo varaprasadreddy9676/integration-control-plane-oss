@@ -86,6 +86,9 @@ describe('Issue #82 Part A — item 2: header carries state and grouped actions'
           existingIntegration={{ id: 'int-1', name: 'Orders Hook', isActive: true } as any}
           isMultiAction={false}
           isActiveValue
+          canEdit
+          canExecute
+          canExport
           isSaving={false}
           spacing={spacing}
           colors={{ success: { 600: '#16a34a' }, warning: { 600: '#d97706' } }}
@@ -292,6 +295,7 @@ describe('Issue #82 Part A — item 5: Draft banner only when a draft exists', (
           lastCheck: null,
         }}
         isEditMode={false}
+        canEdit
         onContinueEdit={onContinueEdit}
         onSimulate={vi.fn()}
         onReviewPublish={vi.fn()}
@@ -303,6 +307,7 @@ describe('Issue #82 Part A — item 5: Draft banner only when a draft exists', (
     fireEvent.click(screen.getByRole('button', { name: 'Continue editing' }));
     expect(onContinueEdit).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
 });

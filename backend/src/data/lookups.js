@@ -774,37 +774,50 @@ async function getLookupStats(orgId, filters = {}) {
     }
     addOrgScope(matchQuery, normalizeOrgId(orgId));
 
-    const stats = await db
-      .collection('lookups')
-      .aggregate(
-        [
-          { $match: matchQuery },
-          {
-            $group: {
-              _id: '$type',
-              total: { $sum: 1 },
-              active: {
-                $sum: { $cond: [{ $eq: ['$isActive', true] }, 1, 0] },
+    const collection = db.collection('lookups');
+    const [types, recent] = await Promise.all([
+      collection
+        .aggregate(
+          [
+            { $match: matchQuery },
+            {
+              $group: {
+                _id: '$type',
+                count: { $sum: 1 },
+                activeParent: { $sum: { $cond: [{ $and: [{ $eq: ['$isActive', true] }, { $not: [{ $ifNull: ['$orgUnitRid', '$entityRid'] }] }] }, 1, 0] } },
+                activeEntity: { $sum: { $cond: [{ $and: [{ $eq: ['$isActive', true] }, { $ifNull: ['$orgUnitRid', '$entityRid'] }] }, 1, 0] } },
+                lastUsedAt: { $max: '$lastUsedAt' },
               },
-              inactive: {
-                $sum: { $cond: [{ $eq: ['$isActive', false] }, 1, 0] },
-              },
-              totalUsage: { $sum: '$usageCount' },
             },
-          },
-          { $sort: { _id: 1 } },
-        ],
-        { allowDiskUse: true, hint: 'idx_list' }
-      )
-      .toArray();
+            { $sort: { count: -1, _id: 1 } },
+          ],
+          { allowDiskUse: true, hint: 'idx_list' }
+        )
+        .toArray(),
+      collection
+        .find({ ...matchQuery, lastUsedAt: { $type: 'date' } })
+        .sort({ lastUsedAt: -1 })
+        .limit(50)
+        .project({ type: 1, 'source.id': 1, 'target.id': 1, usageCount: 1, lastUsedAt: 1 })
+        .toArray(),
+    ]);
+    const sum = (key) => types.reduce((total, row) => total + row[key], 0);
 
-    return stats.map((stat) => ({
-      type: stat._id,
-      total: stat.total,
-      active: stat.active,
-      inactive: stat.inactive,
-      totalUsage: stat.totalUsage,
-    }));
+    // The shape the Lookup statistics page reads.
+    return {
+      totalMappings: sum('count'),
+      activeParent: sum('activeParent'),
+      activeEntity: sum('activeEntity'),
+      typesCount: types.length,
+      mostUsedTypes: types.map((row) => ({ type: row._id, count: row.count, lastUsedAt: row.lastUsedAt?.toISOString() || null })),
+      recentlyUsed: recent.map((row) => ({
+        type: row.type,
+        sourceId: String(row.source?.id ?? ''),
+        targetId: String(row.target?.id ?? ''),
+        usageCount: row.usageCount || 0,
+        lastUsedAt: row.lastUsedAt.toISOString(),
+      })),
+    };
   } catch (err) {
     logError(err, { scope: 'getLookupStats' });
     throw err;

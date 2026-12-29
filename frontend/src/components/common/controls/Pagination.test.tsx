@@ -3,20 +3,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { Pagination } from './Pagination';
 
 describe('Pagination', () => {
-  it('reports the chosen page with the page size and marks the current one', () => {
+  it('says where you are and reports the chosen page with the page size', () => {
     const onChange = vi.fn();
     render(<Pagination current={2} pageSize={25} total={80} onChange={onChange} />);
 
-    expect(screen.getByRole('button', { name: 'Go to page 2' })).toHaveAttribute('aria-current', 'page');
-    fireEvent.click(screen.getByRole('button', { name: 'Go to previous page' }));
+    expect(screen.getByText('Page 2 of 4')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
     expect(onChange).toHaveBeenLastCalledWith(1, 25);
   });
 
-  it('goes to a numbered page', () => {
+  it('stops at the last page', () => {
     const onChange = vi.fn();
-    render(<Pagination current={2} pageSize={25} total={80} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Go to page 3' }));
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(3, 25);
+    const { rerender } = render(<Pagination current={3} pageSize={25} total={80} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(4, 25);
+    rerender(<Pagination current={4} pageSize={25} total={80} onChange={onChange} />);
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('shows the total with the range of the last, partly filled page', () => {
@@ -40,8 +42,8 @@ describe('Pagination', () => {
         onShowSizeChange={onShowSizeChange}
       />
     );
-    fireEvent.click(screen.getByRole('combobox', { name: 'Items per page' }));
-    fireEvent.click(screen.getByRole('option', { name: '50 / page', hidden: true }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Rows per page' }));
+    fireEvent.click(screen.getByRole('option', { name: '50 per page', hidden: true }));
 
     expect(onShowSizeChange).toHaveBeenCalledExactlyOnceWith(4, 50);
     expect(onChange).toHaveBeenCalledExactlyOnceWith(2, 50);
@@ -51,7 +53,7 @@ describe('Pagination', () => {
     const { rerender } = render(<Pagination total={40} />);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     rerender(<Pagination total={60} />);
-    expect(screen.getByRole('combobox', { name: 'Items per page' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Rows per page' })).toBeInTheDocument();
   });
 
   it('jumps to a typed page on Enter, without submitting a surrounding form', () => {
@@ -62,14 +64,5 @@ describe('Pagination', () => {
     expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
     fireEvent.blur(box);
     expect(onChange).toHaveBeenCalledExactlyOnceWith(20, 10);
-  });
-
-  it('shows the page as text on a phone', () => {
-    const width = window.innerWidth;
-    window.innerWidth = 375;
-    render(<Pagination current={2} total={80} />);
-    window.innerWidth = width;
-    expect(screen.getByText('Page 2 of 8')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Go to next page' })).toBeEnabled();
   });
 });

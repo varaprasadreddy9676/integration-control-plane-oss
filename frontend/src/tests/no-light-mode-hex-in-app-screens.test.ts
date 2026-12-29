@@ -33,7 +33,7 @@ const walk = (dir: string): string[] =>
 const SURFACE_HEX = /(background|backgroundColor|borderColor|border|color)\s*:\s*'#[0-9a-fA-F]{6}'/g;
 
 const offenders = walk(featuresDir)
-  .map((file) => ({ file, rel: file.split('/src/')[1] }))
+  .map((file) => ({ file, rel: file.replace(/\\/g, '/').split('/src/')[1] }))
   .filter(({ rel }) => !EXCLUDED.some((prefix) => rel.startsWith(prefix)))
   .flatMap(({ file, rel }) => {
     const src = readFileSync(file, 'utf-8');

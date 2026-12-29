@@ -16,9 +16,11 @@ import { listAdminOrgSummaries } from '../services/api';
 export const OrgContextGuard = ({
   children,
   requireOrgSelectionOnAdminRoute = false,
+  onSignOut,
 }: {
   children: React.ReactNode;
   requireOrgSelectionOnAdminRoute?: boolean;
+  onSignOut?: () => void;
 }) => {
   const { orgId, setManualOrgId } = useTenant();
   const { user } = useAuth();
@@ -67,7 +69,9 @@ export const OrgContextGuard = ({
     [inputValue, handleSetOrgId]
   );
 
-  if (orgId > 0 || isPortalLaunchRoute || isGlobalPage(location.pathname) || (isAdminRoute && isAdmin && !requireOrgSelectionOnAdminRoute)) {
+  const signOut = onSignOut && <AstryxButton label="Sign out" variant="ghost" onClick={onSignOut} />;
+
+  if (orgId > 0 || isPortalLaunchRoute || (isAdmin && isGlobalPage(location.pathname)) || (isAdminRoute && isAdmin && !requireOrgSelectionOnAdminRoute)) {
     return <>{children}</>;
   }
 
@@ -129,6 +133,7 @@ export const OrgContextGuard = ({
                 icon={<GatewayIcon name="ApartmentOutlined" aria-hidden="true" />}
                 onClick={() => navigate('/admin/orgs')}
               />
+              {signOut}
             </div>
           </Section>
         </section>
@@ -207,6 +212,7 @@ export const OrgContextGuard = ({
               icon={<GatewayIcon name="ReloadOutlined" aria-hidden="true" />}
               onClick={handleReload}
             />
+            {signOut}
           </div>
         </Section>
       </section>

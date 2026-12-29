@@ -70,7 +70,7 @@ describe('health route dependency and delivery boundaries', () => {
     const app = appFor(dependencies);
     await request(app).get('/api/v1/health/details').set('x-test-role', 'ORG_USER').expect(403);
     const details = await request(app).get('/api/v1/health/details').set('x-test-role', 'ADMIN').expect(200);
-    expect(details.body).toMatchObject({ status: 'healthy', checks: { mongodb: { status: 'healthy' } } });
+    expect(details.body).toMatchObject({ status: 'healthy', checks: { mongodb: { status: 'healthy' } }, sending: { paused: false } });
   });
 
   it('reports backend initialization as starting during its grace period', async () => {

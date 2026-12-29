@@ -46,6 +46,12 @@ describeMongo('examples install and real delivery pipeline (throwaway MongoDB)',
     delete process.env.DEMO_TARGET_ENABLED;
   });
 
+  it('installs an example where the sample organization has its own integrations', async () => {
+    await db.collection('integration_configs').insertMany([1, 2].map((n) => ({ orgId, name: `Sample ${n}`, galleryExampleId: 'demo-viewer', galleryExampleConfig: null })));
+    expect((await request(app).post('/api/v1/examples/simple-webhook/install')).status).toBe(201);
+    expect((await request(app).post('/api/v1/examples/simple-webhook/install')).status).toBe(200);
+  });
+
   it('installs once, runs the sample through the delivery engine and persists the trace', async () => {
     const install = await request(app).post('/api/v1/examples/simple-webhook/install');
     expect(install.status).toBe(201);

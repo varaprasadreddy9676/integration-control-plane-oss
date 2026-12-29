@@ -1,6 +1,5 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -30,7 +29,7 @@ import {
   updateAdminOrgUnit,
 } from '../../services/api';
 import { EntityDialog } from './org-directory/EntityDialog';
-import { EMPTY_ENTITY, type EntityValues, entityFrom, entityPayload, filterOrgs, parseTags } from './org-directory/model';
+import { describeInUse, EMPTY_ENTITY, type EntityValues, entityFrom, entityPayload, filterOrgs, parseTags } from './org-directory/model';
 import { PortalProfilesDrawer } from './org-directory/PortalProfilesDrawer';
 
 const PAGE = 12;
@@ -95,7 +94,7 @@ function UnitsPanel({
       {isLoading ? (
         <LoadingState />
       ) : isError ? (
-        <Banner status="error" title="Could not load units" endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />} />
+        <Banner status="error" title="Could not load units" endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refetch()} />} />
       ) : (
         <>
           <RowTable<AdminOrgUnit>
@@ -131,6 +130,8 @@ function UnitsPanel({
   );
 }
 
+const orgName = (org: AdminOrgSummary) => (org.name ? `${org.name} (${org.orgId})` : `Organization ${org.orgId}`);
+
 type OrgDelete = { org: AdminOrgSummary; stage: 'confirm' | 'inUse'; message?: string } | null;
 
 export const OrgDirectoryRoute = () => {
@@ -142,7 +143,6 @@ export const OrgDirectoryRoute = () => {
   const [orgTagFilter, setOrgTagFilter] = useState('');
   const [unitTagFilter, setUnitTagFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [unitsVersion, setUnitsVersion] = useState(0);
 
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
@@ -191,24 +191,16 @@ export const OrgDirectoryRoute = () => {
     }
   };
 
-  const toggle = (orgId: number) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(orgId)) next.delete(orgId);
-      else next.add(orgId);
-      return next;
-    });
-
   const saveOrg = async (values: EntityValues) => {
     setSaving(true);
     await guarded(async () => {
       if (editingOrg) {
-        await updateAdminOrg(editingOrg.orgId, entityPayload(values));
-        notify.success(`Updated org ${editingOrg.orgId}`);
+        await updateAdminOrg(editingOrg.orgId, entityPayload(values, 'edit'));
+        notify.success(`Saved ${values.name.trim()}`);
         setEditingOrg(null);
       } else {
-        const created = await createAdminOrg({ orgId: values.id ?? undefined, ...entityPayload(values) });
-        notify.success(`Created org ${created.orgId}`);
+        const created = await createAdminOrg({ orgId: values.id ?? undefined, ...entityPayload(values, 'create') });
+        notify.success(`Created ${values.name.trim()} (${created.orgId})`);
         setCreateOrgOpen(false);
       }
       await refetch();
@@ -220,11 +212,11 @@ export const OrgDirectoryRoute = () => {
     setSaving(true);
     await guarded(async () => {
       if (editingUnit) {
-        await updateAdminOrgUnit(editingUnit.orgId, editingUnit.rid, entityPayload(values));
+        await updateAdminOrgUnit(editingUnit.orgId, editingUnit.rid, entityPayload(values, 'edit'));
         notify.success(`Updated unit ${editingUnit.rid}`);
         setEditingUnit(null);
       } else if (createUnitFor && values.id) {
-        await createAdminOrgUnit(createUnitFor.orgId, { orgId: createUnitFor.orgId, rid: values.id, ...entityPayload(values) });
+        await createAdminOrgUnit(createUnitFor.orgId, { orgId: createUnitFor.orgId, rid: values.id, ...entityPayload(values, 'create') });
         notify.success(`Added unit ${values.id}`);
         setCreateUnitFor(null);
       }
@@ -254,13 +246,13 @@ export const OrgDirectoryRoute = () => {
       await refetch();
       notify.success(
         force
-          ? `Deleted org ${org.orgId}; deactivated ${result?.usersDeactivated ?? 0} user(s) and disabled ${result?.integrationsDisabled ?? 0} integration(s)`
-          : `Deleted org ${org.orgId}`
+          ? `Deleted ${orgName(org)}. Users who can no longer sign in: ${result?.usersDeactivated ?? 0}. Integrations stopped: ${result?.integrationsDisabled ?? 0}.`
+          : `Deleted ${orgName(org)}`
       );
       setOrgDelete(null);
     } catch (err: any) {
       // Still has users or integrations: show why, and offer to deactivate them so nobody is left in a deleted org.
-      if (!force && err?.statusCode === 409) setOrgDelete({ org, stage: 'inUse', message: err.message });
+      if (!force && err?.statusCode === 409) setOrgDelete({ org, stage: 'inUse', message: describeInUse(err.details?.details) });
       else {
         notify.error(err?.message || 'Failed to delete organization');
         setOrgDelete(null);
@@ -275,8 +267,8 @@ export const OrgDirectoryRoute = () => {
 
   return (
     <PageTemplate
-      title="Organization directory"
-      description="Manage organizations, units, and portal access."
+      title="Organizations"
+      description="The organizations on this gateway, their units and their portal access."
       actions={
         isAdmin ? (
           <Stack direction="horizontal" gap={2} wrap="wrap">
@@ -302,7 +294,7 @@ export const OrgDirectoryRoute = () => {
               status="error"
               title="Could not load organizations"
               description={error instanceof Error ? error.message : 'An unexpected error occurred.'}
-              endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => void refetch()} />}
+              endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refetch()} />}
             />
           )}
 
@@ -352,8 +344,7 @@ export const OrgDirectoryRoute = () => {
                       render: (row) => (
                         <Stack direction="horizontal" gap={1} wrap="wrap">
                           <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit org ${row.orgId}`} onClick={() => setEditingOrg(row)} />
-                          <Button label={expanded.has(row.orgId) ? 'Hide units' : 'Show units'} variant="secondary" size="sm" aria-label={`${expanded.has(row.orgId) ? 'Hide' : 'Show'} units of org ${row.orgId}`} onClick={() => toggle(row.orgId)} />
-                          <Button label="Units" variant="ghost" size="sm" aria-label={`Manage units of org ${row.orgId}`} onClick={() => { setUnitsOrg(row); setUnitsDialogOpen(true); }} />
+                          <Button label="Units" variant="secondary" size="sm" aria-label={`Units of org ${row.orgId}`} onClick={() => { setUnitsOrg(row); setUnitsDialogOpen(true); }} />
                           <Button label="Portal profiles" variant="ghost" size="sm" aria-label={`Portal profiles of org ${row.orgId}`} onClick={() => setProfilesOrg(row)} />
                           <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete org ${row.orgId}`} onClick={() => setOrgDelete({ org: row, stage: 'confirm' })} />
                         </Stack>
@@ -361,11 +352,6 @@ export const OrgDirectoryRoute = () => {
                     },
                   ]}
                 />
-                {pageRows.filter((row) => expanded.has(row.orgId)).map((row) => (
-                  <Card key={row.orgId} padding={3}>
-                    <UnitsPanel orgId={row.orgId} version={unitsVersion} onEdit={setEditingUnit} onCreate={() => setCreateUnitFor(row)} onDelete={setDeletingUnit} />
-                  </Card>
-                ))}
                 {filteredOrgs.length > PAGE && (
                   <Stack direction="horizontal" gap={3} align="center" justify="between" paddingBlockStart={3}>
                     <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage}`}</Text>
@@ -413,7 +399,7 @@ export const OrgDirectoryRoute = () => {
         isOpen={Boolean(deletingUnit)}
         onClose={() => setDeletingUnit(null)}
         title="Delete org unit?"
-        description={deletingUnit ? `Remove unit ${deletingUnit.rid} from org ${deletingUnit.orgId}.` : ''}
+        description={deletingUnit ? `${deletingUnit.name || 'This unit'} (${deletingUnit.rid}) is removed from organization ${deletingUnit.orgId}. This cannot be undone.` : ''}
         actionLabel="Delete"
         destructive
         isBusy={busy}
@@ -422,8 +408,8 @@ export const OrgDirectoryRoute = () => {
       <ConfirmDialog
         isOpen={orgDelete?.stage === 'confirm'}
         onClose={() => setOrgDelete(null)}
-        title="Delete organization?"
-        description={orgDelete ? `This will remove org ${orgDelete.org.orgId} and all its units.` : ''}
+        title={orgDelete ? `Delete ${orgName(orgDelete.org)}?` : 'Delete organization?'}
+        description={orgDelete ? 'The organization and all its units are deleted. This cannot be undone. Its users and integrations must be moved or removed first; if there are any left, nothing is deleted and you are told how many.' : ''}
         actionLabel="Delete"
         destructive
         isBusy={busy}
@@ -432,9 +418,9 @@ export const OrgDirectoryRoute = () => {
       <ConfirmDialog
         isOpen={orgDelete?.stage === 'inUse'}
         onClose={() => setOrgDelete(null)}
-        title={orgDelete ? `Org ${orgDelete.org.orgId} is still in use` : ''}
+        title={orgDelete ? `${orgName(orgDelete.org)} is still in use` : ''}
         description={orgDelete?.message ?? ''}
-        actionLabel="Deactivate and delete"
+        actionLabel="Stop them and delete"
         destructive
         isBusy={busy}
         onConfirm={() => removeOrg(true)}

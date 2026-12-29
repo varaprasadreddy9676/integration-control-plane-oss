@@ -1,4 +1,5 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { ContextRail, Panel } from '../../../design-system/primitives';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -140,10 +141,15 @@ export function JobReadView({ job, tab }: { job: any; tab: string }) {
 export function RecentRuns({
   runs,
   loading,
+  failed = false,
+  onRetry,
   onHistory,
 }: {
   runs: { id?: string; _id?: string; startedAt: string; status: string }[];
   loading: boolean;
+  /** The runs could not be loaded, which is not the same as having none. */
+  failed?: boolean;
+  onRetry?: () => void;
   onHistory: () => void;
 }) {
   return (
@@ -158,6 +164,11 @@ export function RecentRuns({
       >
         {loading ? (
           'Loading runs…'
+        ) : failed ? (
+          <>
+            <Text display="block">The runs could not be loaded.</Text>
+            {onRetry && <Button label="Try again" variant="secondary" size="sm" onClick={onRetry} />}
+          </>
         ) : !runs.length ? (
           'No runs yet'
         ) : (

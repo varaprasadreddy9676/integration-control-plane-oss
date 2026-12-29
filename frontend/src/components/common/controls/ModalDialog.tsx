@@ -59,6 +59,7 @@ export const ModalDialog = ({
   afterClose,
 }: ModalDialogProps) => {
   const titleId = useId();
+  const bodyId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { hasOpened, hasContent } = useOverlayPresence({
     isOpen: open,
@@ -85,6 +86,8 @@ export const ModalDialog = ({
         if (!isOpen) onCancel?.();
       }}
       purpose={isConfirm ? 'form' : 'info'}
+      role={isConfirm && hasCancel ? 'alertdialog' : undefined}
+      aria-describedby={isConfirm ? bodyId : undefined}
       width={width}
       maxHeight={PHONE_SAFE_HEIGHT}
       padding={0}
@@ -108,7 +111,7 @@ export const ModalDialog = ({
               )}
             </header>
           )}
-          <div className="ui-modal__body">{hasContent && children}</div>
+          <div id={bodyId} className="ui-modal__body">{hasContent && children}</div>
           {footer !== null && <footer className="ui-modal__footer">{footer === undefined ? defaultFooter : footer}</footer>}
         </FrozenWhenClosed>
       )}

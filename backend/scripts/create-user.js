@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const mongodb = require('../src/mongodb');
 const data = require('../src/data');
 const { log } = require('../src/logger');
+const { passwordError } = require('../src/utils/password-rule');
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -30,6 +31,12 @@ async function main() {
   if (!email || !password) {
     console.log('Usage: node scripts/create-user.js --email you@example.com --password secret --role SUPER_ADMIN');
     console.log('       node scripts/create-user.js --email user@example.com --password secret --role ADMIN|ORG_ADMIN|ORG_USER --orgId 100');
+    process.exit(1);
+  }
+
+  const weakPassword = passwordError(password);
+  if (weakPassword) {
+    console.log(weakPassword);
     process.exit(1);
   }
 

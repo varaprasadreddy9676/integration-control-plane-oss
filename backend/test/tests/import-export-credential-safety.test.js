@@ -211,3 +211,101 @@ describe('an integration with actions (email, SMS, HL7, HTTP) survives export an
     expect(patch.actions[0].stages[0].runner.config.code).toBe('return null;');
   });
 });
+
+describe('exports preserve non-secret behavior and refuse missing scripts on import', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    data.getIntegrationById.mockResolvedValue(null);
+    data.createIntegration.mockImplementation(async (_org, payload) => ({ ...payload, id: 'int-new' }));
+  });
+
+  it('exports script, timing, scheduling, scope, conditions and response rules while masking secrets', async () => {
+    data.listIntegrations.mockResolvedValue([
+      {
+        ...stored,
+        actionDelayMs: 500,
+        circuitBreakerThreshold: 7,
+        circuitRecoveryTimeMs: 60000,
+        scope: 'ENTITY_ONLY',
+        excludedOrgUnits: [42],
+        deliveryMode: 'DELAYED',
+        schedulingConfig: { delaySeconds: 120 },
+        conditionConfig: { rules: [{ field: 'status', op: 'eq', value: 'READY' }] },
+        resourceType: 'APPOINTMENT',
+        cancelOnEvents: ['APPOINTMENT_CANCELLED'],
+        responseRules: [{ match: 'body.ok === true', outcome: 'SUCCESS' }],
+        transformationMode: 'SCRIPT',
+        transformation: { mode: 'SCRIPT', script: 'return { ok: true };' },
+        signingSecret: 'never-export-this',
+      },
+    ]);
+    const res = await request(buildApp()).get('/api/v1/import-export/outbound-integrations.json');
+    expect(res.status).toBe(200);
+    const exported = res.body.integrations[0];
+    expect(exported.transformation).toEqual({ mode: 'SCRIPT', script: 'return { ok: true };' });
+    expect(exported.actionDelayMs).toBe(500);
+    expect(exported.circuitBreakerThreshold).toBe(7);
+    expect(exported.circuitRecoveryTimeMs).toBe(60000);
+    expect(exported.scope).toBe('ENTITY_ONLY');
+    expect(exported.excludedOrgUnits).toEqual([42]);
+    expect(exported.deliveryMode).toBe('DELAYED');
+    expect(exported.schedulingConfig).toEqual({ delaySeconds: 120 });
+    expect(exported.conditionConfig).toEqual({ rules: [{ field: 'status', op: 'eq', value: 'READY' }] });
+    expect(exported.resourceType).toBe('APPOINTMENT');
+    expect(exported.cancelOnEvents).toEqual(['APPOINTMENT_CANCELLED']);
+    expect(exported.responseRules).toEqual([{ match: 'body.ok === true', outcome: 'SUCCESS' }]);
+    expect(exported.authConfig.headers['X-Api-Key']).toBe(SECRET_MASK);
+    expect(JSON.stringify(exported)).not.toContain('never-export-this');
+  });
+
+  it('refuses a script-mode record without a script in both validate and import', async () => {
+    const importData = {
+      integrations: [
+        {
+          name: 'Broken script flow',
+          eventType: 'LAB_ORDER',
+          targetUrl: 'https://partner.example.com/hook',
+          transformationMode: 'SCRIPT',
+          transformation: { mode: 'SCRIPT', hasScript: true, scriptLength: 20 },
+        },
+      ],
+    };
+    const validateRes = await request(buildApp()).post('/api/v1/import-export/validate').send({ importData });
+    expect(validateRes.status).toBe(200);
+    expect(validateRes.body.valid).toBe(false);
+    expect(validateRes.body.errors[0]).toMatch(/Broken script flow.*script/i);
+
+    const importRes = await request(buildApp())
+      .post('/api/v1/import-export/outbound-integrations.json')
+      .send({ importData, options: { continueOnError: true } });
+    expect(importRes.status).toBe(200);
+    expect(importRes.body.results.summary.failed).toBe(1);
+    expect(importRes.body.results.failed[0].name).toBe('Broken script flow');
+    expect(importRes.body.results.failed[0].error).toMatch(/script/i);
+    expect(data.createIntegration).not.toHaveBeenCalled();
+  });
+
+  it('accepts an older export without the newly exported optional fields', async () => {
+    const res = await request(buildApp())
+      .post('/api/v1/import-export/outbound-integrations.json')
+      .send({
+        importData: {
+          integrations: [
+            {
+              name: 'Old export',
+              eventType: 'PATIENT_CREATED',
+              targetUrl: 'https://partner.example.com/hook',
+              authType: 'BASIC_AUTH',
+            },
+          ],
+        },
+        options: { activateImported: false },
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.results.summary.successful).toBe(1);
+    expect(data.createIntegration).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ type: 'PATIENT_CREATED', outgoingAuthType: 'BASIC', isActive: false })
+    );
+  });
+});

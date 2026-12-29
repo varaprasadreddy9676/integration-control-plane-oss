@@ -29,6 +29,7 @@ const overview = {
   restores: [],
   cleanups: [],
   running: false,
+  serverUtcOffsetMinutes: undefined,
   nextRunAt: null,
   lastResult: null,
   runs: [
@@ -52,6 +53,11 @@ async function renderRoute() {
   );
 }
 
+async function choosePlace(name: RegExp) {
+  await userEvent.click(screen.getByRole('combobox', { name: /Where to keep backups/ }));
+  await userEvent.click(await screen.findByRole('option', { name }));
+}
+
 describe('Backups screen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -59,11 +65,53 @@ describe('Backups screen', () => {
     api.getBackups.mockResolvedValue(overview);
   });
 
-  it('says who is alerted when a backup fails, once backups are on', async () => {
+  it('says in one place that backups work, when the last and next ones are, and where they are kept', async () => {
+    const destination = { type: 's3', bucket: 'my-backups', region: 'ap-south-1', prefix: 'gateway', endpoint: null, accessKeyId: 'AKIA', hasSecretKey: true };
+    api.getBackups.mockResolvedValue({ ...overview, settings: { ...overview.settings, enabled: true, destination }, alertOrgId: 33 });
+    await renderRoute();
+    expect(await screen.findByText('Backups are working')).toBeInTheDocument();
+    expect(screen.getByText(/Amazon S3, bucket my-backups, folder gateway/)).toBeInTheDocument();
+    expect(screen.queryByText('Your backups are only on this server')).not.toBeInTheDocument();
+    expect(screen.queryByText('No one would be alerted if a backup fails')).not.toBeInTheDocument();
+  });
+
+  it('warns when the backups would be lost together with the server', async () => {
     api.getBackups.mockResolvedValue({ ...overview, settings: { ...overview.settings, enabled: true }, alertOrgId: 33 });
     await renderRoute();
-    expect(await screen.findByText('You are alerted if a backup fails')).toBeInTheDocument();
-    expect(screen.getByText(/alert channels of organization 33/)).toBeInTheDocument();
+    expect(await screen.findByText('Your backups are only on this server')).toBeInTheDocument();
+  });
+
+  it('sets up Amazon S3: tests it first, then saves', async () => {
+    api.testBackupDestination.mockResolvedValue({ ok: true, message: 'Wrote, read and removed a test file' });
+    api.updateBackupSettings.mockResolvedValue({ settings: overview.settings });
+    await renderRoute();
+    await screen.findByText('Done');
+    await choosePlace(/^Amazon S3$/);
+    await userEvent.type(screen.getByLabelText(/Bucket name/), 'my-backups');
+    await userEvent.type(screen.getByLabelText(/^Region/), 'ap-south-1');
+    await userEvent.type(screen.getByLabelText(/Access key ID/), 'AKIA');
+    await userEvent.type(screen.getByLabelText(/Secret access key/), 'secret');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const destination = { type: 's3', bucket: 'my-backups', region: 'ap-south-1', prefix: '', endpoint: null, accessKeyId: 'AKIA', secretAccessKey: 'secret' };
+    await waitFor(() => expect(api.updateBackupSettings).toHaveBeenCalledWith(expect.objectContaining({ destination })));
+    expect(api.testBackupDestination).toHaveBeenCalledWith(destination);
+  });
+
+  it('does not save a place that does not work', async () => {
+    api.testBackupDestination.mockResolvedValue({ ok: false, message: 'There is no bucket with this name.' });
+    await renderRoute();
+    await screen.findByText('Done');
+    await choosePlace(/^Amazon S3$/);
+    await userEvent.type(screen.getByLabelText(/Bucket name/), 'missing');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Connection does not work')).toBeInTheDocument();
+    expect(api.updateBackupSettings).not.toHaveBeenCalled();
+  });
+
+  it('says when the storage cannot be read', async () => {
+    api.getBackups.mockResolvedValue({ ...overview, restorePoints: [], destinationError: 'The storage did not answer in time.' });
+    await renderRoute();
+    expect(await screen.findByText('The backup storage cannot be read')).toBeInTheDocument();
   });
 
   it('warns when there is nobody to alert', async () => {
@@ -104,8 +152,8 @@ describe('Backups screen', () => {
     api.testBackupDestination.mockResolvedValue({ ok: false, message: 'Cannot write to this folder: EACCES' });
     await renderRoute();
     await screen.findByText('Done');
-    await userEvent.click(screen.getByRole('button', { name: 'Test this place' }));
-    expect(await screen.findByText('This place does not work')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText('Connection does not work')).toBeInTheDocument();
     expect(screen.getByText('Cannot write to this folder: EACCES')).toBeInTheDocument();
   });
 
@@ -117,11 +165,11 @@ describe('Backups screen', () => {
     await waitFor(() => expect(api.runBackupNow).toHaveBeenCalledTimes(1));
   });
 
-  it('restores into a preview copy without asking, and tells the person where to look', async () => {
+  it('restores into a separate copy without asking', async () => {
     api.restoreBackup.mockResolvedValue({ started: true, message: 'Restore started' });
     await renderRoute();
-    expect(await screen.findByText(/newest backup set has 2 files, 972 MB/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Restore into a preview copy' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore options' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Make a separate copy' }));
     await waitFor(() => expect(api.restoreBackup).toHaveBeenCalledWith({ live: false }));
   });
 
@@ -129,7 +177,8 @@ describe('Backups screen', () => {
     api.restoreBackup.mockResolvedValue({ started: true, message: 'Restore started' });
     await renderRoute();
     await screen.findByText('Done');
-    await userEvent.click(screen.getByRole('button', { name: 'Add missing records to live data' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restore options' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Bring back missing records' }));
     expect(await screen.findByText(/left exactly as they are/)).toBeInTheDocument();
     expect(api.restoreBackup).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Add them back' }));

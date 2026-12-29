@@ -532,7 +532,7 @@ export const WorkflowCanvas = ({
                     } else if (event.key === 'Escape') setQuery('');
                   }}
                 />
-                <kbd>⌘K</kbd>
+                <kbd>{/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'}</kbd>
               </label>
             </div>
             <div className="wf-group">

@@ -44,6 +44,8 @@ const catalog = [
   },
 ];
 
+vi.mock('../utils/auth-storage', () => ({ getAuthUser: () => ({ role: 'ORG_ADMIN' }) }));
+
 const mockApi = {
   getTemplateCatalog: vi.fn(),
   getEventTypes: vi.fn(),

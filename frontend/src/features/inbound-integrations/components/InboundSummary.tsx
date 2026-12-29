@@ -13,8 +13,34 @@ const authNames: Record<string, string> = {
   OAUTH2: 'OAuth 2.0',
   CUSTOM_HEADERS: 'Custom headers',
 };
+const channelNames: Record<string, string> = {
+  EMAIL: 'Email',
+  SMS: 'Text message',
+  WHATSAPP: 'WhatsApp message',
+  PUSH: 'Push notification',
+};
+const providerNames: Record<string, string> = {
+  SMTP: 'SMTP',
+  ROUTED_EMAIL: 'Saved sender profile',
+  META: 'Meta WhatsApp',
+  MSG91: 'MSG91',
+  FCM: 'Firebase',
+};
+const formatSeconds = (ms: number) => {
+  const seconds = ms / 1000;
+  const label = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+  return `${label} ${seconds === 1 ? 'second' : 'seconds'}`;
+};
 const configured = (value: unknown) => (value && Object.keys(value).length ? 'Set' : 'Not set');
 const yesNo = (value: boolean) => (value ? 'Yes' : 'No');
+
+export function isEmailInbound(record: any): boolean {
+  const firstAction = record?.actions?.[0];
+  return (
+    firstAction?.kind === 'COMMUNICATION' &&
+    String(firstAction?.communicationConfig?.channel || '').toUpperCase() === 'EMAIL'
+  );
+}
 
 export function inboundPurpose(record: any) {
   const channel = record.actions?.[0]?.communicationConfig?.channel;
@@ -59,8 +85,8 @@ export function InboundSummary({
     ],
     http: action
       ? [
-          ['Channel', config?.channel],
-          ['Provider', config?.provider?.replaceAll('_', ' ')],
+          ['Channel', channelNames[config?.channel] ?? config?.channel],
+          ['Provider', providerNames[config?.provider] ?? config?.provider?.replaceAll('_', ' ')],
           [
             'Provider settings',
             configured(config?.smtp ?? config?.meta ?? config?.fcm ?? config?.msg91 ?? config?.senderRouting),
@@ -69,36 +95,36 @@ export function InboundSummary({
       : [
           ['Target URL', configured(record.targetUrl)],
           ['Method', record.httpMethod || 'POST'],
-          ['Content type', record.contentType || 'application/json'],
-          ['Timeout', `${record.timeout ?? 10000} ms`],
-          ['Retries', record.retryCount ?? 3],
+          ['Request format', record.contentType || 'application/json'],
+          ['Timeout', formatSeconds(record.timeout ?? 10000)],
+          ['Retries after a failure', record.retryCount ?? 3],
           ['Maximum file size', `${record.maxInboundFileSizeMb || 50} MB`],
-          ['Stream response', yesNo(record.streamResponse)],
+          ['Pass response straight through', yesNo(record.streamResponse)],
           ['Custom headers', configured(record.customHeaders)],
         ],
     policy: [
       ['Rate limit', rate?.enabled ? `${rate.maxRequests} requests every ${rate.windowSeconds} seconds` : 'Off'],
-      ['Allowed IP ranges', policy?.allowedIpCidrs?.join(', ') || 'Any'],
-      ['Allowed browser origins', policy?.allowedBrowserOrigins?.join(', ') || 'No restrictions set'],
+      ['Allowed caller IP addresses', policy?.allowedIpCidrs?.join(', ') || 'Any'],
+      ['Allowed websites (CORS)', policy?.allowedBrowserOrigins?.join(', ') || 'No restrictions set'],
     ],
     auth: [
-      ['Caller authentication', authNames[record.inboundAuthType] ?? 'Custom'],
+      ['Caller sign-in', authNames[record.inboundAuthType] ?? 'Custom'],
       ['Caller credentials', configured(record.inboundAuthConfig)],
       ...(!action
         ? ([
-            ['Service authentication', authNames[record.outgoingAuthType || 'NONE'] ?? 'Custom'],
-            ['Service credentials', configured(record.outgoingAuthConfig)],
+            ['Destination sign-in', authNames[record.outgoingAuthType || 'NONE'] ?? 'Custom'],
+            ['Destination credentials', configured(record.outgoingAuthConfig)],
           ] as [string, string][])
         : []),
     ],
     'request-transform': [['Request script', configured(record.requestTransformation?.script?.trim())]],
     'response-transform': [
       ['Response script', configured(record.responseTransformation?.script?.trim())],
-      ['Stream response', yesNo(record.streamResponse)],
+      ['Pass response straight through', yesNo(record.streamResponse)],
     ],
     delivery: [
-      ['Stages', action?.stages?.length ?? 0],
-      ['Stages paused', yesNo(record.stagesPaused)],
+      ['Follow-up steps', action?.stages?.length ?? 0],
+      ['Follow-up steps paused', yesNo(record.stagesPaused)],
       ['Send settings', configured(action?.send)],
     ],
   };

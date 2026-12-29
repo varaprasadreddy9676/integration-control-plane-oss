@@ -55,8 +55,9 @@ async function checkSources(manager, listActiveConfigs) {
   for (const cfg of configs) {
     const orgId = Number(cfg.orgId);
     const adapter = running.get(orgId);
+    // HTTP push has no connection of its own to check: 'not_applicable' is healthy.
     if (!adapter) { problems.push(`org ${orgId}: not running`); continue; }
-    if (adapter.connectionStatus && !['connected', 'unknown'].includes(adapter.connectionStatus)) problems.push(`org ${orgId}: ${adapter.connectionStatus}`);
+    if (adapter.connectionStatus && !['connected', 'unknown', 'not_applicable'].includes(adapter.connectionStatus)) problems.push(`org ${orgId}: ${adapter.connectionStatus}`);
     if (adapter.configuredConcurrency != null && adapter.concurrency != null && Number(adapter.configuredConcurrency) !== Number(adapter.concurrency)) {
       problems.push(`org ${orgId}: concurrency ${adapter.concurrency}, configured ${adapter.configuredConcurrency}`);
     }

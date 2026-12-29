@@ -48,7 +48,14 @@ const parseSystemLogFilters = (query = {}) => ({
   search: typeof query.search === 'string' ? query.search.trim() : '',
   pollId: typeof query.pollId === 'string' ? query.pollId.trim() : '',
   errorCategory: typeof query.errorCategory === 'string' ? query.errorCategory.trim() : '',
+  status: ['error', 'warn', 'ok'].includes(query.status) ? query.status : '',
   source: normalizeLogSource(query.source),
+});
+
+/** An export holds every matching line of the last 24 hours, unless the caller asked for fewer. */
+const parseExportFilters = (query = {}) => ({
+  ...parseSystemLogFilters(query),
+  ...(query.limit ? {} : { limit: Number.MAX_SAFE_INTEGER }),
 });
 
 const extractPollId = (message) => {
@@ -347,6 +354,24 @@ const matchesPollId = (entry, pollId) => {
   return logPollId !== null && acceptedPollIds.includes(logPollId);
 };
 
+/**
+ * Error / warnings only / healthy, the way the screen counts it: an access line by its own level,
+ * an application line by the worst line of its poll cycle.
+ */
+const filterByStatus = (entries, status) => {
+  if (!status) return entries;
+  const statusOf = (levels) => (levels.has('error') ? 'error' : levels.has('warn') ? 'warn' : 'ok');
+  const cycles = new Map();
+  for (const entry of entries) {
+    if (entry.stream !== 'app') continue;
+    const pollId = extractPollId(entry.message) || 'NO_POLL';
+    if (!cycles.has(pollId)) cycles.set(pollId, new Set());
+    cycles.get(pollId).add(entry.level);
+  }
+  return entries.filter((entry) =>
+    statusOf(entry.stream === 'app' ? cycles.get(extractPollId(entry.message) || 'NO_POLL') : new Set([entry.level])) === status);
+};
+
 const listSystemLogs = async (filters) => {
   const effectiveFilters = {
     limit: filters.limit || 1000,
@@ -354,6 +379,7 @@ const listSystemLogs = async (filters) => {
     search: filters.search || '',
     pollId: filters.pollId || '',
     errorCategory: filters.errorCategory || '',
+    status: filters.status || '',
     source: normalizeLogSource(filters.source),
   };
 
@@ -361,7 +387,7 @@ const listSystemLogs = async (filters) => {
   // filter that affects `logs`/`stats` below — a source-only key previously let a
   // filtered request's cached response leak out to a differently-filtered request
   // made within the same 30s TTL window.
-  const cacheKey = `${effectiveFilters.source}:${effectiveFilters.level}:${effectiveFilters.search}:${effectiveFilters.pollId}:${effectiveFilters.errorCategory}:${effectiveFilters.limit}`;
+  const cacheKey = `${effectiveFilters.source}:${effectiveFilters.level}:${effectiveFilters.search}:${effectiveFilters.pollId}:${effectiveFilters.errorCategory}:${effectiveFilters.status}:${effectiveFilters.limit}`;
   const cached = _statsCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < STATS_CACHE_TTL_MS) {
     return cached.value;
@@ -391,15 +417,14 @@ const listSystemLogs = async (filters) => {
 
   allLogsForStats.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
-  const logs = allLogsForStats
-    .filter((entry) => {
-      if (effectiveFilters.level && entry.level !== effectiveFilters.level) return false;
-      if (!matchesSearch(entry, effectiveFilters.search)) return false;
-      if (!matchesPollId(entry, effectiveFilters.pollId)) return false;
-      if (effectiveFilters.errorCategory && entry.errorCategory !== effectiveFilters.errorCategory) return false;
-      return true;
-    })
-    .slice(0, effectiveFilters.limit);
+  const matching = allLogsForStats.filter((entry) => {
+    if (effectiveFilters.level && entry.level !== effectiveFilters.level) return false;
+    if (!matchesSearch(entry, effectiveFilters.search)) return false;
+    if (!matchesPollId(entry, effectiveFilters.pollId)) return false;
+    if (effectiveFilters.errorCategory && entry.errorCategory !== effectiveFilters.errorCategory) return false;
+    return true;
+  });
+  const logs = filterByStatus(matching, effectiveFilters.status).slice(0, effectiveFilters.limit);
 
   const errorLogsAll = allLogsForStats.filter((entry) => entry.level === 'error');
   const stats = {
@@ -472,6 +497,9 @@ const listSystemLogs = async (filters) => {
     pollPerformance,
     pollGroups,
   };
+
+  // A whole-day export is read once; keeping it in memory helps nobody.
+  if (effectiveFilters.limit > 50000) return result;
 
   // Cache the full response with 30s TTL, LRU eviction
   if (_statsCache.size >= STATS_CACHE_MAX_SIZE) {
@@ -615,11 +643,11 @@ router.get('/process-tail', async (req, res) => {
 });
 
 router.get('/export/json', async (req, res) => {
-  const filters = parseSystemLogFilters(req.query || {});
+  const filters = parseExportFilters(req.query || {});
   const useAsyncExport =
-    parseBooleanQuery(req.query.async) || (filters.limit && filters.limit >= SYSTEM_LOG_EXPORT_ASYNC_THRESHOLD);
+    parseBooleanQuery(req.query.async) || (req.query.limit && filters.limit >= SYSTEM_LOG_EXPORT_ASYNC_THRESHOLD);
   if (useAsyncExport) {
-    const job = await startExportJob(req, 'json', filters, filters.limit || 0);
+    const job = await startExportJob(req, 'json', filters, req.query.limit ? filters.limit : 0);
     return res.status(202).json({
       ...exportJobs.toResponse(job),
       message: 'System log export queued.',
@@ -638,11 +666,11 @@ router.get('/export/json', async (req, res) => {
 });
 
 router.get('/export/csv', async (req, res) => {
-  const filters = parseSystemLogFilters(req.query || {});
+  const filters = parseExportFilters(req.query || {});
   const useAsyncExport =
-    parseBooleanQuery(req.query.async) || (filters.limit && filters.limit >= SYSTEM_LOG_EXPORT_ASYNC_THRESHOLD);
+    parseBooleanQuery(req.query.async) || (req.query.limit && filters.limit >= SYSTEM_LOG_EXPORT_ASYNC_THRESHOLD);
   if (useAsyncExport) {
-    const job = await startExportJob(req, 'csv', filters, filters.limit || 0);
+    const job = await startExportJob(req, 'csv', filters, req.query.limit ? filters.limit : 0);
     return res.status(202).json({
       ...exportJobs.toResponse(job),
       message: 'System log export queued.',

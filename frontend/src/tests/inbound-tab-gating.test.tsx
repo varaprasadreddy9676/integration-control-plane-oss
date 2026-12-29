@@ -69,6 +69,9 @@ vi.mock('../design-system/utils', () => ({
   },
 }));
 
+vi.mock('../utils/auth-storage', () => ({ getAuthUser: () => ({ role: 'ORG_ADMIN' }) }));
+vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN' } }) }));
+
 const mockApi = {
   getLogs: vi.fn().mockResolvedValue({ data: [] }),
   getIntegrationDraft: vi.fn().mockResolvedValue({ liveRevision: 1, draft: null }),
@@ -80,7 +83,7 @@ const mockApi = {
   createInboundIntegration: vi.fn(),
   updateInboundIntegration: vi.fn(),
   getUIConfig: vi.fn(),
-  testInboundRuntime: vi.fn(),
+  testInboundIntegration: vi.fn(),
   listSenderProfiles: vi.fn(),
 };
 
@@ -210,6 +213,41 @@ describe('Inbound Integration edit — tab gating on an already-complete record'
     fireEvent.click(await screen.findByLabelText(/Turn on PartnerHub/));
     await waitFor(() => expect(mockApi.updateInboundIntegration).toHaveBeenCalledTimes(2));
     expect(mockApi.updateInboundIntegration.mock.calls.map((call) => call[1].isActive)).toEqual([false, true]);
+    // Refetches latest record before saving each on/off toggle.
+    expect(mockApi.getInboundIntegration.mock.calls.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('does not show Send test email for non-email communication integrations', async () => {
+    const baseRecord = await mockApi.getInboundIntegration();
+    mockApi.getInboundIntegration.mockResolvedValue({
+      ...baseRecord,
+      actions: [{ kind: 'COMMUNICATION', communicationConfig: { channel: 'SMS', provider: 'MSG91', msg91: { authKey: 'k', senderId: 'ABCDEF' } } }],
+    });
+    await openDetail();
+    click('Test');
+    expect(await screen.findByText('Copy curl')).toBeVisible();
+    expect(screen.queryByText('Send test email')).not.toBeInTheDocument();
+  });
+
+  it('shows an error state with Try again when the inbound integration fails to load', async () => {
+    mockApi.getInboundIntegration.mockRejectedValueOnce(new Error('Server error'));
+    const { InboundIntegrationDetailRoute } = await import(
+      '../features/inbound-integrations/routes/InboundIntegrationDetailRoute'
+    );
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App>
+          <MemoryRouter initialEntries={['/inbound-integrations/missing']}>
+            <Routes>
+              <Route path="/inbound-integrations/:id" element={<InboundIntegrationDetailRoute />} />
+            </Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText('Could not load this inbound integration')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('save dialog lists changes', async () => {

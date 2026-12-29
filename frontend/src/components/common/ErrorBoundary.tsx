@@ -10,6 +10,8 @@ const { Panel } = Collapse;
 
 interface Props {
   children: React.ReactNode;
+  /** When this changes, for example the page address, the failed content is tried again. */
+  resetKey?: string;
 }
 
 interface State {
@@ -45,6 +47,12 @@ export class ErrorBoundary extends React.Component<Props, State> {
     );
   }
 
+  componentDidUpdate(previous: Props) {
+    if (this.state.hasError && previous.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: undefined, errorInfo: undefined });
+    }
+  }
+
   handleReset = () => {
     this.setState({ hasError: false, error: undefined, errorInfo: undefined });
     window.location.reload();
@@ -69,7 +77,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
               subTitle={
                 isDevelopment && this.state.error
                   ? this.state.error.message
-                  : 'The error has been logged and our team will investigate. Please try refreshing the page.'
+                  : 'This page could not be shown. Deliveries are not affected. Refresh the page; if it happens again, tell your administrator what you were doing.'
               }
               extra={[
                 <Button type="primary" key="refresh" onClick={this.handleReset}>

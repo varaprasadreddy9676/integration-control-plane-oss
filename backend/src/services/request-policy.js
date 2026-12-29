@@ -106,6 +106,15 @@ function getEffectiveRequestPolicy(integration) {
   return normalized;
 }
 
+/**
+ * The rate limit the traffic really uses: inbound requests are checked against the request policy,
+ * everything else against `rateLimits`. Null when an integration never had one.
+ */
+function getTrafficRateLimit(integration) {
+  if (integration?.direction === 'INBOUND') return getEffectiveRequestPolicy(integration).rateLimit;
+  return integration?.rateLimits || null;
+}
+
 function getClientIp(req) {
   return normalizeIp(req?.ip || req?.connection?.remoteAddress || req?.socket?.remoteAddress || null);
 }
@@ -227,6 +236,7 @@ module.exports = {
   normalizeRateLimit,
   normalizeRequestPolicy,
   getEffectiveRequestPolicy,
+  getTrafficRateLimit,
   getClientIp,
   evaluateInboundRequestPolicy,
   validateRequestPolicy,

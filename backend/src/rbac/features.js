@@ -76,12 +76,12 @@ const ROLE_FEATURES = {
   },
 
   // ============================================================
-  // ADMIN - Same as ORG_ADMIN (for backwards compatibility)
+  // ADMIN - Runs every organization, but cannot manage super admins
   // ============================================================
   ADMIN: {
     name: 'Admin',
-    description: 'Organization administrator (same as ORG_ADMIN)',
-    scope: 'organization',
+    description: 'Full access across all organizations, except managing super admins',
+    scope: 'global',
     features: {
       [FEATURES.DASHBOARD]: ['read', 'export'],
       [FEATURES.INTEGRATIONS]: ['read', 'write', 'delete', 'execute'],

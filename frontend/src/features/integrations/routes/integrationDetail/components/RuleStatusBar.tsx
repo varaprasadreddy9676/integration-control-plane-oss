@@ -114,7 +114,7 @@ export const RuleStatusBar = ({
         <Stack direction="horizontal" align="center" gap={4} wrap="wrap">
           {/* Status Tag */}
           <StatusBadge
-            label={isCreate ? 'Draft' : isActive ? 'Active' : 'Paused'}
+            label={isCreate ? 'Draft' : isActive ? 'On' : 'Off'}
             variant={isCreate ? 'neutral' : isActive ? 'success' : 'warning'}
           />
 

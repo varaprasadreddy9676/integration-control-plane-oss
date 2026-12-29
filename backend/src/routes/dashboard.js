@@ -8,6 +8,8 @@ const config = require('../config');
 const { log, logError } = require('../logger');
 const { maskLogResponses } = require('../middleware/mask-log-responses');
 const { assertViewAllowed, isPortalScopedSession } = require('../middleware/portal-scope');
+const { requirePermission } = require('../middleware/permission');
+const { ForbiddenError } = require('../utils/errors');
 
 const router = express.Router();
 router.use(maskLogResponses);
@@ -16,29 +18,26 @@ router.get(
   '/',
   assertViewAllowed('dashboard'),
   asyncHandler(async (req, res) => {
-    const summary = await data.getDashboardSummary(req.orgId);
-
-    // For portal sessions with integration scope, annotate response as scoped
-    // so the frontend can display a contextual badge.
-    if (isPortalScopedSession(req)) {
-      const { allowedIntegrationIds, allowedTags } = req.portalScope;
-      const hasScope = (allowedIntegrationIds?.length > 0) || (allowedTags?.length > 0);
-      if (hasScope) {
-        return res.json({ ...summary, _portalScoped: true });
-      }
+    // These figures cover every integration in the organization, so a portal session that may only see some
+    // of them must not receive them.
+    if (req.user?.isPortalSession && !(isPortalScopedSession(req) && req.portalScope.allowAll === true)) {
+      throw new ForbiddenError('The dashboard is not available to this portal profile');
     }
-
+    const summary = await data.getDashboardSummary(req.orgId);
     res.json(summary);
   })
 );
 
 /**
  * POST /dashboard/send-email
- * Send dashboard report to specified email addresses
+ * Email the organization's delivery figures for the last 24 hours, with a link to the dashboard for `days`.
  */
 router.post(
   '/send-email',
+  // Sending figures to any address takes them out of the gateway, so it needs the export permission.
+  requirePermission('analytics:export'),
   asyncHandler(async (req, res) => {
+    if (req.user.isPortalSession) throw new ForbiddenError('Portal sessions cannot email dashboard figures');
     if (config.sending?.paused) return sendingPausedResponse(res);
     const { recipients, days = 1, includePdf = false } = req.body;
     const orgId = req.orgId;
@@ -61,58 +60,33 @@ router.post(
       });
     }
 
+    if (!Number.isInteger(days) || days < 1 || days > 90) {
+      return res.status(400).json({ success: false, error: 'days must be a whole number from 1 to 90' });
+    }
+    // The console only opens for a signed-in person, so the server cannot draw it for an attachment.
+    if (includePdf) {
+      return res.status(400).json({
+        success: false,
+        error: 'A PDF cannot be attached. Send the email without it, or export the PDF from the dashboard.',
+      });
+    }
+
     try {
-      // Get entity name
       const tenantInfo = await data.getTenant(orgId);
       const entityName = tenantInfo?.tenantName || `Entity ${orgId}`;
 
-      // Get API key from config
-      const apiKey = config.dailyReports?.apiKey || config.security?.apiKey;
-      if (!apiKey) {
-        return res.status(500).json({
-          success: false,
-          error: 'API key not configured',
-        });
-      }
+      const summary = await dashboardCaptureService.getDashboardSummary({ orgId });
 
-      // Fetch dashboard summary
-      log('info', `[Dashboard] Fetching summary for entity ${orgId} (days: ${days})`);
-      const summary = await dashboardCaptureService.getDashboardSummary({
-        orgId,
-        apiKey,
-        days,
-      });
-
-      // Generate dashboard URL
       const frontendUrl = config.frontendUrl || process.env.FRONTEND_URL || 'http://localhost:5174';
       const dashboardUrl = `${frontendUrl}/dashboard?orgId=${orgId}&days=${days}`;
 
-      // Optionally generate PDF
-      let pdfBuffer = null;
-      if (includePdf) {
-        try {
-          log('info', `[Dashboard] Generating PDF for entity ${orgId}`);
-          pdfBuffer = await dashboardCaptureService.captureDashboard({
-            orgId,
-            apiKey,
-            days,
-          });
-          log('info', `[Dashboard] PDF generated successfully (${pdfBuffer.length} bytes)`);
-        } catch (pdfError) {
-          await logError(pdfError, { scope: 'Dashboard', action: 'generatePDF', orgId });
-          // Continue without PDF
-        }
-      }
-
-      // Send email
-      log('info', `[Dashboard] Sending email to ${recipients.join(', ')}`);
+      log('info', `[Dashboard] Sending email to ${recipients.length} recipient(s)`, { orgId });
       const emailResult = await emailService.sendDailyReport({
         to: recipients,
         orgId,
         entityName,
         dashboardUrl,
         summary,
-        pdfBuffer,
       });
 
       if (!emailResult.success) {
@@ -127,7 +101,6 @@ router.post(
         message: 'Dashboard email sent successfully',
         recipients: emailResult.recipients,
         messageId: emailResult.messageId,
-        includedPdf: !!pdfBuffer,
       });
     } catch (error) {
       await logError(error, { scope: 'Dashboard', action: 'sendEmail', orgId });

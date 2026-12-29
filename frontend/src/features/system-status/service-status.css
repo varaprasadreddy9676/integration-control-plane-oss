@@ -1,3 +1,16 @@
+/* Inside the console the shell already sets the page margins. */
+.system-status-page {
+  padding: 0;
+}
+
+.system-status-page--standalone {
+  padding: var(--space-4);
+}
+
+.system-status-cell--full {
+  grid-column: 1 / -1;
+}
+
 .service-status {
   border-color: var(--color-border-subtle);
 }

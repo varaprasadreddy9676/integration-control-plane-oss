@@ -96,9 +96,27 @@ describe('Sending screen', () => {
     api.getUpdates.mockResolvedValue({ installed: false, busy: false, stalled: false });
     await renderRoute();
     await userEvent.click(await screen.findByRole('button', { name: 'Pause sending' }));
+    // Said before saving: nothing stops until someone restarts the server.
+    expect(await screen.findByText(/keeps sending until a server administrator restarts it manually/)).toBeInTheDocument();
+    expect(screen.queryByText(/The gateway restarts for about a minute/)).not.toBeInTheDocument();
+    api.getInstanceSettings.mockResolvedValue(setting(true));
     await userEvent.click(confirmButton('Pause sending'));
     await waitFor(() => expect(api.updateInstanceSetting).toHaveBeenCalledWith('sendingPaused', true));
     expect(api.restartGateway).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Saved, but nothing has changed yet/)).toBeInTheDocument();
+    expect(await screen.findByText('Pausing is saved but not in effect yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'How to restart' })).toBeInTheDocument();
+  });
+
+  it('does not claim that the gateway is sending when its state cannot be read', async () => {
+    api.getGatewayHealth.mockRejectedValue(new Error('offline'));
+    await renderRoute();
+    expect(await screen.findByText('Could not check whether the gateway is sending')).toBeInTheDocument();
+    expect(screen.queryByText(/The gateway is delivering/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause sending' })).not.toBeInTheDocument();
+    api.getGatewayHealth.mockResolvedValue(health(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/The gateway is delivering/)).toBeInTheDocument();
   });
 
   it('shows a saved but not applied pause, can restart now, and can undo without restarting', async () => {

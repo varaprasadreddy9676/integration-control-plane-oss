@@ -12,6 +12,8 @@ import { Text } from '@astryxdesign/core/Text';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { RowTable } from '../../../components/common/RowTable';
+import { TitledCard } from '../../../components/common/TitledCard';
+import { exportDoneMessage } from '../../logs/utils/countUnits';
 import {
   clearSystemLogs,
   exportSystemLogsToCsv,
@@ -336,6 +338,7 @@ export default function SystemLogsRoute() {
         search: searchFilter || undefined,
         errorCategory: errorCategoryFilter || undefined,
         pollId: activeTab === 'app' && pollIdFilter ? pollIdFilter : undefined,
+        status: statusFilter || undefined,
         source: activeTab,
       };
 
@@ -352,28 +355,16 @@ export default function SystemLogsRoute() {
           })
           .filter(Boolean);
         const pollIdList = selectedPollIds.join(',');
-        if (format === 'csv') {
-          await exportSystemLogsToCsv({ ...filters, pollId: pollIdList }, { onProgress });
-        } else {
-          await exportSystemLogsToJson({ ...filters, pollId: pollIdList }, { onProgress });
-        }
-        finish(`Exported ${selectedRowKeys.length} poll cycle(s)`);
+        const exportSelected = format === 'csv' ? exportSystemLogsToCsv : exportSystemLogsToJson;
+        const result = await exportSelected({ ...filters, pollId: pollIdList }, { onProgress });
+        finish(exportDoneMessage(result?.written, 'log lines'));
         return;
       }
 
       ({ onProgress, finish } = createExportProgress(notify.progress, `Export ${format.toUpperCase()}`));
-      if (format === 'csv') {
-        await exportSystemLogsToCsv(exportType === 'all' ? { source: activeTab } : filters, { onProgress });
-      } else {
-        await exportSystemLogsToJson(exportType === 'all' ? { source: activeTab } : filters, { onProgress });
-      }
-      const count =
-        activeTab === 'app'
-          ? exportType === 'filtered' && hasActiveFilters
-            ? pollGroups.length
-            : logs.length
-          : accessLogs.length;
-      finish(`Exported ${count} log(s)`);
+      const exportLogs = format === 'csv' ? exportSystemLogsToCsv : exportSystemLogsToJson;
+      const result = await exportLogs(exportType === 'all' ? { source: activeTab } : filters, { onProgress });
+      finish(exportDoneMessage(result?.written, 'log lines'));
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to export logs';
       if (finish) {
@@ -389,8 +380,9 @@ export default function SystemLogsRoute() {
   const runClear = async () => {
     setClearOpen(false);
     try {
-      await clearSystemLogs();
-      notify.success('Current log files cleared and archived');
+      const result = await clearSystemLogs();
+      if (result?.archived) notify.success('Log files cleared. A copy of each was kept on the server.');
+      else notify.info('There were no log files to clear.');
       setSelectedRowKeys([]);
       if (activeTab === 'process') {
         await fetchProcessTail();
@@ -486,8 +478,8 @@ export default function SystemLogsRoute() {
         : 'Tail the process bootstrap output from nohup.out.';
 
   const exportButtons = [
-    { label: 'Export all (CSV)', onClick: () => handleExport('all', 'csv'), disabled: exportLoading },
-    { label: 'Export all (JSON)', onClick: () => handleExport('all', 'json'), disabled: exportLoading },
+    { label: 'Export last 24 hours (CSV)', onClick: () => handleExport('all', 'csv'), disabled: exportLoading },
+    { label: 'Export last 24 hours (JSON)', onClick: () => handleExport('all', 'json'), disabled: exportLoading },
     { label: 'Export filtered (CSV)', onClick: () => handleExport('filtered', 'csv'), disabled: !hasActiveFilters || exportLoading },
     { label: 'Export filtered (JSON)', onClick: () => handleExport('filtered', 'json'), disabled: !hasActiveFilters || exportLoading },
   ];
@@ -520,7 +512,6 @@ export default function SystemLogsRoute() {
                 <DropdownMenuItem key={item.label} label={item.label} isDisabled={item.disabled} onClick={() => void item.onClick()} />
               ))}
             </DropdownMenu>
-            <Button label="Clear all" variant="destructive" size="sm" isDisabled={exportLoading || loading} onClick={() => setClearOpen(true)} />
           </Stack>
         )
       }
@@ -534,9 +525,9 @@ export default function SystemLogsRoute() {
       <ConfirmDialog
         isOpen={clearOpen}
         onClose={() => setClearOpen(false)}
-        title="Clear current log files"
-        description="This archives and truncates the current app/access log files. Rotated historical files are not deleted. Continue?"
-        actionLabel="Clear Logs"
+        title="Clear log files for the whole gateway?"
+        description="This empties two files: today's application log and today's access log. It affects everyone who uses this gateway, in every organization, not only the tab you are on. A copy of each file is kept on the server, but this page can no longer show those lines. Logs from earlier days stay."
+        actionLabel="Clear log files"
         destructive
         onConfirm={runClear}
       />
@@ -662,7 +653,7 @@ export default function SystemLogsRoute() {
                             </Stack>
                           </Stack>
                           {(group.logs ?? []).length > 0 && (
-                            <Collapsible trigger={<Text type="supporting" color="secondary">{`Show steps for ${label}`}</Text>}>
+                            <Collapsible defaultIsOpen={false} trigger={<Text type="supporting" color="secondary">{`Show steps for ${label}`}</Text>}>
                               <div className="system-log-expanded-row">{renderTimeline(group)}</div>
                             </Collapsible>
                           )}
@@ -703,6 +694,13 @@ export default function SystemLogsRoute() {
               )}
             </Card>
           </div>
+
+          <TitledCard
+            title="Clear log files"
+            actions={<Button label="Clear log files" variant="destructive" size="sm" isDisabled={exportLoading || loading} onClick={() => setClearOpen(true)} />}
+          >
+            <Text color="secondary">Empties the application log and the access log for the whole gateway, in every organization. A copy is kept on the server.</Text>
+          </TitledCard>
         </>
       )}
     </PageTemplate>

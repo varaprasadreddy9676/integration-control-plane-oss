@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -21,6 +21,7 @@ import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { InlineHint } from '../../../components/common/InlineHint';
 import { useNotify } from '../../../hooks/useNotify';
+import { usePermissions } from '../../../hooks/usePermissions';
 import {
   getScheduledIntegrations,
   deleteScheduledIntegration,
@@ -29,6 +30,7 @@ import {
   updateScheduledIntegration,
   getScheduledIntegrationStats,
   retryScheduledIntegration,
+  getScheduledRetryEligibility,
   exportScheduledIntegrationsToCsv,
 } from '../../../services/api';
 import { createExportProgress } from '../../../utils/export-progress';
@@ -37,6 +39,9 @@ import { formatDateTime } from '../../../utils/format';
 import { cssVar } from '../../../design-system/utils';
 import { Link } from 'react-router-dom';
 import { buildUrlWithOrgId, useNavigateWithParams } from '../../../utils/navigation';
+import { useObjectLink } from '../../../utils/object-links';
+import { ReplayVerdict } from '../../logs/components/ReplayVerdict';
+import { sendBlockedBecause } from '../../logs/utils/replayEligibility';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -46,6 +51,13 @@ dayjs.extend(customParseFormat);
 dayjs.extend(relativeTime);
 
 const PAGE_SIZES = ['10', '20', '50', '100'];
+const LIST_LIMIT = 500;
+const PERIODS = [
+  { value: '2', label: 'Finished: last 2 days' },
+  { value: '7', label: 'Finished: last 7 days' },
+  { value: '30', label: 'Finished: last 30 days' },
+  { value: '365', label: 'Finished: last 12 months' },
+];
 const DATE_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
 /** A typed "YYYY-MM-DD HH:mm" as a date, or null when it is not one. */
@@ -53,6 +65,23 @@ export function parseScheduleTime(text: string): dayjs.Dayjs | null {
   if (!DATE_TIME.test(text.trim())) return null;
   const parsed = dayjs(text.trim(), 'YYYY-MM-DD HH:mm', true);
   return parsed.isValid() ? parsed : null;
+}
+
+/** Still waiting, so its time can be changed and it can be cancelled. */
+const isWaiting = (row: ScheduledIntegration) => row.status === 'PENDING' || row.status === 'OVERDUE';
+const isSeries = (row: ScheduledIntegration) => Boolean(row.recurringConfig);
+const nameOf = (row: ScheduledIntegration) => `${row.integrationName || 'Delivery'} (${row.eventType}), ${formatDateTime(row.scheduledFor)}`;
+
+/** What cancelling these rows does, with their names. */
+export function cancelSummary(rows: ScheduledIntegration[]): string {
+  const NAMED = 8;
+  const names = rows.slice(0, NAMED).map(nameOf).join('; ');
+  const more = rows.length > NAMED ? `; and ${rows.length - NAMED} more` : '';
+  const series = rows.filter(isSeries).length;
+  const seriesNote = series === 0 ? '' : series === 1
+    ? ' One of them repeats: its later deliveries are not sent either.'
+    : ` ${series} of them repeat: their later deliveries are not sent either.`;
+  return `These messages will not be sent: ${names}${more}.${seriesNote} This cannot be undone.`;
 }
 
 /** The rows a view shows: everything, or failures only, narrowed by the search text. */
@@ -103,7 +132,7 @@ const statusExplanation = (record: ScheduledIntegration): string => {
     case 'FAILED':
       return `Delivery failed${record.attemptCount ? ` after ${record.attemptCount} attempt(s)` : ''}.${record.errorMessage ? '' : ' No error detail available.'}`;
     case 'CANCELLED':
-      return `Manually cancelled${record.cancellationInfo ? ' due to appointment change.' : '.'}`;
+      return `Cancelled${record.cancellationInfo ? ' because the appointment changed' : ''}.${record.cancelReason ? ` Reason: ${record.cancelReason}.` : ''}`;
     default:
       return 'Unknown status.';
   }
@@ -118,13 +147,18 @@ interface DetailDrawerProps {
   onCancel: (record: ScheduledIntegration) => void;
   onEditTime: (record: ScheduledIntegration) => void;
   navigateTo: (path: string) => void;
+  mayEdit: boolean;
+  mayRetry: boolean;
+  mayCancel: boolean;
 }
 
-const DetailDrawer = ({ record, onClose, onRetry, onCancel, onEditTime, navigateTo }: DetailDrawerProps) => {
+const DetailDrawer = ({ record, onClose, onRetry, onCancel, onEditTime, navigateTo, mayEdit, mayRetry, mayCancel }: DetailDrawerProps) => {
+  const objectLink = useObjectLink();
   if (!record) return null;
 
-  const canEdit = record.status === 'PENDING' || record.status === 'OVERDUE';
-  const canRetry = record.status === 'FAILED';
+  const canEdit = mayEdit && isWaiting(record);
+  const canCancel = mayCancel && isWaiting(record);
+  const canRetry = mayRetry && record.status === 'FAILED';
   const field = (name: string, value: React.ReactNode) => (
     <Stack gap={1}>
       <Text type="supporting" color="secondary">{name}</Text>
@@ -143,7 +177,7 @@ const DetailDrawer = ({ record, onClose, onRetry, onCancel, onEditTime, navigate
           <Stack direction="horizontal" gap={2}>
             {canEdit && <Button label="Reschedule" variant="secondary" size="sm" onClick={() => onEditTime(record)} />}
             {canRetry && <Button label="Retry" variant="primary" size="sm" onClick={() => onRetry(record)} />}
-            {canEdit && <Button label="Cancel delivery" variant="destructive" size="sm" onClick={() => onCancel(record)} />}
+            {canCancel && <Button label="Cancel delivery" variant="destructive" size="sm" onClick={() => onCancel(record)} />}
           </Stack>
         </Stack>
 
@@ -182,8 +216,8 @@ const DetailDrawer = ({ record, onClose, onRetry, onCancel, onEditTime, navigate
         <Stack gap={1} align="start">
           <Text type="supporting" color="secondary">Links</Text>
           {record.integrationConfigId && <Button label="View source integration" variant="ghost" size="sm" onClick={() => navigateTo(`/integrations/${record.integrationConfigId}`)} />}
-          {record.originalEventId && <Button label={`Find original event (ID: ${record.originalEventId})`} variant="ghost" size="sm" onClick={() => navigateTo(`/logs?search=${record.originalEventId}`)} />}
-          {record.deliveryLogId && <Button label="View delivery log" variant="ghost" size="sm" onClick={() => navigateTo(`/logs?search=${record.deliveryLogId}`)} />}
+          {record.originalEventId && <Button label={`Find original event (ID: ${record.originalEventId})`} variant="ghost" size="sm" onClick={() => navigateTo(objectLink({ type: 'event', eventId: record.originalEventId }))} />}
+          {record.deliveryLogId && <Button label="View delivery log" variant="ghost" size="sm" onClick={() => navigateTo(objectLink({ type: 'delivery', id: record.deliveryLogId!, mode: 'full' }))} />}
         </Stack>
 
         {record.cancellationInfo && (
@@ -218,11 +252,18 @@ export const ScheduledIntegrationsRoute = () => {
   const notify = useNotify();
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
+  const objectLink = useObjectLink();
+  const { createScheduledJob, editScheduledJob, deleteScheduledJob } = usePermissions();
+  // The server asks for scheduled:create to send again, scheduled:edit to move and scheduled:delete to cancel.
+  const mayRetry = createScheduledJob();
+  const mayEdit = editScheduledJob();
+  const mayCancel = deleteScheduledJob();
 
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [integrationFilter, setIntegrationFilter] = useState<string>();
   const [eventTypeFilter, setEventTypeFilter] = useState<string>();
   const [search, setSearch] = useState('');
+  const [period, setPeriod] = useState('2');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [exportLoading, setExportLoading] = useState(false);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
@@ -231,27 +272,31 @@ export const ScheduledIntegrationsRoute = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [reschedule, setReschedule] = useState<{ id: string; when: dayjs.Dayjs } | null>(null);
+  const [reschedule, setReschedule] = useState<{ row: ScheduledIntegration; when: dayjs.Dayjs } | null>(null);
 
   const [drawerRecord, setDrawerRecord] = useState<ScheduledIntegration | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ScheduledIntegration | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [retryTarget, setRetryTarget] = useState<ScheduledIntegration | null>(null);
   const [retryReason, setRetryReason] = useState('');
+  const [confirmedTarget, setConfirmedTarget] = useState(false);
 
   const {
     data: scheduledIntegrations = [],
     refetch: refetchScheduled,
     isFetching: scheduledFetching,
+    isError: scheduledFailed,
+    error: scheduledError,
+    isSuccess: scheduledLoaded,
   } = useQuery<ScheduledIntegration[]>({
-    queryKey: ['scheduled-integrations', statusFilter, integrationFilter, eventTypeFilter],
-    queryFn: () => getScheduledIntegrations({ status: statusFilter, integrationConfigId: integrationFilter, eventType: eventTypeFilter, limit: 500 }),
+    queryKey: ['scheduled-integrations', statusFilter, integrationFilter, eventTypeFilter, period],
+    queryFn: () => getScheduledIntegrations({ status: statusFilter, integrationConfigId: integrationFilter, eventType: eventTypeFilter, limit: LIST_LIMIT, terminalWindowDays: Number(period) }),
     staleTime: 30_000,
   });
 
-  const { data: stats = { total: 0, pending: 0, overdue: 0, sent: 0, failed: 0, cancelled: 0 } } = useQuery({
-    queryKey: ['scheduled-integrations-stats', integrationFilter, eventTypeFilter],
-    queryFn: () => getScheduledIntegrationStats({ integrationConfigId: integrationFilter, eventType: eventTypeFilter }),
+  const { data: stats, isError: statsFailed, refetch: refetchStats } = useQuery({
+    queryKey: ['scheduled-integrations-stats', integrationFilter, eventTypeFilter, period],
+    queryFn: () => getScheduledIntegrationStats({ integrationConfigId: integrationFilter, eventType: eventTypeFilter, terminalWindowDays: Number(period) }),
     staleTime: 30_000,
   });
 
@@ -262,17 +307,35 @@ export const ScheduledIntegrationsRoute = () => {
   });
 
   const retryMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => retryScheduledIntegration(id, reason),
+    mutationFn: ({ id, reason, confirmChangedTarget }: { id: string; reason: string; confirmChangedTarget: boolean }) =>
+      retryScheduledIntegration(id, reason, { confirmChangedTarget }),
     onSuccess: () => {
-      notify.success('Queued for retry — will fire in ~30 seconds');
+      notify.success('Queued. It is sent in about 30 seconds. Refresh the list to see the result.');
       void queryClient.invalidateQueries({ queryKey: ['scheduled-integrations'] });
       void queryClient.invalidateQueries({ queryKey: ['scheduled-integrations-stats'] });
       setRetryTarget(null);
       setRetryReason('');
       setDrawerRecord(null);
     },
-    onError: (err: unknown) => notify.error(err instanceof Error ? err.message : 'Failed to retry'),
+    onError: (err: unknown) => {
+      notify.error(`Could not queue the retry: ${err instanceof Error ? err.message : 'no answer from the server'}`);
+      // The server decided on what it knows now, so show that.
+      void retryCheck.refetch();
+      void refetchScheduled();
+    },
   });
+
+  // Read only: the server's answer to "may this be sent again?", asked afresh each time the dialog opens.
+  const retryCheck = useQuery({
+    queryKey: ['scheduled-retry-eligibility', retryTarget?.id],
+    queryFn: () => getScheduledRetryEligibility(retryTarget!.id),
+    enabled: Boolean(retryTarget),
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  const retryBlocked = retryCheck.isFetching || retryCheck.isError ||
+    sendBlockedBecause(retryCheck.data, { confirmedChangedTarget: confirmedTarget }) !== null;
 
   const filtered = useMemo(() => visibleDeliveries(scheduledIntegrations, activeTab, search), [scheduledIntegrations, search, activeTab]);
   const failureCount = useMemo(() => scheduledIntegrations.filter((sw) => sw.status === 'FAILED' || sw.status === 'OVERDUE').length, [scheduledIntegrations]);
@@ -281,6 +344,30 @@ export const ScheduledIntegrationsRoute = () => {
   const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize));
   const shown = filtered.slice((Math.min(page, lastPage) - 1) * pageSize, Math.min(page, lastPage) * pageSize);
   const reset = () => setPage(1);
+  // Only rows on screen that can still be cancelled, whatever was ticked before the list changed.
+  const selectable = mayCancel ? shown.filter(isWaiting) : [];
+  const selectedRows = selectable.filter((row) => selectedIds.includes(row.id));
+
+  // A tick belongs to the list it was made in: cancelling cannot be undone, so nothing out of sight stays ticked.
+  useEffect(() => {
+    setSelectedIds([]);
+    setBulkOpen(false);
+  }, [statusFilter, integrationFilter, eventTypeFilter, search, activeTab, page, pageSize, period]);
+
+  const closeRetry = () => {
+    setRetryTarget(null);
+    setRetryReason('');
+    setConfirmedTarget(false);
+  };
+  const openRetry = (record: ScheduledIntegration) => {
+    setRetryTarget(record);
+    setRetryReason('');
+    setConfirmedTarget(false);
+  };
+  const refreshAll = () => {
+    void refetchScheduled();
+    void refetchStats();
+  };
 
   const startEdit = (record: ScheduledIntegration) => {
     setEditingRowId(record.id);
@@ -291,59 +378,62 @@ export const ScheduledIntegrationsRoute = () => {
     setEditingText('');
   };
 
-  const askReschedule = (recordId: string) => {
+  const askReschedule = (row: ScheduledIntegration) => {
     const when = parseScheduleTime(editingText);
     if (!when) {
       notify.error('Please enter a valid date and time as YYYY-MM-DD HH:mm');
       return;
     }
-    setReschedule({ id: recordId, when });
+    setReschedule({ row, when });
   };
 
   const confirmReschedule = async () => {
     if (!reschedule) return;
     try {
-      await updateScheduledIntegration(reschedule.id, { scheduledFor: reschedule.when.second(0).millisecond(0).toISOString() });
-      notify.success('Scheduled time updated');
-      setReschedule(null);
+      await updateScheduledIntegration(reschedule.row.id, { scheduledFor: reschedule.when.second(0).millisecond(0).toISOString() });
+      notify.success(reschedule.when.valueOf() <= Date.now() ? 'Moved to now. It is sent next.' : 'Send time changed');
       stopEdit();
-      void refetchScheduled();
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Failed to update');
+      notify.error(`The time was not changed: ${error instanceof Error ? error.message : 'no answer from the server'}`);
     }
+    setReschedule(null);
+    refreshAll();
   };
 
   const handleCancelConfirm = async () => {
     if (!cancelTarget) return;
     try {
       await deleteScheduledIntegration(cancelTarget.id, cancelReason.trim() || undefined);
-      notify.success('Scheduled event cancelled');
+      notify.success(isSeries(cancelTarget) ? 'Cancelled. The later deliveries of this series are not sent either.' : 'Delivery cancelled');
       setCancelTarget(null);
       setCancelReason('');
       setDrawerRecord(null);
       void refetchScheduled();
       void queryClient.invalidateQueries({ queryKey: ['scheduled-integrations-stats'] });
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Failed to cancel');
+      notify.error(`Could not cancel it: ${error instanceof Error ? error.message : 'no answer from the server'}`);
+      refreshAll();
     }
   };
 
   const handleRetryConfirm = () => {
-    if (!retryTarget || retryReason.trim().length < 3) return;
-    retryMutation.mutate({ id: retryTarget.id, reason: retryReason.trim() });
+    if (!retryTarget || retryReason.trim().length < 3 || retryBlocked || retryMutation.isPending) return;
+    retryMutation.mutate({ id: retryTarget.id, reason: retryReason.trim(), confirmChangedTarget: confirmedTarget });
   };
 
   const handleBulkDelete = async () => {
     try {
-      const result = await bulkDeleteScheduledIntegrations(selectedIds);
-      notify.success(`Cancelled ${result.deletedCount} event(s)`);
-      if (result.failedIds.length > 0) notify.warning(`Failed to cancel ${result.failedIds.length} event(s)`);
+      const result = await bulkDeleteScheduledIntegrations(selectedRows.map((row) => row.id));
+      if (result.deletedCount > 0) notify.success(`Cancelled ${result.deletedCount} ${result.deletedCount === 1 ? 'delivery' : 'deliveries'}`);
+      if (result.failedIds.length > 0) notify.warning(`${result.failedIds.length} not cancelled: already being sent, sent or cancelled. Check their status in the list.`);
       setSelectedIds([]);
       setBulkOpen(false);
       void refetchScheduled();
       void queryClient.invalidateQueries({ queryKey: ['scheduled-integrations-stats'] });
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Failed to cancel events');
+      setBulkOpen(false);
+      notify.error(`Could not cancel them: ${error instanceof Error ? error.message : 'no answer from the server'}. Check their status in the list.`);
+      refreshAll();
     }
   };
 
@@ -365,26 +455,30 @@ export const ScheduledIntegrationsRoute = () => {
   };
 
   const toggle = (id: string, checked: boolean) => setSelectedIds((prev) => (checked ? [...prev, id] : prev.filter((key) => key !== id)));
-  const allShownSelected = shown.length > 0 && shown.every((row) => selectedIds.includes(row.id));
+  const allShownSelected = selectable.length > 0 && selectedRows.length === selectable.length;
   const retryTooShort = retryReason.trim().length > 0 && retryReason.trim().length < 3;
-  const rescheduleDiffMs = reschedule ? reschedule.when.valueOf() - Date.now() : 0;
+  const sendsNow = Boolean(reschedule && reschedule.when.valueOf() <= Date.now());
   const resultsEmpty = shown.length === 0 && !scheduledFetching;
 
   return (
     <PageTemplate
       className="scheduled-deliveries-template"
       title="Delayed deliveries"
-      description={`Messages waiting for their send time. ${filtered.length} shown${failureCount > 0 ? `, ${failureCount} need attention` : ''}.`}
+      description={`Messages waiting for their send time.${scheduledLoaded ? ` ${filtered.length} shown${failureCount > 0 ? `, ${failureCount} need attention` : ''}.` : ''}`}
       compact
       actions={
         <Stack direction="horizontal" gap={2}>
           <Button label="Export" variant="secondary" size="sm" isLoading={exportLoading} isDisabled={scheduledFetching} onClick={() => void handleExportCsv()} />
-          <Button label="Refresh" variant="secondary" size="sm" isLoading={scheduledFetching} onClick={() => void refetchScheduled()} />
+          <Button label="Refresh" variant="secondary" size="sm" isLoading={scheduledFetching} onClick={refreshAll} />
         </Stack>
       }
     >
       {scheduledFetching ? (
         <StatePanel glyph="connecting" tone="busy" title="Loading scheduled deliveries" size="compact" />
+      ) : statsFailed || !stats ? (
+        scheduledFailed || !statsFailed ? null : (
+          <Banner status="warning" title="The counts could not be loaded" description="The list below is not affected." endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refetchStats()} />} />
+        )
       ) : (
         <StatPillRow
           activeFilter={statusFilter}
@@ -409,18 +503,23 @@ export const ScheduledIntegrationsRoute = () => {
           <Selector label="Filter scheduled deliveries by status" isLabelHidden placeholder="Status" hasClear value={statusFilter ?? null} onChange={(value) => { setActiveTab('all'); setStatusFilter(value ?? undefined); reset(); }} options={[{ value: 'PENDING', label: 'Pending' }, { value: 'OVERDUE', label: 'Overdue' }, { value: 'SENT', label: 'Sent' }, { value: 'FAILED', label: 'Failed' }, { value: 'CANCELLED', label: 'Cancelled' }]} />
           <Selector label="Filter scheduled deliveries by integration" isLabelHidden placeholder="Integration" hasClear value={integrationFilter ?? null} onChange={(value) => { setIntegrationFilter(value ?? undefined); reset(); }} options={integrations.map((w) => ({ value: w.id, label: w.name }))} />
           <Selector label="Filter scheduled deliveries by event type" isLabelHidden placeholder="Event type" hasClear value={eventTypeFilter ?? null} onChange={(value) => { setEventTypeFilter(value ?? undefined); reset(); }} options={eventTypes.map((et) => ({ value: et, label: et }))} />
+          <Selector label="How far back to show finished deliveries" isLabelHidden hasClear={false} value={period} onChange={(value) => { setPeriod(value ?? '2'); reset(); }} options={PERIODS} />
           <TextInput label="Search deliveries" isLabelHidden type="search" placeholder="Search name, event, URL, payload, error, ID…" hasClear value={search} onChange={(value) => { setSearch(value); reset(); }} />
         </Stack>
+        <Text type="supporting" color="secondary">
+          Deliveries that are still waiting are always listed. Finished ones (sent, failed or cancelled) are listed only if they were due in the period you choose.
+          {scheduledIntegrations.length >= LIST_LIMIT ? ` Only the ${LIST_LIMIT} oldest are listed. Choose a status, an integration or a shorter period to see the others.` : ''}
+        </Text>
       </Card>
 
-      {selectedIds.length > 0 && (
+      {selectedRows.length > 0 && (
         <Card className="scheduled-panel scheduled-panel--spaced scheduled-selection-panel" padding={3}>
           <Stack direction="horizontal" gap={2} align="center" justify="between" wrap="wrap">
             <Stack direction="horizontal" gap={2} align="center">
-              <Text weight="semibold">{selectedIds.length} selected</Text>
+              <Text weight="semibold">{selectedRows.length} selected</Text>
               <Button label="Clear" variant="secondary" size="sm" onClick={() => setSelectedIds([])} />
             </Stack>
-            <Button label="Bulk cancel" variant="destructive" onClick={() => setBulkOpen(true)} />
+            <Button label={`Cancel ${selectedRows.length} ${selectedRows.length === 1 ? 'delivery' : 'deliveries'}`} variant="destructive" onClick={() => setBulkOpen(true)} />
           </Stack>
         </Card>
       )}
@@ -438,9 +537,16 @@ export const ScheduledIntegrationsRoute = () => {
       </TabList>
 
       <div id="scheduled-delivery-results-panel" role="tabpanel" aria-labelledby={activeTab === 'all' ? 'scheduled-deliveries-all-tab' : 'scheduled-deliveries-failures-tab'} tabIndex={0}>
-        {resultsEmpty ? (
+        {scheduledFailed && !scheduledFetching ? (
+          <StatePanel
+            size="compact"
+            title="The delayed deliveries could not be loaded"
+            description={`This does not mean there are none. ${scheduledError instanceof Error ? scheduledError.message : ''}`}
+            actions={<Button label="Try again" variant="secondary" onClick={refreshAll} />}
+          />
+        ) : resultsEmpty ? (
           activeTab === 'failures' ? (
-            <StatePanel size="compact" glyph="searching" title="No failed or overdue deliveries — all clear." />
+            <StatePanel size="compact" glyph="searching" title="No failed or overdue deliveries in this period" />
           ) : (
             <StatePanel size="compact" glyph="searching" title="No scheduled deliveries match" description="Change or clear a filter to see more." />
           )
@@ -448,10 +554,11 @@ export const ScheduledIntegrationsRoute = () => {
           <Stack gap={2}>
             <RowTable<ScheduledIntegration>
               label="Scheduled deliveries"
+              emptyText={scheduledFetching ? 'Loading deliveries…' : undefined}
               rows={shown}
               rowKey={(row) => row.id}
               columns={[
-                { key: 'select', header: 'Select', headerContent: <CheckboxInput isLabelHidden label={`Select all ${shown.length} shown`} value={allShownSelected} onChange={(checked) => setSelectedIds((prev) => (checked ? Array.from(new Set([...prev, ...shown.map((row) => row.id)])) : prev.filter((id) => !shown.some((row) => row.id === id))))} />, width: '2.5rem', render: (row) => <CheckboxInput label={`Select delivery ${row.id}`} isLabelHidden value={selectedIds.includes(row.id)} onChange={(checked) => toggle(row.id, checked)} /> },
+                ...(selectable.length > 0 ? [{ key: 'select', header: 'Select', headerContent: <CheckboxInput isLabelHidden label={`Select all ${selectable.length} waiting on this page`} value={allShownSelected} onChange={(checked: boolean) => setSelectedIds(checked ? selectable.map((row) => row.id) : [])} />, width: '2.5rem', render: (row: ScheduledIntegration) => isWaiting(row) ? <CheckboxInput label={`Select ${nameOf(row)}`} isLabelHidden value={selectedIds.includes(row.id)} onChange={(checked) => toggle(row.id, checked)} /> : null }] : []),
                 {
                   key: 'scheduledFor',
                   header: 'Scheduled for',
@@ -463,7 +570,7 @@ export const ScheduledIntegrationsRoute = () => {
                         <Stack gap={1}>
                           <TextInput label="New time" isLabelHidden placeholder="YYYY-MM-DD HH:mm" value={editingText} status={bad ? { type: 'error', message: 'Use YYYY-MM-DD HH:mm' } : undefined} onChange={setEditingText} />
                           <Stack direction="horizontal" gap={1}>
-                            <Button label="Save" variant="primary" size="sm" onClick={() => askReschedule(row.id)} />
+                            <Button label="Save" variant="primary" size="sm" onClick={() => askReschedule(row)} />
                             <Button label="Discard" variant="secondary" size="sm" onClick={stopEdit} />
                           </Stack>
                         </Stack>
@@ -496,9 +603,9 @@ export const ScheduledIntegrationsRoute = () => {
                   render: (row) => (
                     <Stack direction="horizontal" gap={1} wrap="wrap">
                       <Button label="Details" variant="secondary" size="sm" aria-label={`Details for ${row.integrationName}`} onClick={() => setDrawerRecord(row)} />
-                      {row.status === 'FAILED' && <Button label="Retry" variant="secondary" size="sm" onClick={() => { setRetryTarget(row); setRetryReason(''); }} />}
-                      {(row.status === 'PENDING' || row.status === 'OVERDUE') && <Button label="Reschedule" variant="secondary" size="sm" aria-label={`Reschedule ${row.integrationName}`} onClick={() => startEdit(row)} />}
-                      {(row.status === 'PENDING' || row.status === 'OVERDUE') && <Button label="Cancel" variant="ghost" size="sm" onClick={() => { setCancelTarget(row); setCancelReason(''); }} />}
+                      {mayRetry && row.status === 'FAILED' && <Button label="Retry" variant="secondary" size="sm" onClick={() => openRetry(row)} />}
+                      {mayEdit && isWaiting(row) && <Button label="Reschedule" variant="secondary" size="sm" aria-label={`Reschedule ${row.integrationName}`} onClick={() => startEdit(row)} />}
+                      {mayCancel && isWaiting(row) && <Button label="Cancel" variant="ghost" size="sm" onClick={() => { setCancelTarget(row); setCancelReason(''); }} />}
                     </Stack>
                   ),
                 },
@@ -519,27 +626,32 @@ export const ScheduledIntegrationsRoute = () => {
       <DetailDrawer
         record={drawerRecord}
         onClose={() => setDrawerRecord(null)}
-        onRetry={(r) => { setDrawerRecord(null); setRetryTarget(r); setRetryReason(''); }}
+        onRetry={(r) => { setDrawerRecord(null); openRetry(r); }}
         onCancel={(r) => { setDrawerRecord(null); setCancelTarget(r); setCancelReason(''); }}
         onEditTime={(r) => { setDrawerRecord(null); startEdit(r); }}
         navigateTo={navigate}
+        mayEdit={mayEdit}
+        mayRetry={mayRetry}
+        mayCancel={mayCancel}
       />
 
       <ConfirmDialog
         isOpen={reschedule !== null}
         onClose={() => setReschedule(null)}
-        title="Confirm reschedule"
-        description={reschedule ? `New time: ${formatDateTime(reschedule.when)}. Fires ${rescheduleDiffMs < 0 ? 'in the past (will be OVERDUE immediately)' : `in ${reschedule.when.fromNow(true)}`}.` : ''}
-        actionLabel="Reschedule"
+        title={sendsNow ? 'Send this message now?' : 'Change the send time?'}
+        description={!reschedule ? '' : sendsNow
+          ? `${formatDateTime(reschedule.when)} has already passed, so "${reschedule.row.integrationName}" is sent right away instead of at ${formatDateTime(reschedule.row.scheduledFor)}. A reminder that is more than an hour late, or whose appointment has passed, is cancelled instead of sent.`
+          : `"${reschedule.row.integrationName}" is sent at ${formatDateTime(reschedule.when)} (in ${reschedule.when.fromNow(true)}) instead of ${formatDateTime(reschedule.row.scheduledFor)}.`}
+        actionLabel={sendsNow ? 'Send now' : 'Change time'}
         onConfirm={confirmReschedule}
       />
 
       <ConfirmDialog
         isOpen={bulkOpen}
         onClose={() => setBulkOpen(false)}
-        title="Bulk cancel scheduled events"
-        description={`Cancel ${selectedIds.length} scheduled event(s)? This cannot be undone.`}
-        actionLabel="Cancel events"
+        title={`Cancel ${selectedRows.length} ${selectedRows.length === 1 ? 'delivery' : 'deliveries'}?`}
+        description={cancelSummary(selectedRows)}
+        actionLabel="Cancel deliveries"
         destructive
         onConfirm={handleBulkDelete}
       />
@@ -548,7 +660,8 @@ export const ScheduledIntegrationsRoute = () => {
         {cancelTarget && (
           <Stack gap={3} padding={4}>
             <Text type="large">Cancel scheduled delivery</Text>
-            <Text>{`Cancel ${cancelTarget.integrationName} scheduled for ${formatDateTime(cancelTarget.scheduledFor)}?`}</Text>
+            <Text>{`"${cancelTarget.integrationName}" (${cancelTarget.eventType}), due ${formatDateTime(cancelTarget.scheduledFor)}, will not be sent. This cannot be undone.`}</Text>
+            {isSeries(cancelTarget) && <Banner status="warning" title="This also ends the series" description="This delivery repeats. If you cancel it, the later ones are not sent either." />}
             <TextArea label="Reason" isOptional placeholder="e.g. Customer cancelled the order, duplicate delivery…" value={cancelReason} maxLength={300} onChange={setCancelReason} />
             <Stack direction="horizontal" gap={2} justify="end">
               <Button label="Keep scheduled" variant="secondary" onClick={() => { setCancelTarget(null); setCancelReason(''); }} />
@@ -558,16 +671,24 @@ export const ScheduledIntegrationsRoute = () => {
         )}
       </Dialog>
 
-      <Dialog isOpen={retryTarget !== null} onOpenChange={(open) => { if (!open) { setRetryTarget(null); setRetryReason(''); } }} aria-label="Retry failed delivery" purpose="form" width={480}>
+      <Dialog isOpen={retryTarget !== null} onOpenChange={(open) => { if (!open) closeRetry(); }} aria-label="Retry failed delivery" purpose="form" width={480}>
         {retryTarget && (
           <Stack gap={3} padding={4}>
             <Text type="large">Retry failed delivery</Text>
-            <InlineHint>The delivery will be rescheduled to fire in about 30 seconds.</InlineHint>
+            <Text>{`This sends "${retryTarget.integrationName}" (${retryTarget.eventType}) for real, in about 30 seconds.`}</Text>
+            <ReplayVerdict
+              eligibility={retryCheck.data}
+              loading={retryCheck.isFetching}
+              failed={retryCheck.isError}
+              confirmed={confirmedTarget}
+              onConfirmChange={setConfirmedTarget}
+              checkLink={retryCheck.data?.deliveryLogId ? objectLink({ type: 'delivery', id: retryCheck.data.deliveryLogId }) : undefined}
+            />
             {retryTarget.errorMessage && <Banner status="error" title="Previous error" description={retryTarget.errorMessage} />}
             <TextArea label="Reason" isRequired placeholder="e.g. Upstream API recovered, retrying after fix…" value={retryReason} maxLength={300} status={retryTooShort ? { type: 'error', message: 'At least 3 characters required' } : undefined} onChange={setRetryReason} />
             <Stack direction="horizontal" gap={2} justify="end">
-              <Button label="Cancel" variant="secondary" onClick={() => { setRetryTarget(null); setRetryReason(''); }} />
-              <Button label="Retry now" variant="primary" isDisabled={retryReason.trim().length < 3} isLoading={retryMutation.isPending} onClick={handleRetryConfirm} />
+              <Button label="Cancel" variant="secondary" onClick={closeRetry} />
+              <Button label="Retry now" variant="primary" isDisabled={retryReason.trim().length < 3 || retryBlocked} isLoading={retryMutation.isPending} onClick={handleRetryConfirm} />
             </Stack>
           </Stack>
         )}

@@ -6,7 +6,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { useNotify } from '../../../hooks/useNotify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getAllEventTypes, deleteEventType, importEventTemplates } from '../../../services/api';
+import { getEventTypeCatalog, deleteEventType, importEventTemplates, updateEventType } from '../../../services/api';
 import type { EventType } from '../../../services/api';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { EventDetailDrawer } from '../components/EventDetailDrawer';
@@ -18,10 +18,13 @@ import { useTenant } from '../../../app/tenant-context';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { FilterBar } from '../../../components/common/FilterBar';
 import { SearchInput } from '../../../components/common/ListControls';
+import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetaTag } from '../../../components/common/MetaTag';
 import { StatePanel } from '../../../components/common/StatePanel';
 
 const EVENT_TYPE_CATALOG_QUERY_KEY = 'eventTypeCatalog';
+
+const isTurnedOff = (event: Partial<EventType>) => event.isActive === false;
 
 const getEventDisplayLabel = (event: Partial<EventType>) =>
   event.label?.trim() || event.eventType?.trim() || 'Untitled event';
@@ -46,12 +49,14 @@ export const EventCatalogRoute = () => {
   const [editingEvent, setEditingEvent] = useState<EventType | null>(null);
   const [importing, setImporting] = useState(false);
   const [draft, setDraft] = useState<{ eventType: string; samplePayload?: Record<string, unknown> | null } | null>(null);
+  const [turningOn, setTurningOn] = useState<string | null>(null);
   const [addingReceived, setAddingReceived] = useState<string | null>(null);
 
-  // Fetch all event types
+  // This screen also lists the event types that are turned off, so they can be turned on again. The pickers in
+  // other screens share the first two parts of this key and leave those out.
   const { data: eventTypes = [], isLoading, error, refetch } = useQuery({
-    queryKey: [EVENT_TYPE_CATALOG_QUERY_KEY, orgId],
-    queryFn: getAllEventTypes,
+    queryKey: [EVENT_TYPE_CATALOG_QUERY_KEY, orgId, 'with-inactive'],
+    queryFn: getEventTypeCatalog,
     staleTime: 10 * 60 * 1000 // 10 minutes
   });
 
@@ -146,6 +151,19 @@ export const EventCatalogRoute = () => {
     }
   };
 
+  const handleTurnOn = async (event: EventType) => {
+    setTurningOn(event.eventType);
+    try {
+      await updateEventType(event.eventType, { isActive: true });
+      notify.success(`"${getEventDisplayLabel(event)}" is on. It can be picked in integrations again.`);
+      queryClient.invalidateQueries({ queryKey: [EVENT_TYPE_CATALOG_QUERY_KEY] });
+    } catch (err: any) {
+      notify.error(err?.message || 'Could not turn on the event type. Try again.');
+    } finally {
+      setTurningOn(null);
+    }
+  };
+
   const handleImportTemplates = async () => {
     setImporting(true);
     try {
@@ -186,6 +204,7 @@ export const EventCatalogRoute = () => {
             <MetaTag size="small" variant={isOrgSpecific(event) ? 'event' : 'neutral'}>
               {isOrgSpecific(event) ? 'Custom' : 'Global template'}
             </MetaTag>
+            {isTurnedOff(event) && <StatusBadge status="SKIPPED" label="Inactive" showIcon={false} size="small" />}
           </div>
           <Text color="secondary" className="event-catalog-description">
             {getEventDescription(event) || 'No description available'}
@@ -201,13 +220,16 @@ export const EventCatalogRoute = () => {
           <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
             {isOrgSpecific(event) && (
               <>
+                {isTurnedOff(event) && (
+                  <Button label="Turn on" variant="secondary" size="sm" aria-label={`Turn on ${getEventDisplayLabel(event)}`} isLoading={turningOn === event.eventType} onClick={() => void handleTurnOn(event)} />
+                )}
                 <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit ${getEventDisplayLabel(event)}`} onClick={() => handleEdit(event)} />
                 <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${getEventDisplayLabel(event)}`} onClick={() => setDeleting(event)} />
               </>
             )}
           </PermissionGuard>
 
-          {!isMobile && (
+          {!isMobile && !isTurnedOff(event) && (
             <Button label="Create integration" variant="secondary" size="sm" onClick={() => handleCreateIntegration(event.eventType)} />
           )}
         </div>
@@ -273,6 +295,7 @@ export const EventCatalogRoute = () => {
         <div><span>Total event types</span><strong>{eventTypes.length.toLocaleString()}</strong></div>
         <div><span>Categories shown</span><strong>{Object.keys(eventsByCategory).length.toLocaleString()}</strong></div>
         <div><span>Organization-specific</span><strong>{eventTypes.filter(isOrgSpecific).length.toLocaleString()}</strong></div>
+        {eventTypes.some(isTurnedOff) && <div><span>Inactive</span><strong>{eventTypes.filter(isTurnedOff).length.toLocaleString()}</strong></div>}
         {searchQuery && <div><span>Matching events</span><strong>{totalEvents.toLocaleString()}</strong></div>}
       </section>
 

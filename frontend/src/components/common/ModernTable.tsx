@@ -195,7 +195,7 @@ export function ModernTable<T extends object>({
       <StatePanel
         glyph="searching"
         size="compact"
-        title={emptyState?.title || 'No records found'}
+        title={emptyState?.title || 'Nothing to show'}
         description={emptyState?.description}
         actions={emptyState?.action}
       />

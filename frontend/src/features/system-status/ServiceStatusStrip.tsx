@@ -4,7 +4,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
-import { useRealtimeIsConnected } from '../../hooks/useRealtimeInvalidation';
+import { useRealtimeState } from '../../hooks/useRealtimeInvalidation';
 import { deriveOverallServiceState, deriveServiceRows, overallServiceLabel, type OverallServiceState, type ServiceState } from './service-health';
 import { useGatewayHealth } from './useGatewayHealth';
 import './service-status.css';
@@ -18,10 +18,10 @@ function dotVariant(state: ServiceState | OverallServiceState): 'success' | 'war
 
 export function ServiceStatusStrip({ placement = 'dashboard', role }: { placement?: 'dashboard' | 'system-status'; role?: string }) {
   const { data, isLoading, isError } = useGatewayHealth(role);
-  const realtimeConnected = useRealtimeIsConnected();
+  const realtime = useRealtimeState();
   const isAdmin = ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes(role || '');
-  const overall = deriveOverallServiceState(data, isError, realtimeConnected);
-  const rows = data ? deriveServiceRows(data, realtimeConnected) : [];
+  const overall = deriveOverallServiceState(data, isError, realtime);
+  const rows = data ? deriveServiceRows(data, realtime) : [];
   const errorLabel = isError ? 'Status unavailable' : 'Checking…';
 
   return (
@@ -78,8 +78,8 @@ export function ServiceStatusStrip({ placement = 'dashboard', role }: { placemen
 export function HeaderSystemStatus() {
   const { user } = useAuth();
   const { data, isLoading, isError } = useGatewayHealth(user?.role);
-  const realtimeConnected = useRealtimeIsConnected();
-  const overall = deriveOverallServiceState(data, isError, realtimeConnected);
+  const realtime = useRealtimeState();
+  const overall = deriveOverallServiceState(data, isError, realtime);
   const label = isLoading ? 'Starting up' : overallServiceLabel[overall];
   const isAdmin = ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes(user?.role || '');
 

@@ -18,7 +18,7 @@ interface Props {
 export function PauseSwitch({ record, readOnly, showState }: Props) {
   const { id, name, updatedAt, isActive, holdPaused } = record;
   const sending = isActive && !holdPaused;
-  const action = sending ? 'Pause' : isActive ? 'Resume' : 'Enable';
+  const action = sending ? 'Pause' : isActive ? 'Resume' : 'Turn on';
   const client = useQueryClient();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,7 @@ export function PauseSwitch({ record, readOnly, showState }: Props) {
       } else if (confirmedVersion === undefined && !isActive) {
         await enableIntegration(id, updatedAt);
         celebrateActivation();
-        toast({ body: 'Integration enabled' });
+        toast({ body: 'Integration turned on' });
       } else {
         if (confirmedVersion === undefined) {
           const preview = await getHeldPreview(id);
@@ -78,7 +78,7 @@ export function PauseSwitch({ record, readOnly, showState }: Props) {
   return (
     <>
       {showState && (
-        <StatusBadge label={sending ? 'Active' : isActive ? 'Paused' : 'Inactive'} variant={sending ? 'success' : 'neutral'} showIcon={false} size="small" />
+        <StatusBadge label={sending ? 'On' : isActive ? 'Holding' : 'Off'} variant={sending ? 'success' : 'neutral'} showIcon={false} size="small" />
       )}
       <Switch size="sm" label={`${action} ${name}`} isLabelHidden value={sending} isDisabled={disabled || busy} onChange={() => void change()} />
       {confirmation && (

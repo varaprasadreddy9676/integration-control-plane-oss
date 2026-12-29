@@ -72,7 +72,8 @@ describe('Templates route metadata hierarchy', () => {
     expect(await screen.findByText('Webhook starter')).toBeInTheDocument();
     expect(screen.getByText('2 of 2 templates')).toBeInTheDocument();
     expect(screen.getAllByText('Messaging').find((element) => element.closest('.status-badge'))).toBeInTheDocument();
-    expect(screen.getByText('Active').closest('.status-badge')).toBeInTheDocument();
+    expect(screen.getByText('On').closest('.status-badge')).toBeInTheDocument();
+    expect(screen.getByText('Off').closest('.status-badge')).toBeInTheDocument();
     expect(screen.getByText('Example service').closest('.status-badge')).toBeNull();
     expect(screen.getByText('EVENT_SENT').tagName).toBe('CODE');
   });

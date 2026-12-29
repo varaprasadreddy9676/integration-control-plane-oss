@@ -14,6 +14,7 @@ const { requirePermission, requireAdmin } = require('../middleware/permission');
 const asyncHandler = require('../utils/async-handler');
 const { ValidationError, NotFoundError, ForbiddenError } = require('../utils/errors');
 const { passwordChangeFields } = require('../utils/password-change');
+const { passwordError } = require('../utils/password-rule');
 const { ROLES, getAllPermissions, getAllRoles, getUserPermissions } = require('../rbac/permissions');
 const { auditUser, auditAdmin } = require('../middleware/audit');
 
@@ -204,6 +205,8 @@ router.post(
     if (!email || !password) {
       throw new ValidationError('Email and password are required');
     }
+    const weakPassword = passwordError(password);
+    if (weakPassword) throw new ValidationError(weakPassword);
 
     if (typeof role !== 'string' || !ROLES[role]) {
       throw new ValidationError('Invalid role');
@@ -482,9 +485,8 @@ router.put(
   asyncHandler(async (req, res) => {
     const { currentPassword, newPassword } = req.body;
 
-    if (!newPassword || newPassword.length < 6) {
-      throw new ValidationError('Password must be at least 6 characters');
-    }
+    const weakPassword = passwordError(newPassword);
+    if (weakPassword) throw new ValidationError(weakPassword);
 
     const user = await data.getUserById(req.params.id);
     if (!user) {
@@ -498,6 +500,9 @@ router.put(
         throw new ValidationError('You can only change your own password');
       }
     } else {
+      if (!user.passwordHash) {
+        throw new ValidationError('This account signs in through your organization, so it has no password to change here');
+      }
       // Verify current password
       const isValid = await bcrypt.compare(currentPassword || '', user.passwordHash || '');
       if (!isValid) {

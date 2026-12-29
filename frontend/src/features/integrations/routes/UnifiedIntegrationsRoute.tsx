@@ -4,33 +4,30 @@ import { Button } from '@astryxdesign/core/Button';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
-import { useLocation } from 'react-router-dom';
+import { useLocation, Navigate } from 'react-router-dom';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { useDesignTokens } from '../../../design-system/utils';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { IntegrationsRoute } from './IntegrationsRoute';
 import { InboundIntegrationsRoute } from '../../inbound-integrations/routes/InboundIntegrationsRoute';
-import { ScheduledJobsRoute } from '../../scheduled-jobs/routes/ScheduledJobsRoute';
 
-type IntegrationTab = 'event-rules' | 'api-integrations' | 'scheduled-integrations';
+type IntegrationTab = 'event-rules' | 'api-integrations';
 
 const TAB_QUERY_VALUE: Record<IntegrationTab, string> = {
   'event-rules': 'outbound',
   'api-integrations': 'inbound',
-  'scheduled-integrations': 'scheduled',
 };
 
 const TAB_SUMMARY: Record<IntegrationTab, string> = {
   'event-rules': 'Send application events to external systems.',
   'api-integrations': 'Proxy inbound requests with authentication and transformation.',
-  'scheduled-integrations': 'Run database queries and scripts on a schedule.',
 };
 
 const normalizeTab = (value: string | null): IntegrationTab | undefined => {
   if (value === 'inbound' || value === 'api') return 'api-integrations';
   if (value === 'outbound' || value === 'event') return 'event-rules';
-  if (value === 'scheduled') return 'scheduled-integrations';
-  if (value === 'api-integrations' || value === 'event-rules' || value === 'scheduled-integrations') return value;
+  if (value === 'scheduled') return undefined;
+  if (value === 'api-integrations' || value === 'event-rules') return value;
   return undefined;
 };
 
@@ -41,14 +38,17 @@ export const UnifiedIntegrationsRoute = () => {
   const isNarrow = useIsMobile();
   const [activeTab, setActiveTab] = useState<IntegrationTab>('event-rules');
 
+  const isLegacyScheduledTab = new URLSearchParams(location.search).get('tab') === 'scheduled';
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const nextTab = normalizeTab(params.get('tab'));
     if (nextTab) setActiveTab(nextTab);
   }, [location.search]);
 
+  if (isLegacyScheduledTab) return <Navigate to={`/scheduled-jobs${(() => { const params = new URLSearchParams(location.search); params.delete('tab'); const query = params.toString(); return query ? `?${query}` : ''; })()}`} replace />;
+
   const selectTab = (nextTab: string) => {
-    if (nextTab !== 'event-rules' && nextTab !== 'api-integrations' && nextTab !== 'scheduled-integrations') return;
+    if (nextTab !== 'event-rules' && nextTab !== 'api-integrations') return;
     setActiveTab(nextTab);
     navigate(`/integrations?tab=${TAB_QUERY_VALUE[nextTab]}`);
   };
@@ -56,7 +56,7 @@ export const UnifiedIntegrationsRoute = () => {
   const startNewIntegration = () => {
     if (activeTab === 'event-rules') navigate('/integrations/new');
     else if (activeTab === 'api-integrations') navigate('/inbound-integrations/new');
-    else navigate('/scheduled-jobs/new');
+    else navigate('/inbound-integrations/new');
   };
 
   return (
@@ -64,7 +64,7 @@ export const UnifiedIntegrationsRoute = () => {
       className="unified-integrations-template"
       contentClassName="unified-integrations-template__content"
       title="Integrations"
-      description="Manage outbound, inbound, and scheduled integrations"
+      description="Connections that send your events out, and connections others call"
       actions={
         <Button
           label="New integration"
@@ -102,13 +102,6 @@ export const UnifiedIntegrationsRoute = () => {
             panelId="inbound-integrations-panel"
             id="inbound-integrations-tab"
           />
-          <Tab
-            value="scheduled-integrations"
-            label="Scheduled"
-            icon={<GatewayIcon name="ClockCircleOutlined" aria-hidden="true" />}
-            panelId="scheduled-integrations-panel"
-            id="scheduled-integrations-tab"
-          />
         </TabList>
 
         <Text
@@ -136,15 +129,6 @@ export const UnifiedIntegrationsRoute = () => {
           tabIndex={0}
         >
           <InboundIntegrationsRoute hideHeader isActive={activeTab === 'api-integrations'} />
-        </section>
-        <section
-          id="scheduled-integrations-panel"
-          role="tabpanel"
-          aria-labelledby="scheduled-integrations-tab"
-          hidden={activeTab !== 'scheduled-integrations'}
-          tabIndex={0}
-        >
-          <ScheduledJobsRoute hideHeader isActive={activeTab === 'scheduled-integrations'} />
         </section>
       </div>
     </PageTemplate>

@@ -3,7 +3,6 @@ import { Button } from '@astryxdesign/core/Button';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { Heading } from '@astryxdesign/core/Heading';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
-import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
@@ -181,16 +180,14 @@ export const SenderProfilesRoute = () => {
     <PageTemplate
       className="sender-profile-workspace"
       contentClassName="sender-profile-workspace__content"
-      title="Sender profiles"
-      description="Manage reusable email sender credentials per organization. Generic inbound email routing resolves one of these profiles at runtime."
+      title="Email senders"
+      description="The email addresses your integrations send from, and the mail server login for each."
       actions={<Button label="Add sender profile" variant="primary" onClick={openCreate} />}
     >
       <section className="sender-profile-surface" aria-label="Sender profiles">
         <Stack gap={4}>
           <InlineHint>
-            Use one generic email integration with many sender profiles. Create reusable mailbox profiles once, then let
-            the generic inbound email integration resolve the sender from the request's from field. If the request
-            omits from, the default profile is used.
+            An email integration picks the sender by the “from” address in the request. A request without one uses the default sender.
           </InlineHint>
 
           {isError ? (
@@ -248,10 +245,7 @@ export const SenderProfilesRoute = () => {
             description="Optional. One alias per line. Requests that use these values resolve to the same sender profile."
             onChange={(v) => set('aliasesText', v)}
           />
-          <Selector label="Provider" value={form.provider} options={[{ label: 'SMTP', value: 'SMTP' }]} status={statusOf('provider')} onChange={(v) => set('provider', v)} />
-          <InlineHint>
-            SMTP is the only sender runtime today. The profile model can hold other providers later, but generic email is sent through SMTP.
-          </InlineHint>
+          <Text weight="semibold">Mail server (SMTP)</Text>
           <TextInput label="Host" value={form.host} placeholder="smtp.example.com" status={statusOf('host')} onChange={(v) => set('host', v)} />
           <NumberInput label="Port" value={form.port} min={1} max={65535} status={statusOf('port')} onChange={(v) => set('port', v)} />
           <TextInput label="Username" value={form.username} placeholder="billing@example.com" status={statusOf('username')} onChange={(v) => set('username', v)} />

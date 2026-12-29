@@ -74,6 +74,30 @@ describe('guided inbound and scheduled creation', () => {
     );
   });
 
+  it('validates required fields on Next and builds caller example from chosen method and auth', async () => {
+    const { InboundGuidedCreateRoute } = await import(
+      '../features/inbound-integrations/routes/InboundGuidedCreateRoute'
+    );
+    renderGuide(<InboundGuidedCreateRoute />, '/inbound-integrations/new');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
+    expect(screen.getByText('Enter an address.')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('For example, Order updates'), { target: { value: 'Patient lookup' } });
+    fireEvent.change(screen.getByPlaceholderText('order-updates'), { target: { value: 'patient-lookup' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(screen.getByPlaceholderText('https://api.example.com/events'), {
+      target: { value: 'https://sink.example.test/lookup' },
+    });
+    // Switch HTTP method to GET
+    fireEvent.mouseDown(screen.getAllByRole('combobox')[1]);
+    fireEvent.click(await screen.findByText('GET'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show caller example (no request sent)' }));
+    const example = await screen.findByText(/curl -X GET/);
+    expect(example.textContent).not.toContain('Authorization: Bearer');
+    expect(example.textContent).not.toContain(" -d '");
+  });
+
   it('posts the selected message channel and provider fields', async () => {
     const { InboundGuidedCreateRoute } = await import(
       '../features/inbound-integrations/routes/InboundGuidedCreateRoute'
@@ -109,6 +133,24 @@ describe('guided inbound and scheduled creation', () => {
         }),
       })
     );
+  });
+
+  it('keeps the page and what was typed when headers or the cron expression are half typed', async () => {
+    const { ScheduledGuidedCreateRoute } = await import('../features/scheduled-jobs/routes/ScheduledGuidedCreateRoute');
+    renderGuide(<ScheduledGuidedCreateRoute />, '/scheduled-jobs/new');
+    fireEvent.change(screen.getByPlaceholderText('Name this job'), { target: { value: 'Daily export' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const headers = screen.getByLabelText(/^Headers \(JSON\)/);
+    fireEvent.change(headers, { target: { value: '{"X-Key": ' } });
+    expect(screen.getByText(/This is not complete JSON yet/)).toBeInTheDocument();
+    expect(headers).toHaveValue('{"X-Key": ');
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(headers, { target: { value: '{"X-Key": "1"}' } });
+    expect(screen.getByRole('button', { name: 'Next' })).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByPlaceholderText('Name this job')).toHaveValue('Daily export');
+    expect(screen.getByText('Time zone')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Time ?zone/ })).toBeNull();
   });
 
   it('previews a daily 09:00 run, tests API rows, maps them and creates a scheduled job', async () => {

@@ -51,7 +51,7 @@ async function renderDrawer(onRestored = vi.fn()) {
   render(
     <QueryClientProvider client={qc}>
       <ThemeProvider>
-        <IntegrationHistoryDrawer open integrationId="abc123" onClose={() => {}} onRestored={onRestored} />
+      <IntegrationHistoryDrawer open integrationId="abc123" canRestore onClose={() => {}} onRestored={onRestored} />
       </ThemeProvider>
     </QueryClientProvider>
   );

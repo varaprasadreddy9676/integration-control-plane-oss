@@ -236,20 +236,26 @@ export const MultiActionList = ({
                                           <Form.Item
                                             {...restField}
                                             name={[name, 'hl7Config', 'connectTimeoutMs']}
-                                            label="Connect Timeout (ms)"
+                                            label="Connect timeout"
                                             initialValue={5000}
+                                            tooltip="How long to wait while opening the connection."
+                                            getValueProps={(milliseconds) => ({ value: typeof milliseconds === 'number' ? milliseconds / 1000 : undefined })}
+                                            normalize={(seconds) => (seconds == null || seconds === '' ? seconds : Math.round(Number(seconds) * 1000))}
                                           >
-                                            <Input type="number" placeholder="5000" size="middle" />
+                                            <Input type="number" addonAfter="seconds" placeholder="5" size="middle" />
                                           </Form.Item>
                                         </Col>
                                         <Col xs={24} md={12}>
                                           <Form.Item
                                             {...restField}
                                             name={[name, 'hl7Config', 'ackTimeoutMs']}
-                                            label="ACK Timeout (ms)"
+                                            label="ACK timeout"
                                             initialValue={15000}
+                                            tooltip="How long to wait for the partner's acknowledgement."
+                                            getValueProps={(milliseconds) => ({ value: typeof milliseconds === 'number' ? milliseconds / 1000 : undefined })}
+                                            normalize={(seconds) => (seconds == null || seconds === '' ? seconds : Math.round(Number(seconds) * 1000))}
                                           >
-                                            <Input type="number" placeholder="15000" size="middle" />
+                                            <Input type="number" addonAfter="seconds" placeholder="15" size="middle" />
                                           </Form.Item>
                                         </Col>
                                         <Col xs={24} md={12}>
@@ -267,10 +273,13 @@ export const MultiActionList = ({
                                           <Form.Item
                                             {...restField}
                                             name={[name, 'hl7Config', 'idleTimeoutMs']}
-                                            label="Idle Timeout (ms)"
+                                            label="Idle timeout"
                                             initialValue={60000}
+                                            tooltip="How long to keep an unused connection open."
+                                            getValueProps={(milliseconds) => ({ value: typeof milliseconds === 'number' ? milliseconds / 1000 : undefined })}
+                                            normalize={(seconds) => (seconds == null || seconds === '' ? seconds : Math.round(Number(seconds) * 1000))}
                                           >
-                                            <Input type="number" placeholder="60000" size="middle" />
+                                            <Input type="number" addonAfter="seconds" placeholder="60" size="middle" />
                                           </Form.Item>
                                         </Col>
                                         <Col xs={24}>

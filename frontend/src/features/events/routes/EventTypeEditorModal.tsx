@@ -191,7 +191,7 @@ export const EventTypeEditorModal = ({ open, onClose, existing, categories = [],
         <TextArea label="Description" isOptional placeholder="Triggered when an order is placed by a customer" value={values.description} onChange={(value) => setValues({ ...values, description: value })} />
         <Stack direction="horizontal" gap={4} align="end" wrap="wrap">
           <Selector label="Category" options={categoryOptions} value={values.category} hasClear={false} onChange={(value) => setValues({ ...values, category: value ?? 'Custom' })} />
-          <Switch label="Active" value={values.isActive} onChange={(value) => setValues({ ...values, isActive: value })} />
+          <Switch label="Active" description="When off, this event type is not offered in new integrations. It stays in the catalog as inactive, and you can turn it on again there." value={values.isActive} onChange={(value) => setValues({ ...values, isActive: value })} />
         </Stack>
 
         <Stack gap={2}>

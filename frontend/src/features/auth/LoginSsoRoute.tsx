@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { useAuth } from '../../app/auth-context';
+import { landingPath } from '../../app/landing';
+import { getAuthUser } from '../../utils/auth-storage';
 
 export function LoginSsoRoute() {
   const { loginWithSsoCode } = useAuth();
@@ -21,12 +23,11 @@ export function LoginSsoRoute() {
     }
     window.history.replaceState(window.history.state, '', window.location.pathname);
 
-    const requestedRedirect = searchParams.get('redirect') || sessionStorage.getItem('auth_redirect') || '/dashboard';
-    const redirect = requestedRedirect.startsWith('/') && !requestedRedirect.startsWith('//') ? requestedRedirect : '/dashboard';
+    const requestedRedirect = searchParams.get('redirect') || sessionStorage.getItem('auth_redirect');
     loginWithSsoCode(code)
       .then(() => {
         sessionStorage.removeItem('auth_redirect');
-        navigate(redirect, { replace: true });
+        navigate(landingPath(getAuthUser(), requestedRedirect), { replace: true });
       })
       .catch(() => setError(true));
   }, [loginWithSsoCode, navigate, searchParams]);

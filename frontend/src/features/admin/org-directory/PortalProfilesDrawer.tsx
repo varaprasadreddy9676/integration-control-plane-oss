@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { LoadingState } from '../../../components/common/ConsoleStates';
 import { MetaTag } from '../../../components/common/MetaTag';
 import { RowTable } from '../../../components/common/RowTable';
+import { StatePanel } from '../../../components/common/StatePanel';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { celebrateActivation } from '../../../design-system/delight';
 import { useNotify } from '../../../hooks/useNotify';
@@ -58,6 +59,7 @@ export function PortalProfilesDrawer({ org, onClose }: { org: AdminOrgSummary | 
   const notify = useNotify();
   const [profiles, setProfiles] = useState<PortalAccessProfile[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [integrations, setIntegrations] = useState<{ id: string; name: string; direction?: string }[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [integrationsLoading, setIntegrationsLoading] = useState(false);
@@ -75,10 +77,12 @@ export function PortalProfilesDrawer({ org, onClose }: { org: AdminOrgSummary | 
 
   const loadProfiles = useCallback(async (id: number) => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       setProfiles(await listPortalProfiles(id));
     } catch {
       setProfiles([]);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -194,7 +198,7 @@ export function PortalProfilesDrawer({ org, onClose }: { org: AdminOrgSummary | 
   };
 
   const confirmText = {
-    rotate: { title: 'Rotate portal link?', description: 'This will generate a new launch URL and invalidate all existing sessions. Active embeds will need to be re-authenticated.', actionLabel: 'Rotate', destructive: false },
+    rotate: { title: 'Rotate portal link?', description: `"${pending?.profile.name ?? ''}" gets a new link and the old one stops working. Everyone using it is signed out until they open the new link. The new link is shown only once, so be ready to copy it.`, actionLabel: 'Make a new link', destructive: true },
     revoke: { title: 'Revoke active sessions?', description: 'All active sessions for this profile will be invalidated immediately. The launch URL remains valid for new sessions.', actionLabel: 'Revoke', destructive: true },
     delete: { title: 'Delete portal profile?', description: `This will permanently delete "${pending?.profile.name ?? ''}". All existing sessions for this profile will immediately stop working. This cannot be undone.`, actionLabel: 'Delete', destructive: true },
   };
@@ -267,6 +271,15 @@ export function PortalProfilesDrawer({ org, onClose }: { org: AdminOrgSummary | 
 
           {loading ? (
             <LoadingState />
+          ) : loadFailed ? (
+            <StatePanel
+              glyph="disrupted"
+              tone="critical"
+              size="compact"
+              title="Could not load portal profiles"
+              description="The profiles still exist and keep working. Nothing was changed."
+              actions={<Button label="Try again" variant="secondary" size="sm" onClick={() => { if (orgId !== undefined) void loadProfiles(orgId); }} />}
+            />
           ) : (
             <RowTable<PortalAccessProfile>
               label="Portal profiles"
@@ -346,6 +359,7 @@ export function PortalProfilesDrawer({ org, onClose }: { org: AdminOrgSummary | 
       <Dialog isOpen={Boolean(rotated)} onOpenChange={() => {}} aria-label="New launch URL" width={540}>
         <Stack gap={3} padding={4}>
           <Text type="large">New launch URL</Text>
+          <Banner status="warning" title="Copy this link now. It is shown only once." description="After you close this window it cannot be shown again. If you lose it, make a new link; the one below then stops working." />
           <TextArea label="Launch URL" isReadOnly value={rotated ?? ''} onChange={() => {}} />
           <Stack direction="horizontal" gap={2} justify="end">
             <Button label="Copy" variant="secondary" onClick={() => rotated && void copy(rotated, 'Copied')} />

@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from '../app/theme-provider';
 
-vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }) }));
+vi.mock('../app/auth-context', () => ({ useAuth: () => auth }));
+const auth = vi.hoisted(() => ({ user: { role: 'ORG_ADMIN', orgId: 1 } }));
 
 const mockApi = vi.hoisted(() => ({
   listDLQEntries: vi.fn(),
@@ -31,6 +32,7 @@ const openEntry = {
 describe('Dead letter queue workspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.user = { role: 'ORG_ADMIN', orgId: 1 };
     HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
     mockApi.listDLQEntries.mockResolvedValue({
@@ -75,8 +77,29 @@ describe('Dead letter queue workspace', () => {
     await renderManagement();
 
     expect(await screen.findByText('The dead letters could not be loaded')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
-    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+  });
+
+  it('confirms before bulk retrying and hides bulk retry without dlq:bulk_retry', async () => {
+    const user = userEvent.setup();
+    mockApi.listDLQEntries.mockResolvedValue({ data: [openEntry], pagination: { total: 1, limit: 50, offset: 0, hasMore: false } });
+    mockApi.bulkRetryDLQ.mockResolvedValue({ success: ['dlq-a'], failed: [] });
+    const { unmount } = await renderManagement();
+    await user.click(await screen.findByRole('checkbox', { name: /^Select Orders to billing/ }));
+    await user.click(await screen.findByRole('button', { name: 'Retry (1)' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Retry 1 dead letter?');
+    expect(dialog).toHaveTextContent('real message');
+    expect(mockApi.bulkRetryDLQ).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Send 1 dead letter' }));
+    await waitFor(() => expect(mockApi.bulkRetryDLQ).toHaveBeenCalledWith(['dlq-a']));
+    unmount();
+
+    auth.user = { role: 'INTEGRATION_EDITOR', orgId: 1 };
+    await renderManagement();
+    await screen.findByRole('table', { name: 'Dead letters' });
+    expect(screen.queryByRole('button', { name: /^Retry \(/ })).toBeNull();
   });
 
   it('keeps row actions reachable and confirms deletion', async () => {

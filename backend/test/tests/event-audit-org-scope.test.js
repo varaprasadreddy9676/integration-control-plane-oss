@@ -14,6 +14,25 @@ jest.mock('../../src/mongodb', () => ({
 
 const eventAudit = require('../../src/data/event-audit');
 
+describe('event audit date filter', () => {
+  const receivedAt = async (filters) => {
+    mockCollection.countDocuments.mockResolvedValueOnce(0);
+    await eventAudit.countEventAudit(1, filters);
+    return mockCollection.countDocuments.mock.calls.at(-1)[0].receivedAt;
+  };
+
+  it('includes the whole last day when only a date is given', async () => {
+    expect(await receivedAt({ startDate: '2026-12-01', endDate: '2026-12-31' })).toEqual({
+      $gte: new Date('2026-12-01T00:00:00.000Z'),
+      $lt: new Date('2027-01-01T00:00:00.000Z'),
+    });
+  });
+
+  it('keeps an exact end time as given', async () => {
+    expect(await receivedAt({ endDate: '2026-12-31T18:29:59.999Z' })).toEqual({ $lte: new Date('2026-12-31T18:29:59.999Z') });
+  });
+});
+
 describe('event audit without an org', () => {
   beforeEach(() => jest.clearAllMocks());
 

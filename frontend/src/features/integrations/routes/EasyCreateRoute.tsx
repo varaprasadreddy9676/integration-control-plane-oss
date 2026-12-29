@@ -70,7 +70,9 @@ const targetHost = (url: string): string | null => {
 export const summarizeTestResult = (raw: string): string => {
   try {
     const result = JSON.parse(raw) as { status?: string; responseStatus?: number; responseTimeMs?: number; errorMessage?: string | null };
-    const timing = typeof result.responseTimeMs === 'number' ? ` in ${result.responseTimeMs} ms` : '';
+    const timing = typeof result.responseTimeMs === 'number'
+      ? result.responseTimeMs < 1000 ? ' in less than 1 second' : ` in ${(result.responseTimeMs / 1000).toFixed(1)} seconds`
+      : '';
     if (result.status === 'success') return `Delivered: the destination answered ${result.responseStatus ?? 'OK'}${timing}.`;
     return `Not delivered${result.responseStatus ? `: the destination answered ${result.responseStatus}` : ''}${timing}. ${result.errorMessage || ''}`.trim();
   } catch {
@@ -217,6 +219,8 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
     if (template) {
       setEventType(template.eventType || '');
       setTargetUrl(template.targetUrl || '');
+      setMethod(String((template as any).httpMethod || 'POST'));
+      setAuthType(String((template as any).outgoingAuthType || 'NONE'));
       const script = template.transformation?.script;
       if (script) {
         setScriptValue(script);
@@ -249,7 +253,7 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
 
   const selectedSchema = catalog.find((item) => item.eventType === eventType);
   const latestReceivedEvent =
-    recentEvents?.events.find((event) => event.eventType === selectedEvent) || recentEvents?.events[0];
+    recentEvents?.events.find((event) => event.eventType === selectedEvent);
 
   const baseSample = useMemo<Record<string, unknown>>(
     () =>
@@ -434,6 +438,15 @@ export function EasyCreateRoute({ onOpenFullForm }: { onOpenFullForm: () => void
 
   const handleSimulate = async () => {
     if (readonly) return;
+    if (sampleMode === 'paste') {
+      try {
+        const parsed = JSON.parse(pastedSampleText);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      } catch {
+        setError('Sample data is not valid JSON. Fix it before testing.');
+        return;
+      }
+    }
     setError('');
     setSimulationFailures([]);
     setSimulationSummary('');

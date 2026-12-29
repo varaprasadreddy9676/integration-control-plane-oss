@@ -21,6 +21,7 @@ export const ReplayConfirmModal = ({
   danger,
   confirmLoading,
   verifyPartner = false,
+  checkLink,
   onConfirm,
   onCancel,
 }: {
@@ -33,6 +34,7 @@ export const ReplayConfirmModal = ({
   danger?: boolean;
   confirmLoading?: boolean;
   verifyPartner?: boolean;
+  checkLink?: string;
   onConfirm: (choices: { confirmChangedTarget: boolean }) => void | Promise<void>;
   onCancel: () => void;
 }) => {
@@ -93,6 +95,7 @@ export const ReplayConfirmModal = ({
         failed={state === 'failed'}
         confirmed={confirmed}
         onConfirmChange={setConfirmed}
+        checkLink={checkLink}
       />
     </Modal>
   );

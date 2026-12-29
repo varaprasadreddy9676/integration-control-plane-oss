@@ -97,11 +97,17 @@ async function upsertUiConfigOverride(orgId, override) {
   return fallbackDisabledError('upsertUiConfigOverride:fallback');
 }
 
+/** Put an organization's alert settings back to the platform default. Its other overrides stay. */
 async function clearUiConfigOverride(orgId) {
   if (useMongo()) {
     try {
       const db = await mongodb.getDbSafe();
-      await db.collection('ui_config').deleteOne({ orgId });
+      await db
+        .collection('ui_config')
+        .updateOne(
+          { orgId },
+          { $unset: { 'notifications.failureEmailReports': '' }, $set: { updatedAt: new Date() } }
+        );
       return true;
     } catch (err) {
       logError(err, { scope: 'clearUiConfigOverride', orgId });
@@ -201,12 +207,14 @@ async function updateUiConfigDefault(update) {
     return fallbackDisabledError('updateUiConfigDefault:mongo');
   }
 
+  // The editor sends back the whole document; its bookkeeping fields clash with the ones set here.
+  const { _id, createdAt, updatedAt, ...changes } = update;
   const dbClient = await mongodb.getDbSafe();
   await dbClient.collection('ui_config').updateOne(
     { _id: 'default' },
     {
       $set: {
-        ...update,
+        ...changes,
         updatedAt: new Date(),
       },
       $setOnInsert: {

@@ -32,6 +32,8 @@ export const AppSidebar = ({
   onToggle,
 }: AppSidebarProps) => {
   const { branding } = useBranding();
+  // A logo that no longer loads shows the built-in mark, not a broken picture.
+  const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
   const menuId = useId();
   const current = navGroups.find(group => isRouteInGroup(activeKey, group.items))?.label;
   const [open, setOpen] = useState(current);
@@ -54,10 +56,11 @@ export const AppSidebar = ({
       header={
         <SideNavHeading
           icon={
-            branding.logoUrl ? (
+            branding.logoUrl && branding.logoUrl !== brokenLogo ? (
               <img
                 className="app-sidebar__brand-mark app-sidebar__brand-logo"
                 src={branding.logoUrl}
+                onError={() => setBrokenLogo(branding.logoUrl)}
                 alt=""
                 aria-hidden="true"
               />

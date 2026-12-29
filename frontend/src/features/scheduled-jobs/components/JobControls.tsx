@@ -5,6 +5,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Switch } from '@astryxdesign/core/Switch';
 import { useToast } from '@astryxdesign/core/Toast';
+import { usePermissions } from '../../../hooks/usePermissions';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { deleteScheduledJob, executeScheduledJob, updateScheduledJob } from '../../../services/api';
 import { nextRun, type JobSchedule } from './schedule';
@@ -24,6 +25,17 @@ interface Props {
   job: Job;
   orgId: string | null;
 }
+
+/** What failed, then the server's reason when it gave one. */
+const failure = (what: string, error: unknown) => {
+  const reason = error instanceof Error ? error.message.trim() : '';
+  return reason ? `${what}: ${reason}` : `${what}. Try again.`;
+};
+const ACTION_FAILED = {
+  run: 'The job was not started',
+  preview: 'The preview was not started',
+  delete: 'The job was not deleted',
+};
 
 export function JobState({ active }: { active: boolean }) {
   return (
@@ -51,7 +63,8 @@ export function JobSwitch({ job, orgId, disabled }: Props & { disabled: boolean 
         client.invalidateQueries({ queryKey: ['integration-draft', 'scheduled', job._id] }),
       ]);
     },
-    onError: () => toast({ type: 'error', body: 'Could not change job status' }),
+    onError: (error) =>
+      toast({ type: 'error', body: failure(`${job.name} was not turned ${job.isActive ? 'off' : 'on'}`, error) }),
     onSettled: () => setConfirm(false),
   });
   return (
@@ -93,6 +106,7 @@ export function JobActions({
   onSteps?: () => void;
 }) {
   const [confirm, setConfirm] = useState<'run' | 'delete'>();
+  const mayDelete = usePermissions().deleteScheduledJob();
   const client = useQueryClient();
   const toast = useToast();
   const action = useMutation({
@@ -124,7 +138,7 @@ export function JobActions({
       if (kind === 'delete') onDeleted?.();
       else void client.invalidateQueries({ queryKey: ['scheduled-job-logs', job._id] });
     },
-    onError: (_, kind) => toast({ type: 'error', body: `Could not ${kind} the job` }),
+    onError: (error, kind) => toast({ type: 'error', body: failure(ACTION_FAILED[kind], error) }),
     onSettled: () => setConfirm(undefined),
   });
   const disabled = !job.isActive || action.isPending;
@@ -152,12 +166,14 @@ export function JobActions({
           <DropdownMenuItem label="Preview" isDisabled={disabled} onClick={() => action.mutate('preview')} />
         )}
         {onSteps && <DropdownMenuItem label="Steps" onClick={onSteps} />}
-        <DropdownMenuItem
-          label="Delete"
-          variant="destructive"
-          isDisabled={action.isPending}
-          onClick={() => setConfirm('delete')}
-        />
+        {mayDelete && (
+          <DropdownMenuItem
+            label="Delete"
+            variant="destructive"
+            isDisabled={action.isPending}
+            onClick={() => setConfirm('delete')}
+          />
+        )}
       </DropdownMenu>
       {confirm && (
         <AlertDialog
@@ -166,7 +182,7 @@ export function JobActions({
           description={
             confirm === 'run'
               ? 'This really runs the job and may send data or change records.'
-              : 'This cannot be undone.'
+              : 'It will stop running, and its settings are removed. This cannot be undone.'
           }
           actionLabel={confirm === 'run' ? 'Run now' : 'Delete'}
           isActionLoading={action.isPending}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Dialog } from '@astryxdesign/core/Dialog';
@@ -18,6 +19,8 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 import { LoadingState } from '../../../components/common/ConsoleStates';
 import { StatePanel } from '../../../components/common/StatePanel';
 import { getTemplates, createIntegrationFromTemplate } from '../../../services/api';
+import { getAuthUser } from '../../../utils/auth-storage';
+import { FEATURES, hasFeatureAccess, OPERATIONS } from '../../../utils/permissions';
 import type { IntegrationTemplate } from '../../../mocks/types';
 import { useNotify } from '../../../hooks/useNotify';
 import { useNavigateWithParams } from '../../../utils/navigation';
@@ -58,9 +61,15 @@ export function firstTemplateProblem(
 
 export const TemplatesRoute = () => {
   const navigate = useNavigateWithParams();
+  const user = getAuthUser();
+  const canWriteTemplate = hasFeatureAccess(user?.role, FEATURES.TEMPLATES, OPERATIONS.WRITE) && !user?.isPortalSession;
+  const canCreateIntegration =
+    hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && !user?.isPortalSession;
   const {
     data: templates = [],
     isLoading,
+    isError,
+    isFetching,
     refetch,
   } = useQuery({ queryKey: ['templates'], queryFn: getTemplates, staleTime: 60_000 });
 
@@ -174,13 +183,14 @@ export const TemplatesRoute = () => {
         templateId: selectedTemplate.id,
         overrides: {
           ...overrides,
+          isActive: false,
           placeholders: finalPlaceholders,
         },
       };
 
       const integration = await createIntegrationFromTemplate(payload);
 
-      notify.success('Integration created successfully from template');
+      notify.success('Integration created turned off. Review its settings and turn it on when ready.');
       setCreateModalVisible(false);
       setSelectedTemplate(null);
       setOverrides({});
@@ -218,26 +228,40 @@ export const TemplatesRoute = () => {
     },
     { key: 'category', header: 'Category', render: (template: IntegrationTemplate) => <StatusBadge label={template.category} variant="info" showIcon={false} /> },
     { key: 'eventType', header: 'Event', render: (template: IntegrationTemplate) => (template.eventType ? <code className="console-font-mono console-type-body">{template.eventType}</code> : <AstryxText>—</AstryxText>) },
-    { key: 'status', header: 'Status', width: '6rem', render: (template: IntegrationTemplate) => (template.isActive ? <StatusBadge label="Active" variant="success" /> : <AstryxText>—</AstryxText>) },
+    {
+      key: 'status',
+      header: 'Status',
+      width: '6rem',
+      render: (template: IntegrationTemplate) =>
+        template.isActive ? (
+          <StatusBadge label="On" variant="success" size="small" showIcon={false} />
+        ) : (
+          <StatusBadge label="Off" variant="neutral" size="small" showIcon={false} />
+        ),
+    },
     {
       key: 'actions',
       header: 'Actions',
       width: '11rem',
       render: (template: IntegrationTemplate) => (
-        <Stack direction="horizontal" gap={1}>
-          <span onMouseEnter={() => prefetchDetailRoute('template')} onFocus={() => prefetchDetailRoute('template')}>
-            <Button
-              label="Edit"
-              variant="ghost"
-              size="sm"
-              aria-label={`Edit ${template.name}`}
-              onClick={(event) => {
-                markMorphSource(event.currentTarget.closest('[role="row"]')?.querySelector<HTMLElement>('[data-template-name]') ?? null);
-                navigate(`/templates/${template.id}`, { state: { title: template.name } });
-              }}
-            />
-          </span>
-          <Button label="Use template" variant="secondary" size="sm" aria-label={`Use template ${template.name}`} onClick={() => handleCreateFromTemplate(template)} />
+        <Stack direction="horizontal" gap={1} wrap="wrap">
+          {canWriteTemplate && (
+            <span onMouseEnter={() => prefetchDetailRoute('template')} onFocus={() => prefetchDetailRoute('template')}>
+              <Button
+                label="Edit"
+                variant="ghost"
+                size="sm"
+                aria-label={`Edit ${template.name}`}
+                onClick={(event) => {
+                  markMorphSource(event.currentTarget.closest('[role="row"]')?.querySelector<HTMLElement>('[data-template-name]') ?? null);
+                  navigate(`/templates/${template.id}`, { state: { title: template.name } });
+                }}
+              />
+            </span>
+          )}
+          {canCreateIntegration && (
+            <Button label="Use template" variant="secondary" size="sm" aria-label={`Use template ${template.name}`} onClick={() => handleCreateFromTemplate(template)} />
+          )}
         </Stack>
       ),
     },
@@ -252,9 +276,11 @@ export const TemplatesRoute = () => {
       description="Connect a common service in one step, or start from your organization's own templates."
       compact
       actions={
-        <Stack direction="horizontal" gap={2}>
-          <Button label="Refresh templates" variant="secondary" onClick={() => refetch()} />
-          <Button label="Create template" variant="primary" onClick={() => navigate('/templates/new')} />
+        <Stack direction="horizontal" gap={2} wrap="wrap">
+          <Button label="Refresh templates" variant="secondary" onClick={() => void refetch()} />
+          {canWriteTemplate && (
+            <Button label="Create template" variant="primary" onClick={() => navigate('/templates/new')} />
+          )}
         </Stack>
       }
     >
@@ -275,6 +301,14 @@ export const TemplatesRoute = () => {
       <div className="console-padding-y-3">
         {isLoading ? (
           <LoadingState />
+        ) : isError ? (
+          <StatePanel
+            glyph="disrupted"
+            tone="critical"
+            title="Could not load templates"
+            description="Nothing was changed. Check your connection and try again."
+            actions={<Button label="Try again" variant="secondary" isLoading={isFetching} onClick={() => void refetch()} />}
+          />
         ) : filteredTemplates.length === 0 ? (
           <StatePanel
             size="compact"
@@ -355,12 +389,24 @@ export const TemplatesRoute = () => {
                 onChange={(value) => setOverrides((prev) => ({ ...prev, eventType: value }))}
               />
               <Stack direction="horizontal" gap={2} wrap="wrap">
-                <NumberInput label="Timeout (ms)" min={500} max={60000} value={overrides.timeoutMs ?? null} onChange={(value) => setOverrides((prev) => ({ ...prev, timeoutMs: value ?? 30000 }))} />
-                <NumberInput label="Retry count" min={0} max={10} value={overrides.retryCount ?? null} onChange={(value) => setOverrides((prev) => ({ ...prev, retryCount: value ?? 3 }))} />
+                <NumberInput
+                  label="Timeout (seconds)"
+                  description="How long to wait for a reply (1 to 60 seconds)."
+                  min={1}
+                  max={60}
+                  value={overrides.timeoutMs == null ? null : Math.round(overrides.timeoutMs / 1000)}
+                  onChange={(seconds) => setOverrides((prev) => ({ ...prev, timeoutMs: seconds == null ? 30000 : seconds * 1000 }))}
+                />
+                <NumberInput label="Retries after a failure" description="0 means do not retry." min={0} max={10} value={overrides.retryCount ?? null} onChange={(value) => setOverrides((prev) => ({ ...prev, retryCount: value ?? 3 }))} />
               </Stack>
+              <Banner
+                status="info"
+                title="Created turned off"
+                description="Review the new integration's settings and turn it on when ready."
+              />
             </Stack>
 
-            <Collapsible trigger={<AstryxText weight="semibold">Advanced details</AstryxText>}>
+            <Collapsible defaultIsOpen={false} trigger={<AstryxText weight="semibold">Advanced details</AstryxText>}>
               <Stack gap={2}>
                 {selectedTemplate.actions && selectedTemplate.actions.length > 0 && (
                   <Stack gap={1}>

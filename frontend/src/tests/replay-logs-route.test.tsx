@@ -463,9 +463,12 @@ describe('Delivery logs: Retry reports what happened', () => {
   ])('shows the real outcome: %s', async (_name, response, text) => {
     mockApi.retryLog.mockResolvedValue(response);
     await clickRetry();
-    await waitFor(() => expect(document.querySelector('.ui-message')).toHaveTextContent(text));
-    // The pop-up message only: the page has an unrelated "Pending (queued)" status filter.
-    expect(document.querySelector('.ui-message')?.textContent ?? '').not.toMatch(/initiated|queued|shortly/i);
+    await waitFor(() => {
+      const match = [...document.querySelectorAll('[data-toast-id]')].find((el) => el.textContent?.includes(text));
+      expect(match).toBeTruthy();
+      // The pop-up message only: the page has an unrelated "Pending (queued)" status filter.
+      expect(match?.textContent ?? '').not.toMatch(/initiated|queued|shortly/i);
+    });
   });
 
   it('sends a key, and a different one for each action', async () => {

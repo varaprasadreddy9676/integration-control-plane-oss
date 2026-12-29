@@ -38,6 +38,9 @@ interface IntegrationPageHeaderProps {
   canRevealCredentials?: boolean;
   onCheckCredential?: () => void;
   isPortalSession?: boolean;
+  canEdit?: boolean;
+  canExecute?: boolean;
+  canExport?: boolean;
   liveRevision?: number;
   draft?: IntegrationDraft | null;
   historyButton?: ReactNode;
@@ -65,6 +68,9 @@ export const IntegrationPageHeader = ({
   canRevealCredentials = false,
   onCheckCredential,
   isPortalSession = false,
+  canEdit = false,
+  canExecute = false,
+  canExport = false,
   isSaving,
   historyButton,
   healthSummary,
@@ -73,7 +79,7 @@ export const IntegrationPageHeader = ({
   const passedTitle = (useLocation().state as { title?: string } | null)?.title;
 
   const moreItems: DropdownMenuOption[] = [
-    ...(!isPortalSession
+    ...(canEdit && !isPortalSession
       ? [
           {
             id: 'duplicate',
@@ -82,11 +88,11 @@ export const IntegrationPageHeader = ({
           },
         ]
       : []),
-    {
+    ...(canExport ? [{
       id: 'export',
       label: 'Export',
       onClick: onExport,
-    },
+    }] : []),
     ...(canRevealCredentials && onRevealCredentials
       ? [
           {
@@ -114,12 +120,12 @@ export const IntegrationPageHeader = ({
           },
         ]
       : []),
-    {
+    ...(canExecute ? [{
       id: 'live-test',
       label: sendLiveTestTo(existingIntegration?.name),
       isDisabled: isActiveValue === false,
       onClick: onTest,
-    },
+    }] : []),
   ];
 
   return (
@@ -139,7 +145,7 @@ export const IntegrationPageHeader = ({
         !loading && !isCreate ? (
           <div className="console-flex-center-gap-2">
             {existingIntegration && (
-              <PauseSwitch key={existingIntegration.id} record={existingIntegration} readOnly={isPortalSession || isSaving || isEditMode} showState />
+              <PauseSwitch key={existingIntegration.id} record={existingIntegration} readOnly={!canEdit || isSaving || isEditMode} showState />
             )}
           </div>
         ) : undefined
@@ -150,7 +156,7 @@ export const IntegrationPageHeader = ({
           <section className="integration-page-header-actions" aria-label="Integration actions">
             <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
               {historyButton}
-              {onTestWithoutSending && (
+              {canExecute && onTestWithoutSending && (
                 <AstryxButton
                   size="sm"
                   variant="secondary"
@@ -159,7 +165,7 @@ export const IntegrationPageHeader = ({
                   onClick={onTestWithoutSending}
                 />
               )}
-              {!isPortalSession && (
+              {canEdit && (
                 <AstryxButton size="sm" variant="primary" label="Edit" onClick={onEnterEditMode} />
               )}
               <DropdownMenu

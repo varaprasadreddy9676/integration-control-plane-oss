@@ -8,10 +8,26 @@ const settings = require('../services/instance-settings');
 const { log } = require('../logger');
 const backupCrypto = require('../utils/instance-backup-crypto');
 const ssoProviders = require('../services/sso-providers');
+const { logAudit, ACTION_TYPES, RESOURCE_TYPES } = require('../services/audit-logger');
 
 const router = express.Router();
 // Latest-release metadata check; it does not deliver events or messages.
 router.use(auth.requireRole(['SUPER_ADMIN']));
+
+/** The Audit log page reads this record; `admin_audit` keeps the platform-only one. These changes belong to no organization. */
+function auditChange(req, { resourceId, changes, metadata }) {
+  const { id, email, role } = req.user || {};
+  return logAudit({
+    action: ACTION_TYPES.SETTINGS_CHANGED,
+    resourceType: RESOURCE_TYPES.SYSTEM_CONFIG,
+    resourceId,
+    user: { id, email, role },
+    changes,
+    metadata,
+    ipAddress: req.ip,
+    userAgent: req.get('user-agent'),
+  });
+}
 
 function environmentSsoProvider() { return ssoProviders.envProvider(require('../config')); }
 router.get('/providers', asyncHandler(async (_req, res) => {
@@ -19,13 +35,20 @@ router.get('/providers', asyncHandler(async (_req, res) => {
   res.json({ providers: await ssoProviders.list(mongodb.getDb(), environmentSsoProvider()), callbackUrl: config.oidc?.redirectUri || `${String(config.frontendUrl || '').replace(/\/$/, '')}/api/v1/auth/sso/callback` });
 }));
 router.post('/providers', asyncHandler(async (req, res) => {
-  res.status(201).json({ provider: await ssoProviders.save(mongodb.getDb(), req.body || {}, null, req.user, environmentSsoProvider()) });
+  const provider = await ssoProviders.save(mongodb.getDb(), req.body || {}, null, req.user, environmentSsoProvider());
+  await auditChange(req, { resourceId: provider.id, changes: { after: provider }, metadata: { setting: 'Sign-in provider', label: provider.label, change: 'added' } });
+  res.status(201).json({ provider });
 }));
 router.put('/providers/:id', asyncHandler(async (req, res) => {
-  res.json({ provider: await ssoProviders.save(mongodb.getDb(), req.body || {}, req.params.id, req.user, environmentSsoProvider()) });
+  const before = await ssoProviders.get(mongodb.getDb(), req.params.id, environmentSsoProvider());
+  const provider = await ssoProviders.save(mongodb.getDb(), req.body || {}, req.params.id, req.user, environmentSsoProvider());
+  await auditChange(req, { resourceId: provider.id, changes: { before: ssoProviders.publicProvider(before), after: provider }, metadata: { setting: 'Sign-in provider', label: provider.label, change: 'updated' } });
+  res.json({ provider });
 }));
 router.delete('/providers/:id', asyncHandler(async (req, res) => {
+  const before = await ssoProviders.get(mongodb.getDb(), req.params.id, null);
   await ssoProviders.remove(mongodb.getDb(), req.params.id, req.user);
+  await auditChange(req, { resourceId: req.params.id, changes: { before: before && ssoProviders.publicProvider(before) }, metadata: { setting: 'Sign-in provider', label: before?.label, change: 'removed' } });
   res.sendStatus(204);
 }));
 
@@ -75,9 +98,20 @@ async function writeSetting(req, key, rawValue, reset = false) {
     metadata: { action: reset ? 'reset' : 'update', applies: spec.applies, oldValue: redacted ? settings.historyValue(key, oldValue) : oldValue, newValue: redacted ? settings.historyValue(key, newValue) : newValue },
     createdAt: now,
   });
+  await auditChange(req, {
+    resourceId: key,
+    changes: { before: { value: settings.historyValue(key, oldValue) }, after: { value: settings.historyValue(key, newValue) } },
+    metadata: { setting: spec.label, change: reset ? 'reset to default' : 'updated', applies: spec.applies === 'restart' ? 'after restart' : 'at once' },
+  });
   if (key === 'errorLogRetentionDays') await applyErrorLogRetention(db, Number(newValue));
   log('info', 'Instance setting changed', { key, action: reset ? 'reset' : 'update', applies: spec.applies, actorId: String(req.user?.id || '') });
   return safeValue(key, newValue);
+}
+/** The server settings in an exported file that this server can load: known, and never a secret. */
+function loadableSettings(parsed) {
+  return Object.entries(parsed.settings || {})
+    .filter(([key]) => settings.registry[key] && settings.registry[key].type !== 'secret')
+    .map(([key, value]) => [key, settings.validate(key, value)]);
 }
 async function applyErrorLogRetention(db, days) {
   const collection = db.collection('error_logs');
@@ -171,20 +205,29 @@ router.post('/backup/export', asyncHandler(async (req, res) => {
 router.post('/backup/preview', asyncHandler(async (req, res) => {
   const { passphrase, backup } = req.body || {};
   if (typeof passphrase !== 'string' || !backup || backup.format !== 'icp-instance-backup-encrypted-v1') return res.status(400).json({ error: 'A valid encrypted backup and passphrase are required' });
-  try {
-    const parsed = await decryptBackup(passphrase, backup);
-    const db = mongodb.getDb();
-    const asId = (value) => /^[a-f\d]{24}$/i.test(String(value || '')) ? new mongodb.ObjectId(value) : String(value || '');
-    const organizationIds = (parsed.organizations || []).map((org) => asId(org.id));
-    const integrationIds = (parsed.integrations || []).map((item) => asId(item.id));
-    const [existingOrganizations, existingIntegrations] = await Promise.all([
-      db.collection('organizations').countDocuments({ _id: { $in: organizationIds } }),
-      db.collection('integration_configs').countDocuments({ _id: { $in: integrationIds } }),
-    ]);
-    res.json({ valid: true, dryRun: true, summary: { organizationsCreated: organizationIds.length - existingOrganizations, organizationsOverwritten: existingOrganizations, integrationsCreated: integrationIds.length - existingIntegrations, integrationsOverwritten: existingIntegrations, settings: Object.keys(parsed.settings || {}).length }, note: 'Preview only. Large logs and deliveries are not included; MongoDB backups require mongodump.' });
-  } catch {
-    res.status(400).json({ error: 'The passphrase is wrong or the backup is damaged' });
-  }
+  let parsed;
+  try { parsed = await decryptBackup(passphrase, backup); }
+  catch { return res.status(400).json({ error: 'The passphrase is wrong or the backup is damaged' }); }
+  const db = mongodb.getDb();
+  const asId = (value) => /^[a-f\d]{24}$/i.test(String(value || '')) ? new mongodb.ObjectId(value) : String(value || '');
+  const organizationIds = (parsed.organizations || []).map((org) => asId(org.id));
+  const integrationIds = (parsed.integrations || []).map((item) => asId(item.id));
+  const loaded = loadableSettings(parsed);
+  const [existingOrganizations, existingIntegrations, current] = await Promise.all([
+    db.collection('organizations').countDocuments({ _id: { $in: organizationIds } }),
+    db.collection('integration_configs').countDocuments({ _id: { $in: integrationIds } }),
+    settings.getEffectiveValues(db),
+  ]);
+  const settingChanges = loaded
+    .filter(([key, value]) => JSON.stringify(current[key] ?? null) !== JSON.stringify(value ?? null))
+    .map(([key, value]) => ({ key, label: settings.registry[key].label, from: current[key] ?? null, to: value }));
+  return res.json({
+    valid: true,
+    dryRun: true,
+    summary: { organizationsCreated: organizationIds.length - existingOrganizations, organizationsOverwritten: existingOrganizations, integrationsCreated: integrationIds.length - existingIntegrations, integrationsOverwritten: existingIntegrations, settings: loaded.length },
+    settingChanges,
+    note: 'Preview only. Large logs and deliveries are not included; MongoDB backups require mongodump.',
+  });
 }));
 
 router.post('/backup/restore', asyncHandler(async (req, res) => {
@@ -192,6 +235,8 @@ router.post('/backup/restore', asyncHandler(async (req, res) => {
   try { parsed = await decryptBackup(req.body?.passphrase, req.body?.backup); }
   catch { return res.status(400).json({ error: 'The passphrase is wrong or the backup is damaged' }); }
   if (req.body?.confirm !== true) return res.status(400).json({ error: 'Explicit restore confirmation is required' });
+  // Checked before the first write, so a file with a bad value changes nothing.
+  const loaded = loadableSettings(parsed);
   const db = mongodb.getDb();
   const toId = (value) => /^[a-f\d]{24}$/i.test(String(value || '')) ? new mongodb.ObjectId(value) : String(value || '');
   let orgsCreated = 0;
@@ -213,19 +258,18 @@ router.post('/backup/restore', asyncHandler(async (req, res) => {
     await db.collection('integration_configs').replaceOne({ _id: id }, { ...doc, _id: id }, { upsert: true });
     existed ? integrationsUpdated++ : integrationsCreated++;
   }
-  for (const [key, value] of Object.entries(parsed.settings || {})) {
-    if (!settings.registry[key] || settings.registry[key].type === 'secret') continue;
-    const next = settings.validate(key, value);
-    await db.collection('instance_settings').updateOne({ _id: key }, { $set: { value: next, updatedAt: new Date(), updatedBy: String(req.user?.id || '') } }, { upsert: true });
+  for (const [key, value] of loaded) {
+    await db.collection('instance_settings').updateOne({ _id: key }, { $set: { value, updatedAt: new Date(), updatedBy: String(req.user?.id || '') } }, { upsert: true });
   }
   if (Object.hasOwn(parsed.settings || {}, 'errorLogRetentionDays')) {
     await applyErrorLogRetention(db, Number(parsed.settings.errorLogRetentionDays));
   }
   settings.clearCache();
   const restoredAt = new Date();
-  const auditSummary = { organizationsCreated: orgsCreated, organizationsOverwritten: orgsUpdated, integrationsCreated, integrationsOverwritten };
+  const auditSummary = { organizationsCreated: orgsCreated, organizationsOverwritten: orgsUpdated, integrationsCreated, integrationsOverwritten: integrationsUpdated, settingsOverwritten: loaded.length };
   await db.collection('instance_settings_history').insertOne({ key: '*', action: 'restore', oldValue: '[redacted]', newValue: '[redacted]', actorId: String(req.user?.id || ''), actorEmail: req.user?.email || '', createdAt: restoredAt, applies: 'mixed' });
   await db.collection('admin_audit').insertOne({ action: 'instance_backup_restored', resourceType: 'instance_backup', resourceId: 'restore', adminId: String(req.user?.id || ''), adminEmail: req.user?.email || '', adminRole: req.user?.role || 'SUPER_ADMIN', success: true, metadata: auditSummary, createdAt: restoredAt });
+  await auditChange(req, { resourceId: 'settings-file', metadata: { setting: 'Settings and integrations from another server', change: 'loaded from a file', ...auditSummary } });
   res.json({ restored: true, summary: auditSummary, note: 'Large logs and deliveries are not included.' });
 }));
 

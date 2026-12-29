@@ -17,7 +17,7 @@ import { getAuthToken, clearAuthStorage } from '../utils/auth-storage';
 import { resolveApiBase } from '../utils/api-base';
 import { newOperationKey, type ReplayResponse } from '../features/logs/utils/replayOutcome';
 import type { ReplayEligibility } from '../features/logs/utils/replayEligibility';
-import { isRealtimeConnected, subscribeRealtimeEvents, waitForRealtimeConnection } from './realtime-events';
+import { isRealtimeConnected, subscribeRealtimeEvents } from './realtime-events';
 
 const _resolveApiBaseUrl = (): string => {
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
@@ -30,7 +30,8 @@ const API_BASE_URL = _resolveApiBaseUrl();
 const SERVICE_BASE_URL = API_BASE_URL.replace(/\/api\/v\d+\/?$/, '');
 
 export const createRealtimeTicket = async (): Promise<{ ticket: string; expiresInMs: number }> =>
-  request<{ ticket: string; expiresInMs: number }>('/realtime/ticket', { method: 'POST' });
+  // The caller has its own reconnect delay, so a refusal is reported straight away.
+  request<{ ticket: string; expiresInMs: number }>('/realtime/ticket', { method: 'POST', retries: 0 });
 
 export const getRealtimeStreamUrl = (ticket: string, lastEventId?: string): string => {
   const params = new URLSearchParams({ ticket });
@@ -188,10 +189,6 @@ const DEFAULT_RETRY_CONFIG: RetryConfig = {
  * Sleep for specified milliseconds
  */
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const waitForApiRetry = async (ms: number) => {
-  await sleep(ms);
-  if (getAuthToken() && !isRealtimeConnected()) await waitForRealtimeConnection();
-};
 
 /**
  * Check if error is retryable
@@ -409,7 +406,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
               error: message,
             }
           );
-          await waitForApiRetry(delay);
+          await sleep(delay);
           continue;
         }
 
@@ -468,7 +465,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
               error: error.message,
             }
           );
-          await waitForApiRetry(delay);
+          await sleep(delay);
           continue;
         }
         throw error;
@@ -487,7 +484,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
               error: error.message,
             }
           );
-          await waitForApiRetry(delay);
+          await sleep(delay);
           continue;
         }
 
@@ -504,7 +501,7 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
             error: error.message,
           }
         );
-        await waitForApiRetry(delay);
+        await sleep(delay);
         continue;
       }
 
@@ -669,13 +666,11 @@ export const getDashboardSummary = async (): Promise<DashboardSummary> => reques
 export const sendDashboardEmail = async (data: {
   recipients: string[];
   days: number;
-  includePdf: boolean;
 }): Promise<{
   success: boolean;
   message: string;
   recipients: string[];
   messageId: string;
-  includedPdf: boolean;
 }> =>
   request('/dashboard/send-email', {
     method: 'POST',
@@ -2449,6 +2444,8 @@ const buildLogExportJobUrl = (jobId: string, suffix: '' | '/download' = ''): str
   return `${API_BASE_URL}/logs/export/jobs/${encodeURIComponent(jobId)}${suffix}${query ? `?${query}` : ''}`;
 };
 
+const EXPORT_CHECK_MS = 3_000;
+
 const waitForExportJobCompletion = (
   statusUrl: string,
   options?: LogExportOptions
@@ -2456,16 +2453,19 @@ const waitForExportJobCompletion = (
   const timeout = setTimeout(() => finish(new Error('Export job timed out')), 30 * 60 * 1000);
   let requestActive = false;
   let finished = false;
+  let nextCheck: ReturnType<typeof setTimeout> | undefined;
   const finish = (error?: Error, job?: LogExportJobResponse) => {
     if (finished) return;
     finished = true;
     clearTimeout(timeout);
+    clearTimeout(nextCheck);
     unsubscribe();
     if (error) reject(error);
     else resolve(job as LogExportJobResponse);
   };
   const readProgress = async () => {
-    if (!isRealtimeConnected() || requestActive || finished) return;
+    if (requestActive || finished) return;
+    clearTimeout(nextCheck);
     requestActive = true;
     try {
       const response = await fetch(statusUrl, { headers: buildAuthHeaders() });
@@ -2478,13 +2478,19 @@ const waitForExportJobCompletion = (
       finish(error instanceof Error ? error : new Error(String(error)));
     } finally {
       requestActive = false;
+      checkLater();
     }
   };
+  // Live updates announce each change. Without them, ask again on a timer until the file is ready.
+  const checkLater = () => {
+    clearTimeout(nextCheck);
+    if (!finished && !isRealtimeConnected()) nextCheck = setTimeout(() => void readProgress(), EXPORT_CHECK_MS);
+  };
   const unsubscribe = subscribeRealtimeEvents((event) => {
-    if (!event.connected) return;
+    if (!event.connected) return checkLater();
     if (event.view === 'all' || event.collection?.endsWith('_export_jobs')) void readProgress();
   });
-  if (isRealtimeConnected()) void readProgress();
+  void readProgress();
 });
 
 const handleLogExportResponse = async (
@@ -2714,9 +2720,10 @@ export const exportSystemLogsToJson = async (
     pollId?: string;
     limit?: number;
     source?: 'app' | 'access' | 'all';
+    status?: string;
   },
   options?: LogExportOptions
-): Promise<void> => {
+): Promise<ExportResult> => {
   const params = new URLSearchParams();
   // Always use the server job path so export behavior does not change with row count.
   params.set('async', 'true');
@@ -2728,6 +2735,7 @@ export const exportSystemLogsToJson = async (
   if (filters?.pollId) params.set('pollId', filters.pollId);
   if (filters?.limit) params.set('limit', filters.limit.toString());
   if (filters?.source) params.set('source', filters.source);
+  if (filters?.status) params.set('status', filters.status);
 
   const query = params.toString();
   const url = `${API_BASE_URL}/system-logs/export/json${query ? `?${query}` : ''}`;
@@ -2736,7 +2744,7 @@ export const exportSystemLogsToJson = async (
     headers: buildAuthHeaders(),
   });
 
-  await handleLogExportResponse(response, `system-logs-${new Date().toISOString().split('T')[0]}.json`, options);
+  return handleLogExportResponse(response, `system-logs-${new Date().toISOString().split('T')[0]}.json`, options);
 };
 
 // Export system logs as CSV
@@ -2748,9 +2756,10 @@ export const exportSystemLogsToCsv = async (
     pollId?: string;
     limit?: number;
     source?: 'app' | 'access' | 'all';
+    status?: string;
   },
   options?: LogExportOptions
-): Promise<void> => {
+): Promise<ExportResult> => {
   const params = new URLSearchParams();
   // Always use the server job path so export behavior does not change with row count.
   params.set('async', 'true');
@@ -2762,6 +2771,7 @@ export const exportSystemLogsToCsv = async (
   if (filters?.pollId) params.set('pollId', filters.pollId);
   if (filters?.limit) params.set('limit', filters.limit.toString());
   if (filters?.source) params.set('source', filters.source);
+  if (filters?.status) params.set('status', filters.status);
 
   const query = params.toString();
   const url = `${API_BASE_URL}/system-logs/export/csv${query ? `?${query}` : ''}`;
@@ -2770,7 +2780,7 @@ export const exportSystemLogsToCsv = async (
     headers: buildAuthHeaders(),
   });
 
-  await handleLogExportResponse(response, `system-logs-${new Date().toISOString().split('T')[0]}.csv`, options);
+  return handleLogExportResponse(response, `system-logs-${new Date().toISOString().split('T')[0]}.csv`, options);
 };
 
 // Clear all system logs (with archive)
@@ -2822,6 +2832,14 @@ export interface EventTypeInput {
  */
 export const getAllEventTypes = async (): Promise<EventType[]> => {
   const response = await request<{ eventTypes: EventType[]; count: number }>('/field-schemas/event-types');
+  return response.eventTypes;
+};
+
+/**
+ * Every event type, also the ones that are turned off. For the catalog screen, where they can be turned on again.
+ */
+export const getEventTypeCatalog = async (): Promise<EventType[]> => {
+  const response = await request<{ eventTypes: EventType[]; count: number }>('/field-schemas/event-types?includeInactive=true');
   return response.eventTypes;
 };
 
@@ -2991,6 +3009,8 @@ export const getScheduledIntegrations = async (filters?: {
   integrationConfigId?: string;
   eventType?: string;
   limit?: number;
+  /** How far back finished deliveries are listed. The server's default is 2 days. */
+  terminalWindowDays?: number;
 }): Promise<ScheduledIntegration[]> => {
   const params = new URLSearchParams();
   if (filters?.status) params.set('status', filters.status);
@@ -2998,6 +3018,7 @@ export const getScheduledIntegrations = async (filters?: {
     params.set('integrationConfigId', filters.integrationConfigId);
   if (filters?.eventType) params.set('eventType', filters.eventType);
   if (filters?.limit) params.set('limit', filters.limit.toString());
+  if (filters?.terminalWindowDays) params.set('terminalWindowDays', String(filters.terminalWindowDays));
 
   const query = params.toString();
   const response = await request<{ scheduledIntegrations: ScheduledIntegration[] }>(
@@ -3018,10 +3039,12 @@ interface ScheduledIntegrationStats {
 export const getScheduledIntegrationStats = async (filters?: {
   integrationConfigId?: string;
   eventType?: string;
+  terminalWindowDays?: number;
 }): Promise<ScheduledIntegrationStats> => {
   const params = new URLSearchParams();
   if (filters?.integrationConfigId) params.set('integrationConfigId', filters.integrationConfigId);
   if (filters?.eventType) params.set('eventType', filters.eventType);
+  if (filters?.terminalWindowDays) params.set('terminalWindowDays', String(filters.terminalWindowDays));
 
   const query = params.toString();
   const response = await request<{ stats: ScheduledIntegrationStats }>(
@@ -3067,13 +3090,20 @@ export const deleteScheduledIntegration = async (id: string, reason?: string): P
     body: JSON.stringify({ reason }),
   });
 
+/** May this delayed delivery be sent again? Read only: sends nothing, writes nothing. */
+export const getScheduledRetryEligibility = async (id: string): Promise<ReplayEligibility & { deliveryLogId: string | null }> => {
+  const raw = await request<Partial<ReplayEligibility> & { deliveryLogId?: string | null }>(`/scheduled-integrations/${id}/retry-eligibility`);
+  return { ...completeEligibility(raw), deliveryLogId: raw?.deliveryLogId ?? null };
+};
+
 export const retryScheduledIntegration = async (
   id: string,
-  reason: string
+  reason: string,
+  choices: { confirmChangedTarget?: boolean } = {}
 ): Promise<{ message: string; scheduledFor: string }> =>
   request(`/scheduled-integrations/${id}/retry`, {
     method: 'POST',
-    body: JSON.stringify({ reason }),
+    body: JSON.stringify({ reason, confirmChangedTarget: choices.confirmChangedTarget === true }),
   });
 
 export const bulkDeleteScheduledIntegrations = async (
@@ -3127,14 +3157,15 @@ export const getLookups = async (filters?: {
   if (filters?.offset) params.set('offset', filters.offset.toString());
 
   const query = params.toString();
-  const response = await request<{ success: boolean; data: Lookup[]; count: number }>(
+  const response = await request<{ success: boolean; data: Lookup[]; count: number; pagination?: { total?: number } }>(
     `/lookups${query ? `?${query}` : ''}`
   );
 
   // Transform backend response to frontend format
   return {
     lookups: response.data || [],
-    total: response.count || 0,
+    // `count` is only the rows in this answer.
+    total: response.pagination?.total ?? response.count ?? 0,
   };
 };
 
@@ -3194,14 +3225,15 @@ export const bulkCreateLookups = async (
 export const bulkDeleteLookups = async (
   ids: string[]
 ): Promise<{
-  message: string;
   deletedCount: number;
   failedIds: string[];
-}> =>
-  request('/lookups/bulk', {
+}> => {
+  const response = await request<{ data: { deletedCount: number; failedIds: string[] } }>('/lookups/bulk', {
     method: 'DELETE', removes: ids,
     body: JSON.stringify({ ids }),
   });
+  return response.data;
+};
 
 /**
  * Resolve a single code mapping
@@ -3331,10 +3363,15 @@ export const importLookups = async (
 
   if (!response.ok) {
     const error = await safeParseResponse(response);
-    throw new APIError(error.error || 'Import failed', response.status, error.code);
+    throw new APIError(error.error || 'Import failed', response.status, error.code, error);
   }
 
-  return safeParseResponse(response);
+  const { data } = await safeParseResponse(response);
+  // Rows that replaced a mapping are counted in both insertedCount and updatedCount.
+  const inserted = data?.insertedCount ?? 0;
+  const updated = data?.updatedCount ?? 0;
+  const errors: LookupImportResult['errors'] = [...(data?.parseErrors ?? []), ...(data?.errors ?? [])];
+  return { imported: Math.max(0, inserted - updated), updated, skipped: errors.length, errors };
 };
 
 /**
@@ -3770,7 +3807,7 @@ export const listAdminRateLimits = async (
     page?: number;
     limit?: number;
   } = {}
-): Promise<{ items: AdminRateLimitItem[]; total: number; page: number; limit: number }> => {
+): Promise<{ items: AdminRateLimitItem[]; total: number; organizations?: number; page: number; limit: number }> => {
   const params = new URLSearchParams();
   if (filters.orgId) params.set('orgId', String(filters.orgId));
   if (filters.direction) params.set('direction', filters.direction);
@@ -3779,12 +3816,13 @@ export const listAdminRateLimits = async (
   if (filters.page) params.set('page', String(filters.page));
   if (filters.limit) params.set('limit', String(filters.limit));
   const query = params.toString() ? `?${params.toString()}` : '';
-  const response = await request<{ items: AdminRateLimitItem[]; total: number; page: number; limit: number }>(
+  const response = await request<{ items: AdminRateLimitItem[]; total: number; organizations?: number; page: number; limit: number }>(
     `/admin/rate-limits${query}`
   );
   return {
     items: response.items || [],
     total: response.total ?? (response.items ? response.items.length : 0),
+    organizations: response.organizations,
     page: response.page ?? filters.page ?? 1,
     limit: response.limit ?? filters.limit ?? 50,
   };
@@ -3842,7 +3880,8 @@ export const bulkApplyAdminRequestPolicy = async (payload: {
     enabled?: boolean;
     search?: string;
   };
-  requestPolicy: RequestPolicyConfig;
+  /** A list left out keeps what each integration has; an empty list removes it. */
+  requestPolicy: Partial<RequestPolicyConfig>;
   mode?: 'override' | 'merge';
   confirmAll?: boolean;
 }): Promise<{
@@ -4936,7 +4975,18 @@ export interface InstanceSetting {
   applies: 'live' | 'restart';
   value: string | number | boolean | string[] | null;
   isSecret: boolean;
+  description?: string;
+  min?: number;
+  max?: number;
+  /** The choices of a setting of type `enum`. */
+  values?: string[];
+  defaultValue?: InstanceSetting['value'];
+  /** Saved, but the running gateway still uses the old value until it restarts. */
+  awaitsRestart?: boolean;
 }
+
+export interface InstanceSettingChange { key: string; label: string; from: InstanceSetting['value']; to: InstanceSetting['value'] }
+export interface SettingsFileSummary { organizationsCreated: number; organizationsOverwritten: number; integrationsCreated: number; integrationsOverwritten: number }
 
 export const getInstanceSettings = async (): Promise<{ settings: InstanceSetting[] }> =>
   request('/admin/instance-settings');
@@ -4959,9 +5009,9 @@ export const getInstanceVersion = async (): Promise<{ version: string; commit: s
   request('/admin/instance-settings/meta/version');
 export const createInstanceBackup = async (passphrase: string): Promise<Record<string, unknown>> =>
   request('/admin/instance-settings/backup/export', { method: 'POST', body: JSON.stringify({ passphrase }) });
-export const previewInstanceBackup = async (passphrase: string, backup: unknown): Promise<Record<string, unknown>> =>
+export const previewInstanceBackup = async (passphrase: string, backup: unknown): Promise<{ summary: SettingsFileSummary & { settings: number }; settingChanges: InstanceSettingChange[] }> =>
   request('/admin/instance-settings/backup/preview', { method: 'POST', body: JSON.stringify({ passphrase, backup }) });
-export const restoreInstanceBackup = async (passphrase: string, backup: unknown): Promise<Record<string, unknown>> =>
+export const restoreInstanceBackup = async (passphrase: string, backup: unknown): Promise<{ summary: SettingsFileSummary & { settingsOverwritten: number } }> =>
   request('/admin/instance-settings/backup/restore', { method: 'POST', body: JSON.stringify({ passphrase, backup, confirm: true }) });
 
 export interface ComponentsAvailability { enabled: boolean; backupsEnabled: boolean; clickhouseEnabled: boolean }
@@ -5440,10 +5490,23 @@ export const probeIntegrationCredential = async (id: string): Promise<Credential
 // Backups (super admin)
 // ---------------------------------------------------------------------------
 
+export interface BackupDestination {
+  type: string;
+  path?: string;
+  bucket?: string;
+  region?: string;
+  prefix?: string;
+  endpoint?: string | null;
+  accessKeyId?: string;
+  /** Sent only when a new one is typed; the server never returns it. */
+  secretAccessKey?: string;
+  hasSecretKey?: boolean;
+}
+
 export interface BackupSettings {
   enabled: boolean;
   timeOfDay: string;
-  destination: { type: string; path?: string };
+  destination: BackupDestination;
   keepStateCopies: number;
   keepLogDays: number;
   restoreCheck: boolean;
@@ -5493,11 +5556,15 @@ export interface BackupRun {
 export interface BackupOverview {
   settings: BackupSettings;
   destinationTypes: string[];
+  /** Minutes the server's clock is ahead of UTC. */
+  serverUtcOffsetMinutes?: number;
   running: boolean;
   nextRunAt: string | null;
   lastResult: { status: string; at: string; error?: string } | null;
   runs: BackupRun[];
   restorePoints: BackupRestorePoint[];
+  /** Why the backup storage could not be read, if it could not. */
+  destinationError?: string | null;
   restores: BackupRestore[];
   cleanups: { _id: string; at: string; days: number; deleted: Record<string, number> }[];
   alertOrgId?: number | null;

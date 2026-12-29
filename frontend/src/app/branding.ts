@@ -40,5 +40,16 @@ export const normalizeBranding = (input: unknown): Branding => {
   };
 };
 
+/** An image address the browser can load: a full web address, a path on this server, or an embedded image. */
+export const isLogoAddress = (value: string): boolean => {
+  const address = value.trim();
+  if (!address || /^\/(?!\/)/.test(address) || /^data:image\//i.test(address)) return true;
+  try {
+    return ['http:', 'https:'].includes(new URL(address).protocol);
+  } catch {
+    return false;
+  }
+};
+
 export const brandingDocumentTitle = (branding: Branding): string =>
   branding.workspaceName ? `${branding.workspaceName} · ${branding.productName}` : branding.productName;

@@ -130,7 +130,7 @@ describe('Outbound Integrations tab — categorization', () => {
 
   it.each([
     ['Atlas', 'Working'],
-    ['Birch', 'Inactive'],
+    ['Birch', 'Off'],
     ['Clover', 'Quiet'],
     ['Dawn', 'No activity in 7 days'],
     ['Elm', 'Failing'],

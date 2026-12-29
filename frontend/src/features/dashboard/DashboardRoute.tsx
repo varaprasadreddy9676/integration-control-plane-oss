@@ -1,11 +1,13 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { Checkbox, Input, Modal, Space, message } from "@/components/common/controls";
+import { Input, Modal, Space, message } from "@/components/common/controls";
 import type { MenuProps } from "@/components/common/controls";
+import { Banner } from '@astryxdesign/core/Banner';
 import { Text } from '@astryxdesign/core/Text';
 import { Card } from '@astryxdesign/core/Card';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Icon as GatewayIcon } from "../../components/common/Icon";
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import {
   getAnalyticsOverview,
   acknowledgeOverviewIncident,
@@ -27,7 +29,7 @@ import { useDesignTokens } from '../../design-system/utils';
 import { useNavigateWithParams } from '../../utils/navigation';
 import { useTenant } from '../../app/tenant-context';
 import { getAuthUser } from '../../utils/auth-storage';
-import { canReadUiConfig } from '../../utils/permissions';
+import { FEATURES, hasFeatureAccess } from '../../utils/permissions';
 import { useDashboardExport } from './hooks/useDashboardExport';
 import { aggregateDailyDeliveryTrend } from './chart-data';
 import { changeFor, comparisonLabel, comparisonNote, formatChange, type PeriodComparison } from './trend';
@@ -87,11 +89,29 @@ const EMPTY_EVENT_AUDIT = {
   stuck: 0,
 };
 
+const RANGES = [1, 7, 30, 90];
+
 export const DashboardRoute = () => {
   const navigate = useNavigateWithParams();
   const { orgId } = useTenant();
   const { themeColors, spacing } = useDesignTokens();
-  const [days, setDays] = useState(1); // Default to "Today"
+  const role = getAuthUser()?.role;
+  const canSeeJobs = hasFeatureAccess(role, FEATURES.SCHEDULED_JOBS, 'read');
+  const canSeeEvents = hasFeatureAccess(role, FEATURES.EVENTS, 'read');
+  const canEmailFigures = hasFeatureAccess(role, FEATURES.ANALYTICS, 'export');
+  // The range lives in the address, so a link or a reload opens the same figures. Without one: "Today".
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedDays = Number(searchParams.get('days'));
+  const days = RANGES.includes(requestedDays) ? requestedDays : 1;
+  const setDays = useCallback(
+    (value: number) =>
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set('days', String(value));
+        return next;
+      }, { replace: true }),
+    [setSearchParams]
+  );
   const [direction, setDirection] = useState<DashboardScope>('ALL');
   const [providerSelection, setProviderSelection] = useState<{ orgId: number; value?: string }>({ orgId });
   const providerFilter = providerSelection.orgId === orgId ? providerSelection.value : undefined;
@@ -114,16 +134,17 @@ export const DashboardRoute = () => {
       const [pathname, queryString = ''] = path.split('?');
       const params = new URLSearchParams(queryString);
       if (providerFilter && !params.has('provider')) params.set('provider', providerFilter);
+      const hasPeriod = ['days', 'startDate', 'dateRange'].some((key) => params.has(key));
+      if (pathname === '/logs' && !hasPeriod) params.set('days', String(days));
       const query = params.toString();
       navigate(`${pathname}${query ? `?${query}` : ''}`, { state: { applyFilters: Date.now() } });
     },
-    [navigate, providerFilter]
+    [days, navigate, providerFilter]
   );
 
   // Email modal state
   const [emailModalVisible, setEmailModalVisible] = useState(false);
   const [emailRecipients, setEmailRecipients] = useState('');
-  const [includePdf, setIncludePdf] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [performanceChartMetric, setPerformanceChartMetric] = useState<'percent' | 'count'>('percent');
@@ -137,9 +158,13 @@ export const DashboardRoute = () => {
     isError: integrationOptionsError,
     refetch: refetchIntegrationOptions,
   } = useQuery({
-    queryKey: ['dashboard-integrations', orgId],
+    queryKey: ['dashboard-integrations', orgId, canSeeJobs],
     queryFn: async () => {
-      const [integrations, scheduledJobs] = await Promise.all([getAllIntegrations(orgId), getAllScheduledJobs(orgId)]);
+      const [integrations, scheduledJobs] = await Promise.all([
+        getAllIntegrations(orgId),
+        // Some roles may see integrations but not scheduled jobs. They get the dashboard without jobs.
+        canSeeJobs ? getAllScheduledJobs(orgId) : [],
+      ]);
 
       const outboundInboundOptions = (integrations || []).map((integration: any) => ({
         label: `${integration.direction ? `${integration.direction.toLowerCase()}: ` : ''}${integration.name || integration.type || integration.id || 'Integration'}`,
@@ -277,18 +302,14 @@ export const DashboardRoute = () => {
 
     setSendingEmail(true);
     try {
-      const result = await sendDashboardEmail({
-        recipients,
-        days,
-        includePdf,
-      });
+      await sendDashboardEmail({ recipients, days });
 
-      message.success(`Dashboard sent successfully to ${recipients.length} recipient(s)`);
+      message.success(`Figures emailed to ${recipients.length} ${recipients.length === 1 ? 'address' : 'addresses'}`);
       setEmailModalVisible(false);
       setEmailRecipients('');
-      setIncludePdf(false);
     } catch (error) {
-      message.error('Failed to send email. Please try again.');
+      const reason = (error as Error)?.message;
+      message.error(`The email was not sent.${reason ? ` ${reason}` : ' Try again.'}`);
       console.error('Send email error:', error);
     } finally {
       setSendingEmail(false);
@@ -297,24 +318,29 @@ export const DashboardRoute = () => {
 
   // Export menu items
   const exportMenuItems: MenuProps['items'] = [
-    {
-      key: 'send-email',
-      label: 'Send via Email',
-      icon: <GatewayIcon name="MailOutlined" />,
-      onClick: () => setEmailModalVisible(true),
-    },
-    { type: 'divider' },
+    ...(canEmailFigures
+      ? [
+          {
+            key: 'send-email',
+            label: 'Send via Email',
+            icon: <GatewayIcon name="MailOutlined" />,
+            onClick: () => setEmailModalVisible(true),
+          },
+          { type: 'divider' as const },
+        ]
+      : []),
     {
       key: 'export-png',
       label: 'Export as PNG',
       icon: <GatewayIcon name="FileImageOutlined" />,
-      onClick: () => exportDashboard('png'),
+      // The export hook has already said what went wrong.
+      onClick: () => void exportDashboard('png').catch(() => undefined),
     },
     {
       key: 'export-pdf',
       label: 'Export as PDF',
       icon: <GatewayIcon name="FilePdfOutlined" />,
-      onClick: () => exportDashboard('pdf'),
+      onClick: () => void exportDashboard('pdf').catch(() => undefined),
     },
   ];
 
@@ -325,7 +351,7 @@ export const DashboardRoute = () => {
   const needsErrorAnalytics = detailsTab === 'errors' || detailsTab === 'performance';
   const needsPerformanceAnalytics = detailsTab === 'latency' || detailsTab === 'performance';
   const needsEventAuditStats =
-    detailsTab === 'deliveries' && effectiveScope !== 'SCHEDULED' && hasConfiguredEntitiesInScope;
+    canSeeEvents && detailsTab === 'deliveries' && effectiveScope !== 'SCHEDULED' && hasConfiguredEntitiesInScope;
   const needsRecentLogs = detailsTab === 'logs';
   const dashboardQueryStaleTime = 30_000;
 
@@ -386,6 +412,7 @@ export const DashboardRoute = () => {
 
   const {
     data: timeseriesDaily,
+    isError: timeseriesDailyError,
     dataUpdatedAt: timeseriesDailyUpdatedAt,
     refetch: refetchTimeseriesDaily,
   } = useQuery({
@@ -409,6 +436,7 @@ export const DashboardRoute = () => {
 
   const {
     data: timeseriesHourly,
+    isError: timeseriesHourlyError,
     dataUpdatedAt: timeseriesHourlyUpdatedAt,
     refetch: refetchTimeseriesHourly,
   } = useQuery({
@@ -433,6 +461,7 @@ export const DashboardRoute = () => {
   // Fetch error analysis
   const {
     data: errorAnalytics,
+    isError: errorsError,
     isLoading: errorsLoading,
     dataUpdatedAt: errorUpdatedAt,
     refetch: refetchErrors,
@@ -456,6 +485,7 @@ export const DashboardRoute = () => {
 
   const {
     data: performanceAnalytics,
+    isError: performanceError,
     isLoading: performanceLoading,
     dataUpdatedAt: performanceUpdatedAt,
     refetch: refetchPerformance,
@@ -480,6 +510,7 @@ export const DashboardRoute = () => {
   const hoursBack = days * 24;
   const {
     data: eventAuditStats,
+    isError: eventAuditError,
     isLoading: eventAuditLoading,
     dataUpdatedAt: eventAuditUpdatedAt,
     refetch: refetchEventAuditStats,
@@ -491,7 +522,7 @@ export const DashboardRoute = () => {
   });
 
   // Conditional queries for Scheduled tab
-  const { data: scheduledJobs } = useQuery({
+  const { data: scheduledJobs, isError: scheduledJobsError, refetch: refetchScheduledJobs } = useQuery({
     queryKey: ['dashboard-scheduled-jobs', orgId],
     queryFn: () => getAllScheduledJobs(orgId),
     enabled: detailsTab === 'performance' && effectiveScope === 'SCHEDULED' && hasConfiguredEntitiesInScope,
@@ -524,6 +555,7 @@ export const DashboardRoute = () => {
 
   const {
     data: scheduledLogsResponse,
+    isError: scheduledLogsError,
     dataUpdatedAt: scheduledLogsUpdatedAt,
     refetch: refetchScheduledLogs,
   } = useQuery({
@@ -557,6 +589,7 @@ export const DashboardRoute = () => {
 
   const {
     data: recentLogsResponse,
+    isError: recentLogsError,
     isLoading: recentLogsLoading,
     dataUpdatedAt: recentLogsUpdatedAt,
     refetch: refetchRecentLogs,
@@ -603,7 +636,7 @@ export const DashboardRoute = () => {
   const handleManualRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([
+      const results = await Promise.all([
         refetchIntegrationOptions(),
         ...(hasConfiguredEntitiesInScope ? [refetchAnalytics(), refetchTimeseriesDaily()] : []),
         ...(needsHourlyTimeseries && hasConfiguredEntitiesInScope ? [refetchTimeseriesHourly()] : []),
@@ -614,10 +647,14 @@ export const DashboardRoute = () => {
         ...(detailsTab === 'performance' && effectiveScope === 'SCHEDULED' && hasConfiguredEntitiesInScope && scheduledJobIds.length > 0
           ? [refetchScheduledLogs()]
           : []),
+        ...(scheduledJobsError ? [refetchScheduledJobs()] : []),
       ]);
-      message.success('Dashboard refreshed');
-    } catch (err) {
-      message.error('Refresh failed. Please try again.');
+      // A refetch never throws; each result says whether it worked.
+      if (results.some((result) => result.isError)) {
+        message.error('Some figures could not be refreshed. What is on screen may be out of date. Try again.');
+      } else {
+        message.success('Dashboard refreshed');
+      }
     } finally {
       setRefreshing(false);
     }
@@ -958,11 +995,11 @@ export const DashboardRoute = () => {
     }
     if (effectiveScope === 'OUTBOUND') {
       return {
-        label: 'Event Rule',
+        label: 'Outbound integration',
         manageLabel: 'Manage Integrations',
         managePath: '/integrations',
         createPath: '/integrations/new',
-        performanceSubtitle: 'Per-rule delivery quality and latency',
+        performanceSubtitle: 'Delivery quality and latency for each outbound integration',
         eventTypeTitle: 'Event Type Distribution',
         eventTypeSubtitle: 'Top outbound event types over the selected window',
       };
@@ -1068,9 +1105,39 @@ export const DashboardRoute = () => {
   };
 
   const messageData = detailsTab === 'overview' ? analyticsData.messages : null;
-  const legacySummary = detailsTab !== 'overview' || (!messageData && !analyticsLoadingState && !analyticsError);
+  const legacySummary = detailsTab !== 'overview' || (!messageData && !analyticsLoadingState && !(analyticsError && !analytics));
   const overviewFilters = new URLSearchParams(analyticsDateRange);
   appendDashboardFilterParams(overviewFilters);
+
+  // What the open tab shows, and whether it loaded. A failed load must not look like "no activity".
+  const panelLoads: Record<DashboardDetailsTab, Array<{ failed: boolean; data: unknown }>> = {
+    overview: legacySummary
+      ? [{ failed: timeseriesDailyError, data: timeseriesDaily }, { failed: timeseriesHourlyError, data: timeseriesHourly }]
+      : [],
+    errors: [{ failed: errorsError, data: errorAnalytics }],
+    latency: [{ failed: performanceError, data: performanceAnalytics }],
+    deliveries: [{ failed: analyticsError, data: analytics }],
+    logs: [{ failed: recentLogsError, data: recentLogsResponse }],
+    performance: [
+      { failed: analyticsError, data: analytics },
+      { failed: performanceError, data: performanceAnalytics },
+      ...(effectiveScope === 'INBOUND'
+        ? [{ failed: timeseriesHourlyError, data: timeseriesHourly }]
+        : [{ failed: errorsError, data: errorAnalytics }, { failed: timeseriesDailyError, data: timeseriesDaily }]),
+      ...(effectiveScope === 'SCHEDULED'
+        ? [{ failed: scheduledJobsError, data: scheduledJobs }, { failed: scheduledLogsError, data: scheduledLogsResponse }]
+        : []),
+    ],
+  };
+  const openLoads = hasConfiguredEntitiesInScope
+    ? [{ failed: analyticsError, data: analytics }, ...panelLoads[detailsTab]]
+    : [];
+  const isPanelMissing = hasConfiguredEntitiesInScope && panelLoads[detailsTab].some((load) => load.failed && !load.data);
+  const isStale = openLoads.some((load) => load.failed && load.data);
+  const isSummaryMissing = hasConfiguredEntitiesInScope && analyticsError && !analytics;
+  const isEventAuditMissing = needsEventAuditStats && eventAuditError && !eventAuditStats;
+  const retryLoads = <Button size="small" loading={refreshing} onClick={() => void handleManualRefresh()}>Retry</Button>;
+
   const dashboardHeader = {
     title: 'Overview',
     subtitle: '',
@@ -1086,7 +1153,7 @@ export const DashboardRoute = () => {
     return (
       <div className="dashboard-shell" data-dashboard-container>
         <DashboardHeader {...dashboardHeader} onRefresh={() => void refetchIntegrationOptions()} refreshing={integrationOptionsLoading}>
-          <ServiceStatusStrip role={getAuthUser()?.role} />
+          <ServiceStatusStrip role={role} />
           <StatePanel
             glyph={integrationOptionsError ? 'disrupted' : 'connecting'}
             tone={integrationOptionsError ? 'critical' : 'busy'}
@@ -1104,8 +1171,7 @@ export const DashboardRoute = () => {
     return (
       <div className="dashboard-shell" data-dashboard-container>
         <DashboardHeader {...dashboardHeader} onRefresh={handleManualRefresh} refreshing={refreshing}>
-          <ServiceStatusStrip role={getAuthUser()?.role} />
-          <FirstRunChecklist />
+          <ServiceStatusStrip role={role} />
           <GettingStartedCard orgId={orgId} onNavigate={navigate} />
         </DashboardHeader>
       </div>
@@ -1115,7 +1181,7 @@ export const DashboardRoute = () => {
   return (
     <div className="dashboard-shell" data-dashboard-container>
       <DashboardHeader {...dashboardHeader} onRefresh={handleManualRefresh} refreshing={refreshing}>
-        {legacySummary && <ServiceStatusStrip role={getAuthUser()?.role} />}
+        {legacySummary && <ServiceStatusStrip role={role} />}
         <FirstRunChecklist />
         <DashboardToolbar
           days={days}
@@ -1129,6 +1195,7 @@ export const DashboardRoute = () => {
           setIntegrationId={setIntegrationId}
           integrationOptions={filteredIntegrationOptions}
           statusText={legacySummary ? statusText : ''}
+          hasScheduled={canSeeJobs}
         />
 
       {legacySummary && deliveryHealth && (
@@ -1173,8 +1240,25 @@ export const DashboardRoute = () => {
         </div>
       )}
 
-      {analyticsError && <div role="alert">Could not update the overview. Use refresh to try again.</div>}
-      {legacySummary && !analyticsError && <DashboardKpiSection
+      {isStale && (
+        <Banner
+          status="warning"
+          title="Some figures could not be updated"
+          description="The figures below may be out of date."
+          endContent={retryLoads}
+        />
+      )}
+      {isSummaryMissing && (
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          size="compact"
+          title="Could not load the delivery figures"
+          description="Deliveries are not affected. Try again to see the figures."
+          actions={retryLoads}
+        />
+      )}
+      {legacySummary && !isSummaryMissing && <DashboardKpiSection
         metrics={overviewMetrics}
         loading={analyticsLoadingState}
         rangePhrase={rangePhrase}
@@ -1216,7 +1300,17 @@ export const DashboardRoute = () => {
         }}
       />}
       {detailsTab === 'overview' && analyticsLoadingState && <Text type="supporting">Loading messages…</Text>}
-      {detailsTab === 'overview' && legacySummary && !analyticsError && (
+      {isPanelMissing && !isSummaryMissing && (
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          size="compact"
+          title="Could not load this view"
+          description="This does not mean there was no activity. Try again to see it."
+          actions={retryLoads}
+        />
+      )}
+      {!isPanelMissing && !isSummaryMissing && detailsTab === 'overview' && legacySummary && (
         <DashboardOverviewTab
           days={days}
           deliveryTrendData={deliveryTrendData}
@@ -1230,7 +1324,7 @@ export const DashboardRoute = () => {
         />
       )}
 
-      {detailsTab === 'errors' && (
+      {!isPanelMissing && detailsTab === 'errors' && (
         <DashboardErrorsTab
           errorsLoading={errorsLoadingState}
           errorCategoryData={errorCategoryData}
@@ -1252,7 +1346,7 @@ export const DashboardRoute = () => {
         />
       )}
 
-      {detailsTab === 'latency' && (
+      {!isPanelMissing && detailsTab === 'latency' && (
         <DashboardLatencyTab
           performanceLoading={performanceLoadingState}
           latencyDistributionData={latencyDistributionData}
@@ -1263,7 +1357,18 @@ export const DashboardRoute = () => {
         />
       )}
 
-      {detailsTab === 'deliveries' && (
+      {!isPanelMissing && detailsTab === 'deliveries' && isEventAuditMissing && (
+        <StatePanel
+          glyph="disrupted"
+          tone="critical"
+          size="compact"
+          title="Could not load the event audit figures"
+          description="The delivery figures below are complete."
+          actions={retryLoads}
+        />
+      )}
+
+      {!isPanelMissing && detailsTab === 'deliveries' && (
         <DashboardDeliveriesTab
           analyticsLoading={analyticsLoadingState}
           integrationPerformance={integrationPerformance}
@@ -1283,7 +1388,7 @@ export const DashboardRoute = () => {
           setPerformanceChartMetric={setPerformanceChartMetric}
           performanceChartLayout={performanceChartLayout}
           setPerformanceChartLayout={setPerformanceChartLayout}
-          showEventAudit={effectiveScope !== 'SCHEDULED'}
+          showEventAudit={canSeeEvents && effectiveScope !== 'SCHEDULED' && !isEventAuditMissing}
           eventAuditLoading={eventAuditLoadingState}
           eventAuditStats={eventAuditStatsData || null}
           funnelData={funnelData}
@@ -1303,7 +1408,7 @@ export const DashboardRoute = () => {
         />
       )}
 
-      {detailsTab === 'logs' && (
+      {!isPanelMissing && detailsTab === 'logs' && (
         <DashboardLogsTab
           logsLoading={recentLogsLoadingState}
           logs={recentLogs}
@@ -1316,7 +1421,7 @@ export const DashboardRoute = () => {
         />
       )}
 
-      {detailsTab === 'performance' && effectiveScope === 'OUTBOUND' && (
+      {!isPanelMissing && detailsTab === 'performance' && effectiveScope === 'OUTBOUND' && (
         <DashboardOutboundTab
           days={days}
           timeLabel={timeLabel}
@@ -1336,7 +1441,7 @@ export const DashboardRoute = () => {
         />
       )}
 
-      {detailsTab === 'performance' && effectiveScope === 'INBOUND' && (
+      {!isPanelMissing && detailsTab === 'performance' && effectiveScope === 'INBOUND' && (
         <DashboardInboundTab
           showKpis={false}
           days={days}
@@ -1354,7 +1459,7 @@ export const DashboardRoute = () => {
         />
       )}
 
-      {detailsTab === 'performance' && effectiveScope === 'SCHEDULED' && (
+      {!isPanelMissing && detailsTab === 'performance' && effectiveScope === 'SCHEDULED' && (
         <DashboardScheduledTab
           showKpis={false}
           days={days}
@@ -1385,7 +1490,6 @@ export const DashboardRoute = () => {
         onCancel={() => {
           setEmailModalVisible(false);
           setEmailRecipients('');
-          setIncludePdf(false);
         }}
         confirmLoading={sendingEmail}
         okText="Send Email"
@@ -1398,6 +1502,7 @@ export const DashboardRoute = () => {
               Enter one or more email addresses (comma or newline separated)
             </Text>
             <Input.TextArea
+              aria-label="Recipient email addresses"
               placeholder="user1@example.com, user2@example.com"
               value={emailRecipients}
               onChange={(e) => setEmailRecipients(e.target.value)}
@@ -1406,14 +1511,9 @@ export const DashboardRoute = () => {
             />
           </div>
           <div>
-            <Checkbox checked={includePdf} onChange={(e) => setIncludePdf(e.target.checked)} disabled={sendingEmail}>
-              Include PDF attachment (may take longer to send)
-            </Checkbox>
-          </div>
-          <div>
             <Text type="supporting" color="secondary">
-              The email will include dashboard statistics for the current time range (
-              {days === 1 ? 'Today' : `${days} days`}) and a link to view the full dashboard.
+              The email holds the delivery figures of the whole organization for the last 24 hours, whatever range and
+              filters are set here, and a link that opens this dashboard for {rangePhrase}.
             </Text>
           </div>
         </Space>

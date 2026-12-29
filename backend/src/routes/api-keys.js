@@ -84,7 +84,7 @@ router.post(
     }
     const integrationsOnly = scope === 'integrations';
     if (integrationsOnly && !req.orgId) {
-      throw new ValidationError('An integration key must belong to an organization: pass orgId');
+      throw new ValidationError('Choose an organization first: this key must belong to one');
     }
 
     const { raw, hash, displayPrefix } = generateKey();

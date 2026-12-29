@@ -83,7 +83,9 @@ export const EventDetailDrawer = ({ event, open, onClose, onCreateIntegration }:
       <Stack gap={5} padding={4}>
         <Stack direction="horizontal" justify="between" align="center" gap={2} wrap="wrap">
           <Heading level={2}>{event.label || 'Event details'}</Heading>
-          <Button label="Create integration" variant="primary" onClick={handleCreateIntegration} />
+          {event.isActive === false
+            ? <AstryxText color="secondary">Inactive. Turn it on in the catalog to use it in new integrations.</AstryxText>
+            : <Button label="Create integration" variant="primary" onClick={handleCreateIntegration} />}
         </Stack>
         {/* Event Info */}
         <div>

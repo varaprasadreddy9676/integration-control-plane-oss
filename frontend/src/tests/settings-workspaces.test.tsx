@@ -25,10 +25,12 @@ const api = vi.hoisted(() => ({
   resetAdminUserPassword: vi.fn(),
   setAdminUserActive: vi.fn(),
   updateAdminUser: vi.fn(),
+  listAdminOrgSummaries: vi.fn(),
 }));
 
 vi.mock('../services/api', () => api);
-vi.mock('../app/tenant-context', () => ({ useTenant: () => ({ orgId: 33 }) }));
+const tenant = vi.hoisted(() => ({ orgId: 33 }));
+vi.mock('../app/tenant-context', () => ({ useTenant: () => tenant }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'SUPER_ADMIN' } }) }));
 
 const providers = [
@@ -85,6 +87,10 @@ async function renderRoute(route: 'providers' | 'sender-profiles' | 'keys' | 'us
 describe('settings workspaces', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tenant.orgId = 33;
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
+    api.listAdminOrgSummaries.mockResolvedValue([{ orgId: 33, name: 'North Clinic' }]);
     api.listProviders.mockResolvedValue(providers);
     api.listSenderProfiles.mockResolvedValue([{
       id: 'sender-1',
@@ -133,10 +139,23 @@ describe('settings workspaces', () => {
     expect(screen.getByText('Inactive')).toBeInTheDocument();
   });
 
-  it('offers an organization ID filter on the user list', async () => {
+  it('names organizations, and has no "Active" switch when creating a user', async () => {
+    api.listAdminUsers.mockResolvedValue({ users: [{ id: 'u1', email: 'pat@example.test', role: 'VIEWER', orgId: 33, isActive: true }, { id: 'u2', email: 'root@example.test', role: 'ADMIN', orgId: null, isActive: true }], total: 2 });
     await renderRoute('users');
+    expect(await screen.findByText('North Clinic')).toBeInTheDocument();
+    expect(screen.getByText('All organizations')).toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create user' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
 
-    expect(screen.getByRole('spinbutton', { name: /^Organization ID/ })).toBeInTheDocument();
+  it('shows who owns each key, and asks for an organization before creating one', async () => {
+    tenant.orgId = 0;
+    await renderRoute('keys');
+    expect(await screen.findByText('Choose an organization first')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create API Key' })).toHaveAttribute('aria-disabled', 'true');
+    expect((await screen.findAllByText('admin@example.com')).length).toBe(2);
   });
 
   it('filters API keys by name/prefix and exposes retry when loading fails', async () => {
@@ -153,7 +172,7 @@ describe('settings workspaces', () => {
     const refresh = screen.getByRole('button', { name: /Refresh/ });
     fireEvent.click(refresh);
     expect(await screen.findByText('Could not load API keys')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     await waitFor(() => expect(api.listApiKeys).toHaveBeenCalledTimes(2));
   });
 

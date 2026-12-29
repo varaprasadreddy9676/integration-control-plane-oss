@@ -1,176 +1,346 @@
-import { PageTemplate } from '../../components/common/PageTemplate';
+/**
+ * Services
+ * /admin/components
+ *
+ * Super admins see the services this gateway runs on and restart a single one. Updates and restarting
+ * the gateway live on /settings/updates, backups on /settings/backups.
+ */
+
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Heading } from '@astryxdesign/core/Heading';
+import { CodeBlock } from '@astryxdesign/core/CodeBlock';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useAuth } from '../../app/auth-context';
-import { useGatewayHealth } from '../system-status/useGatewayHealth';
+import { LoadingState } from '../../components/common/ConsoleStates';
+import { PageTemplate } from '../../components/common/PageTemplate';
+import { StatePanel } from '../../components/common/StatePanel';
+import { TitledCard } from '../../components/common/TitledCard';
+import { useNotify } from '../../hooks/useNotify';
 import type { ComponentAction, ComponentsAvailability } from '../../services/api';
 import { downloadComponentBackup, getComponentsAvailability, runComponentAction } from '../../services/api';
 import { confirmAction } from '../../utils/confirm-action';
 import { formatDateTime } from '../../utils/format';
+import { useGatewayHealth } from '../system-status/useGatewayHealth';
 
 type Backup = { name: string; sizeBytes: number; modifiedAt: string };
 type AgentService = { Service?: string; State?: string; Health?: string };
-type ActionResult = Record<string, unknown>;
+type ServiceKey = 'backend' | 'stage-runner' | 'clickhouse' | 'mongodb';
 
-const manual: Record<ComponentAction, string> = {
-  status: 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml ps',
-  'clickhouse.enable': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d clickhouse',
-  'clickhouse.disable': 'cd /opt/icp && sed -i.bak "s/^LOGS_STORE=.*/LOGS_STORE=mongo/" .env && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml stop clickhouse && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps backend',
-  'clickhouse.rebuild': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec backend node scripts/clickhouse-backfill.js --rate 500 && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml exec backend node scripts/clickhouse-verify.js --sample 50',
-  'backups.on': 'cd /opt/icp && sed -i "s/^DEMO_BACKUPS_ENABLED=.*/DEMO_BACKUPS_ENABLED=true/" .env && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --force-recreate ops-agent',
-  'backups.off': 'cd /opt/icp && sed -i "s/^DEMO_BACKUPS_ENABLED=.*/DEMO_BACKUPS_ENABLED=false/" .env && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --force-recreate ops-agent',
-  'backups.run': 'sudo /opt/icp/deploy/demo/backup.sh',
-  'backups.list': 'ls -lh /opt/icp/backups',
-  'update.check': 'cd /opt/icp && git fetch origin && git log --oneline HEAD..origin/$(sed -n "s/^DEMO_GIT_REF=//p" .env)',
-  'update.apply': 'sudo /opt/icp/deploy/demo/update.sh',
-  'restart.backend': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml restart backend',
-  'restart.stage-runner': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml restart stage-runner',
-  'restart.clickhouse': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml restart clickhouse',
-  'restart.mongodb': 'cd /opt/icp && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml restart mongodb',
-  'reset-demo-data': 'sudo /opt/icp/deploy/demo/reset-demo.sh --yes',
-  'fix.stage-runner-memory': 'cd /opt/icp && printf "DEMO_STAGE_MEMORY_MB=256\\n" >> .env && docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml up -d --no-deps stage-runner backend',
+interface ActionSpec {
+  /** The button's name, and what it is called next to its command. */
+  label: string;
+  /** What the person confirms. */
+  effect: string;
+  /** Said only after the server reports that it finished. */
+  done: string;
+  /** The same work by hand, run in the gateway's folder on the server. */
+  command: string;
+  variant?: 'primary' | 'secondary' | 'destructive';
+}
+
+const COMPOSE = 'docker compose --env-file .env -f deploy/demo/docker-compose.demo.yml';
+const SERVICE_LABEL: Record<ServiceKey, string> = { backend: 'Backend', 'stage-runner': 'Script runner', clickhouse: 'ClickHouse', mongodb: 'MongoDB' };
+
+const restartSpec = (service: ServiceKey, effect: string): ActionSpec => ({
+  label: `Restart ${SERVICE_LABEL[service]}`, effect, done: `${SERVICE_LABEL[service]} was restarted.`, command: `${COMPOSE} restart ${service}`,
+});
+
+const ACTIONS = {
+  'clickhouse.enable': {
+    label: 'Turn on ClickHouse',
+    effect: 'This starts ClickHouse, copies the existing logs into it, checks the copy and then reads logs from it. It needs about 1 GB more memory. If a step fails, logs are still read from MongoDB.',
+    done: 'ClickHouse is on.',
+    command: `${COMPOSE} up -d clickhouse`,
+  },
+  'clickhouse.disable': {
+    label: 'Turn off ClickHouse',
+    effect: 'Logs are read from MongoDB again and ClickHouse stops. Searching old logs can be slower. No logs are lost.',
+    done: 'ClickHouse is off. Logs are read from MongoDB.',
+    command: `sed -i.bak "s/^LOGS_STORE=.*/LOGS_STORE=mongo/" .env && ${COMPOSE} stop clickhouse && ${COMPOSE} up -d --no-deps backend`,
+  },
+  'clickhouse.rebuild': {
+    label: 'Copy the logs again',
+    effect: 'This copies all logs from MongoDB to ClickHouse again, checks the copy and then reads logs from ClickHouse. It can take a while and uses extra processing power.',
+    done: 'The logs were copied to ClickHouse again and checked.',
+    command: `${COMPOSE} exec backend node scripts/clickhouse-backfill.js --rate 500 && ${COMPOSE} exec backend node scripts/clickhouse-verify.js --sample 50`,
+  },
+  'backups.on': {
+    label: 'Turn on nightly database copies',
+    effect: 'A copy of the database is made on this server every night and kept for seven days. It uses disk space.',
+    done: 'Nightly database copies are on.',
+    command: `sed -i "s/^DEMO_BACKUPS_ENABLED=.*/DEMO_BACKUPS_ENABLED=true/" .env && ${COMPOSE} up -d --force-recreate ops-agent`,
+  },
+  'backups.off': {
+    label: 'Turn off nightly database copies',
+    effect: 'No new copies are made at night. The backups on the Backups page are not affected.',
+    done: 'Nightly database copies are off.',
+    command: `sed -i "s/^DEMO_BACKUPS_ENABLED=.*/DEMO_BACKUPS_ENABLED=false/" .env && ${COMPOSE} up -d --force-recreate ops-agent`,
+  },
+  'backups.run': {
+    label: 'Make a copy now',
+    effect: 'This makes and checks a copy of the database on this server. It uses processing power and disk space while it runs.',
+    done: 'The database copy was made and checked.',
+    command: 'sudo ./deploy/demo/backup.sh',
+  },
+  'restart.backend': restartSpec('backend', 'The console and deliveries stop for a short while. Work that was running continues afterwards.'),
+  'restart.stage-runner': restartSpec('stage-runner', 'Integration scripts wait until it is back.'),
+  'restart.clickhouse': restartSpec('clickhouse', 'Log searches may be slower or incomplete until it is back. Deliveries continue.'),
+  'restart.mongodb': restartSpec('mongodb', 'The whole gateway waits for the database: the console and deliveries stop until it is back.'),
+  'fix.stage-runner-memory': {
+    label: 'Give scripts more memory',
+    effect: 'The memory limit of one script becomes 256 MB, and the script runner may use up to 1.5 GB. The script runner and the backend restart.',
+    done: 'Scripts have more memory. The script runner and backend were restarted.',
+    command: `printf "DEMO_STAGE_MEMORY_MB=256\\n" >> .env && ${COMPOSE} up -d --no-deps stage-runner backend`,
+    variant: 'primary',
+  },
+  'reset-demo-data': {
+    label: 'Reset demo data',
+    effect: 'All organizations and their data are removed from this server. Active platform administrators keep their accounts. This cannot be undone.',
+    done: 'The demo data was reset.',
+    command: 'sudo ./deploy/demo/reset-demo.sh --yes',
+    variant: 'destructive',
+  },
+} satisfies Partial<Record<ComponentAction, ActionSpec>>;
+type Action = keyof typeof ACTIONS;
+
+const SERVICE_STATE: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
+  healthy: { label: 'Running', variant: 'success' },
+  running: { label: 'Running', variant: 'success' },
+  starting: { label: 'Starting', variant: 'warning' },
+  restarting: { label: 'Restarting', variant: 'warning' },
+  unhealthy: { label: 'Has a problem', variant: 'error' },
+  exited: { label: 'Stopped', variant: 'error' },
+  dead: { label: 'Stopped', variant: 'error' },
 };
 
-function errorText(error: unknown) {
-  const message = error instanceof Error ? error.message : 'The operation failed.';
-  return `${message} Check the suggested command or run sudo /opt/icp/deploy/demo/doctor.sh.`;
-}
+/** These restart the backend, which answers this page: the connection can drop before the result arrives. */
+const RESTARTS_BACKEND: Action[] = ['clickhouse.enable', 'clickhouse.disable', 'clickhouse.rebuild', 'restart.backend', 'fix.stage-runner-memory'];
+const resultLost = (action: Action, error: unknown) =>
+  error instanceof Error && (error.name === 'TimeoutError' || (error.name === 'NetworkError' && RESTARTS_BACKEND.includes(action)));
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The server did not answer.');
 
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
+/** An action's command, shown on request where the console may not run it. */
+function ManualCommand({ action }: { action: Action }) {
+  const [shown, setShown] = useState(false);
+  const { label, command } = ACTIONS[action];
+  return (
+    <Stack gap={2}>
+      <Stack direction="horizontal" wrap="wrap" gap={2} align="center" justify="between">
+        <Text>{label}</Text>
+        <Button label={shown ? 'Hide command' : 'Show command'} aria-label={`${shown ? 'Hide' : 'Show'} command: ${label}`} variant="secondary" size="sm" onClick={() => setShown((value) => !value)} />
+      </Stack>
+      {shown && <CodeBlock code={command} language="bash" hasCopyButton isWrapped width="100%" />}
+    </Stack>
+  );
+}
+
 export function ComponentsRoute() {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const notify = useNotify();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const { data: health } = useGatewayHealth(user?.role);
   const [availability, setAvailability] = useState<ComponentsAvailability | null>(null);
-  const [services, setServices] = useState<AgentService[]>([]);
-  const [backups, setBackups] = useState<Backup[]>([]);
-  const [update, setUpdate] = useState<ActionResult | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [services, setServices] = useState<AgentService[] | null>(null);
+  const [backups, setBackups] = useState<Backup[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
-  const [showManual, setShowManual] = useState(false);
+  const [failure, setFailure] = useState<{ title: string; description: string; status?: 'info' | 'error' } | null>(null);
 
   const refresh = useCallback(async () => {
-    const next = await getComponentsAvailability();
-    setAvailability(next);
-    if (!next.enabled) return;
-    const [statusResult, backupResult] = await Promise.all([
-      runComponentAction<{ services: AgentService[]; backupsEnabled?: boolean; clickhouseEnabled?: boolean }>('status'),
-      runComponentAction<{ backups: Backup[] }>('backups.list'),
-    ]);
-    setAvailability({ ...next, backupsEnabled: statusResult.result.backupsEnabled ?? next.backupsEnabled, clickhouseEnabled: statusResult.result.clickhouseEnabled ?? next.clickhouseEnabled });
-    setServices(statusResult.result.services || []);
-    setBackups(backupResult.result.backups || []);
+    setLoadFailed(false);
+    try {
+      const next = await getComponentsAvailability();
+      setAvailability((previous) => previous ?? next);
+      if (!next.enabled) { setAvailability(next); return; }
+      // Each is shown on its own: a failed list of copies must not hide the services.
+      const [status, copies] = await Promise.allSettled([
+        runComponentAction<{ services: AgentService[]; backupsEnabled?: boolean; clickhouseEnabled?: boolean }>('status'),
+        runComponentAction<{ backups: Backup[] }>('backups.list'),
+      ]);
+      const found = status.status === 'fulfilled' ? status.value.result : null;
+      setAvailability({ ...next, backupsEnabled: found?.backupsEnabled ?? next.backupsEnabled, clickhouseEnabled: found?.clickhouseEnabled ?? next.clickhouseEnabled });
+      setServices(found ? found.services || [] : null);
+      setBackups(copies.status === 'fulfilled' ? copies.value.result.backups || [] : null);
+      if (!found) setFailure({ title: 'Could not read the state of the services', description: 'The states below are not known. Nothing was changed.' });
+    } catch { setLoadFailed(true); }
   }, []);
 
   useEffect(() => {
-    if (user?.role !== 'SUPER_ADMIN') return;
-    void refresh().catch((caught) => setError(errorText(caught)));
-  }, [refresh, user?.role]);
+    if (isSuperAdmin) void refresh();
+  }, [refresh, isSuperAdmin]);
 
-  if (user?.role !== 'SUPER_ADMIN') {
+  const header = { title: 'Services', description: 'See the services this gateway runs on and restart a single one.' };
+
+  if (!isSuperAdmin) {
     return (
-      <PageTemplate title="Components">
-        <Text>Only a platform administrator can manage components.</Text>
+      <PageTemplate {...header}>
+        <StatePanel glyph="searching" tone="neutral" title="Access restricted" description="Only a platform administrator can manage services." />
       </PageTemplate>
     );
   }
-  const check = health?.checks || {};
-  const clickhouse = check.clickhouse?.status || (availability?.clickhouseEnabled ? 'unknown' : 'disabled');
-  const lag = Number(check.logCopyLag?.seconds ?? health?.logShipper?.lagSeconds);
-  const clickhouseLabel = clickhouse === 'disabled' ? 'Disabled' : clickhouse === 'warning' || clickhouse === 'critical' ? 'Degraded · MongoDB is serving log reads' : clickhouse === 'healthy' ? 'Enabled and connected' : 'Status unavailable';
+  if (loadFailed && !availability) {
+    return (
+      <PageTemplate {...header}>
+        <StatePanel glyph="disrupted" tone="critical" title="Could not load the services" description="Nothing was changed." actions={<Button label="Try again" variant="secondary" onClick={() => void refresh()} />} />
+      </PageTemplate>
+    );
+  }
+  if (!availability) return <PageTemplate {...header}><LoadingState /></PageTemplate>;
 
-  const perform = async (action: ComponentAction, title: string, risk: string, params?: Record<string, string>) => {
-    if (!availability?.enabled) { setNotice(`Actions are turned off on this install. Manual command: ${manual[action]}`); return; }
-    if (action === 'reset-demo-data') {
-      if (!(await confirmAction({ title, content: risk, okText: 'Reset', isDanger: true, requireText: 'RESET' }))) return;
-    } else if (!(await confirmAction({ title, content: risk }))) return;
-    setBusy(action); setNotice(''); setError('');
+  const canAct = availability.enabled;
+  const check = health?.checks || {};
+  const clickhouse: string = check.clickhouse?.status || (availability.clickhouseEnabled ? 'unknown' : 'disabled');
+  const lagSeconds = Number(check.logCopyLag?.seconds ?? health?.logShipper?.lagSeconds);
+  const clickhouseText = clickhouse === 'disabled' ? 'It is off. Logs are read from MongoDB.'
+    : clickhouse === 'healthy' ? 'It is on and connected.'
+      : clickhouse === 'warning' || clickhouse === 'critical' ? 'It has a problem, so logs are read from MongoDB for now. Restart ClickHouse below; if that does not help, copy the logs again.'
+        : 'Its state is not known right now.';
+  const clickhouseBadge = clickhouse === 'healthy' ? <Badge label="On" variant="success" />
+    : clickhouse === 'disabled' ? <Badge label="Off" variant="neutral" />
+      : clickhouse === 'warning' || clickhouse === 'critical' ? <Badge label="Has a problem" variant="warning" />
+        : <Badge label="Not known" variant="neutral" />;
+
+  const perform = async (action: Action) => {
+    const { label, effect, done, variant }: ActionSpec = ACTIONS[action];
+    const isReset = action === 'reset-demo-data';
+    if (!(await confirmAction({ title: `${label}?`, content: effect, okText: isReset ? 'Reset' : label, isDanger: variant === 'destructive', requireText: isReset ? 'RESET' : undefined }))) return;
+    setBusy(action);
+    setFailure(null);
     try {
-      const result = await runComponentAction<ActionResult>(action, action === 'reset-demo-data' ? 'RESET' : undefined, params);
-      const output = typeof result.result.output === 'string' ? result.result.output : `${action} completed.`;
-      setNotice(output.trim().slice(-1200));
-      if (action === 'update.check') setUpdate(result.result);
-      await refresh().catch(() => undefined);
-    } catch (caught) { setError(errorText(caught)); }
-    finally { setBusy(null); }
+      await runComponentAction(action, isReset ? 'RESET' : undefined);
+      notify.success(done);
+      await refresh();
+    } catch (error) {
+      if (resultLost(action, error)) {
+        setFailure({ status: 'info', title: `The result of “${label}” is not known yet`, description: 'The server may still be working on it, or restarting. Press Refresh in a few minutes to see the current state.' });
+      } else setFailure({ title: `“${label}” did not finish`, description: `${errorText(error)} Check the state below before you try again.` });
+    } finally { setBusy(null); }
   };
 
   const download = async (backup: Backup) => {
-    if (!(await confirmAction({ title: `Download backup ${backup.name}?`, content: 'It contains a MongoDB database archive. Store it securely.', okText: 'Download' }))) return;
-    setBusy('backups.download'); setError('');
+    if (!(await confirmAction({ title: `Download ${backup.name}?`, content: 'The file holds the whole database, including patient data in deliveries. Store it securely.', okText: 'Download' }))) return;
+    setBusy(backup.name);
+    setFailure(null);
     try {
-      const blob = await downloadComponentBackup(backup.name);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a'); link.href = url; link.download = backup.name; link.click(); URL.revokeObjectURL(url);
-      setNotice(`Downloaded ${backup.name}.`);
-    } catch (caught) { setError(errorText(caught)); }
+      const url = URL.createObjectURL(await downloadComponentBackup(backup.name));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = backup.name;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) { setFailure({ title: `Could not download ${backup.name}`, description: errorText(error) }); }
     finally { setBusy(null); }
   };
 
-  const stateBadge = (status: string) => <Badge label={status} variant={status === 'healthy' || status === 'running' ? 'success' : status === 'warning' || status === 'degraded' ? 'warning' : status === 'critical' ? 'error' : 'neutral'} />;
-  const actionButton = (action: ComponentAction, label: string, risk: string, variant: 'primary' | 'secondary' | 'destructive' = 'secondary') => <Stack gap={1} hAlign="start"><Button label={label} variant={variant} isLoading={busy === action} onClick={() => void perform(action, label, risk)} />{availability && !availability.enabled && showManual && <Text type="supporting">Manual command: {manual[action]}</Text>}</Stack>;
-  const statusFor = (service: string) => {
-    const found = services.find((item) => item.Service === service);
-    return found?.Health || found?.State || (service === 'clickhouse' && clickhouse === 'disabled' ? 'disabled' : 'unknown');
+  const actions = (...names: Action[]) => (canAct ? (
+    <Stack direction="horizontal" wrap="wrap" gap={2}>
+      {names.map((name) => {
+        const spec: ActionSpec = ACTIONS[name];
+        return <Button key={name} label={spec.label} variant={spec.variant ?? 'secondary'} isLoading={busy === name} isDisabled={busy !== null && busy !== name} onClick={() => void perform(name)} />;
+      })}
+    </Stack>
+  ) : (
+    <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">For server administrators</Text>}>
+      <Stack gap={3} paddingBlockStart={3}>
+        <Text type="supporting" color="secondary">Run these in the folder where the gateway is installed. They are written for the Docker Compose files in deploy/demo; other installs need their own file names.</Text>
+        {names.map((name) => <ManualCommand key={name} action={name} />)}
+      </Stack>
+    </Collapsible>
+  ));
+
+  const stateOf = (service: ServiceKey) => {
+    const found = services?.find((item) => item.Service === service);
+    if (!found && service === 'clickhouse' && clickhouse === 'disabled') return <Badge label="Off" variant="neutral" />;
+    const state = SERVICE_STATE[(found?.Health || found?.State || '').toLowerCase()] ?? { label: 'Not known', variant: 'neutral' as const };
+    return <Badge label={state.label} variant={state.variant} />;
   };
-  const serviceLabel = (service: string) => service === 'stage-runner' ? 'Step runner' : service === 'mongodb' ? 'MongoDB' : service === 'clickhouse' ? 'ClickHouse' : 'Backend';
+  const restarts: Action[] = ['restart.backend', 'restart.stage-runner', 'restart.clickhouse', 'restart.mongodb'];
+  const scriptsNeedMemory = check.stageRunner?.status === 'critical';
 
   return (
-    <PageTemplate title="Components" description="Check services, backups, updates, and recovery actions for this install.">
-    <Stack gap={4} className="components-route">
-      {availability && !availability.enabled && <Card padding={3} variant="default"><Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}><Text>Actions are turned off on this install. Each action has a command you can run on the server instead.</Text><Button label={showManual ? 'Hide the manual commands' : 'Show the manual commands'} variant="ghost" onClick={() => setShowManual((value) => !value)} /></Stack></Card>}
-      {notice && <Text role="status" aria-live="polite">{notice}</Text>}
-      {error && <Text role="alert">{error}</Text>}
+    <PageTemplate {...header}>
+      <Stack gap={4} className="components-route">
+        {!canAct && <Banner status="info" title="This console cannot restart services on this server" description="Someone with access to the server can do it. Each part below has the commands." />}
+        {failure && <Banner status={failure.status ?? 'error'} title={failure.title} description={failure.description} endContent={<Button label="Refresh" variant="secondary" size="sm" onClick={() => { setFailure(null); void refresh(); }} />} />}
 
-      <Card padding={4} variant="default"><Stack gap={3}>
-        <Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center"><Heading level={2}>ClickHouse</Heading>{stateBadge(clickhouse === 'healthy' ? 'healthy' : clickhouse === 'warning' ? 'degraded' : clickhouse)}</Stack>
-        <Text>MongoDB remains the system of record. ClickHouse is a searchable copy; deliveries continue if it is unavailable.</Text>
-        <Text type="supporting">{clickhouseLabel}{Number.isFinite(lag) ? ` · log copy lag ${Math.max(0, Math.round(lag / 60))} min` : ''}</Text>
-        <Stack direction="horizontal" wrap="wrap" gap={2}>
-          {availability?.clickhouseEnabled ? actionButton('clickhouse.disable', 'Disable ClickHouse', 'Switch log reads to MongoDB and stop ClickHouse. The MongoDB source data stays in place.') : actionButton('clickhouse.enable', 'Enable ClickHouse', 'Start ClickHouse, copy and verify the existing logs, then switch reads. It needs about 1 GB extra RAM; if a step fails, reads stay on MongoDB.')}
-          {actionButton('clickhouse.rebuild', 'Rebuild log copy', 'Backfill the log copy, verify counts and samples, then switch log reads to ClickHouse.')}
-        </Stack>
-      </Stack></Card>
+        <TitledCard title="Services">
+          {canAct ? (Object.keys(SERVICE_LABEL) as ServiceKey[]).map((service) => (
+            <Stack key={service} direction="horizontal" wrap="wrap" justify="between" align="center" gap={2}>
+              <Stack direction="horizontal" gap={2} align="center"><Text>{SERVICE_LABEL[service]}</Text>{stateOf(service)}</Stack>
+              {actions(`restart.${service}`)}
+            </Stack>
+          )) : (
+            <>
+              <Text>The gateway runs on four services: the backend, the script runner, MongoDB and, if it is on, ClickHouse. Their state is on the System status page.</Text>
+              <div><Button label="Open System status" variant="secondary" onClick={() => navigate('/admin/system-status')} /></div>
+              {actions(...restarts)}
+            </>
+          )}
+          {scriptsNeedMemory && (
+            <>
+              <Text>The script runner has a problem. Integration scripts may fail. If restarting it does not help, give scripts more memory.</Text>
+              {actions('fix.stage-runner-memory')}
+            </>
+          )}
+        </TitledCard>
 
-      <Card padding={4} variant="default"><Stack gap={3}>
-        <Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center"><Heading level={2}>Backups</Heading>{stateBadge(availability?.backupsEnabled ? 'enabled' : 'disabled')}</Stack>
-        <Text>Nightly MongoDB archives are stored under /opt/icp/backups and kept for seven days.</Text>
-        <Stack direction="horizontal" wrap="wrap" gap={2}>
-          {availability?.backupsEnabled ? actionButton('backups.off', 'Turn backups off', 'Disable the scheduled backup job. You can still create a one-time backup.') : actionButton('backups.on', 'Turn backups on', 'Enable the nightly backup job. Backups use local disk space.')}
-          {actionButton('backups.run', 'Back up now', 'Create and verify a compressed MongoDB archive. This uses CPU and disk space.')}
-          {actionButton('backups.list', 'Refresh backup list', 'Read the available backup names and sizes.')}
-        </Stack>
-        {backups.length ? <ul aria-label="Recent backups">{backups.map((backup) => <li key={backup.name}><Text>{backup.name} · {formatBytes(backup.sizeBytes)} · {formatDateTime(backup.modifiedAt)}</Text><Button label={`Download ${backup.name}`} variant="ghost" isLoading={busy === 'backups.download'} onClick={() => void download(backup)} /></li>)}</ul> : <Text>No recent backups are listed.</Text>}
-        {!availability?.enabled && showManual && <Text type="supporting">Manual download: ls -lh /opt/icp/backups && sudo cp /opt/icp/backups/&lt;backup-file&gt; .</Text>}
-      </Stack></Card>
+        <TitledCard title="ClickHouse" actions={clickhouseBadge}>
+          <Text>ClickHouse holds a second copy of the logs that is faster to search. MongoDB keeps the originals, and deliveries continue without ClickHouse.</Text>
+          <Text>{clickhouseText}{clickhouse !== 'disabled' && lagSeconds >= 60 ? ` The copy is ${Math.round(lagSeconds / 60)} min behind.` : ''}</Text>
+          {actions(availability.clickhouseEnabled ? 'clickhouse.disable' : 'clickhouse.enable', 'clickhouse.rebuild')}
+        </TitledCard>
 
-      <Card padding={4} variant="default"><Stack gap={3}>
-        <Stack direction="horizontal" wrap="wrap" hAlign="between" vAlign="center"><Heading level={2}>Updates</Heading>{stateBadge(update?.updateAvailable ? 'update available' : 'not checked')}</Stack>
-        <Text>Check the configured update channel, review the commit list, then apply it with the health check and rollback path.</Text>
-        <Stack direction="horizontal" wrap="wrap" gap={2}>
-          {actionButton('update.check', 'Check for updates', 'Compare the installed commit with the configured update channel. This reads the remote Git ref.')}
-          {actionButton('update.apply', 'Apply update', 'Fetch the configured update, rebuild services, and roll back if the health check fails.', 'primary')}
-        </Stack>
-        {update && <Text type="supporting">Installed {String(update.installed || '')} · available {String(update.latest || '')}{update.changes ? `\n${String(update.changes)}` : ''}</Text>}
-      </Stack></Card>
+        <TitledCard title="Updates and restart">
+          <Text>Installing a new version and restarting the gateway have their own page.</Text>
+          <div><Button label="Open Updates and restart" variant="secondary" onClick={() => navigate('/settings/updates')} /></div>
+        </TitledCard>
 
-      <Card padding={4} variant="default"><Stack gap={3}>
-        <Heading level={2}>Services</Heading>
-        {(['backend', 'stage-runner', 'clickhouse', 'mongodb'] as const).map((service) => <Stack key={service} direction="horizontal" wrap="wrap" hAlign="between" vAlign="center" gap={2}><Text>{serviceLabel(service)}</Text>{stateBadge(statusFor(service))}{actionButton(`restart.${service}` as ComponentAction, `Restart ${serviceLabel(service)}`, service === 'mongodb' ? 'Restart MongoDB. Deliveries and API requests may pause while the database recovers.' : `Restart ${serviceLabel(service)}. In-flight work may pause briefly.`)}</Stack>)}
-        {check.stageRunner?.status === 'critical' && actionButton('fix.stage-runner-memory', 'Fix runner memory', 'Raise the step memory cap to 256 MiB, give the step runner up to 1.5 GiB of RAM, then restart the runner and backend.', 'primary')}
-        <Text>Reset confirmation requires typing RESET. Active super-admin accounts stay; trial organizations and their data are removed.</Text>
-        <Button label="Reset demo data" variant="destructive" isLoading={busy === 'reset-demo-data'} onClick={() => void perform('reset-demo-data', 'Reset demo data', 'Remove organizations and trial data. Active super-admin accounts remain. This cannot be undone.')} />
-      </Stack></Card>
-    </Stack>
+        <TitledCard title="Backups">
+          <Text>Backups have their own page. That is the main place to set them up, check them and restore.</Text>
+          <div><Button label="Go to Backups" variant="secondary" onClick={() => navigate('/settings/backups')} /></div>
+          {canAct && (
+            <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">Extra database copies on this server</Text>}>
+              <Stack gap={3} paddingBlockStart={3}>
+                <Text>{`Besides the backups on the Backups page, this server can keep its own nightly copies of the database for seven days. They are ${availability.backupsEnabled ? 'on' : 'off'}.`}</Text>
+                {actions(availability.backupsEnabled ? 'backups.off' : 'backups.on', 'backups.run')}
+                {backups === null ? <Text role="alert">Could not read the list of copies. Refresh the page to try again.</Text>
+                  : backups.length === 0 ? <Text>There are no copies yet.</Text>
+                    : (
+                      <ul aria-label="Database copies on this server">
+                        {backups.map((backup) => (
+                          <li key={backup.name}>
+                            <Text>{backup.name} · {formatBytes(backup.sizeBytes)} · {formatDateTime(backup.modifiedAt)}</Text>
+                            <Button label={`Download ${backup.name}`} variant="ghost" isLoading={busy === backup.name} onClick={() => void download(backup)} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+              </Stack>
+            </Collapsible>
+          )}
+        </TitledCard>
+
+        <TitledCard title="Demo server">
+          <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">Reset the demo data</Text>}>
+            <Stack gap={3} paddingBlockStart={3}>
+              <Text>Only for a demo server. It removes all organizations and their data. Active platform administrators keep their accounts.</Text>
+              {actions('reset-demo-data')}
+            </Stack>
+          </Collapsible>
+        </TitledCard>
+      </Stack>
     </PageTemplate>
   );
 }

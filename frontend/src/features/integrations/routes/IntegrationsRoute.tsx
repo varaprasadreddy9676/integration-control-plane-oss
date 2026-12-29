@@ -37,6 +37,7 @@ import { celebrateActivation } from '../../../design-system/delight';
 import type { IntegrationConfig } from '../../../mocks/types';
 import { LoadingState } from '../../../components/common/ConsoleStates';
 import { PauseSwitch } from '../components/PauseSwitch';
+import { FEATURES, OPERATIONS, hasFeatureAccess } from '../../../utils/permissions';
 import { integrationColumns, rowHealth } from './IntegrationHealthRow';
 
 interface IntegrationsRouteProps {
@@ -73,7 +74,10 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   const navigate = useNavigateWithParams();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const isPortalSession = !!(user as any)?.isPortalSession || user?.role === 'VIEWER';
+  const isPortalSession = !!(user as any)?.isPortalSession;
+  const canWrite = !isPortalSession && hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE);
+  const canDelete = !isPortalSession && hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.DELETE);
+  const canTest = !isPortalSession && hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.EXECUTE);
   const {
     data = [],
     refetch,
@@ -126,7 +130,9 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   // Back to the first page whenever a filter changes.
   useEffect(() => {
     setPage(1);
+    setSelectedRowKeys([]);
   }, [eventFilter, statusFilter, scopeFilter, providerFilter, searchQuery, pageSize]);
+  useEffect(() => { setSelectedRowKeys([]); }, [page]);
 
   // Watchfulness: integrations that are failing, silent or refused by the
   // partner. A count in the header, with the reasons behind it.
@@ -216,21 +222,30 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     });
   };
 
-  const onTest = async (id: string) => {
-    notify.info('Sending test event...');
-    try {
-      await testIntegration(id);
-      notify.success('Test event queued');
-    } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Failed to send test event');
-    }
+  const onTest = (record: IntegrationConfig) => {
+    let host = record.targetUrl || 'the configured partner';
+    try { host = new URL(record.targetUrl || '').host || host; } catch { /* keep the configured URL */ }
+    setConfirm({
+      title: 'Send a real test event?',
+      description: `This sends a real message to ${host}. The partner may process it.`,
+      actionLabel: 'Send test event',
+      run: async () => {
+        try {
+          const result = await testIntegration(record.id) as { status?: string; message?: string; error?: string };
+          if (result.status && /fail|error|rejected/i.test(result.status)) notify.error(`${record.name}: ${result.message || result.error || 'The test failed.'}`);
+          else notify.success(`${record.name}: test event ${result.status || 'sent'}${result.message ? `: ${result.message}` : ''}`);
+        } catch (error) {
+          notify.error(error instanceof Error ? error.message : 'Failed to send test event');
+        }
+      },
+    });
   };
 
   const stopIntegration = (record: IntegrationConfig) => {
     setConfirm({
       title: `Stop "${record.name}"?`,
       description: DISABLE_WARNING,
-      actionLabel: 'Disable and drop new events',
+      actionLabel: 'Turn off and drop new events',
       destructive: true,
       run: async () => {
         try {
@@ -304,47 +319,52 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
     }
   };
 
-  const handleBulkEnable = async () => {
+  const reportBulkResult = (action: 'turn on' | 'turn off' | 'delete', count: number, failedIds: string[] = []) => {
+    if (count > 0) notify.success(`${action === 'turn on' ? 'Turned on' : action === 'turn off' ? 'Turned off' : 'Deleted'} ${count} integration(s)`);
+    if (failedIds.length > 0) {
+      const failedNames = failedIds.map((id) => data.find((record) => record.id === id)?.name || id);
+      notify.error(`Could not ${action}: ${failedNames.join(', ')}`);
+    }
+  };
+
+  const handleBulkEnable = () => {
     if (selectedRowKeys.length === 0) {
-      notify.warning('Please select integrations to enable');
+      notify.warning('Select integrations to turn on');
       return;
     }
-
-    try {
-      const result = await bulkEnableIntegrations(selectedRowKeys);
-      if (result.updatedCount > 0) celebrateActivation();
-      notify.success(result.message || `Enabled ${result.updatedCount} integration(s)`);
-
-      if (result.failedIds && result.failedIds.length > 0) {
-        notify.warning(`Failed to enable ${result.failedIds.length} integration(s)`);
-      }
-
-      setSelectedRowKeys([]);
-      refetch();
-    } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Failed to enable integrations');
-    }
+    setConfirm({
+      title: `Turn on ${selectedRowKeys.length} integration(s)?`,
+      description: `Change Off to On for: ${data.filter((item) => selectedRowKeys.includes(item.id)).map((item) => item.name).join(', ')}. These integrations will start processing matching events.`,
+      actionLabel: 'Turn on',
+      run: async () => {
+        try {
+          const result = await bulkEnableIntegrations(selectedRowKeys);
+          if (result.updatedCount > 0) celebrateActivation();
+          reportBulkResult('turn on', result.updatedCount, result.failedIds);
+          setSelectedRowKeys([]);
+          refetch();
+        } catch (error) {
+          notify.error(error instanceof Error ? error.message : 'Could not turn on the selected integrations');
+        }
+      },
+    });
   };
 
   const handleBulkDisable = () => {
     if (selectedRowKeys.length === 0) {
-      notify.warning('Please select integrations to disable');
+      notify.warning('Select integrations to turn off');
       return;
     }
 
     setConfirm({
-      title: `Disable ${selectedRowKeys.length} integration(s)?`,
-      description: 'Selected integrations will stop processing events immediately. This may affect production systems.',
-      actionLabel: 'Yes, Disable All',
+      title: `Turn off ${selectedRowKeys.length} integration(s)?`,
+      description: `Change On to Off for: ${data.filter((item) => selectedRowKeys.includes(item.id)).map((item) => item.name).join(', ')}. These integrations will stop processing events immediately and may affect partner systems.`,
+      actionLabel: 'Turn off',
       destructive: true,
       run: async () => {
         try {
           const result = await bulkDisableIntegrations(selectedRowKeys);
-          notify.success(result.message || `Disabled ${result.updatedCount} integration(s)`);
-
-          if (result.failedIds && result.failedIds.length > 0) {
-            notify.warning(`Failed to disable ${result.failedIds.length} integration(s)`);
-          }
+          reportBulkResult('turn off', result.updatedCount, result.failedIds);
 
           setSelectedRowKeys([]);
           refetch();
@@ -363,17 +383,13 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
 
     setConfirm({
       title: `Delete ${selectedRowKeys.length} integration(s)?`,
-      description: 'This action cannot be undone. Downstream systems will stop receiving these events.',
+      description: `This cannot be undone. It affects: ${data.filter((item) => selectedRowKeys.includes(item.id)).map((item) => item.name).join(', ')}. These systems will stop receiving events.`,
       actionLabel: 'Delete',
       destructive: true,
       run: async () => {
         try {
           const result = await bulkDeleteIntegrations(selectedRowKeys);
-          notify.success(result.message || `Deleted ${result.deletedCount} integration(s)`);
-
-          if (result.failedIds && result.failedIds.length > 0) {
-            notify.warning(`Failed to delete ${result.failedIds.length} integration(s)`);
-          }
+          reportBulkResult('delete', result.deletedCount, result.failedIds);
 
           setSelectedRowKeys([]);
           refetch();
@@ -434,17 +450,17 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
 
   const rowActions = (record: IntegrationConfig) => (
     <DropdownMenu button={{ label: 'More', 'aria-label': `More actions for ${record.name}`, size: 'sm', variant: 'ghost' }}>
-      {!isPortalSession && <DropdownMenuItem label="Edit" onClick={() => navigate(`/integrations/${record.id}`)} />}
-      {!isPortalSession && <DropdownMenuItem label="Duplicate" isDisabled={record.isInherited} onClick={() => void onDuplicate(record)} />}
-      {!isPortalSession && !record.isInherited && record.isActive && (
+      {canWrite && <DropdownMenuItem label="Edit" onClick={() => navigate(`/integrations/${record.id}`)} />}
+      {canWrite && <DropdownMenuItem label="Duplicate" isDisabled={record.isInherited} onClick={() => void onDuplicate(record)} />}
+      {canWrite && !record.isInherited && record.isActive && (
         <DropdownMenuItem label="Stop and discard new events" variant="destructive" onClick={() => stopIntegration(record)} />
       )}
-      {!isPortalSession && !record.isInherited && record.holdPaused && (
+      {canWrite && !record.isInherited && record.holdPaused && (
         <DropdownMenuItem label={ACTION_LABELS.cancelHeld} variant="destructive" onClick={() => void onCancelHeld(record)} />
       )}
-      <DropdownMenuItem label="Send test event" isDisabled={!record.isActive} onClick={() => void onTest(record.id)} />
-      {!isPortalSession && <DropdownMenuDivider />}
-      {!isPortalSession && <DropdownMenuItem label="Delete" variant="destructive" isDisabled={record.isInherited} onClick={() => onDelete(record)} />}
+      {canTest && <DropdownMenuItem label="Send test event" isDisabled={!record.isActive} onClick={() => onTest(record)} />}
+      {(canWrite || canDelete) && <DropdownMenuDivider />}
+      {canDelete && <DropdownMenuItem label="Delete" variant="destructive" isDisabled={record.isInherited} onClick={() => onDelete(record)} />}
     </DropdownMenu>
   );
 
@@ -461,14 +477,14 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
               {selectedRowKeys.length} selected
             </Text>
             <Stack direction="horizontal" gap={2} wrap="wrap">
-              {!isPortalSession && <Button label="Enable" size="sm" variant="secondary" onClick={() => void handleBulkEnable()} />}
-              {!isPortalSession && <Button label="Disable" size="sm" variant="secondary" onClick={handleBulkDisable} />}
+              {canWrite && <Button label="Turn on" size="sm" variant="secondary" onClick={() => void handleBulkEnable()} />}
+              {canWrite && <Button label="Turn off" size="sm" variant="secondary" onClick={handleBulkDisable} />}
               <DropdownMenu button={{ label: exportLoading ? 'Exporting…' : 'Export', 'aria-label': 'Export', size: 'sm', variant: 'secondary' }}>
                 <DropdownMenuItem label="Export selected" onClick={() => void handleExport('selected')} />
                 <DropdownMenuItem label="Export filtered results" onClick={() => void handleExport('filtered')} />
                 <DropdownMenuItem label="Export all" onClick={() => void handleExport('all')} />
               </DropdownMenu>
-              {!isPortalSession && <Button label="Delete" size="sm" variant="destructive" onClick={handleBulkDelete} />}
+              {canDelete && <Button label="Delete" size="sm" variant="destructive" onClick={handleBulkDelete} />}
             </Stack>
           </Stack>
         </div>
@@ -522,8 +538,8 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
               value={statusFilter ?? null}
               onChange={(value) => setStatusFilter((value ?? undefined) as 'active' | 'inactive' | undefined)}
               options={[
-                { value: 'active', label: 'Active' },
-                { value: 'inactive', label: 'Inactive' },
+                { value: 'active', label: 'On' },
+                { value: 'inactive', label: 'Off' },
               ]}
             />
           </div>
@@ -644,7 +660,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                   key: 'status',
                   header: 'Sending',
                   width: '4rem',
-                  render: (record) => <PauseSwitch record={record} readOnly={isPortalSession} />,
+                  render: (record) => <PauseSwitch record={record} readOnly={!canWrite} />,
                 },
                 { key: 'actions', header: 'Actions', width: '6rem', render: rowActions },
               ]}

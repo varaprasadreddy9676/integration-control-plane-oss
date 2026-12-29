@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Input, Modal, Space, Switch, message } from "@/components/common/controls";
+import { Input, Modal, Space, Switch } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '../../../components/common/LegacyButton';
@@ -41,6 +41,7 @@ export function ReplayPayloadModal({
   const [reason, setReason] = useState(defaultReason);
   const [force, setForce] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [validatedValue, setValidatedValue] = useState<string | null>(null);
   const initialValue = useMemo(() => payloadToEditorValue(initialPayload), [initialPayload]);
 
@@ -50,6 +51,7 @@ export function ReplayPayloadModal({
     setReason(defaultReason);
     setForce(false);
     setParseError(null);
+    setSendError(null);
     setValidatedValue(null);
   }, [defaultReason, initialValue, open]);
 
@@ -58,6 +60,7 @@ export function ReplayPayloadModal({
     try {
       const payload = parseEditorPayload(editorValue, initialPayload);
       setParseError(null);
+      setSendError(null);
       await onSubmit({ payload, reason: reason.trim() || defaultReason, force });
     } catch (error: any) {
       const errorMessage = error?.message || 'Unable to replay with this payload';
@@ -65,7 +68,7 @@ export function ReplayPayloadModal({
         setParseError(errorMessage);
         return;
       }
-      message.error(errorMessage);
+      setSendError(errorMessage);
     }
   };
 
@@ -120,14 +123,15 @@ export function ReplayPayloadModal({
           className="ui-extracted-d4a846e090"
         />
         {parseError && <Banner status="error" title="Payload is not valid JSON" description={parseError} />}
+        {sendError && <Banner status="error" title="The partner did not confirm this message" description={`${sendError}. Your changes are still here.`.replace('..', '.')} />}
         {validateFirst ? (
           <Space wrap>
             <Button onClick={validate} disabled={submitting}>Validate JSON</Button>
             {validatedValue === editorValue && <Text role="status">Valid JSON. No delivery sent.</Text>}
           </Space>
         ) : <Space>
-          <Switch checked={force} onChange={setForce} />
-          <Text>Bypass circuit breaker for this replay</Text>
+          <Switch aria-label="Send even if this partner is paused" checked={force} onChange={setForce} />
+          <Text>Send even if the gateway has paused this partner after repeated failures</Text>
         </Space>}
       </Space>
     </Modal>

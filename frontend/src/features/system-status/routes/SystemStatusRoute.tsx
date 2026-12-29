@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text as AstryxText } from '@astryxdesign/core/Text';
@@ -17,7 +18,6 @@ import { StatusBadge, type StatusBadgeVariant } from '../../../components/common
 import { PortalScopeBadge } from '../../../components/portal/PortalScopeBadge';
 import { useAuth } from '../../../app/auth-context';
 import { useTenant } from '../../../app/tenant-context';
-import { useDesignTokens } from '../../../design-system/utils';
 import {
   getSystemStatus,
   type SystemStatusAdapter,
@@ -37,7 +37,10 @@ import {
   getProcessLifecyclePresentation,
   getWorkerStatusPresentation,
 } from '../system-status-utils';
-import { useSearchParams } from 'react-router-dom';
+import { describeEventSource, getSystemProblems, problemTitle, type SystemProblem } from '../system-problems';
+import { formatDateTimeWithSeconds } from '../../../utils/format';
+import { canOpenPage } from '../../../utils/permissions';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RowTable } from '../../../components/common/RowTable';
 import { TitledCard } from '../../../components/common/TitledCard';
 import { StatePanel } from '../../../components/common/StatePanel';
@@ -87,7 +90,7 @@ function Stat({ title, value, prefix }: { title: string; value: ReactNode; prefi
   );
 }
 
-const Cell = ({ full, children }: { full?: boolean; children: ReactNode }) => <div style={full ? { gridColumn: '1 / -1' } : undefined}>{children}</div>;
+const Cell = ({ full, children }: { full?: boolean; children: ReactNode }) => <div className={full ? 'system-status-cell system-status-cell--full' : 'system-status-cell'}>{children}</div>;
 const cards = (max: number, minWidth = 320) => ({ minWidth, max });
 
 const TAB_KEYS = ['overview', 'workers', 'event-sources', 'runtime', 'traffic', 'alerts'] as const;
@@ -320,7 +323,7 @@ function OrganizationStatusTable({ organizations }: { organizations: SystemStatu
           render: (_: unknown, row: any) => formatPercentage(row.summary?.successRate24h),
         },
         {
-          title: 'P95',
+          title: 'Slowest 5% take',
           key: 'p95ResponseTimeMs',
           render: (_: unknown, row: any) => formatDuration(row.summary?.p95ResponseTimeMs),
         },
@@ -329,13 +332,12 @@ function OrganizationStatusTable({ organizations }: { organizations: SystemStatu
           key: 'eventSources',
           render: (_: unknown, row: any) => {
             if (!row.eventSources?.configured) {
-              return <Text type="secondary">Not configured</Text>;
+              return <Text type="secondary">Not set up</Text>;
             }
-            const adapterLabel = row.eventSources?.adapterStatus || row.eventSources?.state || 'configured';
-            return statusTag(
-              String(adapterLabel).replace(/_/g, ' '),
-              adapterLabel === 'connected' ? 'green' : 'warning'
-            );
+            const presentation = row.eventSources.adapterStatus
+              ? getAdapterStatusPresentation({ connectionStatus: row.eventSources.adapterStatus })
+              : getEventSourceConfigurationPresentation(row.eventSources);
+            return statusTag(presentation.label, presentation.color);
           },
         },
       ]}
@@ -346,7 +348,7 @@ function OrganizationStatusTable({ organizations }: { organizations: SystemStatu
 function SenderProfilesTable({ items }: { items: SystemStatusResponse['senderProfiles']['items'] }) {
   return (
     <DataTable
-      label="Sender profiles"
+      label="Email senders"
       rowKey={(row: SystemStatusResponse['senderProfiles']['items'][number]) => row.id}
       dataSource={items}
       columns={[
@@ -389,6 +391,13 @@ function SenderProfilesTable({ items }: { items: SystemStatusResponse['senderPro
   );
 }
 
+const CHECK_LABEL: Record<string, string> = {
+  successRate: 'Deliveries that succeed', errorRate: 'Deliveries that fail', responseTime: 'Speed of receiving systems', queueSize: 'Deliveries waiting',
+  memory: 'Memory', integrationHealth: 'Integrations', workers: 'Background work', logs: 'Log files', organizations: 'Organizations',
+};
+const CHECK_STATE: Record<string, string> = { healthy: 'Fine', ok: 'Fine', warning: 'Warning', degraded: 'Warning', critical: 'Urgent', error: 'Urgent' };
+const sentenceCase = (key: string) => { const words = humanizeKey(key).toLowerCase(); return words.charAt(0).toUpperCase() + words.slice(1); };
+
 function AlertsList({ data }: { data: SystemStatusResponse }) {
   const alertItems = data.alerts || [];
   const checkEntries = Object.entries(data.checks || {});
@@ -405,10 +414,10 @@ function AlertsList({ data }: { data: SystemStatusResponse }) {
                 <Stack key={`${alert.type}-${index}`} gap={1}>
                   <Stack direction="horizontal" gap={2} align="center">
                     {statusTag(
-                      String(alert.severity || 'unknown'),
+                      alert.severity === 'critical' ? 'Urgent' : alert.severity === 'warning' ? 'Warning' : 'Information',
                       alert.severity === 'critical' ? 'red' : alert.severity === 'warning' ? 'warning' : alert.severity === 'info' ? 'blue' : 'default'
                     )}
-                    <Text strong>{alert.type}</Text>
+                    <Text strong>{problemTitle(alert.type, data) ?? 'Something needs attention'}</Text>
                   </Stack>
                   <AstryxText color="secondary">{alert.message}</AstryxText>
                 </Stack>
@@ -425,8 +434,8 @@ function AlertsList({ data }: { data: SystemStatusResponse }) {
             <Stack gap={2}>
               {checkEntries.map(([key, value]) => (
                 <Stack key={key} direction="horizontal" gap={2} justify="between" align="center">
-                  <Text>{key}</Text>
-                  {statusTag(String(value), value === 'warning' ? 'warning' : value === 'healthy' ? 'green' : value === 'error' ? 'red' : 'default')}
+                  <Text>{CHECK_LABEL[key] ?? sentenceCase(key)}</Text>
+                  {statusTag(CHECK_STATE[String(value)] ?? 'Not known', value === 'warning' ? 'warning' : value === 'healthy' ? 'green' : value === 'error' || value === 'critical' ? 'red' : 'default')}
                 </Stack>
               ))}
             </Stack>
@@ -437,145 +446,48 @@ function AlertsList({ data }: { data: SystemStatusResponse }) {
   );
 }
 
-function getOverallHealthFactors(data?: SystemStatusResponse | null) {
-  if (!data) return [];
+/** Links to pages of the whole gateway are offered only to those who may open them. */
+function linkFor(problem: SystemProblem, role: string | undefined) {
+  if (problem.link?.to === '/settings/updates' && role !== 'SUPER_ADMIN') return undefined;
+  if (problem.link?.to === '/system-logs' && role !== 'SUPER_ADMIN' && role !== 'ADMIN') return undefined;
+  return problem.link && canOpenPage(role, problem.link.to) ? problem.link : undefined;
+}
 
-  const factors: Array<{ key: string; severity: 'critical' | 'warning' | 'info'; label: string; detail: string }> = [];
-  const pushFactor = (key: string, severity: 'critical' | 'warning' | 'info', label: string, detail: string) => {
-    if (!factors.some((factor) => factor.key === key)) {
-      factors.push({ key, severity, label, detail });
-    }
-  };
-
-  const criticalAlerts = (data.alerts || []).filter((alert) => String(alert.severity).toLowerCase() === 'critical');
-  const warningAlerts = (data.alerts || []).filter((alert) => String(alert.severity).toLowerCase() === 'warning');
-  if (criticalAlerts.length > 0) {
-    pushFactor(
-      'critical-alerts',
-      'critical',
-      'Critical alerts active',
-      `${criticalAlerts.length} critical alert${criticalAlerts.length === 1 ? '' : 's'} currently active.`
-    );
+function ProblemList({ problems, role, showLinks }: { problems: SystemProblem[]; role?: string; showLinks: boolean }) {
+  const navigate = useNavigate();
+  if (!problems.length) {
+    return <Banner status="success" title="No problems found" description="Deliveries, background work and the event source look fine." />;
   }
-  if (warningAlerts.length > 0) {
-    pushFactor(
-      'warning-alerts',
-      'warning',
-      'Warning alerts active',
-      `${warningAlerts.length} warning alert${warningAlerts.length === 1 ? '' : 's'} currently active.`
-    );
-  }
+  return (
+    <TitledCard title="What needs attention">
+      {problems.map((problem) => {
+        const link = showLinks ? linkFor(problem, role) : undefined;
+        return (
+          <Stack key={problem.key} gap={1}>
+            <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
+              {problem.severity === 'critical' ? statusTag('Urgent', 'red') : statusTag('Warning', 'warning')}
+              <Text strong>{problem.title}</Text>
+            </Stack>
+            {problem.detail && <AstryxText>{problem.detail}</AstryxText>}
+            <AstryxText color="secondary">What to do: {problem.next}</AstryxText>
+            {link && <div><Button label={link.label} variant="secondary" size="sm" onClick={() => navigate(link.to)} /></div>}
+          </Stack>
+        );
+      })}
+    </TitledCard>
+  );
+}
 
-  Object.entries(data.checks || {}).forEach(([key, value]) => {
-    const normalized = String(value || '').toLowerCase();
-    if (normalized === 'critical' || normalized === 'error') {
-      pushFactor(
-        `check-${key}`,
-        'critical',
-        `${humanizeKey(key)} check failing`,
-        `The ${humanizeKey(key).toLowerCase()} check is reporting ${normalized}.`
-      );
-    } else if (normalized === 'warning' || normalized === 'degraded') {
-      pushFactor(
-        `check-${key}`,
-        'warning',
-        `${humanizeKey(key)} check degraded`,
-        `The ${humanizeKey(key).toLowerCase()} check is reporting ${normalized}.`
-      );
-    }
-  });
-
-  if (data.scope === 'global') {
-    const criticalOrgs = Number(data.globalSummary?.organizationStatusCounts?.critical || 0);
-    const warningOrgs = Number(data.globalSummary?.organizationStatusCounts?.warning || 0);
-    if (criticalOrgs > 0) {
-      pushFactor(
-        'critical-orgs',
-        'critical',
-        'Critical organizations present',
-        `${criticalOrgs} organization${criticalOrgs === 1 ? '' : 's'} currently report critical status.`
-      );
-    }
-    if (warningOrgs > 0) {
-      pushFactor(
-        'warning-orgs',
-        'warning',
-        'Degraded organizations present',
-        `${warningOrgs} organization${warningOrgs === 1 ? '' : 's'} currently report degraded or warning status.`
-      );
-    }
-  }
-
-  const workerSummary = data.workers?.summary;
-  if (Number(workerSummary?.stopped || 0) > 0) {
-    pushFactor(
-      'stopped-workers',
-      'critical',
-      'Stopped workers detected',
-      `${workerSummary?.stopped} background worker${workerSummary?.stopped === 1 ? '' : 's'} are stopped.`
-    );
-  }
-  if (Number(workerSummary?.stale || 0) > 0) {
-    pushFactor(
-      'stale-workers',
-      'warning',
-      'Stale workers detected',
-      `${workerSummary?.stale} background worker${workerSummary?.stale === 1 ? '' : 's'} are stale.`
-    );
-  }
-
-  if (data.logs?.app?.status === 'error' || data.logs?.access?.status === 'error') {
-    pushFactor(
-      'log-errors',
-      'critical',
-      'Runtime log collection failing',
-      'One or more runtime log files are reporting an error state.'
-    );
-  } else if (data.logs?.app?.status === 'stale' || data.logs?.access?.status === 'stale') {
-    pushFactor('log-stale', 'warning', 'Runtime logs are stale', 'Recent log files are not being updated as expected.');
-  }
-
-  if (data.scope !== 'global') {
-    if (Number(data.overall?.summary?.failed24h || 0) > 0) {
-      pushFactor(
-        'failed-deliveries',
-        'warning',
-        'Recent delivery failures present',
-        `${data.overall.summary.failed24h} failed deliver${data.overall.summary.failed24h === 1 ? 'y' : 'ies'} in the last 24 hours.`
-      );
-    }
-    if (Number(data.overall?.summary?.pendingCount || 0) > 0) {
-      pushFactor(
-        'pending-deliveries',
-        'warning',
-        'Pending deliveries queued',
-        `${data.overall.summary.pendingCount} pending deliver${data.overall.summary.pendingCount === 1 ? 'y remains' : 'ies remain'} in backlog.`
-      );
-    }
-    if (String(data.eventSources?.configuration?.state || '').toLowerCase() === 'error') {
-      pushFactor(
-        'event-source-config',
-        'critical',
-        'Event source configuration error',
-        'The configured event source is in an error state.'
-      );
-    }
-  }
-
-  if (data.processLifecycle?.abruptRestart?.detected) {
-    pushFactor(
-      'abrupt-restart',
-      'warning',
-      'Abrupt previous restart detected',
-      'The previous process ended without a clean shutdown record.'
-    );
-  }
-
-  return factors.slice(0, 6);
+/** Figures for people who look after the server, closed until asked for. */
+function TechnicalFigures({ children }: { children: ReactNode }) {
+  return (
+    <Collapsible defaultIsOpen={false} trigger={<Text strong>Technical figures</Text>}>
+      <Stack gap={4} paddingBlockStart={3}>{children}</Stack>
+    </Collapsible>
+  );
 }
 
 export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standalone' }) {
-  const { spacing } = useDesignTokens();
   const { user } = useAuth();
   const { orgId, tenant } = useTenant();
   const isStandalone = mode === 'standalone';
@@ -598,7 +510,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   const effectiveOrgId = orgId > 0 ? orgId : Number(searchParams.get('orgId') || 0);
   const isGlobalAdminMode = !isStandalone && !isPortalSession && effectiveOrgId <= 0;
 
-  const { data, isLoading, error, dataUpdatedAt, refetch } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['systemStatus', isGlobalAdminMode ? 'global' : effectiveOrgId],
     queryFn: () => getSystemStatus(isGlobalAdminMode ? null : effectiveOrgId),
     enabled: canViewPortalStatus && (effectiveOrgId > 0 || isGlobalAdminMode),
@@ -624,8 +536,6 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
     setVisitedTabs((current) => new Set(current).add(selectedTab));
   }, [selectedTab]);
 
-  const lastUpdatedAge = dataUpdatedAt ? Math.floor((Date.now() - dataUpdatedAt) / 1000) : null;
-
   const overallStatus = useMemo(() => getOverallStatusPresentation(data?.overall?.status), [data?.overall?.status]);
   const lifecycleStatus = useMemo(
     () => getProcessLifecyclePresentation(data?.processLifecycle?.current),
@@ -639,11 +549,14 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   const isGlobalScope = data?.scope === 'global';
   const organizations = data?.organizations || [];
   const viewingLabel = isGlobalScope
-    ? 'Viewing: All Organizations'
+    ? 'All organizations'
     : effectiveOrgId > 0
-      ? `Viewing: ${tenant?.tenantName || `Org ${effectiveOrgId}`}`
-      : 'Viewing: Scope Unknown';
-  const overallHealthFactors = useMemo(() => getOverallHealthFactors(data), [data]);
+      ? tenant?.tenantName || `Organization ${effectiveOrgId}`
+      : 'No organization chosen';
+  const problems = useMemo(() => getSystemProblems(data), [data]);
+  const eventSource = describeEventSource(data);
+  const canOpenSettings = !isStandalone && !isPortalSession;
+  const navigate = useNavigate();
 
   const directionMix = data?.traffic?.directionMixLast60m || {};
   const backlogRows = [
@@ -676,30 +589,13 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
       label: 'Overview',
       children: (
         <Stack gap={4}>
-          {overallHealthFactors.length > 0 && (
-            <TitledCard title="Health Drivers">
-              <Stack gap={3}>
-                {overallHealthFactors.map((factor) => (
-                  <Stack key={factor.key} gap={1}>
-                    <Stack direction="horizontal" gap={2} align="center">
-                      {statusTag(
-                        factor.severity === 'critical' ? 'Critical' : factor.severity === 'warning' ? 'Warning' : 'Info',
-                        factor.severity === 'critical' ? 'red' : factor.severity === 'warning' ? 'warning' : 'blue'
-                      )}
-                      <Text strong>{factor.label}</Text>
-                    </Stack>
-                    <AstryxText color="secondary">{factor.detail}</AstryxText>
-                  </Stack>
-                ))}
-              </Stack>
-            </TitledCard>
-          )}
+          <ProblemList problems={problems} role={user?.role} showLinks={canOpenSettings} />
 
           <Grid columns={cards(4, 200)} gap={4} width="100%">
             <Cell>
               <Card padding={3}>
                 <Stat
-                  title="Overall Health"
+                  title="Overall"
                   value={overallStatus.label}
                   prefix={
                     overallStatus.color === 'green' ? (
@@ -716,7 +612,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             <Cell>
               <Card padding={3}>
                 <Stat
-                  title="Process State"
+                  title="Gateway"
                   value={lifecycleStatus.label}
                   prefix={
                     lifecycleStatus.color === 'green' ? (
@@ -732,7 +628,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             </Cell>
             <Cell>
               <Card padding={3}>
-                <Stat title="Alerts" value={data?.overall?.alertCount?.total ?? 0} />
+                <Stat title="Active alerts" value={data?.overall?.alertCount?.total ?? 0} />
               </Card>
             </Cell>
             <Cell>
@@ -749,6 +645,25 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             </Cell>
           </Grid>
 
+          {isGlobalScope && (
+            <TitledCard title="Organizations">
+              <KeyValueTable
+                rows={[
+                  {
+                    label: 'With an urgent problem',
+                    value: data?.globalSummary?.organizationStatusCounts?.critical ?? 0,
+                  },
+                  {
+                    label: 'With a warning',
+                    value: data?.globalSummary?.organizationStatusCounts?.warning ?? 0,
+                  },
+                ]}
+              />
+              <OrganizationStatusTable organizations={organizations} />
+            </TitledCard>
+          )}
+
+          <TechnicalFigures>
           <Grid columns={cards(3)} gap={4} width="100%">
             <Cell>
               <TitledCard title="Traffic Windows">
@@ -763,7 +678,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                             label: 'Success Rate · 24h',
                             value: formatPercentage(data?.overall?.summary?.successRate24h),
                           },
-                          { label: 'P95 Response', value: formatDuration(data?.overall?.summary?.p95ResponseTimeMs) },
+                          { label: 'Slowest 5% take', value: formatDuration(data?.overall?.summary?.p95ResponseTimeMs) },
                         ]
                       : []),
                     { label: 'Inbound Events · 60m', value: data?.traffic?.inboundEvents?.last60m ?? 0 },
@@ -807,7 +722,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                       value: workerSummary ? `${workerSummary.healthy}/${workerSummary.total}` : '—',
                     },
                     {
-                      label: 'Sender Profiles',
+                      label: 'Email senders',
                       value: isGlobalScope
                         ? `${data?.senderProfiles?.summary?.total ?? 0} across ${data?.senderProfiles?.summary?.organizationCount ?? 0} orgs`
                         : `${data?.senderProfiles?.summary?.active ?? 0}/${data?.senderProfiles?.summary?.total ?? 0} active`,
@@ -817,24 +732,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
               </TitledCard>
             </Cell>
           </Grid>
-
-          {isGlobalScope && (
-            <TitledCard title="Organization Health">
-              <KeyValueTable
-                rows={[
-                  {
-                    label: 'Critical organizations',
-                    value: data?.globalSummary?.organizationStatusCounts?.critical ?? 0,
-                  },
-                  {
-                    label: 'Warning organizations',
-                    value: data?.globalSummary?.organizationStatusCounts?.warning ?? 0,
-                  },
-                ]}
-              />
-              <OrganizationStatusTable organizations={organizations} />
-            </TitledCard>
-          )}
+          </TechnicalFigures>
         </Stack>
       ),
     },
@@ -845,9 +743,20 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
     },
     {
       key: 'event-sources',
-      label: 'Event Sources',
+      label: 'Event sources',
       children: (
         <Stack gap={4}>
+          {!isGlobalScope && (
+            <TitledCard title={eventSource.title}>
+              <AstryxText>{eventSource.detail}</AstryxText>
+              {eventSource.next && <AstryxText color="secondary">What to do: {eventSource.next}</AstryxText>}
+              {canOpenSettings && canOpenPage(user?.role, '/settings/event-source') && (
+                <div><Button label="Open Event source" variant="secondary" onClick={() => navigate('/settings/event-source')} /></div>
+              )}
+            </TitledCard>
+          )}
+          {(data?.eventSources?.orgAdapters?.length || 0) > 0 && <EventSourceTable adapters={data?.eventSources?.orgAdapters || []} />}
+          <TechnicalFigures>
           <TitledCard title="Configuration">
             <KeyValueTable
               rows={
@@ -859,7 +768,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                       { label: 'Running Adapters', value: data?.eventSources?.manager?.adapterCount ?? 0 },
                       { label: 'Manager Sync Error', value: data?.eventSources?.manager?.lastSyncErrorMessage || '—' },
                       {
-                        label: 'Sender Profiles',
+                        label: 'Email senders',
                         value: `${data?.senderProfiles?.summary?.total ?? 0} across ${data?.senderProfiles?.summary?.organizationCount ?? 0} orgs`,
                       },
                     ]
@@ -872,13 +781,13 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                         label: 'Configuration Error',
                         value: data?.eventSources?.configuration?.error?.errorMessage || '—',
                       },
-                      { label: 'Sender Profiles', value: data?.senderProfiles?.summary?.total ?? 0 },
+                      { label: 'Email senders', value: data?.senderProfiles?.summary?.total ?? 0 },
                       { label: 'Default Sender', value: data?.senderProfiles?.defaultProfile?.fromEmail || '—' },
                     ]
               }
             />
           </TitledCard>
-          <TitledCard title="Sender Profiles">
+          <TitledCard title="Email senders">
             {isGlobalScope ? (
               <KeyValueTable
                 rows={[
@@ -903,24 +812,16 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             ) : (data?.senderProfiles?.items?.length || 0) > 0 ? (
               <SenderProfilesTable items={data?.senderProfiles?.items || []} />
             ) : (
-              <StatePanel size="compact" glyph="searching" title="No sender profiles" />
+              <StatePanel size="compact" glyph="searching" title="No email senders" />
             )}
           </TitledCard>
-          {!isGlobalScope &&
-          (data?.eventSources?.configuration?.state === 'not_configured' ||
-            (data?.eventSources?.orgAdapters?.length || 0) === 0) ? (
-            <Text type="secondary">
-              No event source is configured for this organization. This is different from a failed adapter.
-            </Text>
-          ) : (
-            <EventSourceTable adapters={data?.eventSources?.orgAdapters || []} />
-          )}
+          </TechnicalFigures>
         </Stack>
       ),
     },
     {
       key: 'runtime',
-      label: 'Runtime',
+      label: 'Server details',
       children: (
         <Grid columns={cards(2)} gap={4} width="100%">
           <Cell>
@@ -1070,11 +971,11 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
     },
     {
       key: 'traffic',
-      label: 'Traffic & Backlog',
+      label: 'Traffic and waiting work',
       children: (
         <Grid columns={cards(2)} gap={4} width="100%">
           <Cell>
-            <TitledCard title="Direction Mix (60m)">
+            <TitledCard title="Inbound and outbound (last 60 minutes)">
               {Object.keys(directionMix).length === 0 ? (
                 <StatePanel size="compact" glyph="searching" title="No direction data" />
               ) : (
@@ -1143,10 +1044,10 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
   ];
 
   return (
-    <div style={{ padding: isStandalone ? spacing[4] : spacing[6] }}>
+    <div className={isStandalone ? 'system-status-page system-status-page--standalone' : 'system-status-page'}>
       <PageTemplate
-        title="System diagnostics"
-        description={`${viewingLabel} · ${dataUpdatedAt ? `Updated ${lastUpdatedAge}s ago` : 'Live diagnostics'}`}
+        title="System status"
+        description={data ? `${viewingLabel} · Checked ${formatDateTimeWithSeconds(data.timestamp)}` : viewingLabel}
         titleSuffix={isPortalSession ? <PortalScopeBadge /> : undefined}
         actions={
           <Stack direction="horizontal" gap={2} wrap="wrap">
@@ -1155,26 +1056,15 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
         }
       >
         <ServiceStatusStrip placement="system-status" role={user?.role} />
-        {error && <Banner status="error" title="Failed to load system status" description={(error as Error).message} />}
+        {error && data && (
+          <Banner status="warning" title="Could not refresh the system status" description={`What you see below was checked ${formatDateTimeWithSeconds(data.timestamp)}. Press Refresh to try again.`} />
+        )}
 
         {data?.processLifecycle?.current?.status === 'draining' && (
           <Banner
             status="warning"
-            title="Application is draining"
-            description={
-              data?.processLifecycle?.current?.reason
-                ? `New traffic should be routed away from this instance. Drain reason: ${data.processLifecycle.current.reason}`
-                : 'New traffic should be routed away from this instance while background work winds down.'
-            }
-            className="console-margin-bottom-4"
-          />
-        )}
-
-        {data?.processLifecycle?.abruptRestart?.detected && (
-          <Banner
-            status="warning"
-            title="Abrupt previous restart detected"
-            description={`The previous process did not record a clean stop. Detected ${formatAgeLabel(data.processLifecycle.abruptRestart.detectedAt)}.`}
+            title="The gateway is stopping"
+            description="It finishes the work it has started and takes no new work. After an update or restart it starts again by itself; press Refresh in a minute."
             className="console-margin-bottom-4"
           />
         )}
@@ -1183,6 +1073,14 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
           <Card padding={3}>
             <AstryxText color="secondary">Loading system status…</AstryxText>
           </Card>
+        ) : error && !data ? (
+          <StatePanel
+            glyph="disrupted"
+            tone="critical"
+            title="Could not load the system status"
+            description="The gateway may still be working. If this stays, ask a server administrator to check it."
+            actions={<Button label="Try again" variant="secondary" isLoading={manualRefreshPending} onClick={() => void handleManualRefresh()} />}
+          />
         ) : !data ? (
           <Card padding={3}>
             <StatePanel size="regular" glyph="searching" title="No system status data" />

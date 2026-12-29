@@ -88,8 +88,15 @@ export const PreDeliveryChecksSection = ({ spacing }: PreDeliveryChecksSectionPr
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={12}>
-                  <Form.Item name={[field.name, 'timeoutMs']} label="Timeout" initialValue={30000}>
-                    <InputNumber min={1000} max={120000} step={1000} addonAfter="ms" className="console-width-full" />
+                  <Form.Item
+                    name={[field.name, 'timeoutMs']}
+                    label="Timeout"
+                    tooltip="How long to wait for the URL before retrying or failing the delivery."
+                    initialValue={30000}
+                    getValueProps={(milliseconds) => ({ value: typeof milliseconds === 'number' ? milliseconds / 1000 : undefined })}
+                    normalize={(seconds) => (seconds == null || seconds === '' ? seconds : Math.round(Number(seconds) * 1000))}
+                  >
+                    <InputNumber min={1} max={120} step={1} addonAfter="seconds" className="console-width-full" />
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={12}>

@@ -76,7 +76,7 @@ describe('local destination', () => {
   });
   it('is chosen by type, and an unknown type is refused', () => {
     expect(createDestination({ type: 'local', path: dir }).type).toBe('local');
-    expect(() => createDestination({ type: 's3' })).toThrow(/Unsupported/);
+    expect(() => createDestination({ type: 'ftp' })).toThrow(/Unsupported/);
   });
 });
 

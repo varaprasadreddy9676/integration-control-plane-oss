@@ -266,10 +266,10 @@ describe('test result summary', () => {
   it('says in plain words whether the test was delivered', async () => {
     const { summarizeTestResult } = await import('../features/integrations/routes/EasyCreateRoute');
     expect(summarizeTestResult(JSON.stringify({ status: 'success', responseStatus: 201, responseTimeMs: 12 }))).toBe(
-      'Delivered: the destination answered 201 in 12 ms.'
+      'Delivered: the destination answered 201 in less than 1 second.'
     );
     expect(
       summarizeTestResult(JSON.stringify({ status: 'failed', responseStatus: 500, responseTimeMs: 40, errorMessage: 'boom' }))
-    ).toBe('Not delivered: the destination answered 500 in 40 ms. boom');
+    ).toBe('Not delivered: the destination answered 500 in less than 1 second. boom');
   });
 });

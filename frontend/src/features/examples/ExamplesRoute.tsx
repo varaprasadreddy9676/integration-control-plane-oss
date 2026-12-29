@@ -12,9 +12,14 @@ import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { Link, useNavigate } from 'react-router-dom';
 import { getGalleryExamples, installGalleryExample, runGalleryExample } from '../../services/api';
 import type { GalleryExample } from '../../services/api';
+import { getAuthUser } from '../../utils/auth-storage';
+import { FEATURES, hasFeatureAccess, OPERATIONS } from '../../utils/permissions';
 
 export function ExamplesRoute() {
   const navigate = useNavigate();
+  const user = getAuthUser();
+  const canCreate = hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && !user?.isPortalSession;
+  const canTest = hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.EXECUTE) && !user?.isPortalSession;
   const [examples, setExamples] = useState<GalleryExample[]>([]);
   const [selected, setSelected] = useState<GalleryExample | null>(null);
   const [integrationIds, setIntegrationIds] = useState<Record<string, string>>({});
@@ -83,25 +88,29 @@ export function ExamplesRoute() {
 
   const detailActions = selected ? (
     <HStack gap={2} wrap="wrap">
-      <Button
-        label={integrationIds[selected.id] ? 'Added to workspace' : 'Add to my workspace'}
-        variant="secondary"
-        isDisabled={Boolean(integrationIds[selected.id]) || busyId === selected.id}
-        isLoading={busyId === selected.id && !integrationIds[selected.id]}
-        onClick={() => void install(selected)}
-      />
-      <Button
-        label={failedLogIds[selected.id] ? 'Replay failed delivery' : 'Run with sample data'}
-        variant="primary"
-        isLoading={busyId === selected.id}
-        onClick={() => void run(selected)}
-      />
+      {canCreate && (
+        <Button
+          label={integrationIds[selected.id] ? 'Added to workspace' : 'Add to my workspace'}
+          variant="secondary"
+          isDisabled={Boolean(integrationIds[selected.id]) || busyId === selected.id}
+          isLoading={busyId === selected.id && !integrationIds[selected.id]}
+          onClick={() => void install(selected)}
+        />
+      )}
+      {canTest && (
+        <Button
+          label={failedLogIds[selected.id] ? 'Replay failed delivery' : 'Run with sample data'}
+          variant="primary"
+          isLoading={busyId === selected.id}
+          onClick={() => void run(selected)}
+        />
+      )}
     </HStack>
   ) : null;
 
   return (
     <PageTemplate title="Examples" description="Inspect a real integration setup, add a copy to your workspace, and run it with sample data.">
-    <VStack gap={6} padding={6}>
+    <VStack gap={6}>
       {error ? <Text role="alert" color="secondary">{error}</Text> : null}
       {loading ? <Text role="status" color="secondary">Loading examples…</Text> : null}
       {!loading && examples.length === 0 ? <Text color="secondary">No examples are available right now.</Text> : null}
@@ -119,13 +128,15 @@ export function ExamplesRoute() {
               {/* Actions sit on the card's bottom edge, so a row of cards has its buttons in one line. */}
               <HStack gap={2} wrap="wrap" className="examples-card__actions">
                 <Button label="View details" variant="ghost" onClick={() => setSelected(example)} />
-                <Button
-                  label={integrationIds[example.id] ? 'Added' : 'Add to workspace'}
-                  variant="secondary"
-                  isDisabled={Boolean(integrationIds[example.id]) || busyId === example.id}
-                  isLoading={busyId === example.id && !integrationIds[example.id]}
-                  onClick={() => void install(example)}
-                />
+                {canCreate && (
+                  <Button
+                    label={integrationIds[example.id] ? 'Added' : 'Add to workspace'}
+                    variant="secondary"
+                    isDisabled={Boolean(integrationIds[example.id]) || busyId === example.id}
+                    isLoading={busyId === example.id && !integrationIds[example.id]}
+                    onClick={() => void install(example)}
+                  />
+                )}
               </HStack>
               {traceUrls[example.id] ? <Link to={traceUrls[example.id]}>View delivery trace</Link> : null}
             </VStack>

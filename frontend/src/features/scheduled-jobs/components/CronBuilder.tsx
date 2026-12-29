@@ -1,4 +1,4 @@
-import { DAYS, cronToEnglish, getNextExecutions } from './schedule';
+import { DAYS, cronToEnglish, getNextExecutions, isTimeZone, timeZoneOptions } from './schedule';
 import { useState, useMemo, useEffect } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { Card, Radio, TimePicker, Space, Input, Select, Divider } from "@/components/common/controls";
@@ -21,18 +21,6 @@ const QUICK_PRESETS = [
   { label: 'Every weekday at 9 AM', value: '0 9 * * 1-5', freq: 'weekly' },
   { label: 'Every Monday at 9 AM', value: '0 9 * * 1', freq: 'weekly' },
   { label: 'First day of month at 9 AM', value: '0 9 1 * *', freq: 'monthly' },
-];
-
-// Curated shortlist for quick selection. The Select still accepts any IANA timezone —
-// if the browser's auto-detected zone isn't in this list, it's added dynamically so it
-// always appears correctly selected rather than showing as an unmatched raw value.
-const TIMEZONE_OPTIONS = [
-  { value: 'UTC', label: 'UTC' },
-  { value: 'America/New_York', label: 'America/New York (EST)' },
-  { value: 'America/Los_Angeles', label: 'America/Los Angeles (PST)' },
-  { value: 'Europe/London', label: 'Europe/London (GMT)' },
-  { value: 'Asia/Kolkata', label: 'Asia/Kolkata (IST)' },
-  { value: 'Asia/Tokyo', label: 'Asia/Tokyo (JST)' },
 ];
 
 interface CronBuilderProps {
@@ -107,6 +95,26 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
   useEffect(() => {
     onChange?.(cronExpression);
   }, [cronExpression]);
+
+  const zoneOptions = useMemo(() => timeZoneOptions(timezone), [timezone]);
+  const zoneField = (
+    <div>
+      <Text type="secondary" className="cron-field-label">
+        Time zone
+      </Text>
+      <Select aria-label="Time zone"
+        value={timezone}
+        onChange={onTimezoneChange}
+        size="large" className="console-width-full"
+        suffixIcon={<GatewayIcon name="GlobalOutlined" />}
+        showSearch
+        filterOption={(input, option) =>
+          (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
+        }
+        options={zoneOptions}
+      />
+    </div>
+  );
 
   const panelStyle = {
     borderRadius: token.borderRadiusLG,
@@ -212,29 +220,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
                 placeholder={frequency === 'hourly' ? 'Select minute (0-59)' : 'Select time'}
               />
             </div>
-            <div>
-              <Text
-                type="secondary"
-                className="cron-field-label"
-              >
-                Timezone
-              </Text>
-              <Select aria-label="Time zone"
-                value={timezone}
-                onChange={onTimezoneChange}
-                size="large" className="console-width-full"
-                suffixIcon={<GatewayIcon name="GlobalOutlined" />}
-                showSearch
-                filterOption={(input, option) =>
-                  (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                }
-                options={
-                  TIMEZONE_OPTIONS.some((opt) => opt.value === timezone)
-                    ? TIMEZONE_OPTIONS
-                    : [{ value: timezone, label: timezone }, ...TIMEZONE_OPTIONS]
-                }
-              />
-            </div>
+            {zoneField}
           </div>
 
           {/* Weekly Day Selector */}
@@ -296,8 +282,9 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
             type="secondary"
             className="console-type-caption console-margin-top-1 console-display-block"
           >
-            Format: minute hour day-of-month month day-of-week
+            Five parts: minute, hour, day of month, month, day of week (0 is Sunday). For example, 0 9 * * 1-5 means 09:00 on weekdays.
           </Text>
+          {zoneField}
         </div>
       )}
 
@@ -323,7 +310,9 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
               type="secondary"
               className="console-type-caption console-display-block console-margin-top-1"
             >
-              Right now it's {dayjs().tz(timezone).format('HH:mm')} in {timezone}
+              {isTimeZone(timezone)
+                ? `Right now it's ${dayjs().tz(timezone).format('HH:mm')} in ${timezone}`
+                : `The time zone ${timezone} is not known. Choose another one.`}
               {timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone &&
                 ` (your local time is ${dayjs().format('HH:mm')})`}
             </Text>
@@ -361,7 +350,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
           type="secondary"
           className="cron-field-label"
         >
-          Next 5 Scheduled Executions
+          Next 5 runs
         </Text>
         <Space direction="vertical" size="small" className="console-width-full">
           {nextExecutions.length > 0 ? (
@@ -386,7 +375,7 @@ export const CronBuilder = ({ value, timezone = 'UTC', onChange, onTimezoneChang
               className="cron-error-state"
             >
               <Text className="console-text-warning">
-                Unable to calculate next executions. Please verify your cron expression.
+                The next runs cannot be shown. Check the cron expression and the time zone.
               </Text>
             </div>
           )}

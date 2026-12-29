@@ -1,4 +1,3 @@
-import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -19,6 +18,7 @@ interface RestoreReviewDrawerProps {
   isError: boolean;
   conflictError: string | null;
   isRestoring: boolean;
+  canRestore?: boolean;
   onClose: () => void;
   onReload: () => void;
   onConfirm: () => void;
@@ -39,6 +39,7 @@ export const RestoreReviewDrawer = ({
   isError,
   conflictError,
   isRestoring,
+  canRestore = false,
   onClose,
   onReload,
   onConfirm,
@@ -77,7 +78,7 @@ export const RestoreReviewDrawer = ({
                 <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
                   <StatusBadge label={`Live v${review.liveRevision}`} variant="success" size="small" />
                   <StatusBadge label={`Restoring from v${review.revision}`} variant="info" size="small" />
-                  {review.hasActiveDraft && <Badge label="Active draft will become outdated" variant="warning" />}
+                  {review.hasActiveDraft && <StatusBadge label="Active draft will become outdated" variant="warning" size="small" />}
                 </Stack>
 
                 {conflictError && (
@@ -129,7 +130,7 @@ export const RestoreReviewDrawer = ({
                             <Text type="code" size="sm">
                               {c.path}
                             </Text>
-                            <Badge label={c.kind} variant="neutral" />
+                            <StatusBadge label={c.kind} variant="neutral" size="small" />
                           </Stack>
                           <Text type="supporting" color="secondary">
                             {formatDisplayValue(c.before, c.secret)} → {formatDisplayValue(c.after, c.secret)}
@@ -170,13 +171,13 @@ export const RestoreReviewDrawer = ({
           <LayoutFooter padding={4}>
             <Stack direction="horizontal" justify="end" gap={2}>
               <Button variant="ghost" label="Cancel" onClick={onClose} />
-              <Button
+              {canRestore && <Button
                 variant="primary"
                 label={title}
                 isDisabled={!canConfirm}
                 isLoading={isRestoring}
                 onClick={onConfirm}
-              />
+              />}
             </Stack>
           </LayoutFooter>
         }

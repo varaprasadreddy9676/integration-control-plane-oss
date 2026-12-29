@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useBranding } from '../../app/branding-provider';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -8,6 +8,8 @@ import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../components/common/Icon';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
+import { landingPath } from '../../app/landing';
+import { getAuthUser } from '../../utils/auth-storage';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
 
 import { resolveApiBase } from '../../utils/api-base';
@@ -106,9 +108,12 @@ export const LoginRoute = () => {
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [sso, setSso] = useState<{ providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }> }>({ providers: [] });
 
-  useEffect(() => {
-    getSsoConfig().then(setSso);
+  const [ssoFailed, setSsoFailed] = useState(false);
+  const loadSso = useCallback(() => {
+    setSsoFailed(false);
+    getSsoConfig().then(setSso).catch(() => setSsoFailed(true));
   }, []);
+  useEffect(loadSso, [loadSso]);
 
   // A brand-new install has no accounts yet: open the first-run setup instead of a sign-in nobody can use.
   useEffect(() => {
@@ -156,8 +161,9 @@ export const LoginRoute = () => {
     try {
       localStorage.removeItem('integration_gateway_entity_rid');
       sessionStorage.removeItem('integration_gateway_entity_rid');
-      loginWithToken(await demoLogin());
-      navigate('/dashboard', { replace: true });
+      const response = await demoLogin();
+      loginWithToken(response);
+      navigate(landingPath(response.user), { replace: true });
     } catch (err: any) {
       setError(err?.message || 'Demo sign-in failed');
     } finally {
@@ -175,7 +181,7 @@ export const LoginRoute = () => {
       localStorage.removeItem('integration_gateway_entity_rid');
       sessionStorage.removeItem('integration_gateway_entity_rid');
       await login(values.email.trim(), values.password);
-      const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
+      const redirect = landingPath(getAuthUser(), sessionStorage.getItem('auth_redirect'));
       sessionStorage.removeItem('auth_redirect');
       navigate(redirect, { replace: true });
     } catch (err: any) {
@@ -279,6 +285,15 @@ export const LoginRoute = () => {
                   />)}
               </div>
             </div>
+          )}
+
+          {ssoFailed && (
+            <Banner
+              status="warning"
+              title="Other ways to sign in did not load"
+              description="You can still sign in with your email and password."
+              endContent={<Button label="Try again" variant="secondary" size="sm" onClick={loadSso} />}
+            />
           )}
 
           <Text className="login-access-note">Need access? Contact your system administrator.</Text>

@@ -180,7 +180,8 @@ describe('Table filters', () => {
         },
       ],
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Go to page 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Filter by Name' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Small', hidden: true }));
 
@@ -291,17 +292,17 @@ describe('Table expandable rows', () => {
 
 describe('Table paging', () => {
   const pickSize = (label: string) => {
-    fireEvent.click(screen.getByRole('combobox', { name: 'Items per page' }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Rows per page' }));
     fireEvent.click(screen.getByRole('option', { name: label, hidden: true }));
   };
 
   it('pages rows in the browser and honours a size picked from the menu', () => {
     show({ dataSource: many, pagination: { pageSize: 20, showSizeChanger: true, position: ['bottomCenter'] } });
     expect(names()).toHaveLength(20);
-    fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(names()).toEqual(['Row 20', 'Row 21', 'Row 22']);
     expect(document.querySelector('.ui-table-pagination-center')).toBeInTheDocument();
-    pickSize('10 / page');
+    pickSize('10 per page');
     expect(names()).toHaveLength(10);
   });
 
@@ -310,20 +311,21 @@ describe('Table paging', () => {
     const onChange = vi.fn();
     show({ onChange, pagination: { current: 4, pageSize: 25, total: 200, showSizeChanger: true, onChange: onPage } });
     expect(names()).toEqual(['Beta', 'Alpha', 'Gamma']);
-    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(onPage).toHaveBeenLastCalledWith(5, 25);
     expect(onChange.mock.lastCall![3].action).toBe('paginate');
     // Page and size belong to the caller, so nothing moves until the props change.
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Go to page 4' })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByText('Page 4 of 8')).toBeInTheDocument()
     );
-    pickSize('50 / page');
+    pickSize('50 per page');
     expect(onPage).toHaveBeenLastCalledWith(4, 50);
   });
 
   it('falls back to the last page when the list shrinks', () => {
     const { rerender } = show({ dataSource: many });
-    fireEvent.click(screen.getByRole('button', { name: 'Go to page 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     rerender(<Table<Item> rowKey="id" columns={columns} dataSource={many.slice(0, 12)} />);
     expect(names()).toEqual(['Row 10', 'Row 11']);
   });

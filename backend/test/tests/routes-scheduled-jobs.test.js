@@ -326,6 +326,39 @@ describe('Scheduled Jobs Routes', () => {
         });
 
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/Target URL is required/);
+    });
+
+    it('creates an Internal Event job without a target URL', async () => {
+      const res = await request(app)
+        .post('/api/v1/scheduled-jobs')
+        .send({
+          name: 'Nightly event',
+          isActive: false,
+          schedule: { type: 'CRON', expression: '0 0 * * *' },
+          dataSource: { type: 'API', url: 'https://source.example.com' },
+          destinationType: 'INTERNAL_EVENT',
+          destination: { eventType: 'NIGHTLY' }
+        });
+
+      expect(res.body.error).toBeUndefined();
+      expect(res.status).toBe(201);
+    });
+
+    // SQL and database writes have their own rules; a missing web address must not be the reason they are refused.
+    it.each(['SQL_WRITE', 'MONGODB_WRITE'])('does not ask for a target URL for %s', async (destinationType) => {
+      const res = await request(app)
+        .post('/api/v1/scheduled-jobs')
+        .send({
+          name: 'Write',
+          isActive: false,
+          schedule: { type: 'CRON', expression: '0 0 * * *' },
+          dataSource: { type: 'API', url: 'https://source.example.com' },
+          destinationType,
+          destination: { query: 'INSERT INTO t VALUES (1)', collection: 'daily_results' }
+        });
+
+      expect(String(res.body.error || '')).not.toMatch(/Target URL/);
     });
   });
 
@@ -412,6 +445,22 @@ describe('Scheduled Jobs Routes', () => {
   });
 
   describe('PUT /api/v1/scheduled-jobs/:id', () => {
+    it('refuses to switch to HTTP without a target URL, but still lets other fields change', async () => {
+      const { targetUrl: _none, ...rest } = mockJobDoc;
+      const eventJob = { ...rest, destinationType: 'INTERNAL_EVENT', destination: { eventType: 'X' } };
+      const configs = mockDb.collection('integration_configs');
+
+      configs.findOne.mockResolvedValueOnce(eventJob);
+      const refused = await request(app).put(`/api/v1/scheduled-jobs/${VALID_JOB_ID}`).send({ destinationType: 'HTTP_API' });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toMatch(/Target URL is required/);
+      expect(configs.findOneAndUpdate).not.toHaveBeenCalled();
+
+      configs.findOne.mockResolvedValueOnce(eventJob);
+      const renamed = await request(app).put(`/api/v1/scheduled-jobs/${VALID_JOB_ID}`).send({ name: 'Renamed' });
+      expect(renamed.status).toBe(200);
+    });
+
     it('returns 200 when updating job', async () => {
       const res = await request(app)
         .put(`/api/v1/scheduled-jobs/${VALID_JOB_ID}`)

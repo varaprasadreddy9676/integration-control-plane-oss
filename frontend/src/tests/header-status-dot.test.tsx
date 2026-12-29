@@ -7,7 +7,7 @@ vi.mock('../features/system-status/useGatewayHealth', () => ({
   useGatewayHealth: () => ({ data: { status: 'healthy', checks: {} }, isLoading: false, isError: false }),
 }));
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ user: { role: 'ADMIN' }, isAuthenticated: true }) }));
-vi.mock('../hooks/useRealtimeInvalidation', () => ({ useRealtimeIsConnected: () => true }));
+vi.mock('../hooks/useRealtimeInvalidation', () => ({ useRealtimeState: () => 'connected' }));
 
 describe('header status dot', () => {
   it('shows the overall state in its tooltip and links to Admin System Status', () => {

@@ -13,8 +13,11 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Link } from 'react-router-dom';
 import { getAuthUser } from '../../../utils/auth-storage';
+import { FEATURES, hasFeatureAccess, OPERATIONS } from '../../../utils/permissions';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
+import { StatePanel } from '../../../components/common/StatePanel';
 import { InboundState, InboundSwitch } from '../components/InboundSwitch';
-import { duplicateDefaults, inboundPurpose } from '../components/InboundSummary';
+import { duplicateDefaults, inboundPurpose, isEmailInbound } from '../components/InboundSummary';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { cssVar, useDesignTokens, withAlpha } from '../../../design-system/utils';
@@ -47,13 +50,16 @@ export const InboundIntegrationsRoute = ({
   const queryClient = useQueryClient();
   const { spacing } = useDesignTokens();
   const user = getAuthUser();
-  const readOnly = user?.isPortalSession || user?.role === 'VIEWER';
+  const canWrite = hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.WRITE) && !user?.isPortalSession;
+  const canDelete = hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.DELETE) && !user?.isPortalSession;
+  const canTest = hasFeatureAccess(user?.role, FEATURES.INTEGRATIONS, OPERATIONS.EXECUTE) && !user?.isPortalSession;
   const { message: messageApi } = App.useApp();
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>();
+  const [pendingTestIntegration, setPendingTestIntegration] = useState<any>(null);
   const [curlModalOpen, setCurlModalOpen] = useState(false);
   const [curlIntegration, setCurlIntegration] = useState<any>(null);
   const [curlApiKey, setCurlApiKey] = useState('');
@@ -228,9 +234,7 @@ export const InboundIntegrationsRoute = ({
     const communicationAction = integration.actions?.find((a: any) => a.kind === 'COMMUNICATION');
     const communicationConfig = communicationAction?.communicationConfig || {};
     const isEmailCommunication =
-      integration.type === 'EMAIL' ||
-      communicationConfig.channel === 'EMAIL' ||
-      integration.actions?.some((a: any) => a.kind === 'COMMUNICATION');
+      integration.type === 'EMAIL' || communicationConfig.channel === 'EMAIL';
     const isRoutedEmail =
       communicationConfig.provider === 'ROUTED_EMAIL' && communicationConfig.senderRouting?.enabled === true;
     const senderField = communicationConfig.senderRouting?.sourceField || 'from';
@@ -289,7 +293,7 @@ export const InboundIntegrationsRoute = ({
   };
 
   // Fetch inbound integrations
-  const { data: integrations = [], isLoading } = useQuery({
+  const { data: integrations = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['inbound-integrations'],
     queryFn: () => getInboundIntegrations(),
     enabled: isActive,
@@ -357,20 +361,33 @@ export const InboundIntegrationsRoute = ({
     });
   };
 
-  // Test integration (HTTP only)
-  const handleTest = async (integration: any) => {
-    const hide = messageApi.loading('Testing inbound integration...', 0);
+  // Test integration (HTTP only) — confirmed first because it sends a real request.
+  const runConfirmedTest = async (integration: any) => {
+    const hide = messageApi.loading('Sending real test call...', 0);
     try {
-      await testInboundIntegration(integration.id);
+      const response = (await testInboundIntegration(integration.id)) as any;
       hide();
-      messageApi.success('Test request sent successfully');
+      const statusText = response?.status ? ` (HTTP ${response.status})` : '';
+      if (response?.success === false) {
+        const reason = response.details || response.error || 'The destination rejected the request.';
+        messageApi.error(`Test failed${statusText}: ${reason}`);
+        return;
+      }
+      messageApi.success(`Test succeeded${statusText}.`);
     } catch (error: any) {
       hide();
-      messageApi.error(error.message || 'Failed to test inbound integration');
+      const reason =
+        error?.data?.details ||
+        error?.details ||
+        error?.response?.data?.details ||
+        error?.response?.data?.error ||
+        error?.message ||
+        'Could not reach the destination.';
+      messageApi.error(`Test failed: ${reason}`);
     }
   };
 
-  // Open test email modal (COMMUNICATION only)
+  // Open test email modal (email integrations only)
   const handleOpenTestEmailModal = (integration: any) => {
     setTestEmailIntegration(integration);
     setTestEmailAddress('');
@@ -401,21 +418,27 @@ export const InboundIntegrationsRoute = ({
 
       const response = (await testInboundIntegration(testEmailIntegration.id, payload)) as any;
 
-      if (response.success) {
+      if (response?.success) {
         const messageId = response.messageId || response.response?.messageId;
         messageApi.success(
           messageId
-            ? `Test email sent successfully! Message ID: ${messageId}`
-            : response.message || 'Test email sent successfully!'
+            ? `Test email sent. Message ID: ${messageId}`
+            : response.message || 'Test email sent.'
         );
         setTestEmailModalOpen(false);
       } else {
-        messageApi.error(response.error || 'Test email failed');
+        const reason = response?.details || response?.error || 'The mail server did not accept the email.';
+        messageApi.error(`Test email failed: ${reason}`);
       }
     } catch (error: any) {
       const errorMsg =
-        error.response?.data?.error || error.response?.data?.details || error.message || 'Failed to send test email';
-      messageApi.error(errorMsg);
+        error?.data?.details ||
+        error?.details ||
+        error?.response?.data?.details ||
+        error?.response?.data?.error ||
+        error?.message ||
+        'Failed to send test email';
+      messageApi.error(`Test email failed: ${errorMsg}`);
     } finally {
       setIsSendingTest(false);
     }
@@ -459,6 +482,7 @@ export const InboundIntegrationsRoute = ({
           API_KEY: 'API Key',
           BEARER: 'Bearer Token',
           BASIC: 'Basic Auth',
+          HMAC: 'Signed request',
           OAUTH1: 'OAuth 1.0',
           OAUTH2: 'OAuth 2.0',
           CUSTOM: 'Custom',
@@ -499,7 +523,7 @@ export const InboundIntegrationsRoute = ({
       header: 'On/off',
       width: '4rem',
       render: (record) => (
-        <InboundSwitch id={record.id} record={record} disabled={readOnly || record.isInherited} message={messageApi} />
+        <InboundSwitch id={record.id} record={record} disabled={!canWrite || record.isInherited} message={messageApi} />
       ),
     },
     {
@@ -510,7 +534,7 @@ export const InboundIntegrationsRoute = ({
         <DropdownMenu
           button={{ label: 'More', 'aria-label': `More actions for ${record.name}`, size: 'sm', variant: 'ghost' }}
         >
-          {!readOnly && (
+          {canWrite && (
             <DropdownMenuItem
               label="Duplicate"
               isDisabled={record.isInherited}
@@ -519,20 +543,24 @@ export const InboundIntegrationsRoute = ({
               }
             />
           )}
-          {!readOnly && (
+          {canWrite && (
             <DropdownMenuItem
               label="Edit"
               isDisabled={record.isInherited}
               onClick={() => navigate(`/inbound-integrations/${record.id}`, { state: { edit: true } })}
             />
           )}
-          <DropdownMenuItem
-            label="Test"
-            isDisabled={!record.isActive}
-            onClick={() => (record.actions?.length ? handleOpenTestEmailModal(record) : void handleTest(record))}
-          />
+          {canTest && (!record.actions?.length || isEmailInbound(record)) && (
+            <DropdownMenuItem
+              label="Test"
+              isDisabled={!record.isActive}
+              onClick={() =>
+                isEmailInbound(record) ? handleOpenTestEmailModal(record) : setPendingTestIntegration(record)
+              }
+            />
+          )}
           <DropdownMenuItem label="Copy curl" onClick={() => handleCopyCurl(record)} />
-          {!readOnly && (
+          {canDelete && (
             <DropdownMenuItem
               label="Delete"
               variant="destructive"
@@ -551,7 +579,7 @@ export const InboundIntegrationsRoute = ({
       description="Forward incoming requests to a service or send a message."
       compact
       actions={
-        !readOnly && (
+        canWrite && (
           <Button
             type="primary"
             size="middle"
@@ -593,8 +621,8 @@ export const InboundIntegrationsRoute = ({
             size="small"
             allowClear
             options={[
-              { label: 'Active', value: 'active' },
-              { label: 'Disabled', value: 'inactive' },
+              { label: 'On', value: 'active' },
+              { label: 'Off', value: 'inactive' },
             ]}
           />
 
@@ -608,25 +636,50 @@ export const InboundIntegrationsRoute = ({
           />
         </div>
 
-        <RowTable
-          label="Inbound integrations"
-          columns={columns}
-          rows={filteredIntegrations.slice((page - 1) * pageSize, page * pageSize)}
-          rowKey={(record) => record.id}
-          emptyText={
-            isLoading ? 'Loading integrations' : integrations.length ? 'No matching integrations' : 'No inbound integrations yet'
-          }
-        />
-        <ListPager
-          page={page}
-          lastPage={lastPage}
-          summary={`${filteredIntegrations.length} inbound ${filteredIntegrations.length === 1 ? 'integration' : 'integrations'}`}
-          pageSize={pageSize}
-          pageSizes={[10, 20, 25, 50, 100]}
-          onPage={setCurrentPage}
-          onPageSize={setPageSize}
-        />
+        {isError ? (
+          <StatePanel
+            glyph="disrupted"
+            tone="critical"
+            title="Could not load inbound integrations"
+            description="Nothing was changed. Check your connection and try again."
+            actions={<Action label="Try again" variant="secondary" isLoading={isFetching} onClick={() => void refetch()} />}
+          />
+        ) : (
+          <>
+            <RowTable
+              label="Inbound integrations"
+              columns={columns}
+              rows={filteredIntegrations.slice((page - 1) * pageSize, page * pageSize)}
+              rowKey={(record) => record.id}
+              emptyText={
+                isLoading ? 'Loading integrations' : integrations.length ? 'No matching integrations' : 'No inbound integrations yet'
+              }
+            />
+            <ListPager
+              page={page}
+              lastPage={lastPage}
+              summary={`${filteredIntegrations.length} inbound ${filteredIntegrations.length === 1 ? 'integration' : 'integrations'}`}
+              pageSize={pageSize}
+              pageSizes={[10, 20, 25, 50, 100]}
+              onPage={setCurrentPage}
+              onPageSize={setPageSize}
+            />
+          </>
+        )}
       </section>
+
+      <ConfirmDialog
+        isOpen={pendingTestIntegration !== null}
+        title={`Send a real test call to ${pendingTestIntegration?.name ?? 'this integration'}?`}
+        description={`This sends a real request to ${pendingTestIntegration?.targetUrl || 'the configured destination'}.`}
+        actionLabel="Send real test call"
+        onClose={() => setPendingTestIntegration(null)}
+        onConfirm={() => {
+          const target = pendingTestIntegration;
+          setPendingTestIntegration(null);
+          if (target) void runConfirmedTest(target);
+        }}
+      />
 
       <Modal
         title="Copy curl command"

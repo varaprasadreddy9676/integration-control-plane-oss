@@ -1,6 +1,8 @@
 'use strict';
 
+const net = require('net');
 const { destinationTypes } = require('./destinations');
+const { encrypt } = require('../../utils/secret-crypto');
 
 const COLLECTION = 'backup_settings';
 const ID = 'main';
@@ -25,6 +27,55 @@ function whole(value, min, max, label) {
   return n;
 }
 
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+/** An address inside this machine or its own network: localhost, a one-word host name, or a private IP. */
+function isPrivateHost(host) {
+  if (!host.includes('.')) return !host.startsWith('[') || host === '[::1]';
+  return net.isIPv4(host) && /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host);
+}
+
+function cleanEndpoint(value) {
+  const endpoint = text(value);
+  if (!endpoint) return null;
+  let url;
+  try { url = new URL(endpoint); } catch (_error) { throw bad('The storage address must look like https://storage.example.com'); }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw bad('The storage address must look like https://storage.example.com');
+  if (url.hostname.startsWith('169.254.')) throw bad('This storage address is not allowed');
+  // Backups hold customer data: never send them unencrypted across the internet.
+  if (url.protocol === 'http:' && !isPrivateHost(url.hostname)) throw bad('The storage address must start with https://');
+  return endpoint.replace(/\/+$/, '');
+}
+
+/** The S3 part of the settings. A new secret key is encrypted; a blank one keeps the saved key for the same account. */
+function validateS3(input, saved) {
+  const bucket = text(input.bucket);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,61}[A-Za-z0-9]$/.test(bucket)) throw bad('Enter the bucket name only, such as my-company-backups');
+  const prefix = text(input.prefix).replace(/^\/+|\/+$/g, '');
+  if (prefix && !/^[A-Za-z0-9._/-]+$/.test(prefix)) throw bad('The folder in the bucket can use letters, numbers, dots, dashes and slashes');
+  const endpoint = cleanEndpoint(input.endpoint);
+  const region = text(input.region);
+  if (region && !/^[A-Za-z0-9-]+$/.test(region)) throw bad('The region must look like ap-south-1');
+  if (!region && !endpoint) throw bad('Enter the region of the bucket, such as ap-south-1');
+  const accessKeyId = text(input.accessKeyId);
+  const secret = text(input.secretAccessKey);
+  const next = { type: 's3', bucket, region: region || 'us-east-1', prefix, endpoint, accessKeyId };
+  if (!accessKeyId) {
+    if (secret) throw bad('Enter the access key ID that belongs to the secret access key');
+    if (endpoint) throw bad('Enter the access key ID and secret access key');
+    return next;
+  }
+  const sameAccount = saved?.type === 's3' && saved.accessKeyId === accessKeyId && (saved.endpoint || null) === endpoint;
+  const kept = sameAccount ? saved.secretAccessKeyEncrypted : null;
+  if (!secret && !kept) throw bad('Enter the secret access key');
+  return { ...next, secretAccessKeyEncrypted: secret ? encrypt(secret) : kept };
+}
+
+/** Settings as the console may see them: says that a secret key is saved, never what it is. */
+function publicView(settings) {
+  const { secretAccessKeyEncrypted, ...destination } = settings.destination;
+  return { ...settings, destination: destination.type === 's3' ? { ...destination, hasSecretKey: Boolean(secretAccessKeyEncrypted) } : destination };
+}
+
 /** Checks a full or partial settings object and returns the cleaned full object. */
 function validate(input, current = defaults()) {
   const next = { ...current, ...(input || {}) };
@@ -41,13 +92,14 @@ function validate(input, current = defaults()) {
     if (typeof destination.path !== 'string' || !destination.path.startsWith('/')) throw bad('The backup folder must be a full path such as /backups');
     next.destination = { type: 'local', path: destination.path.replace(/\/+$/, '') || '/' };
   }
+  if (destination.type === 's3') next.destination = validateS3(destination, current.destination);
   return { enabled: next.enabled, timeOfDay: next.timeOfDay, destination: next.destination, keepStateCopies: next.keepStateCopies, keepLogDays: next.keepLogDays, restoreCheck: next.restoreCheck, logRetentionDays: next.logRetentionDays };
 }
 
 async function load(db) {
   const stored = await db.collection(COLLECTION).findOne({ _id: ID });
   const { _id, updatedAt, updatedBy, ...rest } = stored || {};
-  return validate(rest, defaults());
+  return validate(rest, { ...defaults(), ...(rest.destination ? { destination: rest.destination } : {}) });
 }
 
 async function save(db, input, user) {
@@ -66,4 +118,4 @@ function nextRunAt(settings, now = new Date()) {
   return at;
 }
 
-module.exports = { defaults, validate, load, save, nextRunAt };
+module.exports = { defaults, validate, publicView, load, save, nextRunAt };

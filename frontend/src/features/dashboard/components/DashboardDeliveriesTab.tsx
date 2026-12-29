@@ -422,10 +422,10 @@ export const DashboardDeliveriesTab = ({
                       type="text"
                       size="small"
                       onClick={() =>
-                        onNavigate(`/logs?integrationId=${encodeURIComponent(item.integrationId)}&status=FAILED`)
+                        onNavigate(`/logs?integrationId=${encodeURIComponent(item.integrationId)}&status=${item.failed > 0 || item.skipped === 0 ? 'FAILED' : 'SKIPPED'}`)
                       }
                     >
-                      View failures
+                      {item.failed > 0 || item.skipped === 0 ? 'View failures' : 'View skipped'}
                     </Button>,
                   ]}
                 >
@@ -497,7 +497,7 @@ export const DashboardDeliveriesTab = ({
             title={
               <DashboardSectionTitle
                 title="Skip & Duplicate Intelligence"
-                subtitle="Why events are being ignored, dropped, or replayed"
+                subtitle="Why events are being ignored, dropped, or replayed. Whole organization; only the time range applies."
               />
             }
             extra={
@@ -617,7 +617,7 @@ export const DashboardDeliveriesTab = ({
               title={
                 <DashboardSectionTitle
                   title={`Event Flow (${timeLabel})`}
-                  subtitle="Conversion funnel from received to delivered"
+                  subtitle="From received to delivered. Whole organization; only the time range applies."
                 />
               }
               styles={{ body: { padding: spacing[4] } }}

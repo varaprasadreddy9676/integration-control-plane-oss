@@ -32,6 +32,7 @@ import { StatePanel } from '../../../components/common/StatePanel';
 import { ListActions } from '../../../components/common/ListControls';
 import { useNotify } from '../../../hooks/useNotify';
 import { usePermissions } from '../../../hooks/usePermissions';
+import { FEATURES, OPERATIONS } from '../../../utils/permissions';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { formatDateTime, formatNumber } from '../../../utils/format';
 import { useObjectLink } from '../../../utils/object-links';
@@ -70,10 +71,12 @@ const count = (total: number) => `${formatNumber(total)} ${total === 1 ? 'dead l
 /** Names a row for screen readers without its internal id. */
 const rowName = (entry: DLQEntry) => `${entry.integrationName || 'deleted integration'}, ${formatDateTime(entry.failedAt)}`;
 
-type BulkAction = 'abandon' | 'delete' | null;
+type BulkAction = 'retry' | 'abandon' | 'delete' | null;
 
 export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
-  const { retryDLQ, deleteDLQ } = usePermissions();
+  const { can, retryDLQ, deleteDLQ } = usePermissions();
+  // The server asks for dlq:bulk_retry, which only the roles that may change dead letters hold.
+  const mayBulkRetry = can(FEATURES.DLQ, OPERATIONS.WRITE);
   const notify = useNotify();
   const navigate = useNavigate();
   const objectLink = useObjectLink();
@@ -169,6 +172,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
   };
 
   const handleBulkRetry = async () => {
+    setBulkAction(null);
     try {
       const result = await bulkRetryDLQ(selectedIds);
       if (result.success.length > 0) notify.success(`Queued ${count(result.success.length)}: sent next`);
@@ -216,7 +220,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
     }
   };
 
-  const canAct = retryDLQ() || deleteDLQ();
+  const canAct = mayBulkRetry || deleteDLQ();
   const selectable = entries.filter((entry) => !isTerminal(entry) && canAct);
   const allSelected = selectable.length > 0 && selectable.every((entry) => selectedIds.includes(entry.dlqId));
   const toggle = (id: string, checked: boolean) => setSelectedIds((prev) => (checked ? [...prev, id] : prev.filter((key) => key !== id)));
@@ -259,7 +263,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
           <>
             {selectedIds.length > 0 && (
               <div className="dlq-bulk-actions" role="group" aria-label={`${count(selectedIds.length)} selected`}>
-                {retryDLQ() && <Button label={`Retry (${selectedIds.length})`} variant="primary" size="sm" onClick={() => void handleBulkRetry()} />}
+                {mayBulkRetry && <Button label={`Retry (${selectedIds.length})`} variant="primary" size="sm" onClick={() => setBulkAction('retry')} />}
                 {deleteDLQ() && <Button label={`Stop trying (${selectedIds.length})`} variant="secondary" size="sm" onClick={() => setBulkAction('abandon')} />}
                 {deleteDLQ() && <Button label={`Delete (${selectedIds.length})`} variant="destructive" size="sm" onClick={() => setBulkAction('delete')} />}
               </div>
@@ -284,7 +288,7 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
             size="compact"
             title={loadError ? 'The dead letters could not be loaded' : hasActiveFilters ? 'No dead letters match these filters' : 'No dead letters'}
             description={loadError ? 'Nothing was changed. Load the list again.' : hasActiveFilters ? 'Clear a filter to see more.' : 'Deliveries that fail appear here, with the reason and what you can do.'}
-            actions={loadError ? <Button label="Retry" variant="secondary" onClick={() => void loadData()} /> : hasActiveFilters ? <Button label="Clear filters" variant="secondary" onClick={clearFilters} /> : undefined}
+            actions={loadError ? <Button label="Try again" variant="secondary" onClick={() => void loadData()} /> : hasActiveFilters ? <Button label="Clear filters" variant="secondary" onClick={clearFilters} /> : undefined}
           />
         ) : (
           <Stack gap={2}>
@@ -392,6 +396,15 @@ export const DLQManagement = ({ integrationConfigId }: DLQManagementProps) => {
           setDeleteEntryId(null);
           if (id) await handleDelete(id);
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={bulkAction === 'retry'}
+        onClose={() => setBulkAction(null)}
+        title={`Retry ${count(selectedIds.length)}?`}
+        description={`${selectedIds.length === 1 ? 'This sends a real message to the partner' : `This sends up to ${formatNumber(selectedIds.length)} real messages to partners`}, with each integration as it is set up now. The gateway checks each one first and leaves out any that may already have arrived.`}
+        actionLabel={`Send ${count(selectedIds.length)}`}
+        onConfirm={handleBulkRetry}
       />
 
       <ConfirmDialog

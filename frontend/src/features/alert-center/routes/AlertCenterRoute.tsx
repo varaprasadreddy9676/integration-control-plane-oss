@@ -59,10 +59,11 @@ const CHANNEL_OPTIONS = [
 
 const DESCRIPTION = 'Problems the gateway noticed, and the failure emails it sent about them.';
 const PAGE_SIZE = 25;
+const LOAD_LIMIT = 100;
 const isForbidden = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode === 403;
 // Being refused will not change on another try, so say it at once.
 const retry = (failures: number, error: Error) => !isForbidden(error) && failures < 3;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && dayjs(value).format('YYYY-MM-DD') === value;
 
 /** The last `days` days as a typed day range. */
 export function lastDays(days: number): [string, string] {
@@ -71,7 +72,13 @@ export function lastDays(days: number): [string, string] {
 
 /** The two typed days as a range, or null when either is blank or not a day (YYYY-MM-DD). */
 export function typedRange(from: string, to: string): [string, string] | null {
-  return DAY.test(from) && DAY.test(to) ? [from, to] : null;
+  return isDay(from) && isDay(to) ? [from, to] : null;
+}
+
+/** The whole of both days in the viewer's own time zone, which is the zone the list shows times in. */
+export function wholeDays(range: [string, string] | null): { startDate?: string; endDate?: string } {
+  if (!range) return {};
+  return { startDate: dayjs(range[0]).startOf('day').toISOString(), endDate: dayjs(range[1]).endOf('day').toISOString() };
 }
 
 const formatRecipients = (recipients?: string[]) => {
@@ -101,7 +108,7 @@ export const AlertCenterRoute = () => {
   const [dateRange, setDateRange] = useState<[string, string] | null>(() => {
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
-    return startDate && endDate ? [startDate, endDate] : null;
+    return startDate && endDate ? typedRange(startDate, endDate) : null;
   });
   const [fromDay, setFromDay] = useState(() => searchParams.get('startDate') || '');
   const [toDay, setToDay] = useState(() => searchParams.get('endDate') || '');
@@ -161,9 +168,8 @@ export const AlertCenterRoute = () => {
         channel: channelFilter || undefined,
         type: typeFilter || undefined,
         search: search || undefined,
-        startDate: dateRange?.[0],
-        endDate: dateRange?.[1],
-        limit: 100,
+        ...wholeDays(dateRange),
+        limit: LOAD_LIMIT,
       }),
     retry,
     staleTime: 30_000, // treat data as fresh for 30s — prevents re-fetch on every sidebar navigation
@@ -190,19 +196,20 @@ export const AlertCenterRoute = () => {
 
   // Stats come from a dedicated endpoint that ignores statusFilter,
   // so the counts stay correct whichever status is chosen.
-  const { data: stats = { total: 0, sent: 0, failed: 0, skipped: 0 } } = useQuery({
+  const { data: loadedStats, refetch: refetchStats } = useQuery({
     queryKey: ['alert-center-stats', channelFilter, typeFilter, search, dateRange],
     queryFn: () =>
       getAlertCenterStatsSummary({
         channel: channelFilter || undefined,
         type: typeFilter || undefined,
         search: search || undefined,
-        startDate: dateRange?.[0],
-        endDate: dateRange?.[1],
+        ...wholeDays(dateRange),
       }),
     retry,
     staleTime: 30 * 1000,
   });
+
+  const stats = loadedStats ?? { total: 0, sent: 0, failed: 0, skipped: 0 };
 
   const typeOptions = useMemo(() => {
     const values = Array.from(new Set(logs.map((log) => log.type).filter(Boolean)));
@@ -261,12 +268,10 @@ export const AlertCenterRoute = () => {
   };
 
   const handleRefresh = async () => {
-    try {
-      await refetch();
-      notify.success('Alerts refreshed');
-    } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Could not refresh the alerts');
-    }
+    // refetch() resolves even when loading failed; its result says which.
+    const [result] = await Promise.all([refetch(), refetchStats()]);
+    if (result.isError) notify.error(`The alerts could not be refreshed: ${result.error.message}`);
+    else notify.success('Alerts refreshed');
   };
 
   const handleExport = async (format: 'csv' | 'json') => {
@@ -279,8 +284,7 @@ export const AlertCenterRoute = () => {
         channel: channelFilter || undefined,
         type: typeFilter || undefined,
         search: search || undefined,
-        startDate: dateRange?.[0],
-        endDate: dateRange?.[1],
+        ...wholeDays(dateRange),
       };
       if (format === 'csv') await exportAlertCenterLogsToCsv(filters, { onProgress });
       else await exportAlertCenterLogsToJson(filters, { onProgress });
@@ -296,8 +300,19 @@ export const AlertCenterRoute = () => {
   const lastRun = alertStatus?.lastRunLog;
   const lastPage = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
   const shown = logs.slice((Math.min(page, lastPage) - 1) * PAGE_SIZE, Math.min(page, lastPage) * PAGE_SIZE);
+  // How many alerts match in all, when the counters can say so (they do not count resolved ones apart).
+  const matching = !loadedStats ? undefined
+    : !statusFilter ? stats.total
+      : ({ SENT: stats.sent, FAILED: stats.failed, SKIPPED: stats.skipped } as Record<string, number>)[statusFilter];
+  const countText = logs.length < LOAD_LIMIT
+    ? `${logs.length} ${logs.length === 1 ? 'alert' : 'alerts'}`
+    : matching === undefined
+      ? `Latest ${logs.length} alerts. There may be more: choose fewer days to see older ones`
+      : matching > logs.length
+        ? `Latest ${logs.length} of ${matching.toLocaleString()} alerts. Choose fewer days to see older ones`
+        : `${logs.length} alerts`;
   const hasFilters = Boolean(statusFilter || channelFilter || typeFilter || search || dateRange);
-  const badDay = (value: string) => (value && !DAY.test(value) ? { type: 'error' as const, message: 'Use YYYY-MM-DD' } : undefined);
+  const badDay = (value: string) => (value && !isDay(value) ? { type: 'error' as const, message: 'Use YYYY-MM-DD' } : undefined);
 
   const field = (name: string, value: React.ReactNode) => (
     <Stack direction="horizontal" gap={3} align="start" wrap="wrap">
@@ -394,7 +409,8 @@ export const AlertCenterRoute = () => {
             <StatePanel
               size="compact"
               title="The alerts could not be loaded"
-              description="Choose Refresh to try again."
+              description="This does not mean there are none. Try again in a moment."
+              actions={<Button label="Try again" variant="secondary" onClick={() => void handleRefresh()} />}
             />
           ) : logs.length === 0 && !isFetching ? (
             // The filter bar already carries Clear filters; the empty state only explains.
@@ -431,7 +447,7 @@ export const AlertCenterRoute = () => {
                 ]}
               />
               <Stack direction="horizontal" gap={3} align="center" justify="between" wrap="wrap">
-                <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${logs.length} ${logs.length === 1 ? 'alert' : 'alerts'}`}</Text>
+                <Text color="secondary">{`Page ${Math.min(page, lastPage)} of ${lastPage} · ${countText}`}</Text>
                 <Stack direction="horizontal" gap={2}>
                   <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
                   <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />

@@ -39,4 +39,38 @@ describe('first-run wizard', () => {
     expect(document.body.textContent).toMatch(/\/api\/v1\/events\/push\?orgId=42/);
     expect(localStorage.getItem('integration_gateway_org_id')).toBe('42');
   });
+
+  it('continues after a partial failure without creating the organization twice', async () => {
+    localStorage.setItem('integration_gateway_token', 'token');
+    const working = vi.mocked(fetch).getMockImplementation()!;
+    let keyWorks = false;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/setup/status')) return Promise.resolve(new Response(JSON.stringify({ needsSetup: true, requiresSetupCode: false, adminExists: true })));
+      if (url.includes('/api-keys') && !keyWorks) return Promise.resolve(new Response(JSON.stringify({ error: 'Key store is down' }), { status: 500 }));
+      return working(input, init);
+    });
+    render(<MemoryRouter initialEntries={['/setup']}><SetupWizard /></MemoryRouter>);
+    expect(await screen.findByText('Name your organization')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    fireEvent.change(document.querySelector('input')!, { target: { value: 'Acme Health' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish setup' }));
+    expect(await screen.findByText('Key store is down')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue without it' })).toBeInTheDocument();
+    keyWorks = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+    expect(await screen.findByText('Your workspace is ready')).toBeInTheDocument();
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/setup/organization'))).toHaveLength(1);
+  });
+
+  it('offers another try when the server does not answer', async () => {
+    const working = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<MemoryRouter initialEntries={['/setup']}><SetupWizard /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('the server did not answer');
+    vi.mocked(fetch).mockImplementation(working);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Create your administrator account')).toBeInTheDocument();
+  });
 });
