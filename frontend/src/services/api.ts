@@ -1615,13 +1615,29 @@ export const getAlertCenterStatus = async (): Promise<{
   } | null;
 }> => request('/alert-center/status');
 
+export interface AlertCenterTrendPoint {
+  at: string;
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface AlertCenterStatsSummary {
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  trend?: AlertCenterTrendPoint[];
+}
+
 export const getAlertCenterStatsSummary = async (filters?: {
   channel?: string;
   type?: string;
   search?: string;
   startDate?: string;
   endDate?: string;
-}): Promise<{ total: number; sent: number; failed: number; skipped: number }> => {
+}): Promise<AlertCenterStatsSummary> => {
   const params = new URLSearchParams();
   if (filters?.channel) params.set('channel', filters.channel);
   if (filters?.type) params.set('type', filters.type);
@@ -1658,6 +1674,7 @@ export const getLogStatsSummary = async (filters?: {
   unit?: CountUnit;
   counts?: UnitCounts;
   asOf?: string;
+  trend?: Array<{ at: string; total: number; success: number; failed: number; skipped: number; pending: number }>;
 }> => {
   const params = new URLSearchParams();
   if (filters?.integrationId) params.set('integrationId', filters.integrationId);
@@ -3054,6 +3071,8 @@ interface ScheduledIntegrationStats {
   sent: number;
   failed: number;
   cancelled: number;
+  /** Deliberately absent: waiting rows are always included, so totals have no single time window. */
+  trend?: never;
 }
 
 export const getScheduledIntegrationStats = async (filters?: {

@@ -1,3 +1,5 @@
+import { StatPillRow } from '../../components/common/StatPillRow';
+import { cssVar } from '../../design-system/utils';
 import { needsDeliveryAttention } from '../../utils/deliveryHealth';
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -20,6 +22,13 @@ type Contributor = {
   version: string;
   seen?: Receipt;
 };
+const metricTone = {
+  '': cssVar.text.secondary,
+  SUCCESS: cssVar.legacy.success[600],
+  FAILED: cssVar.legacy.error[600],
+  SKIPPED: cssVar.legacy.warning[700],
+} as const;
+
 interface Props {
   data: {
     summary: { total: number; successful: number; failed: number; skipped: number };
@@ -134,21 +143,18 @@ export function MessageOverview({ data, filters, navigate, acknowledge }: Props)
         </section>
       )}
       <section aria-label="Message outcomes">
-        <div className="overview-metrics">
-          {metrics.map(([label, count, status]) => (
-            <Button
-              key={label}
-              variant="ghost"
-              label={label + ' ' + count.toLocaleString()}
-              onClick={() => open(status ? { status } : {})}
-            >
-              <span className="overview-value">
-                <span>{label}</span>{' '}
-                <strong data-failed={status === 'FAILED' && count > 0}>{count.toLocaleString()}</strong>
-              </span>
-            </Button>
-          ))}
-        </div>
+        <StatPillRow
+          items={metrics.map(([label, count, status]) => ({
+            title: label,
+            value: count,
+            tone: metricTone[status],
+            onClick: () => open(status ? { status } : {}),
+            ariaLabel: label + ' ' + count.toLocaleString(),
+            trend: data.timeline.length > 1 && (status === '' || status === 'FAILED')
+              ? data.timeline.map((point) => (status ? point.failed : point.total))
+              : undefined,
+          }))}
+        />
         <Stack direction="horizontal" wrap="wrap" hAlign="between" gap={2}>
           {change ? (
             <Button

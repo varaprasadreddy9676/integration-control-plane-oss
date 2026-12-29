@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ServiceStatusStrip } from '../ServiceStatusStrip';
 import { cssVar } from '../../../design-system/utils';
 import { PageTemplate } from '../../../components/common/PageTemplate';
-import { Row as ItemRow, RowList } from '../../../design-system/primitives';
+import { Metric, MetricStrip, Row as ItemRow, RowList } from '../../../design-system/primitives';
 import { StatusBadge, type StatusBadgeVariant } from '../../../components/common/StatusBadge';
 import { PortalScopeBadge } from '../../../components/portal/PortalScopeBadge';
 import { useAuth } from '../../../app/auth-context';
@@ -77,19 +77,6 @@ function DataTable<T>({ label, columns, dataSource, rowKey }: { label: string; c
   );
 }
 
-/** One figure with its label. */
-function Stat({ title, value, prefix }: { title: string; value: ReactNode; prefix?: ReactNode }) {
-  return (
-    <Stack gap={1}>
-      <AstryxText type="supporting" color="secondary">{title}</AstryxText>
-      <Stack direction="horizontal" gap={2} align="center">
-        {prefix}
-        <AstryxText type="large" weight="semibold">{value}</AstryxText>
-      </Stack>
-    </Stack>
-  );
-}
-
 const Cell = ({ full, children }: { full?: boolean; children: ReactNode }) => <div className={full ? 'system-status-cell system-status-cell--full' : 'system-status-cell'}>{children}</div>;
 const cards = (max: number, minWidth = 320) => ({ minWidth, max });
 
@@ -100,10 +87,10 @@ type TabKey = (typeof TAB_KEYS)[number];
 function statusTag(label: string, color: string) {
   const variants: Record<string, StatusBadgeVariant> = {
     default: 'neutral',
-    blue: 'blue',
-    green: 'green',
-    orange: 'orange',
-    red: 'red',
+    blue: 'info',
+    green: 'success',
+    orange: 'warning',
+    red: 'error',
     warning: 'warning',
   };
   return <StatusBadge label={label} variant={variants[color] || 'neutral'} />;
@@ -152,9 +139,9 @@ function WorkerTable({ workers }: { workers: SystemStatusWorker[] }) {
           render: (_: unknown, worker: any) => (
             <Stack gap={0}>
               <Text strong>{worker.displayName}</Text>
-              <Text type="secondary" className="console-type-caption">
+              <AstryxText type="code" color="secondary" maxLines={1} hasTruncateTooltip>
                 {worker.workerName}
-              </Text>
+              </AstryxText>
             </Stack>
           ),
         },
@@ -226,9 +213,9 @@ function EventSourceTable({ adapters }: { adapters: SystemStatusAdapter[] }) {
           render: (_: unknown, adapter: any) => (
             <Stack gap={0}>
               <Text strong>{adapter.sourceType?.toUpperCase() || 'Unknown'}</Text>
-              <Text type="secondary" className="console-type-caption">
+              <AstryxText type="code" color="secondary" maxLines={1} hasTruncateTooltip>
                 {adapter.name}
-              </Text>
+              </AstryxText>
             </Stack>
           ),
         },
@@ -298,9 +285,9 @@ function OrganizationStatusTable({ organizations }: { organizations: SystemStatu
           render: (_: unknown, row: any) => (
             <Stack gap={0}>
               <Text strong>{row.name || `Org ${row.orgId}`}</Text>
-              <Text type="secondary" className="console-type-caption">
+              <AstryxText type="code" color="secondary" maxLines={1} hasTruncateTooltip>
                 {row.code || `Org ${row.orgId}`}
-              </Text>
+              </AstryxText>
             </Stack>
           ),
         },
@@ -358,9 +345,9 @@ function SenderProfilesTable({ items }: { items: SystemStatusResponse['senderPro
           render: (_: unknown, row: any) => (
             <Stack gap={0}>
               <Text strong>{row.name}</Text>
-              <Text type="secondary" className="console-type-caption">
+              <AstryxText type="code" color="secondary" maxLines={1} hasTruncateTooltip>
                 {row.fromEmail || '—'}
-              </Text>
+              </AstryxText>
             </Stack>
           ),
         },
@@ -377,7 +364,7 @@ function SenderProfilesTable({ items }: { items: SystemStatusResponse['senderPro
             <Stack direction="horizontal" gap={1} wrap="wrap">
               {row.isDefault && <Text type="secondary">Default</Text>}
               {!row.isActive && statusTag('Inactive', 'red')}
-              {row.key && <Text code>{row.key}</Text>}
+              {row.key && <AstryxText type="code" maxLines={1} hasTruncateTooltip>{row.key}</AstryxText>}
             </Stack>
           ),
         },
@@ -591,59 +578,43 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
         <Stack gap={4}>
           <ProblemList problems={problems} role={user?.role} showLinks={canOpenSettings} />
 
-          <Grid columns={cards(4, 200)} gap={4} width="100%">
-            <Cell>
-              <Card padding={3}>
-                <Stat
-                  title="Overall"
-                  value={overallStatus.label}
-                  prefix={
-                    overallStatus.color === 'green' ? (
-                      <GatewayIcon name="CheckCircleOutlined" />
-                    ) : overallStatus.color === 'red' ? (
-                      <GatewayIcon name="ExclamationCircleOutlined" />
-                    ) : (
-                      <GatewayIcon name="WarningOutlined" />
-                    )
-                  }
-                />
-              </Card>
-            </Cell>
-            <Cell>
-              <Card padding={3}>
-                <Stat
-                  title="Gateway"
-                  value={lifecycleStatus.label}
-                  prefix={
-                    lifecycleStatus.color === 'green' ? (
-                      <GatewayIcon name="CheckCircleOutlined" />
-                    ) : lifecycleStatus.color === 'orange' ? (
-                      <GatewayIcon name="WarningOutlined" />
-                    ) : (
-                      <GatewayIcon name="ClockCircleOutlined" />
-                    )
-                  }
-                />
-              </Card>
-            </Cell>
-            <Cell>
-              <Card padding={3}>
-                <Stat title="Active alerts" value={data?.overall?.alertCount?.total ?? 0} />
-              </Card>
-            </Cell>
-            <Cell>
-              <Card padding={3}>
-                <Stat
-                  title={isGlobalScope ? 'Organizations' : 'Deliveries (24h)'}
-                  value={
-                    isGlobalScope
-                      ? (data?.globalSummary?.organizationCount ?? 0)
-                      : (data?.overall?.summary?.deliveries24h ?? 0)
-                  }
-                />
-              </Card>
-            </Cell>
-          </Grid>
+          <MetricStrip className="ds-metrics--four">
+            <Metric
+              label="Overall"
+              value={overallStatus.label}
+              icon={
+                overallStatus.color === 'green' ? (
+                  <GatewayIcon name="CheckCircleOutlined" />
+                ) : overallStatus.color === 'red' ? (
+                  <GatewayIcon name="ExclamationCircleOutlined" />
+                ) : (
+                  <GatewayIcon name="WarningOutlined" />
+                )
+              }
+            />
+            <Metric
+              label="Gateway"
+              value={lifecycleStatus.label}
+              icon={
+                lifecycleStatus.color === 'green' ? (
+                  <GatewayIcon name="CheckCircleOutlined" />
+                ) : lifecycleStatus.color === 'orange' ? (
+                  <GatewayIcon name="WarningOutlined" />
+                ) : (
+                  <GatewayIcon name="ClockCircleOutlined" />
+                )
+              }
+            />
+            <Metric label="Active alerts" value={data?.overall?.alertCount?.total ?? 0} tone={(data?.overall?.alertCount?.total ?? 0) > 0 ? 'bad' : 'neutral'} />
+            <Metric
+              label={isGlobalScope ? 'Organizations' : 'Deliveries (24h)'}
+              value={
+                isGlobalScope
+                  ? (data?.globalSummary?.organizationCount ?? 0)
+                  : (data?.overall?.summary?.deliveries24h ?? 0)
+              }
+            />
+          </MetricStrip>
 
           {isGlobalScope && (
             <TitledCard title="Organizations">
@@ -828,10 +799,10 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
             <TitledCard title="Application Runtime">
               <KeyValueTable
                 rows={[
-                  { label: 'Version', value: data?.process?.appVersion || '—' },
-                  { label: 'Node', value: data?.process?.nodeVersion || '—' },
+                  { label: 'Version', value: data?.process?.appVersion ? <AstryxText type="code" maxLines={1} hasTruncateTooltip>{data.process.appVersion}</AstryxText> : '—' },
+                  { label: 'Node', value: data?.process?.nodeVersion ? <AstryxText type="code" maxLines={1} hasTruncateTooltip>{data.process.nodeVersion}</AstryxText> : '—' },
                   { label: 'Environment', value: data?.process?.environment || '—' },
-                  { label: 'PID', value: data?.process?.pid ?? '—' },
+                  { label: 'PID', value: data?.process?.pid !== undefined ? <AstryxText type="code">{data.process.pid}</AstryxText> : '—' },
                   { label: 'Started', value: formatDateTime(data?.process?.startedAt) },
                   { label: 'Lifecycle Status', value: lifecycleStatus.label },
                   { label: 'Lifecycle Updated', value: formatDateTime(data?.processLifecycle?.current?.updatedAt) },
@@ -890,7 +861,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                       ? data?.process?.host?.loadAverage?.map((value) => value.toFixed(2)).join(' / ')
                       : '—',
                   },
-                  { label: 'Hostname', value: data?.process?.host?.hostname || '—' },
+                  { label: 'Hostname', value: data?.process?.host?.hostname ? <AstryxText type="code" maxLines={1} hasTruncateTooltip>{data.process.host.hostname}</AstryxText> : '—' },
                 ]}
               />
             </TitledCard>
@@ -900,7 +871,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
               <KeyValueTable
                 rows={[
                   { label: 'Current Status', value: lifecycleStatus.label },
-                  { label: 'Current PID', value: data?.processLifecycle?.current?.pid ?? '—' },
+                  { label: 'Current PID', value: data?.processLifecycle?.current?.pid !== undefined ? <AstryxText type="code">{data.processLifecycle.current.pid}</AstryxText> : '—' },
                   { label: 'Current Started', value: formatDateTime(data?.processLifecycle?.current?.startedAt) },
                   { label: 'Current Updated', value: formatDateTime(data?.processLifecycle?.current?.updatedAt) },
                   { label: 'Current Stopped', value: formatDateTime(data?.processLifecycle?.current?.stoppedAt) },
@@ -913,7 +884,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                     label: 'Abrupt Restart Detected At',
                     value: formatDateTime(data?.processLifecycle?.abruptRestart?.detectedAt),
                   },
-                  { label: 'Previous PID', value: data?.processLifecycle?.abruptRestart?.previousPid ?? '—' },
+                  { label: 'Previous PID', value: data?.processLifecycle?.abruptRestart?.previousPid !== undefined ? <AstryxText type="code">{data.processLifecycle.abruptRestart.previousPid}</AstryxText> : '—' },
                   { label: 'Previous Status', value: data?.processLifecycle?.abruptRestart?.previousStatus || '—' },
                   {
                     label: 'Previous Started',
@@ -961,7 +932,7 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
                     render: (_: unknown, row: any) => (row.modifiedAt ? formatAgeLabel(row.modifiedAt) : '—'),
                   },
                   { title: 'Size', key: 'size', render: (_: unknown, row: any) => formatBytes(row.sizeBytes) },
-                  { title: 'File', dataIndex: 'fileName', key: 'fileName', render: (value: string) => value || '—' },
+                  { title: 'File', dataIndex: 'fileName', key: 'fileName', render: (value: string) => (value ? <AstryxText type="code" maxLines={1} hasTruncateTooltip>{value}</AstryxText> : '—') },
                 ]}
               />
             </TitledCard>
@@ -1000,17 +971,11 @@ export function SystemStatusRoute({ mode = 'admin' }: { mode?: 'admin' | 'standa
           </Cell>
           <Cell full>
             <TitledCard title="Scheduled Jobs">
-              <Grid columns={cards(3, 200)} gap={4} width="100%">
-                <Cell>
-                  <Stat title="Total" value={data?.scheduledJobs?.summary?.total ?? 0} />
-                </Cell>
-                <Cell>
-                  <Stat title="Active" value={data?.scheduledJobs?.summary?.active ?? 0} />
-                </Cell>
-                <Cell>
-                  <Stat title="Loaded Tasks" value={data?.scheduledJobs?.worker?.loadedTasks ?? 0} />
-                </Cell>
-              </Grid>
+              <MetricStrip>
+                <Metric label="Total" value={data?.scheduledJobs?.summary?.total ?? 0} />
+                <Metric label="Active" value={data?.scheduledJobs?.summary?.active ?? 0} />
+                <Metric label="Loaded Tasks" value={data?.scheduledJobs?.worker?.loadedTasks ?? 0} />
+              </MetricStrip>
               <DataTable
                 label="Recent scheduled job runs"
                 rowKey={(row: any) => `${row.integrationId}-${row.correlationId}`}

@@ -33,6 +33,14 @@
   background: color-mix(in srgb, var(--stat-tone) 7%, var(--color-background-surface));
 }
 
+.stat-filters__item--static {
+  cursor: default;
+}
+
+.stat-filters__item--static:hover {
+  background: transparent;
+}
+
 .stat-filters__item[aria-pressed='true'] {
   background: color-mix(in srgb, var(--stat-tone) 10%, var(--color-background-surface));
   box-shadow: inset 0 -0.125rem 0 var(--stat-tone);
@@ -79,6 +87,16 @@
   font-size: var(--console-type-numeral);
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
+}
+
+.stat-filters__detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--console-type-caption);
+  line-height: var(--console-leading-caption);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

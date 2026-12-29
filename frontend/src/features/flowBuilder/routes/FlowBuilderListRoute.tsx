@@ -5,7 +5,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import { App, Space, Dropdown, Tooltip, Segmented } from "@/components/common/controls";
+import { App, Space, Dropdown, Segmented } from "@/components/common/controls";
 import { Text } from '@astryxdesign/core/Text';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import type { MenuProps, TableColumnsType } from "@/components/common/controls";
@@ -160,8 +160,8 @@ export const FlowBuilderListRoute: React.FC = () => {
         <Space direction="vertical" size={0}>
           <Text weight="semibold">{name}</Text>
           {record.eventType && (
-            <Text type="supporting" color="secondary" size="sm">
-              Event: {record.eventType}
+            <Text type="supporting" color="secondary" size="sm" maxLines={1} hasTruncateTooltip>
+              Event: <Text as="span" type="code" color="secondary">{record.eventType}</Text>
             </Text>
           )}
         </Space>
@@ -192,15 +192,14 @@ export const FlowBuilderListRoute: React.FC = () => {
       width: '30%',
       render: (url?: string) =>
         url ? (
-          <Tooltip title={url}>
-            <Text
-              maxLines={1}
-              hasTruncateTooltip="above"
-              className="ui-extracted-f4d279753b"
-            >
-              {url}
-            </Text>
-          </Tooltip>
+          <Text
+            type="code"
+            maxLines={1}
+            hasTruncateTooltip="above"
+            className="ui-extracted-f4d279753b"
+          >
+            {url}
+          </Text>
         ) : (
           <Text type="supporting" color="secondary">-</Text>
         ),

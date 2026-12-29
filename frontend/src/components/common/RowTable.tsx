@@ -17,11 +17,12 @@ interface RowTableProps<T> {
   columns: RowTableColumn<T>[];
   rows: T[];
   rowKey: (row: T) => string;
+  rowAttributes?: (row: T) => Record<string, string | undefined>;
   emptyText?: string;
 }
 
 /** A plain, accessible table made of Astryx text. Used where a screen needs aligned columns. */
-export function RowTable<T>({ label, columns, rows, rowKey, emptyText = 'Nothing to show' }: RowTableProps<T>) {
+export function RowTable<T>({ label, columns, rows, rowKey, rowAttributes, emptyText = 'Nothing to show' }: RowTableProps<T>) {
   const template = columns.map((c) => c.width ?? 'minmax(0, 1fr)').join(' ');
   // Columns on a wide screen; on a phone each row stacks into labelled lines (row-table.css).
   const columnsStyle = { '--row-table-columns': template } as CSSProperties;
@@ -46,7 +47,7 @@ export function RowTable<T>({ label, columns, rows, rowKey, emptyText = 'Nothing
         </div>
       ) : (
         rows.map((row) => (
-          <div role="row" key={rowKey(row)} className="row-table__line row-table__row">
+          <div role="row" key={rowKey(row)} className="row-table__line row-table__row" {...rowAttributes?.(row)}>
             {columns.map((c) => (
               <div role="cell" key={c.key} data-label={c.header || undefined}>
                 {c.render(row)}

@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigateWithParams } from '../../../utils/navigation';
 import { useAuth } from '../../../app/auth-context';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
+import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ListActions, SearchInput } from '../../../components/common/ListControls';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetaTag } from '../../../components/common/MetaTag';
@@ -468,6 +469,12 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
   const filterWidth = isNarrow ? '100%' : undefined;
 
   return (
+    <PageTemplate
+      className="integrations-template"
+      {...(hideHeader ? {} : { title: 'Integrations' })}
+      description="Rules that send events to external systems."
+      compact
+    >
     <div>
       {/* Bulk Action Bar */}
       {selectedRowKeys.length > 0 && (
@@ -689,5 +696,6 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
         onConfirm={runConfirmed}
       />
     </div>
+    </PageTemplate>
   );
 };

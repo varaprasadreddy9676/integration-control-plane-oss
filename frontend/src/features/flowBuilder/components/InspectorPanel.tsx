@@ -52,10 +52,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     return (
       <div
         style={{
-          width: '350px',
+          width: '21.875rem',
           height: '100%',
           background: cssVar.bg.base,
-          borderLeft: `1px solid ${cssVar.border.default}`,
+          borderLeft: 'var(--border-subtle)',
           padding: 'var(--spacing-6)',
           display: 'flex',
           alignItems: 'center',
@@ -111,10 +111,10 @@ const InspectorPanelEditor: React.FC<InspectorPanelEditorProps> = ({
   return (
     <div
       style={{
-        width: '350px',
+        width: '21.875rem',
         height: '100%',
         background: cssVar.bg.base,
-        borderLeft: `1px solid ${cssVar.border.default}`,
+        borderLeft: 'var(--border-subtle)',
         overflowY: 'auto',
         padding: 'var(--spacing-4)',
       }}
@@ -565,7 +565,7 @@ function renderMultiActionFields(data: MultiActionNodeData, form: any): React.Re
             {fields.map((field, index) => (
               <div
                 key={field.key}
-                style={{ border: `1px solid ${cssVar.border.default}`, padding: 'var(--spacing-3)', borderRadius: 4 }}
+                style={{ border: 'var(--border-subtle)', padding: 'var(--spacing-3)', borderRadius: 'var(--radius-element)' }}
               >
                 <Space align="start" className="console-width-full-between">
                   <Text weight="semibold">Action {index + 1}</Text>

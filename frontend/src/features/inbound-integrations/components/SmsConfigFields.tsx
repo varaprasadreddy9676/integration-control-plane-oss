@@ -65,7 +65,7 @@ export function SmsConfigFields({ spacing, httpComplete, smsProvider, onBack, on
                 {label}
                 {badge &&
                   (disabled ? (
-                    <StatusBadge label={badge} variant="neutral" showIcon={false} />
+                    <StatusBadge status="CONFIGURED" label={badge} variant="neutral" />
                   ) : (
                     <Text type="supporting" color="secondary">
                       {badge}

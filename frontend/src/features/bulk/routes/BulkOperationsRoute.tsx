@@ -4,6 +4,7 @@ import { App, Modal, Space, Upload, message as staticMessage } from '@/component
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
+import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TableColumnsType } from '@/components/common/controls';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
@@ -234,7 +235,13 @@ export const BulkOperationsRoute = () => {
       render: (name: string, record) => (
         <Space direction="vertical" size={0}>
           <Text strong>{name}</Text>
-          <Text type="secondary">{record.type || record.eventType || 'No event type'}</Text>
+          {record.type || record.eventType ? (
+            <AstryxText type="code" color="secondary" maxLines={1} hasTruncateTooltip>
+              {record.type || record.eventType}
+            </AstryxText>
+          ) : (
+            <Text type="secondary">No event type</Text>
+          )}
         </Space>
       ),
     },
@@ -243,14 +250,25 @@ export const BulkOperationsRoute = () => {
       dataIndex: 'targetUrl',
       key: 'targetUrl',
       ellipsis: true,
-      render: (targetUrl?: string) => targetUrl || <Text type="secondary">Not configured</Text>,
+      render: (targetUrl?: string) =>
+        targetUrl ? (
+          <AstryxText type="code" maxLines={1} hasTruncateTooltip>
+            {targetUrl}
+          </AstryxText>
+        ) : (
+          <Text type="secondary">Not configured</Text>
+        ),
     },
     {
       title: 'Method',
       dataIndex: 'httpMethod',
       key: 'httpMethod',
       width: 110,
-      render: (method?: string) => <Text code>{method || 'POST'}</Text>,
+      render: (method?: string) => (
+        <AstryxText type="code" maxLines={1} hasTruncateTooltip>
+          {method || 'POST'}
+        </AstryxText>
+      ),
     },
     {
       title: 'Status',

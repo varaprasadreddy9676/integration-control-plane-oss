@@ -152,7 +152,7 @@ export function SignInProvidersSection({ onNotice }: { onNotice: (message: strin
           <Text type="supporting" color="secondary">Register this exact address in every provider. It must match character for character.</Text>
           <HStack gap={2} vAlign="center" wrap="wrap">
             {callbackUrl === undefined ? <LoadingState /> : (
-              <Text className="sign-in-providers__url">{callbackUrl || 'Callback URL unavailable'}</Text>
+              <Text type="code" className="sign-in-providers__url">{callbackUrl || 'Callback URL unavailable'}</Text>
             )}
             <Button label="Copy" variant="secondary" isDisabled={!callbackUrl} onClick={() => {
               if (callbackUrl) void navigator.clipboard.writeText(callbackUrl).then(() => onNotice('Callback URL copied.'));

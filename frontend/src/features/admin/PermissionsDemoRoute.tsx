@@ -88,7 +88,7 @@ export const PermissionsDemoRoute = () => {
             </Stack>
             <Stack gap={0}>
               <Text type="supporting" color="secondary">User ID</Text>
-              <Text>{user?.id}</Text>
+              <Text type="code" maxLines={1} hasTruncateTooltip>{user?.id}</Text>
             </Stack>
             <Stack gap={0}>
               <Text type="supporting" color="secondary">Role</Text>
@@ -96,7 +96,7 @@ export const PermissionsDemoRoute = () => {
             </Stack>
             <Stack gap={0}>
               <Text type="supporting" color="secondary">Organization ID</Text>
-              {user?.orgId ? <Text>{user.orgId}</Text> : <Text color="secondary">Global access</Text>}
+              {user?.orgId ? <Text type="code" maxLines={1} hasTruncateTooltip>{user.orgId}</Text> : <Text color="secondary">Global access</Text>}
             </Stack>
           </Grid>
           {user?.impersonated && <Banner status="warning" title={`You are being impersonated by: ${user.impersonatedBy}`} />}

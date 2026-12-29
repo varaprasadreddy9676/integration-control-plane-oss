@@ -42,7 +42,7 @@ export const RateLimitIntegrationMetadata = ({ record }: { record: AdminRateLimi
   <Stack gap={1}>
     <Text weight="semibold">{record.name}</Text>
     <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
-      <Text color="secondary">{record.type}</Text>
+      <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{record.type}</Text>
       <Text color="secondary">{record.direction === 'INBOUND' ? 'Inbound' : 'Outbound'}</Text>
       {!record.isActive && <StatusBadge label="Inactive" variant="neutral" size="small" />}
     </Stack>

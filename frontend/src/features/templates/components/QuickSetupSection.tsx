@@ -204,7 +204,6 @@ export const QuickSetupSection = () => {
                   <StatusBadge
                     label={template.direction === 'INBOUND' ? 'Inbound' : 'Outbound'}
                     variant="info"
-                    showIcon={false}
                   />
                   {/* The page's primary action is Create Template in the header;
                       a starting point offers a quiet way in. */}

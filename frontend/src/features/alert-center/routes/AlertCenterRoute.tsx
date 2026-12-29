@@ -357,12 +357,15 @@ export const AlertCenterRoute = () => {
           activeFilter={statusFilter}
           onFilterChange={setStatusFilter}
           items={[
-            { title: 'All', value: stats.total, tone: cssVar.text.secondary, filterValue: null },
-            { title: 'Problems', value: stats.failed, tone: colors.error[600], filterValue: 'FAILED' },
-            { title: 'Sent', value: stats.sent, tone: colors.success[600], filterValue: 'SENT' },
-            { title: 'Skipped', value: stats.skipped, tone: colors.warning[700], filterValue: 'SKIPPED' },
+            { title: 'All', value: stats.total, tone: cssVar.text.secondary, filterValue: null, trend: stats.trend?.map((point) => point.total) },
+            { title: 'Problems', value: stats.failed, tone: colors.error[600], filterValue: 'FAILED', trend: stats.trend?.map((point) => point.failed) },
+            { title: 'Sent', value: stats.sent, tone: colors.success[600], filterValue: 'SENT', trend: stats.trend?.map((point) => point.sent) },
+            { title: 'Skipped', value: stats.skipped, tone: colors.warning[700], filterValue: 'SKIPPED', trend: stats.trend?.map((point) => point.skipped) },
           ]}
         />
+        <Text type="supporting" color="secondary" display="block">
+          {stats.trend ? 'Counts are shown across the selected alert window.' : 'Totals include all alert dates, so no trend is shown.'}
+        </Text>
         <dl className="alert-center-metadata" aria-label="Failure report emails">
           <div>
             <dt>Failure report goes to</dt>

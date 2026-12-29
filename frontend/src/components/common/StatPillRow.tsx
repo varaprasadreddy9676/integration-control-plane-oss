@@ -4,21 +4,28 @@ import './stat-pill-row.css';
 
 export interface StatPillItem {
   title: string;
-  value: number | null | undefined;
+  value: ReactNode;
   /** Kept for call sites that pass a glyph; the row communicates status with a dot. */
   icon?: ReactNode;
   /** A CSS colour string for the status dot. */
   tone: string;
   /** null marks the "all"/total item — clicking it clears the filter. */
-  filterValue: string | null;
+  /** Omit when the item is a plain, non-filtering summary. */
+  filterValue?: string | null;
+  /** Optional action for a summary that navigates to a real filtered view. */
+  onClick?: () => void;
+  /** Supporting text retained for summaries that explain the number. */
+  detail?: ReactNode;
   /** Optional history for the small, non-animated trend line. */
   trend?: number[];
+  /** Replaces the default "<title> <n>, filter" name, for cards that open another page. */
+  ariaLabel?: string;
 }
 
 interface StatPillRowProps {
   items: StatPillItem[];
-  activeFilter: string | undefined;
-  onFilterChange: (filterValue: string | undefined) => void;
+  activeFilter?: string;
+  onFilterChange?: (filterValue: string | undefined) => void;
 }
 
 /**
@@ -27,6 +34,7 @@ interface StatPillRowProps {
  */
 export const StatPillRow = ({ items, activeFilter, onFilterChange }: StatPillRowProps) => {
   const toggle = (filterValue: string | null) => {
+    if (!onFilterChange) return;
     if (filterValue === null) {
       onFilterChange(undefined);
     } else {
@@ -58,19 +66,13 @@ export const StatPillRow = ({ items, activeFilter, onFilterChange }: StatPillRow
   };
 
   return (
-    <div className="stat-filters" role="group" aria-label="Filter by status">
+    <div className="stat-filters" role="group" aria-label={onFilterChange ? 'Filter by status' : 'Summary'}>
       {items.map((item) => {
-        const isActive = item.filterValue === null ? !activeFilter : activeFilter === item.filterValue;
-        return (
-          <button
-            key={item.title}
-            type="button"
-            className="stat-filters__item"
-            onClick={() => toggle(item.filterValue)}
-            aria-label={`${item.title} ${item.value?.toLocaleString() ?? 0}, filter`}
-            aria-pressed={isActive}
-            style={{ '--stat-tone': item.tone } as CSSProperties}
-          >
+        const canFilter = Boolean(onFilterChange && item.filterValue !== undefined);
+        const isActive = canFilter && (item.filterValue === null ? !activeFilter : activeFilter === item.filterValue);
+        const isInteractive = canFilter || Boolean(item.onClick);
+        const content = (
+          <>
             <span className="stat-filters__header">
               <span className="stat-filters__dot" aria-hidden="true" />
               <span className="stat-filters__label">{item.title}</span>
@@ -78,7 +80,33 @@ export const StatPillRow = ({ items, activeFilter, onFilterChange }: StatPillRow
             <span className="stat-filters__value">
               <AnimatedNumber value={item.value ?? 0} />
             </span>
+            {item.detail && <span className="stat-filters__detail">{item.detail}</span>}
             {sparkline(item.trend)}
+          </>
+        );
+
+        if (!isInteractive) {
+          return (
+            <div key={item.title} className="stat-filters__item stat-filters__item--static" style={{ '--stat-tone': item.tone } as CSSProperties}>
+              {content}
+            </div>
+          );
+        }
+
+        return (
+          <button
+            key={item.title}
+            type="button"
+            className="stat-filters__item"
+            onClick={() => {
+              if (item.onClick) item.onClick();
+              else if (canFilter) toggle(item.filterValue as string | null);
+            }}
+            aria-label={item.ariaLabel ?? `${item.title} ${item.value?.toLocaleString() ?? 0}${canFilter ? ', filter' : ''}`}
+            aria-pressed={canFilter ? isActive : undefined}
+            style={{ '--stat-tone': item.tone } as CSSProperties}
+          >
+            {content}
           </button>
         );
       })}

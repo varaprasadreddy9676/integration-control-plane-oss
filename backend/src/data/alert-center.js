@@ -2,6 +2,7 @@
 const { log, logError } = require('../logger');
 const mongodb = require('../mongodb');
 const { useMongo, normalizeOrgId, buildOrgScopeQuery, fallbackDisabledError, mapAlertCenterLog } = require('./helpers');
+const { trendWindow, fillTrend } = require('./trend');
 
 function buildAlertCenterQuery(orgId, filters = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
@@ -225,6 +226,26 @@ async function getAlertCenterStatsSummary(orgId, filters = {}) {
         failed: row.failed || 0,
         skipped: row.skipped || 0,
       };
+      const trendRange = query.createdAt;
+      if (trendRange) {
+        const window = trendWindow(trendRange, 24);
+        const trendRows = await db
+          .collection('alert_center_logs')
+          .aggregate([
+            { $match: query },
+            {
+              $group: {
+                _id: { $floor: { $divide: [{ $subtract: ['$createdAt', window.from] }, window.stepMs] } },
+                total: { $sum: 1 },
+                sent: { $sum: { $cond: [{ $eq: ['$status', 'SENT'] }, 1, 0] } },
+                failed: { $sum: { $cond: [{ $eq: ['$status', 'FAILED'] }, 1, 0] } },
+                skipped: { $sum: { $cond: [{ $eq: ['$status', 'SKIPPED'] }, 1, 0] } },
+              },
+            },
+          ], { allowDiskUse: true, hint: 'alert_org_created_idx' })
+          .toArray();
+        summary.trend = fillTrend(trendRows, window, ['total', 'sent', 'failed', 'skipped']);
+      }
 
       // LRU eviction when cache is full
       if (_statsCache.size >= STATS_CACHE_MAX_SIZE) {

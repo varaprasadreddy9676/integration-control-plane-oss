@@ -4,6 +4,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { LineChart, BarChart, ComposedChart, HeatmapChart, HeatmapData } from '../../../components/charts';
 import { ModernTable } from '../../../components/common/ModernTable';
+import { StatPillRow } from '../../../components/common/StatPillRow';
 import { Button } from '../../../components/common/LegacyButton';
 import { formatNumber } from '../../../utils/format';
 import { cssVar, useDesignTokens } from '../../../design-system/utils';
@@ -11,7 +12,6 @@ import {
   DashboardEmptyState,
   DashboardLoadingState,
   DashboardSectionTitle,
-  DashboardMetricTile,
   getDashboardIntegrationRowKey,
   getDashboardRateTone,
   DASHBOARD_PANEL_CLASS,
@@ -197,11 +197,14 @@ export const DashboardInboundTab = ({
           {analyticsLoading ? (
             <DashboardLoadingState title="Loading inbound health" />
           ) : (
-            <div className="dashboard-kpis">
-              {kpiMetrics.map((metric) => (
-                <DashboardMetricTile key={metric.label} {...metric} />
-              ))}
-            </div>
+            <StatPillRow
+              items={kpiMetrics.map((metric) => ({
+                title: metric.label,
+                value: metric.value,
+                tone: metric.tone,
+                onClick: metric.onClick,
+              }))}
+            />
           )}
         </section>
       )}

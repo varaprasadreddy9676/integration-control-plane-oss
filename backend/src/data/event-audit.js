@@ -6,6 +6,7 @@ const config = require('../config');
 const { useMongo, normalizeOrgId, fallbackDisabledError } = require('./helpers');
 const { boundStoredDocument } = require('../utils/bounded-body');
 const { redactForStorage } = require('../stages/redaction');
+const { trendWindow, fillTrend } = require('./trend');
 
 function buildEventAuditQuery(orgId, filters = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
@@ -404,32 +405,6 @@ function _evictStatsCache() {
  * @param {object} [filters] - Same filter shape accepted by buildEventAuditQuery
  *   { status, eventType, source, skipCategory, startDate, endDate, search, hoursBack }
  */
-const TREND_STEPS = 24;
-
-function trendWindow(receivedAt, hoursBack, now = Date.now()) {
-  const from = receivedAt?.$gte ? new Date(receivedAt.$gte) : new Date(now - hoursBack * 60 * 60 * 1000);
-  const end = receivedAt?.$lte || receivedAt?.$lt;
-  // A range that runs past now would draw an empty tail, as if traffic had stopped.
-  const to = new Date(Math.min(end ? new Date(end).getTime() : now, now));
-  return { from, to, stepMs: Math.max(1, Math.ceil((to.getTime() - from.getTime()) / TREND_STEPS)) };
-}
-
-/** Every step of the window, with zeros where nothing arrived. */
-function fillTrend(rows, window) {
-  const byStep = new Map(rows.map((row) => [Math.min(TREND_STEPS - 1, Number(row._id)), row]));
-  return Array.from({ length: TREND_STEPS }, (_unused, step) => {
-    const row = byStep.get(step) || {};
-    return {
-      at: new Date(window.from.getTime() + step * window.stepMs).toISOString(),
-      total: row.total || 0,
-      delivered: row.delivered || 0,
-      skipped: row.skipped || 0,
-      failed: row.failed || 0,
-      stuck: row.stuck || 0,
-    };
-  });
-}
-
 async function getEventAuditStats(orgId, filters = {}) {
   if (!useMongo()) {
     return fallbackDisabledError('getEventAuditStats:mongo');

@@ -99,7 +99,7 @@ export function integrationColumns(
             record.excludedOrgUnits?.length && `${record.excludedOrgUnits.length} excluded`,
           ].filter(Boolean).join(' · ')}>
             {record.isInherited && <StatusBadge status="INHERITED" size="small" />}
-            {record.eventType && <MetaTag variant="event" size="small">{record.eventType}</MetaTag>}
+            {record.eventType && <Text type="code" maxLines={1} hasTruncateTooltip>{record.eventType}</Text>}
           </div>
         </>
       ),

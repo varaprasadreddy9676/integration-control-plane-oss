@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Card } from '@astryxdesign/core/Card';
 import { Grid } from '@astryxdesign/core/Grid';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -7,6 +6,7 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { RowTable } from '../../components/common/RowTable';
 import { TitledCard } from '../../components/common/TitledCard';
 import { Text } from '@astryxdesign/core/Text';
+import { Metric, MetricStrip } from '../../design-system/primitives';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../app/auth-context';
 import { PageTemplate } from '../../components/common/PageTemplate';
@@ -39,18 +39,6 @@ const SORTS: { value: string; label: string; by: (row: CollectionStat) => number
 export function sortCollections(rows: CollectionStat[], key: string): CollectionStat[] {
   const by = (SORTS.find((s) => s.value === key) ?? SORTS[0]).by;
   return [...rows].sort((a, b) => by(b) - by(a));
-}
-
-function Metric({ title, value, hint, loading }: { title: string; value: string; hint: string; loading: boolean }) {
-  return (
-    <Card padding={3}>
-      <Stack gap={1}>
-        <Text type="supporting" color="secondary">{title}</Text>
-        <Text type="large" weight="semibold">{loading ? 'Loading' : value}</Text>
-        <Text type="supporting" color="secondary">{hint}</Text>
-      </Stack>
-    </Card>
-  );
 }
 
 export const StorageStatsRoute = () => {
@@ -154,17 +142,16 @@ export const StorageStatsRoute = () => {
 
         {error && data && <InlineHint tone="warning">The latest refresh failed. Showing the most recently loaded values.</InlineHint>}
 
-        <Grid columns={{ minWidth: 200, max: 4 }} gap={3} width="100%">
-          <Metric title="Total storage" value={db ? formatBytes(db.storageSize) : '—'} hint="Disk space used, after compression" loading={isLoading} />
+        <MetricStrip className="ds-metrics--four">
+          <Metric label="Total storage" value={isLoading ? 'Loading' : db ? formatBytes(db.storageSize) : '—'} detail="Disk space used, after compression" />
           <Metric
-            title={isOrgView ? 'Your documents' : 'Documents stored'}
-            value={db ? db.objects.toLocaleString() : '—'}
-            hint={isOrgView ? 'Records belonging to your organization' : 'Records across all collections'}
-            loading={isLoading}
+            label={isOrgView ? 'Your documents' : 'Documents stored'}
+            value={isLoading ? 'Loading' : db ? db.objects.toLocaleString() : '—'}
+            detail={isOrgView ? 'Records belonging to your organization' : 'Records across all collections'}
           />
-          <Metric title="Index size" value={db ? formatBytes(db.indexSize) : '—'} hint="Space used by query indexes" loading={isLoading} />
-          <Metric title="Compression ratio" value={db && db.storageSize > 0 ? `${compressionRatio}×` : '—'} hint="Logical data size to on-disk size" loading={isLoading} />
-        </Grid>
+          <Metric label="Index size" value={isLoading ? 'Loading' : db ? formatBytes(db.indexSize) : '—'} detail="Space used by query indexes" />
+          <Metric label="Compression ratio" value={isLoading ? 'Loading' : db && db.storageSize > 0 ? `${compressionRatio}×` : '—'} detail="Logical data size to on-disk size" />
+        </MetricStrip>
 
         <Grid columns={{ minWidth: 320, max: 2 }} gap={3} width="100%">
           <TitledCard title="Top collections by disk usage">
@@ -219,7 +206,7 @@ export const StorageStatsRoute = () => {
                         <Text weight="semibold">{row.label}</Text>
                         {row.percentOfTotal > 50 && <Text color="secondary">Dominant</Text>}
                       </Stack>
-                      <Text color="secondary" className="console-type-caption">{row.name}</Text>
+                      <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{row.name}</Text>
                     </Stack>
                   ),
                 },

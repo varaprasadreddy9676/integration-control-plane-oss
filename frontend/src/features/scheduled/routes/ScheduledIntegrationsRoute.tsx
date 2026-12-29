@@ -205,8 +205,8 @@ const DetailDrawer = ({ record, onClose, onRetry, onCancel, onEditTime, navigate
 
         <Stack gap={2}>
           {field('Scheduled for', `${formatDateTime(record.scheduledFor)} (${dayjs(record.scheduledFor).fromNow()})`)}
-          {field('Event type', record.eventType)}
-          {field('Target URL', <Text maxLines={2} hasTruncateTooltip>{record.targetUrl}</Text>)}
+          {field('Event type', <Text type="code" maxLines={1} hasTruncateTooltip>{record.eventType}</Text>)}
+          {field('Target URL', <Text type="code" maxLines={1} hasTruncateTooltip>{record.targetUrl}</Text>)}
           {record.deliveredAt && field('Delivered at', formatDateTime(record.deliveredAt))}
           {field('Created', formatDateTime(record.createdAt))}
         </Stack>
@@ -480,22 +480,27 @@ export const ScheduledIntegrationsRoute = () => {
           <Banner status="warning" title="The counts could not be loaded" description="The list below is not affected." endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refetchStats()} />} />
         )
       ) : (
-        <StatPillRow
-          activeFilter={statusFilter}
-          onFilterChange={(filter) => {
-            setActiveTab('all');
-            setStatusFilter(filter && filter !== statusFilter ? filter : undefined);
-            reset();
-          }}
-          items={[
-            { title: 'Total', value: stats.total, tone: cssVar.text.secondary, filterValue: null },
-            { title: 'Pending', value: stats.pending, tone: colors.info[600], filterValue: 'PENDING' },
-            { title: 'Overdue', value: stats.overdue, tone: colors.warning[600], filterValue: 'OVERDUE' },
-            { title: 'Sent', value: stats.sent, tone: colors.success[600], filterValue: 'SENT' },
-            { title: 'Failed', value: stats.failed, tone: colors.error[600], filterValue: 'FAILED' },
-            { title: 'Cancelled', value: stats.cancelled, tone: colors.warning[600], filterValue: 'CANCELLED' },
-          ]}
-        />
+        <>
+          <StatPillRow
+            activeFilter={statusFilter}
+            onFilterChange={(filter) => {
+              setActiveTab('all');
+              setStatusFilter(filter && filter !== statusFilter ? filter : undefined);
+              reset();
+            }}
+            items={[
+              { title: 'Total', value: stats.total, tone: cssVar.text.secondary, filterValue: null },
+              { title: 'Pending', value: stats.pending, tone: colors.info[600], filterValue: 'PENDING' },
+              { title: 'Overdue', value: stats.overdue, tone: colors.warning[600], filterValue: 'OVERDUE' },
+              { title: 'Sent', value: stats.sent, tone: colors.success[600], filterValue: 'SENT' },
+              { title: 'Failed', value: stats.failed, tone: colors.error[600], filterValue: 'FAILED' },
+              { title: 'Cancelled', value: stats.cancelled, tone: colors.warning[600], filterValue: 'CANCELLED' },
+            ]}
+          />
+          <Text type="supporting" color="secondary" display="block">
+            Waiting deliveries are always included in these totals, so there is no single time window for a trend.
+          </Text>
+        </>
       )}
 
       <Card className="scheduled-panel scheduled-panel--spaced" padding={3}>
@@ -585,7 +590,7 @@ export const ScheduledIntegrationsRoute = () => {
                   },
                 },
                 { key: 'integration', header: 'Integration', width: 'minmax(0, 1.6fr)', render: (row) => <Link to={buildUrlWithOrgId(`/integrations/${row.integrationConfigId}`)}><Text as="span" color="accent" weight="semibold">{row.integrationName}</Text></Link> },
-                { key: 'eventType', header: 'Event type', render: (row) => <Text>{row.eventType}</Text> },
+                { key: 'eventType', header: 'Event type', width: 'minmax(10rem, 1.4fr)', render: (row) => <Text type="code" maxLines={1} hasTruncateTooltip>{row.eventType}</Text> },
                 {
                   key: 'status',
                   header: 'Status',

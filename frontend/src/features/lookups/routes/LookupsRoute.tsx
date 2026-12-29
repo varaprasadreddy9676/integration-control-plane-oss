@@ -21,6 +21,7 @@ import { StatePanel } from '../../../components/common/StatePanel';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { LoadingState } from '../../../components/common/ConsoleStates';
 import { RowTable } from '../../../components/common/RowTable';
+import { Metric, MetricStrip } from '../../../design-system/primitives';
 import { useNotify } from '../../../hooks/useNotify';
 import {
   getLookups,
@@ -248,7 +249,7 @@ export const LookupsRoute = () => {
 
   const codeCell = (code: string | undefined, label: string | undefined) => (
     <div>
-      <Text weight="semibold" maxLines={1} hasTruncateTooltip="above">{code || '—'}</Text>
+      <Text type="code" weight="semibold" maxLines={1} hasTruncateTooltip="above">{code || '—'}</Text>
       {label && <Text type="supporting" color="secondary" display="block" maxLines={1} hasTruncateTooltip="above">{label}</Text>}
     </div>
   );
@@ -337,23 +338,13 @@ export const LookupsRoute = () => {
         </Stack>
       }
     >
-      <section className="lookup-summary" aria-label="Lookup table summary">
-        <div className="lookup-summary-item">
-          <span>{typeFilter ? 'Mappings of this type' : 'Total mappings'}</span>
-          <strong>{isLoading || isError ? '—' : total.toLocaleString()}</strong>
-        </div>
-        <div className="lookup-summary-item">
-          <span>{hasFilters ? 'Matching the filters' : 'Showing'}</span>
-          <strong>{isLoading || isError ? '—' : matching.toLocaleString()}</strong>
-        </div>
-        <div className="lookup-summary-item">
-          <span>Active</span>
-          <strong>{isLoading || isError ? '—' : (lookupsData?.summary?.active ?? 0).toLocaleString()}</strong>
-        </div>
-        <div className="lookup-summary-item">
-          <span>Mapping types</span>
-          <strong>{types.length.toLocaleString()}</strong>
-        </div>
+      <section aria-label="Lookup table summary">
+        <MetricStrip className="ds-metrics--four">
+          <Metric label={typeFilter ? 'Mappings of this type' : 'Total mappings'} value={isLoading || isError ? '—' : total.toLocaleString()} />
+          <Metric label={hasFilters ? 'Matching the filters' : 'Showing'} value={isLoading || isError ? '—' : matching.toLocaleString()} />
+          <Metric label="Active" value={isLoading || isError ? '—' : (lookupsData?.summary?.active ?? 0).toLocaleString()} />
+          <Metric label="Mapping types" value={types.length.toLocaleString()} />
+        </MetricStrip>
       </section>
 
       <FilterBar rightSlot={<ListActions onReset={clearFilters} onRefresh={() => refresh()} refreshLabel="Refresh lookup tables" />}>

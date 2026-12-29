@@ -78,7 +78,7 @@ export function PauseSwitch({ record, readOnly, showState }: Props) {
   return (
     <>
       {showState && (
-        <StatusBadge label={sending ? 'On' : isActive ? 'Holding' : 'Off'} variant={sending ? 'success' : isActive ? 'warning' : 'neutral'} size="small" />
+        <StatusBadge status={sending ? 'ON' : isActive ? 'HOLDING' : 'OFF'} label={sending ? 'On' : isActive ? 'Holding' : 'Off'} variant={sending ? 'success' : isActive ? 'warning' : 'neutral'} size="small" />
       )}
       <Switch size="sm" label={`${action} ${name}`} isLabelHidden value={sending} isDisabled={disabled || busy} onChange={() => void change()} />
       {confirmation && (

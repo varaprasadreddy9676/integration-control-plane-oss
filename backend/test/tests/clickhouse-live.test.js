@@ -89,6 +89,18 @@ describeLive('ClickHouse live', () => {
     expect(mine).toMatchObject({ status: 'ok', attempts24h: 1, failures24h: 0, attempts7d: 1 });
   }, 30000);
 
+  it('counts a chosen time range in 24 steps for the trend lines', async () => {
+    const store = createClickHouseStore({ client, table: `${DATABASE}.${TABLE}` });
+    const startDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    for (const groupBy of [undefined, 'message']) {
+      const summary = await store.summary(424242, { startDate, groupBy });
+      expect(summary.trend).toHaveLength(24);
+      expect(summary.trend.reduce((all, step) => all + step.total, 0)).toBe(summary.total);
+      expect(summary.trend[23].success).toBe(1);
+    }
+    expect((await store.summary(424242, {})).trend).toBeUndefined();
+  }, 30000);
+
   it('migrates a legacy MergeTree table repeatably and retains its backup', async () => {
     const legacyDb = `${DATABASE}_legacy`;
     await client.command(`CREATE DATABASE ${legacyDb}`, { database: null });

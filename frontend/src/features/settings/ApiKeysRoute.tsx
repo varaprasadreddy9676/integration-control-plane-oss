@@ -230,7 +230,7 @@ export const ApiKeysRoute = () => {
                   render: (key) => (
                     <Stack gap={0}>
                       <Text weight="semibold">{key.name}</Text>
-                      <Text type="code" size="sm" color="secondary">{key.prefix}…</Text>
+                      <Text type="code" size="sm" color="secondary" maxLines={1} hasTruncateTooltip>{key.prefix}…</Text>
                     </Stack>
                   ),
                 },
@@ -239,7 +239,7 @@ export const ApiKeysRoute = () => {
                   header: 'Role',
                   render: (key) =>
                     key.role === 'API_KEY' ? (
-                      <StatusBadge label="Integrations only" variant="info" showIcon={false} size="small" />
+                      <StatusBadge label="Integrations only" variant="info" size="small" />
                     ) : (
                       <MetaTag variant="neutral">{roleLabel(key.role)}</MetaTag>
                     ),
