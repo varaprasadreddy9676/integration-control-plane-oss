@@ -125,7 +125,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
           <Text>{scheduleText(schedule)}</Text>
           {schedule?.expression && (
             <div>
-              <code>{schedule.expression}</code>
+              <Text type="code" maxLines={1} hasTruncateTooltip>{schedule.expression}</Text>
             </div>
           )}
         </>
@@ -179,7 +179,7 @@ export const ScheduledJobsRoute = ({ hideHeader = false, isActive = true }: Sche
     <PageTemplate
       className="scheduled-jobs-template"
       {...(hideHeader ? {} : { title: 'Scheduled jobs' })}
-      description="Jobs that run on a schedule or at fixed intervals"
+      description="Jobs that run on a schedule or at fixed intervals."
       compact
       actions={create}
     >

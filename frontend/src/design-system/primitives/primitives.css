@@ -359,3 +359,27 @@ button.ds-metric:hover {
 .ds-row__body {
   min-width: 0;
 }
+
+/* Same look as the summary cards (stat-pill-row.css): a dot, a spaced label and a heavy figure. */
+.ds-metric__label {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.ds-metric__label::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: var(--spacing-1);
+  border-radius: 50%;
+  background: var(--color-text-secondary);
+}
+
+.ds-metric[data-tone='bad'] .ds-metric__label::before {
+  background: var(--color-error);
+}
+
+.ds-metric__value {
+  font-weight: 600;
+}

@@ -1,60 +1,147 @@
-/* Status counts as a filter row. */
+/* Status counts as a compact, responsive summary-card row. */
 .stat-filters {
   display: flex;
-  align-items: center;
+  /* Every card is the full height of the row, with or without a trend line. */
+  align-items: stretch;
+  flex-shrink: 0;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 0;
+  width: 100%;
+  overflow: hidden;
+  border: var(--border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-background-surface);
 }
 
 .stat-filters__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: min(100%, 10rem);
+  flex: 1 1 10rem;
+  gap: var(--spacing-1);
+  min-height: 6.5rem;
+  padding: var(--spacing-3);
+  border: 0;
+  border-inline-end: var(--border-subtle);
   background: transparent;
-  color: var(--color-text-secondary);
+  color: var(--color-text-primary);
   font: inherit;
-  font-size: var(--console-type-body);
+  text-align: left;
   cursor: pointer;
-  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--motion-ease-out), color var(--duration-fast) var(--motion-ease-out);
 }
 
 .stat-filters__item:hover {
-  background: var(--color-background-muted);
-  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--stat-tone) 7%, var(--color-background-surface));
+}
+
+.stat-filters__item--static {
+  cursor: default;
+}
+
+.stat-filters__item--static:hover {
+  background: transparent;
 }
 
 .stat-filters__item[aria-pressed='true'] {
-  background: var(--color-background-surface);
-  border-color: var(--color-border);
-  color: var(--color-text-primary);
-  font-weight: 600;
+  background: color-mix(in srgb, var(--stat-tone) 10%, var(--color-background-surface));
+  box-shadow: inset 0 -0.125rem 0 var(--stat-tone);
 }
 
 .stat-filters__item:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
+  z-index: 1;
+  outline: 0.125rem solid var(--color-focus-ring);
+  outline-offset: -0.125rem;
+}
+
+.stat-filters__header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.stat-filters__label {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--console-type-caption);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .stat-filters__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
   flex: none;
+  border-radius: 50%;
+  background: var(--stat-tone);
 }
 
 .stat-filters__value {
+  display: block;
+  min-width: 0;
+  color: var(--color-text-primary);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--console-type-caption);
+  font-size: var(--console-type-numeral);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-/* Tall enough for a finger. */
-@media (max-width: 767px) {
+.stat-filters__detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--console-type-caption);
+  line-height: var(--console-leading-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stat-filters__sparkline {
+  display: block;
+  width: 100%;
+  height: 2.25rem;
+  overflow: visible;
+}
+
+.stat-filters__sparkline-fill {
+  fill: color-mix(in srgb, var(--stat-tone) 14%, transparent);
+}
+
+.stat-filters__sparkline-line {
+  fill: none;
+  stroke: var(--stat-tone);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  /* The line keeps its weight however wide the card stretches it. */
+  vector-effect: non-scaling-stroke;
+}
+
+@media (prefers-reduced-motion: reduce) {
   .stat-filters__item {
-    height: 2.75rem;
+    transition: none;
+  }
+}
+
+@media (max-width: 47.9375rem) {
+  .stat-filters__item {
+    min-width: min(100%, 10rem);
+    flex-basis: 10rem;
+    border-block-end: var(--border-subtle);
+  }
+
+  .stat-filters__item:nth-child(odd):last-child {
+    flex-basis: 100%;
+  }
+
+  .stat-filters__item:last-child {
+    border-inline-end: 0;
   }
 }

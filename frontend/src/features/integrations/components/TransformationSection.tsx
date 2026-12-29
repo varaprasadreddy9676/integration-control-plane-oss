@@ -387,8 +387,8 @@ const TestTransformationPanel = ({
             <Text size="base" weight="semibold">
               Output
             </Text>
-            {isError && <StatusBadge label="Error" variant="error" showIcon={false} />}
-            {isSuccess && <StatusBadge label="Success" variant="success" showIcon={false} />}
+            {isError && <StatusBadge label="Error" variant="error" />}
+            {isSuccess && <StatusBadge label="Success" variant="success" />}
           </Flex>
           <Input.TextArea rows={12} value={sampleOutput} readOnly className="transformation-code-textarea" />
         </div>

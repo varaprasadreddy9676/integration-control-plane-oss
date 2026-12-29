@@ -1,6 +1,7 @@
 'use strict';
 
 const { buildDeliveryTrace } = require('../stages/trace');
+const { trendWindow, fillTrend } = require('../data/trend');
 const { classifyHealth, WINDOW_DAYS } = require('../data/integration-health');
 const { redactSecrets } = require('../utils/secret-redaction');
 const mapping = require('./mapping');
@@ -186,9 +187,19 @@ function createClickHouseStore({ client, table = 'delivery_logs', attemptsTable 
       const chosen = dedupOf(columns, bounds.join(' AND '));
       const changing = outer.filter((clause) => clause !== 'org_id = {org:UInt64}');
       let source = changing.length ? `(SELECT * FROM ${chosen} WHERE ${changing.join(' AND ')})` : chosen;
-      if (filters.groupBy === 'message') source = `(SELECT org_id, if(message_id = '', id, message_id) AS message_key, argMax(status, tuple(created_at, id)) AS status FROM ${source} GROUP BY org_id, message_key)`;
-      const rows = await client.query(`SELECT count() AS total, countIf(status = 'SUCCESS') AS success, countIf(status IN ('FAILED','ABANDONED')) AS failed, countIf(status = 'SKIPPED') AS skipped, countIf(status IN ('PENDING','RETRYING')) AS pending FROM ${source} FORMAT JSONEachRow`, params);
-      const row = rows[0] || {}; return { total: Number(row.total) || 0, success: Number(row.success) || 0, failed: Number(row.failed) || 0, skipped: Number(row.skipped) || 0, pending: Number(row.pending) || 0 };
+      if (filters.groupBy === 'message') source = `(SELECT org_id, if(message_id = '', id, message_id) AS message_key, argMax(status, tuple(created_at, id)) AS status, argMax(created_at, tuple(created_at, id)) AS seen_at FROM ${source} GROUP BY org_id, message_key)`;
+      const counts = "count() AS total, countIf(status = 'SUCCESS') AS success, countIf(status IN ('FAILED','ABANDONED')) AS failed, countIf(status = 'SKIPPED') AS skipped, countIf(status IN ('PENDING','RETRYING')) AS pending";
+      const fieldsCounted = ['total', 'success', 'failed', 'skipped', 'pending'];
+      const rows = await client.query(`SELECT ${counts} FROM ${source} FORMAT JSONEachRow`, params);
+      const row = rows[0] || {};
+      const summary = Object.fromEntries(fieldsCounted.map((field) => [field, Number(row[field]) || 0]));
+      // Same rows, cut into equal steps for the trend lines. Only a chosen time range has one.
+      if (!params.start && !params.end) return summary;
+      const window = trendWindow({ $gte: params.start, $lte: params.end }, 24, now().getTime());
+      const at = filters.groupBy === 'message' ? 'seen_at' : 'created_at';
+      const steps = await client.query(`SELECT intDiv(toUnixTimestamp64Milli(${at}) - {trendFrom:Int64}, {trendStep:Int64}) AS step_no, ${counts} FROM ${source} GROUP BY step_no FORMAT JSONEachRow`, { ...params, trendFrom: window.from.getTime(), trendStep: window.stepMs });
+      const numbered = steps.map((step) => ({ _id: Number(step.step_no), ...Object.fromEntries(fieldsCounted.map((field) => [field, Number(step[field]) || 0])) }));
+      return { ...summary, trend: fillTrend(numbered, window, fieldsCounted) };
     },
     async ready() { return client.ping(); }, async close() {},
   };

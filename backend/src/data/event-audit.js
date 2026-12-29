@@ -6,6 +6,7 @@ const config = require('../config');
 const { useMongo, normalizeOrgId, fallbackDisabledError } = require('./helpers');
 const { boundStoredDocument } = require('../utils/bounded-body');
 const { redactForStorage } = require('../stages/redaction');
+const { trendWindow, fillTrend } = require('./trend');
 
 function buildEventAuditQuery(orgId, filters = {}) {
   const normalizedOrgId = normalizeOrgId(orgId);
@@ -459,6 +460,10 @@ async function getEventAuditStats(orgId, filters = {}) {
     const db = await mongodb.getDbSafe();
 
     // Single $facet pass — one index scan instead of 5 sequential aggregations
+    // The same window the totals cover, cut into equal steps for the trend lines.
+    const window = trendWindow(effectiveMatch.receivedAt, hoursBack);
+    const countOf = (status) => ({ $sum: { $cond: [{ $eq: ['$status', status] }, 1, 0] } });
+
     const [facetResult] = await db
       .collection('event_audit')
       .aggregate(
@@ -492,6 +497,18 @@ async function getEventAuditStats(orgId, filters = {}) {
               ],
               bySource: [{ $group: { _id: '$source', count: { $sum: 1 } } }],
               byEventType: [{ $group: { _id: '$eventType', count: { $sum: 1 } } }],
+              trend: [
+                {
+                  $group: {
+                    _id: { $floor: { $divide: [{ $subtract: ['$receivedAt', window.from] }, window.stepMs] } },
+                    total: { $sum: 1 },
+                    delivered: countOf('DELIVERED'),
+                    skipped: countOf('SKIPPED'),
+                    failed: countOf('FAILED'),
+                    stuck: countOf('STUCK'),
+                  },
+                },
+              ],
               // Percentiles via $bucket — avoids loading all docs into memory
               processingBuckets: [
                 { $match: { processingTimeMs: { $exists: true, $gt: 0 } } },
@@ -550,6 +567,7 @@ async function getEventAuditStats(orgId, filters = {}) {
       duplicateTypes: Object.fromEntries(duplicateTypes.map((r) => [r._id, r.count])),
       bySource: Object.fromEntries(bySource.map((r) => [r._id, r.count])),
       byEventType: Object.fromEntries(byEventType.map((r) => [r._id, r.count])),
+      trend: fillTrend(facetResult?.trend || [], window),
       processingMetrics: {
         avgProcessingTimeMs: result.avgProcessingTimeMs || 0,
         p50ProcessingTimeMs: p50,
@@ -918,6 +936,8 @@ async function getEventTypeSamplePayload(eventType, orgId) {
 }
 
 module.exports = {
+  trendWindow,
+  fillTrend,
   buildEventAuditQuery,
   saveProcessedEvent,
   isEventAlreadyProcessed,

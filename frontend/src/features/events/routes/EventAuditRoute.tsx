@@ -322,11 +322,11 @@ export const EventAuditRoute = () => {
             resetPage();
           }}
           items={[
-            { title: 'All', value: stats?.totalReceived, tone: cssVar.text.secondary, filterValue: null },
-            { title: 'Delivered', value: stats?.delivered, tone: colors.success[600], filterValue: 'DELIVERED' },
-            { title: 'Skipped', value: stats?.skipped, tone: colors.warning[700], filterValue: 'SKIPPED' },
-            { title: 'Failed', value: stats?.failed, tone: colors.error[600], filterValue: 'FAILED' },
-            { title: 'Stuck', value: stats?.stuck, tone: colors.warning[600], filterValue: 'STUCK' },
+            { title: 'All', value: stats?.totalReceived, tone: cssVar.text.secondary, filterValue: null, trend: stats?.trend?.map((point) => point.total) },
+            { title: 'Delivered', value: stats?.delivered, tone: colors.success[600], filterValue: 'DELIVERED', trend: stats?.trend?.map((point) => point.delivered) },
+            { title: 'Skipped', value: stats?.skipped, tone: colors.warning[700], filterValue: 'SKIPPED', trend: stats?.trend?.map((point) => point.skipped) },
+            { title: 'Failed', value: stats?.failed, tone: colors.error[600], filterValue: 'FAILED', trend: stats?.trend?.map((point) => point.failed) },
+            { title: 'Stuck', value: stats?.stuck, tone: colors.warning[600], filterValue: 'STUCK', trend: stats?.trend?.map((point) => point.stuck) },
           ]}
         />
         <Text type="supporting" color="secondary" display="block">
@@ -396,23 +396,24 @@ export const EventAuditRoute = () => {
                 rows={events}
                 rowKey={(record) => record._id || record.eventId || record.id || ''}
                 columns={[
-                  { key: 'receivedAt', header: 'Received at', render: (r) => <Text>{r.receivedAt ? formatDateTimeWithSeconds(r.receivedAt) : '—'}</Text> },
-                  { key: 'eventType', header: 'Event type', render: (r) => <MetaTag variant="event">{r.eventType || '—'}</MetaTag> },
-                  { key: 'status', header: 'Status', width: '6.5rem', render: (r) => <StatusBadge label={eventStatusLabel(r.status)} variant={statusBadgeVariant(r.status || '')} showIcon={false} size="small" /> },
+                  { key: 'receivedAt', header: 'Received at', width: '8.5rem', render: (r) => <Text>{r.receivedAt ? formatDateTimeWithSeconds(r.receivedAt) : '—'}</Text> },
+                  { key: 'eventType', header: 'Event type', width: 'minmax(0, 2fr)', render: (r) => <Text type="code" maxLines={1} hasTruncateTooltip>{r.eventType || '—'}</Text> },
+                  { key: 'status', header: 'Status', width: '6.5rem', render: (r) => <StatusBadge label={eventStatusLabel(r.status)} variant={statusBadgeVariant(r.status || '')} size="small" /> },
                   {
                     key: 'source',
                     header: 'Source',
+                    width: '6rem',
                     render: (r) => (
                       <Stack gap={0}>
                         <MetaTag variant="neutral">{sourceName(r.source)}</MetaTag>
-                        {r.sourceId && <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>{r.sourceId}</Text>}
+                        {r.sourceId && <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{r.sourceId}</Text>}
                       </Stack>
                     ),
                   },
                   {
                     key: 'delivery',
                     header: 'Delivery',
-                    width: 'minmax(0, 1.3fr)',
+                    width: 'minmax(0, 1.5fr)',
                     render: (r) => <Text>{deliverySummary(r)}</Text>,
                   },
                   {

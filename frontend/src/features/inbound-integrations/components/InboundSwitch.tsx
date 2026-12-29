@@ -9,9 +9,9 @@ import { getInboundIntegration, updateInboundIntegration } from '../../../servic
 export function InboundState({ active }: { active: boolean }) {
   return (
     <StatusBadge
+      status={active ? 'ACTIVE' : 'INACTIVE'}
       label={active ? 'Active' : 'Off'}
       variant={active ? 'success' : 'neutral'}
-      showIcon={false}
       size="small"
     />
   );

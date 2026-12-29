@@ -189,7 +189,7 @@ export const ProvidersRoute = () => {
                   <ConfigurationRow
                     name={provider.name}
                     description={provider.description || 'No description'}
-                    evidence={provider.slug || '—'}
+                    evidence={provider.slug ? <Text type="code" maxLines={1} hasTruncateTooltip>{provider.slug}</Text> : '—'}
                     lastChange={whenText(provider.updatedAt || provider.createdAt)}
                     state={provider.isActive ? 'Active' : 'Inactive'}
                     tone={provider.isActive ? 'success' : 'neutral'}

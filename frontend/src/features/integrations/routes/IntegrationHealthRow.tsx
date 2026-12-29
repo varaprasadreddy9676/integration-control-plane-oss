@@ -59,7 +59,7 @@ function Evidence({ health, id, asOf }: { health: IntegrationHealth; id: string;
   else if (health.status === 'failing' && failures24h > 0) evidence = `${failures24h} failed`;
   const detail = [evidence, attempts, `${failures24h} failed`, lastAttemptAt && `Last attempt ${formatDateTime(lastAttemptAt)}`];
   return (
-    <div title={[...new Set(detail.filter(Boolean))].join(' · ')} style={{ display: 'flex', gap: 'var(--spacing-2)', whiteSpace: 'nowrap' }}>
+    <div title={[...new Set(detail.filter(Boolean))].join(' · ')} style={{ display: 'flex', flexDirection: 'column', whiteSpace: 'nowrap' }}>
       <span style={singleLine}>
         {health.status === 'auth-broken' ? (
           <Link aria-label="Review authentication" to={buildUrlWithOrgId(`/integrations/${id}`)}>{evidence}</Link>
@@ -99,7 +99,7 @@ export function integrationColumns(
             record.excludedOrgUnits?.length && `${record.excludedOrgUnits.length} excluded`,
           ].filter(Boolean).join(' · ')}>
             {record.isInherited && <StatusBadge status="INHERITED" size="small" />}
-            {record.eventType && <MetaTag variant="event" size="small">{record.eventType}</MetaTag>}
+            {record.eventType && <Text type="code" maxLines={1} hasTruncateTooltip>{record.eventType}</Text>}
           </div>
         </>
       ),
@@ -127,7 +127,7 @@ export function integrationColumns(
     {
       key: 'evidence',
       header: 'Last 24 h',
-      width: 'minmax(8rem, 1fr)',
+      width: 'minmax(11.5rem, 1fr)',
       render: (record) => {
         const health = healthById.get(record.id);
         const summary = record.holdPaused ? holdingLabel(record.heldWaiting)

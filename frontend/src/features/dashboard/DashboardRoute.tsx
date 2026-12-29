@@ -1140,7 +1140,7 @@ export const DashboardRoute = () => {
 
   const dashboardHeader = {
     title: 'Overview',
-    subtitle: '',
+    subtitle: 'Monitor delivery health and investigate recent activity.',
     manageLabel: scopeMeta.manageLabel,
     onManage: () => navigate(scopeMeta.managePath),
     onViewLogs: () => navigateWithFilters('/logs?' + overviewFilters),

@@ -15,7 +15,7 @@ import { PageTemplate } from '../../components/common/PageTemplate';
 import { RowTable } from '../../components/common/RowTable';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { Panel } from '../../design-system/primitives';
+import { Metric, MetricStrip, Panel } from '../../design-system/primitives';
 import {
   getActivityCategories,
   getActivityEvents,
@@ -32,11 +32,11 @@ const DAY = 'YYYY-MM-DD';
 const PAGE_SIZES = ['25', '50', '100', '200'].map((value) => ({ label: `${value} per page`, value }));
 
 export const getCategoryVariant = (category: string) => {
-  const variants: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'error' | 'blue' | 'orange' | 'red'> = {
+  const variants: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'error'> = {
     authentication: 'success',
     navigation: 'neutral',
-    feature_usage: 'blue',
-    data_operation: 'orange',
+    feature_usage: 'info',
+    data_operation: 'warning',
     administration: 'info',
     error: 'error',
   };
@@ -47,14 +47,6 @@ const Item = ({ label, children }: { label: string; children: React.ReactNode })
   <Stack gap={0}>
     <Text type="supporting" color="secondary">{label}</Text>
     {typeof children === 'string' || typeof children === 'number' ? <Text>{children}</Text> : children}
-  </Stack>
-);
-
-const Stat = ({ title, value, note }: { title: string; value: string | number; note?: string }) => (
-  <Stack gap={0}>
-    <Text type="supporting" color="secondary">{title}</Text>
-    <Text type="large" weight="semibold">{value}</Text>
-    {note && <Text color="secondary">{note}</Text>}
   </Stack>
 );
 
@@ -122,12 +114,14 @@ export function UserActivityRoute() {
     >
       <Stack gap={4}>
         {stats && (
-          <Grid columns={{ minWidth: 200, max: 4 }} gap={3} width="100%" aria-label="Activity summary">
-            <Stat title="Activities in period" value={stats.totalActivities} />
-            <Stat title="Unique users" value={stats.uniqueUsers} />
-            <Stat title="Most common event" value={stats.eventsByType[0]?.event ? codeLabel(stats.eventsByType[0].event) : '—'} note={`${stats.eventsByType[0]?.count || 0} occurrences`} />
-            <Stat title="Most common category" value={stats.activitiesByCategory[0]?.category ? codeLabel(stats.activitiesByCategory[0].category) : '—'} note={`${stats.activitiesByCategory[0]?.count || 0} activities`} />
-          </Grid>
+          <section aria-label="Activity summary">
+            <MetricStrip className="ds-metrics--four">
+              <Metric label="Activities in period" value={stats.totalActivities} />
+              <Metric label="Unique users" value={stats.uniqueUsers} />
+              <Metric label="Most common event" value={stats.eventsByType[0]?.event ? codeLabel(stats.eventsByType[0].event) : '—'} detail={`${stats.eventsByType[0]?.count || 0} occurrences`} />
+              <Metric label="Most common category" value={stats.activitiesByCategory[0]?.category ? codeLabel(stats.activitiesByCategory[0].category) : '—'} detail={`${stats.activitiesByCategory[0]?.count || 0} activities`} />
+            </MetricStrip>
+          </section>
         )}
 
         <FilterBar
@@ -207,19 +201,21 @@ export function UserActivityRoute() {
                 {
                   key: 'event',
                   header: 'Event',
+                  width: 'minmax(0, 1.3fr)',
                   render: (row) => (
                     <Stack gap={0}>
                       <Text>{codeLabel(row.event)}</Text>
-                      <StatusBadge label={codeLabel(row.category)} variant={getCategoryVariant(row.category)} showIcon={false} size="small" />
+                      <StatusBadge label={codeLabel(row.category)} variant={getCategoryVariant(row.category)} size="small" />
                     </Stack>
                   ),
                 },
                 {
                   key: 'location',
                   header: 'Page/Feature',
+                  width: 'minmax(0, 1.3fr)',
                   render: (row) => (
                     <Stack gap={0}>
-                      {row.page && <Text>{row.page}</Text>}
+                      {row.page && <Text type="code" maxLines={1} hasTruncateTooltip>{row.page}</Text>}
                       {row.feature && <Text color="secondary" className="console-type-caption">{row.feature}</Text>}
                       {!row.page && !row.feature && <Text color="secondary">-</Text>}
                     </Stack>
@@ -228,7 +224,7 @@ export function UserActivityRoute() {
                 { key: 'action', header: 'Action', render: (row) => (row.action ? <Text>{row.action}</Text> : <Text color="secondary">-</Text>) },
                 // Page views are stored without a flag; only an explicit false is a failure.
                 { key: 'status', header: 'Status', width: '6rem', render: (row) => <StatusBadge status={row.success === false ? 'FAILED' : 'SUCCESS'} label={row.success === false ? 'Failed' : 'Success'} size="small" /> },
-                { key: 'duration', header: 'Duration', width: '6rem', render: (row) => (row.duration ? <Text>{row.duration}ms</Text> : <Text color="secondary">-</Text>) },
+                { key: 'duration', header: 'Duration', width: '6rem', render: (row) => (row.duration ? <Text hasTabularNumbers>{row.duration}ms</Text> : <Text color="secondary">-</Text>) },
                 { key: 'details', header: 'Details', width: '6rem', render: (row) => <Button label="Details" variant="ghost" size="sm" aria-label={`Details for ${row.userEmail || row.event || 'this activity'}`} onClick={() => setSelectedActivity(row)} /> },
               ]}
             />
@@ -252,7 +248,7 @@ export function UserActivityRoute() {
               <Panel title="Event information">
                 <Stack gap={2}>
                   <Item label="Event">{codeLabel(a.event)}</Item>
-                  <Item label="Category"><StatusBadge label={codeLabel(a.category)} variant={getCategoryVariant(a.category)} showIcon={false} /></Item>
+                  <Item label="Category"><StatusBadge label={codeLabel(a.category)} variant={getCategoryVariant(a.category)} /></Item>
                   <Item label="Timestamp">{formatDateTimeWithSeconds(a.timestamp)}</Item>
                   <Item label="Status"><StatusBadge status={a.success === false ? 'FAILED' : 'SUCCESS'} label={a.success === false ? 'Failed' : 'Success'} /></Item>
                   {a.errorMessage && <Item label="Error">{a.errorMessage}</Item>}
@@ -262,22 +258,22 @@ export function UserActivityRoute() {
                 <Stack gap={2}>
                   <Item label="Email">{a.userEmail}</Item>
                   <Item label="Role">{roleLabel(a.userRole)}</Item>
-                  <Item label="User ID">{a.userId}</Item>
-                  <Item label="Organization ID">{String(a.orgId ?? '-')}</Item>
+                  <Item label="User ID"><Text type="code" maxLines={1} hasTruncateTooltip>{a.userId}</Text></Item>
+                  <Item label="Organization ID"><Text type="code" maxLines={1} hasTruncateTooltip>{String(a.orgId ?? '-')}</Text></Item>
                 </Stack>
               </Panel>
               <Panel title="Location and context">
                 <Stack gap={2}>
-                  <Item label="Page">{a.page || '-'}</Item>
+                  <Item label="Page">{a.page ? <Text type="code" maxLines={1} hasTruncateTooltip>{a.page}</Text> : '-'}</Item>
                   <Item label="Feature">{a.feature || '-'}</Item>
                   <Item label="Action">{a.action || '-'}</Item>
                   {a.duration ? <Item label="Duration">{`${a.duration}ms`}</Item> : null}
-                  <Item label="Session ID">{a.sessionId || '-'}</Item>
+                  <Item label="Session ID">{a.sessionId ? <Text type="code" maxLines={1} hasTruncateTooltip>{a.sessionId}</Text> : '-'}</Item>
                 </Stack>
               </Panel>
               <Panel title="Technical details">
                 <Stack gap={2}>
-                  <Item label="IP address">{a.ipAddress || '-'}</Item>
+                  <Item label="IP address">{a.ipAddress ? <Text type="code" maxLines={1} hasTruncateTooltip>{a.ipAddress}</Text> : '-'}</Item>
                   <Item label="User agent">{a.userAgent || '-'}</Item>
                 </Stack>
               </Panel>

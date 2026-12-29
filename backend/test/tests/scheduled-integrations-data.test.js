@@ -6,6 +6,7 @@ const mockScheduledCollection = {
   findOneAndUpdate: jest.fn(),
   insertOne: jest.fn(),
   updateMany: jest.fn(),
+  aggregate: jest.fn(),
 };
 const mockCancelTombstoneCollection = { find: jest.fn(), insertOne: jest.fn() };
 
@@ -40,8 +41,21 @@ describe('scheduled-integrations data layer', () => {
     mockScheduledCollection.findOneAndUpdate.mockResolvedValue({ value: null });
     mockScheduledCollection.insertOne.mockResolvedValue({ insertedId: 'scheduled-1' });
     mockScheduledCollection.updateMany.mockResolvedValue({ modifiedCount: 0 });
+    mockScheduledCollection.aggregate.mockReturnValue({ toArray: jest.fn().mockResolvedValue([{ total: 4, pending: 2, overdue: 1, processing: 0, sent: 1, failed: 0, cancelled: 0 }]) });
     mockCancelTombstoneCollection.find.mockReturnValue({ sort: jest.fn().mockReturnThis(), toArray: jest.fn().mockResolvedValue([]) });
     mockCancelTombstoneCollection.insertOne.mockResolvedValue({ insertedId: 'tombstone-1' });
+  });
+
+  it('does not draw a trend because waiting deliveries are intentionally unbounded', async () => {
+    const stats = await scheduledIntegrations.getScheduledIntegrationsStats(999, { terminalWindowDays: 2 });
+
+    expect(stats).toMatchObject({ total: 4, pending: 2, sent: 1 });
+    expect(stats.trend).toBeUndefined();
+    const [pipeline] = mockScheduledCollection.aggregate.mock.calls[0];
+    expect(pipeline[0].$match.$or).toEqual([
+      { status: { $in: ['PENDING', 'OVERDUE', 'PROCESSING'] } },
+      { scheduledFor: { $gte: expect.any(Date) } },
+    ]);
   });
 
   it('creates a cancelled row when a matching cancel tombstone exists', async () => {

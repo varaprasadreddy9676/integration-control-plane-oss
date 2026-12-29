@@ -568,7 +568,7 @@ export const FlowBuilderRoute: React.FC = () => {
           style={{
             background: cssVar.bg.base,
             padding: 'var(--spacing-3)',
-            borderRadius: '4px',
+            borderRadius: 'var(--radius-element)',
             overflow: 'auto',
             maxHeight: '60vh',
             fontSize: 'var(--console-type-caption)',

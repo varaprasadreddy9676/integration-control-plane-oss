@@ -24,7 +24,6 @@ export const DeliveryPanelHeader = ({
           label={getDeliveryModeChipLabel(deliveryModeValue)}
           variant={isScheduledDeliveryMode(deliveryModeValue) ? 'info' : 'neutral'}
           size="small"
-          showIcon={false}
         />
       )}
     </div>

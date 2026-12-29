@@ -40,7 +40,7 @@ function FieldRow({ label, value, mono = false }: { label: string; value: ReactN
   return (
     <Stack direction="horizontal" gap={3} justify="between" align="start">
       <Text type="supporting" color="secondary">{label}</Text>
-      {value ? <Text weight="semibold" type={mono ? 'code' : undefined}>{value}</Text> : <Text color="secondary">Not set</Text>}
+      {value ? <Text weight="semibold" type={mono ? 'code' : undefined} maxLines={mono ? 1 : undefined} hasTruncateTooltip={mono || undefined}>{value}</Text> : <Text color="secondary">Not set</Text>}
     </Stack>
   );
 }
@@ -471,7 +471,7 @@ export const SettingsRoute = () => {
                 {childBranches.slice(0, branchesShown).map((branch: any) => (
                   <Stack key={branch.rid ?? branch.code} direction="horizontal" gap={3} justify="between">
                     <Text>{branch.name}</Text>
-                    <Text type="code" color="secondary">{branch.code} · {branch.rid ?? '—'}</Text>
+                    <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{branch.code} · {branch.rid ?? '—'}</Text>
                   </Stack>
                 ))}
                 {childBranches.length > branchesShown && (

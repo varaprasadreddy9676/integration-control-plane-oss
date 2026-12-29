@@ -134,11 +134,11 @@ function size(bytes: number): string {
 }
 
 function resultBadge(run: BackupRun) {
-  if (run.status === 'ok') return <StatusBadge label="Done" variant="success" size="small" showIcon={false} />;
-  if (run.status === 'running') return <StatusBadge label="Running" variant="info" size="small" showIcon={false} />;
-  if (run.status === 'warning') return <StatusBadge label="Needs attention" variant="warning" size="small" showIcon={false} />;
-  if (run.status === 'skipped') return <StatusBadge label="Skipped" variant="neutral" size="small" showIcon={false} />;
-  return <StatusBadge label="Failed" variant="error" size="small" showIcon={false} />;
+  if (run.status === 'ok') return <StatusBadge label="Done" variant="success" size="small" />;
+  if (run.status === 'running') return <StatusBadge label="Running" variant="info" size="small" />;
+  if (run.status === 'warning') return <StatusBadge label="Needs attention" variant="warning" size="small" />;
+  if (run.status === 'skipped') return <StatusBadge label="Skipped" variant="neutral" size="small" />;
+  return <StatusBadge label="Failed" variant="error" size="small" />;
 }
 
 function checkText(run: BackupRun): string {

@@ -2439,7 +2439,7 @@ const DeliveryWorkspace = () => {
           aria-current={record.id === detailRecord?.id ? 'true' : undefined}
           onClick={() => void openDeliveryDetail(record)} />
         {!compactRows && record.eventType && record.eventType !== subject && workspacePrefs.columns.visibility?.eventType !== false &&
-          <Text as="div" display="block" type="supporting" color="secondary">{record.eventType}</Text>}
+          <Text as="div" display="block" type="code" color="secondary">{record.eventType}</Text>}
         {record.triggerType === 'TEST' && <Text>Test</Text>}
       </>}
       destination={record.actionName || 'Default destination'}
@@ -2540,13 +2540,15 @@ const DeliveryWorkspace = () => {
                     icon: <GatewayIcon name="DatabaseOutlined" />,
                     tone: cssVar.text.secondary,
                     filterValue: null,
+                    trend: stats.trend?.map((point) => point.total),
                   },
                   {
                     title: 'Delivered',
                     value: stats.success,
                     icon: <GatewayIcon name="CheckCircleOutlined" />,
-                    tone: cssVar.text.secondary,
+                    tone: cssVar.legacy.success[600],
                     filterValue: 'SUCCESS',
+                    trend: stats.trend?.map((point) => point.success),
                   },
                   {
                     title: 'Failed',
@@ -2554,13 +2556,15 @@ const DeliveryWorkspace = () => {
                     icon: <GatewayIcon name="CloseCircleOutlined" />,
                     tone: stats.failed > 0 ? cssVar.error.text : cssVar.text.secondary,
                     filterValue: 'FAILED',
+                    trend: stats.trend?.map((point) => point.failed),
                   },
                   {
                     title: 'Skipped',
                     value: stats.skipped,
                     icon: <GatewayIcon name="MinusCircleOutlined" />,
-                    tone: cssVar.text.secondary,
+                    tone: cssVar.legacy.warning[700],
                     filterValue: 'SKIPPED',
+                    trend: stats.trend?.map((point) => point.skipped),
                   },
                   {
                     title: 'Pending',
@@ -2568,9 +2572,13 @@ const DeliveryWorkspace = () => {
                     icon: <GatewayIcon name="ClockCircleOutlined" />,
                     tone: stats.pending > 0 ? cssVar.warning.text : cssVar.text.secondary,
                     filterValue: 'PENDING_OR_RETRYING',
+                    trend: stats.trend?.map((point) => point.pending),
                   },
                 ]}
               />
+              <Text type="supporting" color="secondary" display="block">
+                {stats.trend ? 'Counts are shown across the selected delivery window.' : 'Totals include all delivery dates, so no trend is shown.'}
+              </Text>
               {integrationFilter && <DeliveryFollowUpSummary stats={followUpStats} />}
             </>
           ) : null}
@@ -3010,14 +3018,12 @@ const DeliveryWorkspace = () => {
                   title: 'Event',
                   dataIndex: 'eventType',
                   key: 'eventType',
-                  width: 145,
+                  width: 180,
                   ellipsis: true,
                   sorter: (a, b) => (a.eventType || '').localeCompare(b.eventType || ''),
                   render: (event: string | null) =>
                     event ? (
-                      <MetaTag variant="event" size="small">
-                        {event}
-                      </MetaTag>
+                      <Text type="code" maxLines={1} hasTruncateTooltip>{event}</Text>
                     ) : (
                       <Text type="supporting" color="secondary">
                         —

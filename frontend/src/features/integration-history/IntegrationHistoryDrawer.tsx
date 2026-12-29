@@ -74,7 +74,7 @@ const RevisionItem = ({
     >
       <Space size={6} wrap>
         <Text weight="semibold">Revision {revision.revision}</Text>
-        {isCurrent && <StatusBadge label="Current" variant="success" size="small" showIcon={false} />}
+        {isCurrent && <StatusBadge label="Current" variant="success" size="small" />}
         <Text as="span" type="supporting" color="secondary">
           {revision.source === 'RESTORED' && revision.restoredFrom
             ? `Restored from ${revision.restoredFrom}`

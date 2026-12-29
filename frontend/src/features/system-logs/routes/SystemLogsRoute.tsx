@@ -27,9 +27,10 @@ import { formatDateTime } from '../../../utils/format';
 import { createExportProgress } from '../../../utils/export-progress';
 import { useNotify } from '../../../hooks/useNotify';
 import { StatusBadge, type StatusBadgeVariant } from '../../../components/common/StatusBadge';
+import { StatPillRow } from '../../../components/common/StatPillRow';
 import { InlineHint } from '../../../components/common/InlineHint';
 import { StatePanel } from '../../../components/common/StatePanel';
-import { Metric, MetricStrip } from '../../../design-system/primitives';
+import { cssVar } from '../../../design-system/utils';
 
 type Key = string;
 const PAGE_SIZE = 25;
@@ -311,11 +312,6 @@ export default function SystemLogsRoute() {
     }
   }, [activeTab, processLineLimit]);
 
-  const handleQuickStatusFilter = (status: 'error' | 'warn' | 'ok' | '') => {
-    setStatusFilter((current) => (current === status ? '' : status));
-    setSelectedRowKeys([]);
-  };
-
   const handleClearFilters = () => {
     setLevelFilter('');
     setSearchFilter('');
@@ -454,7 +450,7 @@ export default function SystemLogsRoute() {
               <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
                 {renderLevelBadge(entry.level)}
                 <Text type="code">{relative(entry.timestamp)}</Text>
-                {entry.errorCategory && <Text type="supporting" color="secondary">{entry.errorCategory}</Text>}
+                {entry.errorCategory && <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{entry.errorCategory}</Text>}
               </Stack>
               <Text className="system-log-message">{entry.message}</Text>
               <Text type="supporting" color="secondary">{formatDateTime(entry.timestamp)}</Text>
@@ -487,16 +483,16 @@ export default function SystemLogsRoute() {
   const summaryItems =
     activeTab === 'app'
       ? [
-          { label: 'Poll Cycles', value: pollStats.total, detail: `${rawStats.total} raw logs in window`, filter: '' as const },
-          { label: 'With Errors', value: pollStats.withErrors, detail: `${rawStats.error} error-level log lines`, filter: 'error' as const, tone: pollStats.withErrors > 0 ? ('bad' as const) : ('neutral' as const) },
-          { label: 'With Warnings', value: pollStats.withWarnings, detail: `${rawStats.warn} warning logs`, filter: 'warn' as const },
-          { label: 'Healthy', value: pollStats.healthy, detail: 'No issues', filter: 'ok' as const },
+          { title: 'Poll Cycles', value: pollStats.total, tone: cssVar.text.secondary, filterValue: null },
+          { title: 'With Errors', value: pollStats.withErrors, tone: cssVar.legacy.error[600], filterValue: 'error' },
+          { title: 'With Warnings', value: pollStats.withWarnings, tone: cssVar.legacy.warning[700], filterValue: 'warn' },
+          { title: 'Healthy', value: pollStats.healthy, tone: cssVar.legacy.success[600], filterValue: 'ok' },
         ]
       : [
-          { label: 'Access Entries', value: accessLogs.length, detail: `${serverStats?.byStream?.access ?? accessLogs.length} in period`, filter: '' as const },
-          { label: '5xx / Errors', value: rawStats.error, detail: 'Server-side request failures', filter: 'error' as const, tone: rawStats.error > 0 ? ('bad' as const) : ('neutral' as const) },
-          { label: '4xx / Warnings', value: rawStats.warn, detail: 'Client/request warnings', filter: 'warn' as const },
-          { label: 'Informational', value: rawStats.info, detail: '2xx/3xx and normal traffic', filter: 'ok' as const },
+          { title: 'Access Entries', value: accessLogs.length, tone: cssVar.text.secondary, filterValue: null },
+          { title: '5xx / Errors', value: rawStats.error, tone: cssVar.legacy.error[600], filterValue: 'error' },
+          { title: '4xx / Warnings', value: rawStats.warn, tone: cssVar.legacy.warning[700], filterValue: 'warn' },
+          { title: 'Informational', value: rawStats.info, tone: cssVar.legacy.success[600], filterValue: 'ok' },
         ];
 
   return (
@@ -546,7 +542,7 @@ export default function SystemLogsRoute() {
           <Card className="system-logs-process-card" padding={4}>
             <Stack gap={3}>
               <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
-                <Text type="code">{processTail?.fileName || 'nohup.out'}</Text>
+                <Text type="code" maxLines={1} hasTruncateTooltip>{processTail?.fileName || 'nohup.out'}</Text>
                 <Text type="supporting" color="secondary">{processTail?.returnedLines || 0} lines</Text>
                 <Text type="supporting" color="secondary">{formatBytes(processTail?.sizeBytes || 0)}</Text>
                 <Text type="supporting" color="secondary">{processTail?.updatedAt ? `Updated ${formatDateTime(processTail.updatedAt)}` : 'No process log found'}</Text>
@@ -570,19 +566,14 @@ export default function SystemLogsRoute() {
       ) : (
         <>
           <section aria-label="Log summary">
-            <MetricStrip className="ds-metrics--four system-logs-summary-grid">
-              {summaryItems.map((item) => (
-                <Metric
-                  key={item.label}
-                  label={item.label}
-                  value={item.value}
-                  detail={item.detail}
-                  tone={'tone' in item ? item.tone : 'neutral'}
-                  onClick={item.filter ? () => handleQuickStatusFilter(item.filter) : undefined}
-                  ariaLabel={item.filter ? `${item.label} ${item.value}, filter` : undefined}
-                />
-              ))}
-            </MetricStrip>
+            <StatPillRow
+              items={summaryItems}
+              activeFilter={statusFilter || undefined}
+              onFilterChange={(value) => {
+                setStatusFilter(value ?? '');
+                setSelectedRowKeys([]);
+              }}
+            />
           </section>
 
           {activeTab === 'app' && selectedRowKeys.length > 0 && (
@@ -672,21 +663,24 @@ export default function SystemLogsRoute() {
                     rows={slice(accessLogs)}
                     rowKey={(record) => `${record.timestamp}-${record.message}`}
                     columns={[
-                      { key: 'time', header: 'Time', render: (record) => <Text>{formatDateTime(record.timestamp)}</Text> },
-                      { key: 'level', header: 'Level', render: (record) => renderLevelBadge(record.level) },
+                      { key: 'time', header: 'Time', width: '9.5rem', render: (record) => <Text>{formatDateTime(record.timestamp)}</Text> },
+                      { key: 'level', header: 'Level', width: '6.5rem', render: (record) => renderLevelBadge(record.level) },
                       {
                         key: 'request',
                         header: 'Request',
                         width: 'minmax(0, 2.5fr)',
                         render: (record) => (
                           <Stack gap={0}>
-                            <Text weight="semibold">{record.meta?.method || 'REQUEST'} {record.meta?.url || record.message}</Text>
+                            <Stack direction="horizontal" gap={1} align="center">
+                              <Text type="code" weight="semibold" maxLines={1} hasTruncateTooltip>{record.meta?.method || 'REQUEST'}</Text>
+                              <Text type="code" maxLines={1} hasTruncateTooltip>{record.meta?.url || record.message}</Text>
+                            </Stack>
                             <Text type="supporting" color="secondary">stream: {record.stream || 'access'}</Text>
                           </Stack>
                         ),
                       },
-                      { key: 'status', header: 'Status', render: (record) => <Text>{record.meta?.status ?? '—'}</Text> },
-                      { key: 'time-ms', header: 'Resp. time', render: (record) => <Text>{typeof record.meta?.responseTimeMs === 'number' ? `${record.meta.responseTimeMs} ms` : '—'}</Text> },
+                      { key: 'status', header: 'Status', width: '5rem', render: (record) => <Text type="code">{record.meta?.status ?? '—'}</Text> },
+                      { key: 'time-ms', header: 'Resp. time', width: '6.5rem', render: (record) => <Text hasTabularNumbers>{typeof record.meta?.responseTimeMs === 'number' ? `${record.meta.responseTimeMs} ms` : '—'}</Text> },
                     ]}
                   />
                   {pager(accessLogs.length, 'access log')}

@@ -40,10 +40,10 @@ const ACTION_FAILED = {
 export function JobState({ active }: { active: boolean }) {
   return (
     <StatusBadge
+      status={active ? 'ACTIVE' : 'INACTIVE'}
       label={active ? 'Active' : 'Off'}
       variant={active ? 'success' : 'neutral'}
       size="small"
-      showIcon={false}
     />
   );
 }

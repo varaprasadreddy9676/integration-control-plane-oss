@@ -18,6 +18,7 @@ const { applyCursorHint } = require('../utils/index-hints');
 const { AppError } = require('../utils/errors');
 const { normaliseLogRow, outcomeFields } = require('../utils/delivery-outcome');
 const { parseStatusSet, describeResponse, unitCountStages, unitCountsFromRow } = require('../utils/log-filter-contract');
+const { trendWindow, fillTrend } = require('./trend');
 
 const ONE_MINUTE_MS = 60 * 1000;
 const ONE_HOUR_MS = 60 * ONE_MINUTE_MS;
@@ -967,6 +968,38 @@ async function getLogStatsSummary(orgId, filters = {}) {
       });
 
       const result = stats[0] || { total: 0, success: 0, failed: 0, skipped: 0, pending: 0 };
+      const trendRange = buildCreatedAtRange(parseDateOrNull(filtersWithoutStatus.startDate), parseDateOrNull(filtersWithoutStatus.endDate));
+      let trend;
+      if (trendRange) {
+        const window = trendWindow(trendRange, 24);
+        const trendRows = await runLogsSearchWithFallback(orgId, filtersWithoutStatus, 'getLogStatsSummary:trend', (matchStage, searchOptions) => {
+          const trendPipeline = [{ $match: matchStage }];
+          if (groupByMessage) {
+            trendPipeline.push(
+              { $sort: { createdAt: -1, _id: -1 } },
+              {
+                $group: {
+                  _id: { $ifNull: ['$messageId', { $toString: '$_id' }] },
+                  status: { $first: '$status' },
+                  createdAt: { $first: '$createdAt' },
+                },
+              },
+            );
+          }
+          trendPipeline.push({
+            $group: {
+              _id: { $floor: { $divide: [{ $subtract: ['$createdAt', window.from] }, window.stepMs] } },
+              total: { $sum: 1 },
+              success: { $sum: { $cond: [{ $eq: ['$status', 'SUCCESS'] }, 1, 0] } },
+              failed: { $sum: { $cond: [{ $in: ['$status', ['FAILED', 'ABANDONED']] }, 1, 0] } },
+              skipped: { $sum: { $cond: [{ $eq: ['$status', 'SKIPPED'] }, 1, 0] } },
+              pending: { $sum: { $cond: [{ $in: ['$status', ['PENDING', 'RETRYING']] }, 1, 0] } },
+            },
+          });
+          return db.collection('execution_logs').aggregate(trendPipeline, { allowDiskUse: true, hint: 'org_created_idx', ...searchOptions }).toArray();
+        });
+        trend = fillTrend(trendRows, window, ['total', 'success', 'failed', 'skipped', 'pending']);
+      }
       // The same filtered rows counted in each unit, so every screen quotes one number per question.
       const unitRows = await runLogsSearchWithFallback(orgId, filtersWithoutStatus, 'getLogStatsSummary:units', (matchStage, searchOptions) =>
         db
@@ -977,6 +1010,7 @@ async function getLogStatsSummary(orgId, filters = {}) {
       const summary = {
         ...normalizeLogSummary(result),
         counts: unitCountsFromRow(unitRows[0]),
+        ...(trend ? { trend } : {}),
         ...describeResponse({ filters: filtersWithoutStatus, grouping: groupByMessage ? 'message' : 'destination', total: result.total || 0 }),
       };
       if (_statsCache.size >= STATS_CACHE_MAX_SIZE) {

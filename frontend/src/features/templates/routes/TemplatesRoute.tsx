@@ -226,17 +226,17 @@ export const TemplatesRoute = () => {
         </Stack>
       ),
     },
-    { key: 'category', header: 'Category', render: (template: IntegrationTemplate) => <StatusBadge label={template.category} variant="info" showIcon={false} /> },
-    { key: 'eventType', header: 'Event', render: (template: IntegrationTemplate) => (template.eventType ? <code className="console-font-mono console-type-body">{template.eventType}</code> : <AstryxText>—</AstryxText>) },
+    { key: 'category', header: 'Category', render: (template: IntegrationTemplate) => <StatusBadge label={template.category} variant="info" /> },
+    { key: 'eventType', header: 'Event', width: 'minmax(0, 1.5fr)', render: (template: IntegrationTemplate) => (template.eventType ? <AstryxText type="code" maxLines={1} hasTruncateTooltip><code>{template.eventType}</code></AstryxText> : <AstryxText>—</AstryxText>) },
     {
       key: 'status',
       header: 'Status',
       width: '6rem',
       render: (template: IntegrationTemplate) =>
         template.isActive ? (
-          <StatusBadge label="On" variant="success" size="small" showIcon={false} />
+          <StatusBadge label="On" variant="success" size="small" />
         ) : (
-          <StatusBadge label="Off" variant="neutral" size="small" showIcon={false} />
+          <StatusBadge label="Off" variant="neutral" size="small" />
         ),
     },
     {
@@ -331,7 +331,7 @@ export const TemplatesRoute = () => {
               <AstryxText weight="semibold">Template information</AstryxText>
               <AstryxText as="p" display="block">{selectedTemplate.description}</AstryxText>
               <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
-                <StatusBadge label={selectedTemplate.category} variant="info" showIcon={false} />
+                <StatusBadge label={selectedTemplate.category} variant="info" />
                 {selectedTemplate.metadata?.vendor && <AstryxText type="supporting" color="secondary">{selectedTemplate.metadata.vendor}</AstryxText>}
                 {selectedTemplate.transformationMode && <AstryxText type="code">{selectedTemplate.transformationMode}</AstryxText>}
                 {selectedTemplate.actions && selectedTemplate.actions.length > 0 && <AstryxText type="supporting" color="secondary">{selectedTemplate.actions.length} actions</AstryxText>}
@@ -414,7 +414,7 @@ export const TemplatesRoute = () => {
                     {selectedTemplate.actions.map((action, idx) => (
                       <Stack key={idx} gap={0}>
                         <AstryxText weight="semibold">{idx + 1}. {action.name}</AstryxText>
-                        {action.condition && <AstryxText type="supporting" color="secondary">Condition: <code>{action.condition}</code></AstryxText>}
+                        {action.condition && <AstryxText type="supporting" color="secondary">Condition: <AstryxText as="span" type="code">{action.condition}</AstryxText></AstryxText>}
                         {action.transformationMode && <AstryxText type="supporting" color="secondary">{action.transformationMode}</AstryxText>}
                       </Stack>
                     ))}

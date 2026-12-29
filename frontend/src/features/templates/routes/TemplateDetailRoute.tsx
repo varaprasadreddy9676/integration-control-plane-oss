@@ -419,7 +419,7 @@ export const TemplateDetailRoute = () => {
                     <Collapsible defaultIsOpen={false} trigger={<AstryxText weight="semibold" size="base">Using lookup tables in scripts</AstryxText>}>
                       <Stack gap={2}>
                         <AstryxText type="supporting" size="sm">
-                          Use <code>lookup(sourceCode, mappingType)</code> to translate codes using your configured lookup tables:
+                          Use <AstryxText as="span" type="code">lookup(sourceCode, mappingType)</AstryxText> to translate codes using your configured lookup tables:
                         </AstryxText>
                         <CodeBlock
                           language="javascript"
@@ -442,7 +442,7 @@ items: payload.items?.map(item => ({
                         </a>
                       </Stack>
                     </Collapsible>
-                    <MonacoEditorInput value={transformScript} onChange={setTransformScript} height="400px" />
+                    <MonacoEditorInput value={transformScript} onChange={setTransformScript} height="25rem" />
                     <AstryxText type="supporting" color="secondary" size="sm">JavaScript function to transform integration payloads</AstryxText>
                   </>
                 )}

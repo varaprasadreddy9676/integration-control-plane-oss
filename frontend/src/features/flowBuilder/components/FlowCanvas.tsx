@@ -241,12 +241,12 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
           <MiniMap
             position="top-right"
             nodeColor={() => cssVar.accent.text}
-            maskColor="rgba(0, 0, 0, 0.1)"
+            maskColor="color-mix(in srgb, var(--color-bg-base) 55%, transparent)"
             style={{
               width: 112,
               height: 68,
               background: cssVar.bg.base,
-              border: `1px solid ${cssVar.border.default}`,
+              border: 'var(--border-subtle)',
             }}
           />
         )}

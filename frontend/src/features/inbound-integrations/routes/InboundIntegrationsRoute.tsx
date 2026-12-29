@@ -8,6 +8,7 @@ import { Icon as GatewayIcon } from '../../../components/common/Icon';
 import { ListPager } from '../../../components/common/ListPager';
 import { RowTable, type RowTableColumn } from '../../../components/common/RowTable';
 import { Button as Action } from '@astryxdesign/core/Button';
+import { Text as AstryxText } from '@astryxdesign/core/Text';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -464,7 +465,7 @@ export const InboundIntegrationsRoute = ({
           </Link>
           <div>
             <Text type="supporting" color="secondary">
-              {record.type}
+              <AstryxText type="code" maxLines={1} hasTruncateTooltip>{record.type}</AstryxText>
             </Text>
           </div>
           <RequestPolicySummary policy={record.requestPolicy || null} compact />

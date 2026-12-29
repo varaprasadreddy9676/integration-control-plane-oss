@@ -12,6 +12,7 @@ import { RowTable } from '../../../components/common/RowTable';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { MetaTag } from '../../../components/common/MetaTag';
 import { StatePanel } from '../../../components/common/StatePanel';
+import { Metric, MetricStrip } from '../../../design-system/primitives';
 
 export const LookupStatsRoute = () => {
   const [recentLimit, setRecentLimit] = useState(10);
@@ -56,19 +57,18 @@ export const LookupStatsRoute = () => {
         />
       ) : (
         <>
-          <div className="lookup-stat-summary" aria-label="Lookup summary">
-            {[
-              { label: 'Total mappings', value: stats?.totalMappings ?? 0 },
-              { label: 'Active at parent', value: stats?.activeParent ?? 0 },
-              { label: 'Active at entity', value: stats?.activeEntity ?? 0 },
-              { label: 'Mapping types', value: stats?.typesCount ?? 0 },
-            ].map((item) => (
-              <div className="lookup-stat-item" key={item.label}>
-                <span>{item.label}</span>
-                <strong>{isLoading ? '—' : item.value.toLocaleString()}</strong>
-              </div>
-            ))}
-          </div>
+          <section aria-label="Lookup summary">
+            <MetricStrip className="ds-metrics--four">
+              {[
+                { label: 'Total mappings', value: stats?.totalMappings ?? 0 },
+                { label: 'Active at parent', value: stats?.activeParent ?? 0 },
+                { label: 'Active at entity', value: stats?.activeEntity ?? 0 },
+                { label: 'Mapping types', value: stats?.typesCount ?? 0 },
+              ].map((item) => (
+                <Metric key={item.label} label={item.label} value={isLoading ? '—' : item.value.toLocaleString()} />
+              ))}
+            </MetricStrip>
+          </section>
 
           {!isLoading && !hasRecords ? (
             <StatePanel
@@ -144,8 +144,8 @@ export const LookupStatsRoute = () => {
                       rowKey={(row) => `${row.type}:${row.sourceId}:${row.targetId}`}
                       columns={[
                         { key: 'type', header: 'Type', render: (row) => <MetaTag variant="event" size="small">{row.type}</MetaTag> },
-                        { key: 'source', header: 'Source code', render: (row) => <Text type="code">{row.sourceId}</Text> },
-                        { key: 'target', header: 'Target code', render: (row) => <Text type="code">{row.targetId}</Text> },
+                        { key: 'source', header: 'Source code', render: (row) => <Text type="code" maxLines={1} hasTruncateTooltip>{row.sourceId}</Text> },
+                        { key: 'target', header: 'Target code', render: (row) => <Text type="code" maxLines={1} hasTruncateTooltip>{row.targetId}</Text> },
                         { key: 'usage', header: 'Usage count', render: (row) => <Text>{row.usageCount.toLocaleString()}</Text> },
                         { key: 'last', header: 'Last used', render: (row) => <Text><RelativeTime value={row.lastUsedAt} /></Text> },
                       ]}

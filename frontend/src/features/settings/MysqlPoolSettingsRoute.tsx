@@ -247,9 +247,9 @@ export const MysqlPoolSettingsRoute = () => {
       compact
       actions={
         isConfigured ? (
-          <StatusBadge label="Configured" variant="success" size="small" showIcon={false} />
+          <StatusBadge label="Configured" variant="success" size="small" />
         ) : (
-          <StatusBadge label="Not configured" variant="neutral" size="small" showIcon={false} />
+          <StatusBadge label="Not configured" variant="neutral" size="small" />
         )
       }
     >

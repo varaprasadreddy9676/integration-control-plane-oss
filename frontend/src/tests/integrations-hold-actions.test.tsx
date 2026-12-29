@@ -159,7 +159,7 @@ describe('hold, send held and cancel held on the integrations list', () => {
 });
 
 vi.mock('../components/common/PageTemplate', () => ({
-  PageTemplate: ({ titleSuffix }: { titleSuffix: React.ReactNode }) => <>{titleSuffix}</>,
+  PageTemplate: ({ children, titleSuffix }: { children?: React.ReactNode; titleSuffix?: React.ReactNode }) => <>{children}{titleSuffix}</>,
 }));
 
 it.each([false, true])('uses the live pause control in the detail header (read-only %s)', async (isPortalSession) => {

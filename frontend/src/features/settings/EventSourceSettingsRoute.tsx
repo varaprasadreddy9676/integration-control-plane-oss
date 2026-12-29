@@ -37,6 +37,7 @@ import { PermissionGuard } from '../../components/common';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { InlineHint } from '../../components/common/InlineHint';
 import { PageTemplate } from '../../components/common/PageTemplate';
+import { RowTable } from '../../components/common/RowTable';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Panel } from '../../design-system/primitives';
@@ -494,14 +495,17 @@ function TestResultPanel({ result }: { result: EventSourceTestResult }) {
       <Banner status="success" title={<Text weight="semibold">Connection successful</Text>} description={result.message} />
       {mappingRows.length > 0 && (
         <Section title={`Column mapping validation (${mappingRows.filter((r) => r.found).length}/${mappingRows.length} found)`}>
-          {mappingRows.map((row) => (
-            <Stack key={row.field} direction="horizontal" gap={3} align="center" wrap="wrap">
-              <Text type="code">{row.field}</Text>
-              <Text type="code">{row.column}</Text>
-              <StatusBadge label={row.found ? 'Found' : 'Missing'} variant={row.found ? 'success' : 'error'} size="small" />
-              <Text color="secondary">{row.type || '—'}</Text>
-            </Stack>
-          ))}
+          <RowTable<{ field: string; column: string; found: boolean; type?: string | null }>
+            label="Column mapping validation"
+            rows={mappingRows}
+            rowKey={(row) => row.field}
+            columns={[
+              { key: 'field', header: 'Field', render: (row) => <Text type="code" maxLines={1} hasTruncateTooltip>{row.field}</Text> },
+              { key: 'column', header: 'Column', render: (row) => <Text type="code" maxLines={1} hasTruncateTooltip>{row.column}</Text> },
+              { key: 'status', header: 'Status', width: '7rem', render: (row) => <StatusBadge label={row.found ? 'Found' : 'Missing'} variant={row.found ? 'success' : 'error'} size="small" /> },
+              { key: 'type', header: 'Type', render: (row) => <Text color="secondary">{row.type || '—'}</Text> },
+            ]}
+          />
         </Section>
       )}
       {result.tableColumns && result.tableColumns.length > 0 && (

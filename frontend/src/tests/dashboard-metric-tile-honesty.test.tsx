@@ -16,7 +16,7 @@ import { resolve } from 'path';
  * geometry may be hardcoded in the tile component.
  */
 const source = readFileSync(
-  resolve(__dirname, '../features/dashboard/components/DashboardPrimitives.tsx'),
+  resolve(__dirname, '../features/dashboard/components/DashboardKpiSection.tsx'),
   'utf-8'
 );
 
@@ -32,8 +32,9 @@ describe('dashboard metric tiles do not fabricate data', () => {
     expect(series).toEqual([]);
   });
 
-  it('still renders the tile value and label', () => {
-    expect(source).toContain('{value}');
-    expect(source).toContain('{label}');
+  it('uses the shared summary row for dashboard values and labels', () => {
+    expect(source).toContain('StatPillRow');
+    expect(source).toContain('title: metric.label');
+    expect(source).toContain('value: metric.value');
   });
 });

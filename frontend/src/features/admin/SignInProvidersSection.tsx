@@ -1,11 +1,11 @@
 import { LoadingState } from '@/components/common/ConsoleStates';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { useEffect, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Card } from '@astryxdesign/core/Card';
 import { Link } from '@astryxdesign/core/Link';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -152,7 +152,7 @@ export function SignInProvidersSection({ onNotice }: { onNotice: (message: strin
           <Text type="supporting" color="secondary">Register this exact address in every provider. It must match character for character.</Text>
           <HStack gap={2} vAlign="center" wrap="wrap">
             {callbackUrl === undefined ? <LoadingState /> : (
-              <Text className="sign-in-providers__url">{callbackUrl || 'Callback URL unavailable'}</Text>
+              <Text type="code" className="sign-in-providers__url">{callbackUrl || 'Callback URL unavailable'}</Text>
             )}
             <Button label="Copy" variant="secondary" isDisabled={!callbackUrl} onClick={() => {
               if (callbackUrl) void navigator.clipboard.writeText(callbackUrl).then(() => onNotice('Callback URL copied.'));
@@ -185,7 +185,7 @@ export function SignInProvidersSection({ onNotice }: { onNotice: (message: strin
                       {provider.autoJoinRules.length ? ` · ${provider.autoJoinRules.length} join rule${provider.autoJoinRules.length === 1 ? '' : 's'}` : ''}
                     </Text>
                   </VStack>
-                  <Badge label={provider.readOnly ? 'Set by server environment' : provider.enabled ? 'On' : 'Off'} variant={provider.readOnly ? 'neutral' : provider.enabled ? 'success' : 'neutral'} />
+                  <StatusBadge label={provider.readOnly ? 'Set by server environment' : provider.enabled ? 'On' : 'Off'} variant={provider.readOnly ? 'neutral' : provider.enabled ? 'success' : 'neutral'} />
                 </HStack>
                 {!provider.readOnly && (
                   <HStack gap={1}>

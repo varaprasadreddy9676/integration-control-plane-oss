@@ -8,7 +8,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { CodeBlock } from '@astryxdesign/core/CodeBlock';
@@ -19,6 +18,7 @@ import { useAuth } from '../../app/auth-context';
 import { LoadingState } from '../../components/common/ConsoleStates';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
+import { StatusBadge } from '../../components/common/StatusBadge';
 import { TitledCard } from '../../components/common/TitledCard';
 import { useNotify } from '../../hooks/useNotify';
 import type { ComponentAction, ComponentsAvailability } from '../../services/api';
@@ -207,10 +207,10 @@ export function ComponentsRoute() {
     : clickhouse === 'healthy' ? 'It is on and connected.'
       : clickhouse === 'warning' || clickhouse === 'critical' ? 'It has a problem, so logs are read from MongoDB for now. Restart ClickHouse below; if that does not help, copy the logs again.'
         : 'Its state is not known right now.';
-  const clickhouseBadge = clickhouse === 'healthy' ? <Badge label="On" variant="success" />
-    : clickhouse === 'disabled' ? <Badge label="Off" variant="neutral" />
-      : clickhouse === 'warning' || clickhouse === 'critical' ? <Badge label="Has a problem" variant="warning" />
-        : <Badge label="Not known" variant="neutral" />;
+  const clickhouseBadge = clickhouse === 'healthy' ? <StatusBadge label="On" variant="success" />
+    : clickhouse === 'disabled' ? <StatusBadge label="Off" variant="neutral" />
+      : clickhouse === 'warning' || clickhouse === 'critical' ? <StatusBadge label="Has a problem" variant="warning" />
+        : <StatusBadge label="Not known" variant="neutral" />;
 
   const perform = async (action: Action) => {
     const { label, effect, done, variant }: ActionSpec = ACTIONS[action];
@@ -262,9 +262,9 @@ export function ComponentsRoute() {
 
   const stateOf = (service: ServiceKey) => {
     const found = services?.find((item) => item.Service === service);
-    if (!found && service === 'clickhouse' && clickhouse === 'disabled') return <Badge label="Off" variant="neutral" />;
+    if (!found && service === 'clickhouse' && clickhouse === 'disabled') return <StatusBadge label="Off" variant="neutral" />;
     const state = SERVICE_STATE[(found?.Health || found?.State || '').toLowerCase()] ?? { label: 'Not known', variant: 'neutral' as const };
-    return <Badge label={state.label} variant={state.variant} />;
+    return <StatusBadge label={state.label} variant={state.variant} />;
   };
   const restarts: Action[] = ['restart.backend', 'restart.stage-runner', 'restart.clickhouse', 'restart.mongodb'];
   const scriptsNeedMemory = check.stageRunner?.status === 'critical';

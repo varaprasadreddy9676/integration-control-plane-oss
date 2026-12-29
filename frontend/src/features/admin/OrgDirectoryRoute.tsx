@@ -103,9 +103,9 @@ function UnitsPanel({
             rowKey={(row) => `${row.orgId}-${row.rid}`}
             emptyText="No units yet"
             columns={[
-              { key: 'rid', header: 'RID', width: '5rem', render: (row) => <Text className="console-font-mono">{row.rid}</Text> },
+              { key: 'rid', header: 'RID', width: '5rem', render: (row) => <Text type="code" maxLines={1} hasTruncateTooltip>{row.rid}</Text> },
               { key: 'name', header: 'Name', render: (row) => <Text>{row.name || '—'}</Text> },
-              { key: 'code', header: 'Code', render: (row) => <Text>{row.code || '—'}</Text> },
+              { key: 'code', header: 'Code', width: '7rem', render: (row) => (row.code ? <Text type="code" maxLines={1} hasTruncateTooltip>{row.code}</Text> : <Text>—</Text>) },
               { key: 'email', header: 'Email', render: (row) => <Text>{row.email || '—'}</Text> },
               { key: 'phone', header: 'Phone', render: (row) => <Text>{row.phone || '—'}</Text> },
               { key: 'tags', header: 'Tags', render: (row) => <Tags tags={row.tags} /> },
@@ -320,9 +320,9 @@ export const OrgDirectoryRoute = () => {
                   rows={pageRows}
                   rowKey={(row) => String(row.orgId)}
                   columns={[
-                    { key: 'id', header: 'Org ID', width: '5rem', render: (row) => <Text className="console-font-mono">{row.orgId}</Text> },
+                    { key: 'id', header: 'Org ID', width: '5rem', render: (row) => <Text type="code" maxLines={1} hasTruncateTooltip>{row.orgId}</Text> },
                     { key: 'name', header: 'Name', render: (row) => <Text>{row.name || '—'}</Text> },
-                    { key: 'code', header: 'Code', width: '6rem', render: (row) => <Text>{row.code || '—'}</Text> },
+                    { key: 'code', header: 'Code', width: '7rem', render: (row) => (row.code ? <Text type="code" maxLines={1} hasTruncateTooltip>{row.code}</Text> : <Text>—</Text>) },
                     {
                       key: 'contact',
                       header: 'Contact / address',

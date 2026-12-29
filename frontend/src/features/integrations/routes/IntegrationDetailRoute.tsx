@@ -1753,7 +1753,7 @@ const firstTime = addHours(now(), 1);
               <LockOutlined />
               <span>Manage Signing Secrets & Configuration</span>
               {!isCreate && !isEditMode && (
-                <StatusBadge label="View only" variant="neutral" showIcon={false} />
+                <StatusBadge status="VIEW_ONLY" label="View only" variant="neutral" />
               )}
             </Space>
           }

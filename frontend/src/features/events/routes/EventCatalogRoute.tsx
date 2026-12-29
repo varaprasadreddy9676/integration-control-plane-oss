@@ -21,6 +21,9 @@ import { SearchInput } from '../../../components/common/ListControls';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { MetaTag } from '../../../components/common/MetaTag';
 import { StatePanel } from '../../../components/common/StatePanel';
+import { RowTable } from '../../../components/common/RowTable';
+import { StatPillRow } from '../../../components/common/StatPillRow';
+import { cssVar } from '../../../design-system/utils';
 
 const EVENT_TYPE_CATALOG_QUERY_KEY = 'eventTypeCatalog';
 
@@ -185,58 +188,6 @@ export const EventCatalogRoute = () => {
 
   const isOrgSpecific = (event: EventType) => event.orgId !== null && event.orgId !== undefined;
 
-  const renderEventRow = (event: EventType) => (
-    <article
-      key={event.eventType}
-      data-record-id={event.eventType}
-      className="event-catalog-row"
-    >
-      <div className="event-catalog-row-main">
-        <div className="event-catalog-row-heading">
-          <div className="event-catalog-row-title">
-            <Button
-              label={getEventDisplayLabel(event)}
-              variant="ghost"
-              className="event-catalog-view-button"
-              onClick={() => handleEventClick(event)}
-              aria-label={`View details for ${getEventDisplayLabel(event)}`}
-            />
-            <MetaTag size="small" variant={isOrgSpecific(event) ? 'event' : 'neutral'}>
-              {isOrgSpecific(event) ? 'Custom' : 'Global template'}
-            </MetaTag>
-            {isTurnedOff(event) && <StatusBadge status="SKIPPED" label="Inactive" showIcon={false} size="small" />}
-          </div>
-          <Text color="secondary" className="event-catalog-description">
-            {getEventDescription(event) || 'No description available'}
-          </Text>
-          <Stack direction="horizontal" gap={1} wrap="wrap">
-            <MetaTag size="small" variant="neutral">{event.eventType}</MetaTag>
-            <MetaTag size="small" variant="neutral">{`${event.fields?.length || 0} ${event.fields?.length === 1 ? 'field' : 'fields'}`}</MetaTag>
-            {event.samplePayload && <MetaTag size="small" variant="neutral">Sample available</MetaTag>}
-          </Stack>
-        </div>
-        <div className="event-catalog-row-actions">
-          {/* Edit/Delete — only for org-specific events */}
-          <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
-            {isOrgSpecific(event) && (
-              <>
-                {isTurnedOff(event) && (
-                  <Button label="Turn on" variant="secondary" size="sm" aria-label={`Turn on ${getEventDisplayLabel(event)}`} isLoading={turningOn === event.eventType} onClick={() => void handleTurnOn(event)} />
-                )}
-                <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit ${getEventDisplayLabel(event)}`} onClick={() => handleEdit(event)} />
-                <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${getEventDisplayLabel(event)}`} onClick={() => setDeleting(event)} />
-              </>
-            )}
-          </PermissionGuard>
-
-          {!isMobile && !isTurnedOff(event) && (
-            <Button label="Create integration" variant="secondary" size="sm" onClick={() => handleCreateIntegration(event.eventType)} />
-          )}
-        </div>
-      </div>
-    </article>
-  );
-
   return (
     <PageTemplate
       className="event-catalog-workspace"
@@ -271,32 +222,38 @@ export const EventCatalogRoute = () => {
           <Text type="supporting" size="sm" color="secondary" display="block">
             Your systems already send these. Add one to pick it in integrations and map its fields.
           </Text>
-          <div className="event-catalog-category-list">
-            {receivedNotInCatalog.map((item) => (
-              <div key={item.eventType} className="event-catalog-received-row">
-                <Text type="code">{item.eventType}</Text>
-                <MetaTag size="small" variant="neutral">{item.count} recent</MetaTag>
-                <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
-                  <Button
-                    label="Add to catalog"
-                    variant="secondary"
-                    size="sm"
-                    isLoading={addingReceived === item.eventType}
-                    onClick={() => handleAddReceived(item.eventType, item.latestEventId)}
-                  />
-                </PermissionGuard>
-              </div>
-            ))}
-          </div>
+          <RowTable
+            label="Received events not in the catalog"
+            rows={receivedNotInCatalog}
+            rowKey={(item) => item.eventType}
+            columns={[
+              { key: 'eventType', header: 'Event type', width: 'minmax(0, 2fr)', render: (item) => <Text type="code" maxLines={1} hasTruncateTooltip>{item.eventType}</Text> },
+              { key: 'count', header: 'Recent', width: '6rem', render: (item) => <Text>{item.count}</Text> },
+              {
+                key: 'actions',
+                header: 'Actions',
+                width: '9rem',
+                render: (item) => (
+                  <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
+                    <Button label="Add to catalog" variant="secondary" size="sm" isLoading={addingReceived === item.eventType} onClick={() => handleAddReceived(item.eventType, item.latestEventId)} />
+                  </PermissionGuard>
+                ),
+              },
+            ]}
+          />
         </section>
       )}
 
-      <section className="event-catalog-summary" aria-label="Event catalog summary">
-        <div><span>Total event types</span><strong>{eventTypes.length.toLocaleString()}</strong></div>
-        <div><span>Categories shown</span><strong>{Object.keys(eventsByCategory).length.toLocaleString()}</strong></div>
-        <div><span>Organization-specific</span><strong>{eventTypes.filter(isOrgSpecific).length.toLocaleString()}</strong></div>
-        {eventTypes.some(isTurnedOff) && <div><span>Inactive</span><strong>{eventTypes.filter(isTurnedOff).length.toLocaleString()}</strong></div>}
-        {searchQuery && <div><span>Matching events</span><strong>{totalEvents.toLocaleString()}</strong></div>}
+      <section aria-label="Event catalog summary">
+        <StatPillRow
+          items={[
+            { title: 'Total event types', value: eventTypes.length, tone: cssVar.text.secondary },
+            { title: 'Categories shown', value: Object.keys(eventsByCategory).length, tone: cssVar.text.secondary },
+            { title: 'Organization-specific', value: eventTypes.filter(isOrgSpecific).length, tone: cssVar.text.secondary },
+            ...(eventTypes.some(isTurnedOff) ? [{ title: 'Inactive', value: eventTypes.filter(isTurnedOff).length, tone: cssVar.warning.text }] : []),
+            ...(searchQuery ? [{ title: 'Matching events', value: totalEvents, tone: cssVar.text.secondary }] : []),
+          ]}
+        />
       </section>
 
       {isLoading ? (
@@ -329,7 +286,52 @@ export const EventCatalogRoute = () => {
                 </div>
               }
             >
-              <div className="event-catalog-category-list">{events.map(renderEventRow)}</div>
+              <RowTable<EventType>
+                label={`${category} event types`}
+                rows={events}
+                rowKey={(event) => event.eventType}
+                rowAttributes={(event) => ({ 'data-record-id': event.eventType })}
+                columns={[
+                  {
+                    key: 'name',
+                    header: 'Name',
+                    width: 'minmax(12rem, 2fr)',
+                    render: (event) => (
+                      <Stack gap={0}>
+                        <Button label={getEventDisplayLabel(event)} variant="ghost" className="event-catalog-view-button" onClick={() => handleEventClick(event)} aria-label={`View details for ${getEventDisplayLabel(event)}`} />
+                        <Text type="supporting" color="secondary" maxLines={2} hasTruncateTooltip>{getEventDescription(event) || 'No description available'}</Text>
+                        <Stack direction="horizontal" gap={1} wrap="wrap">
+                          <MetaTag size="small" variant="neutral">{event.fields?.length || 0} {event.fields?.length === 1 ? 'field' : 'fields'}</MetaTag>
+                          {event.samplePayload && <MetaTag size="small" variant="neutral">Sample available</MetaTag>}
+                        </Stack>
+                      </Stack>
+                    ),
+                  },
+                  { key: 'eventType', header: 'Event type', width: 'minmax(10rem, 1.5fr)', render: (event) => <Text type="code" maxLines={1} hasTruncateTooltip>{event.eventType}</Text> },
+                  { key: 'scope', header: 'Scope', width: '8rem', render: (event) => <MetaTag size="small" variant={isOrgSpecific(event) ? 'event' : 'neutral'}>{isOrgSpecific(event) ? 'Custom' : 'Global template'}</MetaTag> },
+                  { key: 'status', header: 'Status', width: '7rem', render: (event) => <StatusBadge status={isTurnedOff(event) ? 'INACTIVE' : 'ACTIVE'} label={isTurnedOff(event) ? 'Inactive' : 'Active'} variant={isTurnedOff(event) ? 'neutral' : 'success'} size="small" /> },
+                  { key: 'fields', header: 'Fields', width: '6rem', render: (event) => <Text>{event.fields?.length || 0} {event.fields?.length === 1 ? 'field' : 'fields'}</Text> },
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    width: '17rem',
+                    render: (event) => (
+                      <Stack direction="horizontal" gap={1} wrap="wrap">
+                        <PermissionGuard feature={FEATURES.EVENT_CATALOGUE} operation="write">
+                          {isOrgSpecific(event) && (
+                            <>
+                              {isTurnedOff(event) && <Button label="Turn on" variant="secondary" size="sm" aria-label={`Turn on ${getEventDisplayLabel(event)}`} isLoading={turningOn === event.eventType} onClick={() => void handleTurnOn(event)} />}
+                              <Button label="Edit" variant="secondary" size="sm" aria-label={`Edit ${getEventDisplayLabel(event)}`} onClick={() => handleEdit(event)} />
+                              <Button label="Delete" variant="destructive" size="sm" aria-label={`Delete ${getEventDisplayLabel(event)}`} onClick={() => setDeleting(event)} />
+                            </>
+                          )}
+                        </PermissionGuard>
+                        {!isMobile && !isTurnedOff(event) && <Button label="Create integration" variant="secondary" size="sm" onClick={() => handleCreateIntegration(event.eventType)} />}
+                      </Stack>
+                    ),
+                  },
+                ]}
+              />
             </Collapsible>
           ))}
         </div>

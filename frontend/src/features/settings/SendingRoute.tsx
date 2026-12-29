@@ -166,9 +166,9 @@ export const SendingRoute = () => {
             {loading ? (
               <Text color="secondary">Loading the current state</Text>
             ) : running ? (
-              <StatusBadge label="Paused" variant="warning" size="small" showIcon={false} />
+              <StatusBadge label="Paused" variant="warning" size="small" />
             ) : (
-              <StatusBadge label="Sending" variant="success" size="small" showIcon={false} />
+              <StatusBadge label="Sending" variant="success" size="small" />
             )}
             {!loading && <Text>
               {running

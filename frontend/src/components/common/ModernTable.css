@@ -1,5 +1,7 @@
 .modern-table-container {
   position: relative;
+  max-width: 100%;
+  min-width: 0;
   width: 100%;
   overflow: auto;
 }
@@ -16,12 +18,12 @@ div.modern-table-wrapper .ui-table {
 
 div.modern-table-wrapper .ui-table-thead > tr > th {
   background: var(--color-bg-surface);
-  font-weight: 500;
-  font-size: 12px;
+  font-weight: 600;
+  font-size: var(--console-type-caption);
   color: var(--color-text-muted);
-  text-transform: none;
-  letter-spacing: 0;
-  border-bottom: 1px solid var(--color-border-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-bottom: var(--border-subtle);
   position: relative;
 }
 
@@ -32,11 +34,12 @@ div.modern-table-wrapper--sticky .ui-table-thead > tr > th {
 }
 
 div.modern-table-wrapper .ui-table-tbody > tr > td {
-  border-bottom: 1px solid var(--color-border-subtle);
-  font-size: 0.875rem;
+  border-bottom: var(--border-subtle);
+  min-height: var(--console-row-height-large);
+  padding-block: var(--spacing-2);
+  font-size: var(--console-type-table);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-primary);
-  transition: background-color 120ms var(--motion-ease-out);
 }
 
 div.modern-table-wrapper .ui-table-tbody > tr:last-child > td {
@@ -50,7 +53,7 @@ div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row:hover > td {
 /* A thin accent on the hovered row's leading edge marks which row the
    pointer is on without repainting the whole row in a stronger color. */
 div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row:hover > td:first-child {
-  box-shadow: inset 2px 0 0 var(--color-primary-500);
+  box-shadow: inset 0.125rem 0 0 var(--color-primary-500);
 }
 
 div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row-selected > td {
@@ -64,16 +67,16 @@ div.modern-table-wrapper .ui-table-tbody > tr.ui-table-row-selected:hover > td {
 }
 
 div.modern-table-wrapper .ui-table-pagination {
-  margin: 12px;
+  margin: var(--spacing-3);
 }
 
 /* Resizable handle styling */
 div.modern-table-wrapper .react-resizable-handle {
   position: absolute;
-  right: -5px;
+  right: -0.3125rem;
   bottom: 0;
   z-index: 1;
-  width: 10px;
+  width: 0.625rem;
   height: 100%;
   background: transparent;
   cursor: col-resize;
@@ -82,14 +85,14 @@ div.modern-table-wrapper .react-resizable-handle {
 div.modern-table-wrapper .react-resizable-handle:hover::after {
   content: '';
   position: absolute;
-  right: 4px;
+  right: var(--spacing-1);
   top: 50%;
   transform: translateY(-50%);
-  width: 2px;
+  width: 0.125rem;
   height: 60%;
   background: var(--color-primary-600);
-  border-radius: 4px;
-  box-shadow: 0 0 4px var(--color-primary-400);
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0.25rem var(--color-primary-400);
 }
 
 /* Loading state */
@@ -105,7 +108,7 @@ div.modern-table-wrapper .ui-table-expanded-row > td {
 
 /* Selection column */
 div.modern-table-wrapper .ui-table-selection-column {
-  padding-left: 16px;
+  padding-left: var(--spacing-4);
 }
 
 /* Mobile card mode: each row becomes a stacked card instead of a
@@ -117,8 +120,8 @@ div.modern-table-wrapper.mobile-card-mode .ui-table-thead {
 
 div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr {
   display: block;
-  margin: 0 0 12px;
-  border: 1px solid var(--color-border-subtle);
+  margin: 0 0 var(--spacing-3);
+  border: var(--border-subtle);
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   overflow: hidden;
@@ -153,8 +156,8 @@ div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td {
   display: block;
   width: 100% !important;
   max-width: none !important;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border-subtle);
+  padding: var(--spacing-2) var(--spacing-3);
+  border-bottom: var(--border-subtle);
   white-space: normal !important;
   word-break: break-word;
   overflow: visible !important;
@@ -179,12 +182,24 @@ div.modern-table-wrapper.mobile-card-mode .ui-table-cell-ellipsis {
 div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td::before {
   content: attr(data-label);
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: var(--spacing-1);
   font-weight: 600;
-  font-size: 11px;
-  letter-spacing: 0;
+  font-size: var(--console-type-caption);
+  letter-spacing: 0.04em;
   color: var(--color-text-secondary);
   text-align: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  div.modern-table-wrapper .ui-table-tbody > tr > td {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  div.modern-table-wrapper .ui-table-tbody > tr > td {
+    transition: background-color var(--duration-fast) var(--motion-ease-out);
+  }
 }
 
 div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td:not([data-label])::before,
@@ -194,7 +209,7 @@ div.modern-table-wrapper.mobile-card-mode .ui-table-tbody > tr > td[data-label='
 
 div.modern-table-wrapper.mobile-card-mode .ui-table-selection-column,
 div.modern-table-wrapper.mobile-card-mode .ui-table-row-expand-icon-cell {
-  padding: 6px 12px;
+  padding: var(--spacing-1) var(--spacing-3);
 }
 
 /* Bulk selection is a desktop workflow; on a phone it would be an

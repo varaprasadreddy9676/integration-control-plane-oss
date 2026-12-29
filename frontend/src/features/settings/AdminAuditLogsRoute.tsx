@@ -2,11 +2,11 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Grid } from '@astryxdesign/core/Grid';
-import { Heading } from '@astryxdesign/core/Heading';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { Metric, MetricStrip } from '../../design-system/primitives';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useAuth } from '../../app/auth-context';
@@ -115,10 +115,9 @@ export const AdminAuditLogsRoute = () => {
             <Stack gap={3}>
               <Text weight="semibold">Summary</Text>
               <Grid columns={{ minWidth: 240, max: 4 }} gap={3} width="100%">
-                <Card padding={3}>
-                  <Text type="supporting" color="secondary">Total events</Text>
-                  <Heading level={3}>{summary?.total ?? total}</Heading>
-                </Card>
+                <MetricStrip>
+                  <Metric label="Total events" value={(summary?.total ?? total).toLocaleString()} />
+                </MetricStrip>
                 <Card padding={3}>
                   <Stack gap={2}>
                     <Selector label="Trend" value={String(bucketDays)} options={RANGES} onChange={(value) => { setBucketDays(Number(value)); setPage(1); }} />
@@ -129,7 +128,7 @@ export const AdminAuditLogsRoute = () => {
                           <div
                             role="img"
                             aria-label={`${item.date}: ${item.count} events`}
-                            style={{ width: 16, height: Math.max(6, Math.round((item.count / trendMax) * 64)), borderRadius: 4, background: 'var(--color-accent, currentColor)' }}
+                            style={{ width: '1rem', height: `${Math.max(0.375, (item.count / trendMax) * 4)}rem`, borderRadius: 'var(--radius-element)', background: 'var(--color-accent, currentColor)' }}
                           />
                           <Text type="supporting" color="secondary">{item.date.slice(5)}</Text>
                         </Stack>
@@ -151,9 +150,9 @@ export const AdminAuditLogsRoute = () => {
                     {actionBreakdown.length === 0 && placeholder('No actions to show.')}
                     {actionBreakdown.map((item) => (
                       <Stack key={item.action} direction="horizontal" gap={2} align="center">
-                        <Text maxLines={1}>{item.action}</Text>
-                        <div style={{ flex: 1, minWidth: 40 }}>
-                          <div style={{ height: 8, width: `${Math.round((item.count / actionMax) * 100)}%`, background: 'var(--color-accent, currentColor)', borderRadius: 4 }} />
+                        <Text type="code" maxLines={1} hasTruncateTooltip>{item.action}</Text>
+                        <div style={{ flex: 1, minWidth: '2.5rem' }}>
+                          <div style={{ height: '0.5rem', width: `${Math.round((item.count / actionMax) * 100)}%`, background: 'var(--color-accent, currentColor)', borderRadius: 'var(--radius-element)' }} />
                         </div>
                         <Text hasTabularNumbers>{item.count}</Text>
                       </Stack>
@@ -166,7 +165,7 @@ export const AdminAuditLogsRoute = () => {
                     {(summary?.topAdmins || []).length === 0 && placeholder('No administrator activity to show.')}
                     {(summary?.topAdmins || []).map((item) => (
                       <Stack key={item.adminEmail} direction="horizontal" gap={2}>
-                        <Text type="code">{item.adminEmail}</Text>
+                        <Text type="code" maxLines={1} hasTruncateTooltip>{item.adminEmail}</Text>
                         <Text hasTabularNumbers>{item.count}</Text>
                       </Stack>
                     ))}
@@ -222,7 +221,7 @@ export const AdminAuditLogsRoute = () => {
                         render: (row) => (
                           <Stack gap={0}>
                             <Text>{row.adminEmail || '—'}</Text>
-                            <Text type="supporting" color="secondary">{row.adminId || '—'}</Text>
+                            {row.adminId ? <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{row.adminId}</Text> : <Text type="supporting" color="secondary">—</Text>}
                           </Stack>
                         ),
                       },

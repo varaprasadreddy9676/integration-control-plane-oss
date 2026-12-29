@@ -53,7 +53,7 @@ export function EditorStepList({ ariaLabel, steps, selectedStepId, onStepAction 
                   </Text>
                   <Text weight="semibold">{step.name}</Text>
                   {badge && (
-                    <StatusBadge label={badge.label} variant={badge.variant} size="small" showIcon={false} />
+                    <StatusBadge label={badge.label} variant={badge.variant} size="small" />
                   )}
                   {step.elapsedMs != null && (
                     <Text type="supporting" color="secondary" hasTabularNumbers>
@@ -72,7 +72,6 @@ export function EditorStepList({ ariaLabel, steps, selectedStepId, onStepAction 
                         label={`${dest.name} (${dest.id}): ${dest.status}`}
                         variant={dest.tone}
                         size="small"
-                        showIcon={false}
                       />
                     ))}
                   </Stack>

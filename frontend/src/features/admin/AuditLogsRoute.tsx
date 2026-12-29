@@ -62,7 +62,7 @@ const PAGE_SIZES = ['25', '50', '100'].map((value) => ({ label: `${value} per pa
 export const getActionVariant = (action: string) => {
   const normalized = action.toLowerCase();
   if (normalized.includes('create')) return 'success' as const;
-  if (normalized.includes('update')) return 'blue' as const;
+  if (normalized.includes('update')) return 'info' as const;
   if (normalized.includes('delete') || normalized.includes('failed')) return 'error' as const;
   if (normalized.includes('login')) return 'info' as const;
   return 'neutral' as const;
@@ -201,14 +201,15 @@ export const AuditLogsRoute = () => {
                     </Stack>
                   ),
                 },
-                { key: 'action', header: 'Action', render: (row) => <StatusBadge label={codeLabel(row.action)} variant={getActionVariant(row.action)} showIcon={false} size="small" /> },
+                { key: 'action', header: 'Action', width: '10rem', render: (row) => <StatusBadge label={codeLabel(row.action)} variant={getActionVariant(row.action)} size="small" /> },
                 {
                   key: 'resource',
                   header: 'Resource',
+                  width: 'minmax(0, 1.3fr)',
                   render: (row) => (
                     <Stack gap={0}>
                       <Text weight="semibold">{row.resourceType ? codeLabel(row.resourceType) : '-'}</Text>
-                      {row.resourceId && <Text color="secondary" className="console-type-caption">ID: {safeStr(row.resourceId)}</Text>}
+                      {row.resourceId && <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{safeStr(row.resourceId)}</Text>}
                     </Stack>
                   ),
                 },
@@ -224,7 +225,7 @@ export const AuditLogsRoute = () => {
                   ),
                 },
                 { key: 'status', header: 'Status', width: '6rem', render: (row) => <StatusBadge status={row.success ? 'SUCCESS' : 'FAILED'} label={row.success ? 'Success' : 'Failed'} size="small" /> },
-                { key: 'ip', header: 'IP address', render: (row) => <Text color="secondary">{safeStr(row.ipAddress)}</Text> },
+                { key: 'ip', header: 'IP address', width: '9rem', render: (row) => <Text type="code" color="secondary" maxLines={1} hasTruncateTooltip>{safeStr(row.ipAddress)}</Text> },
                 { key: 'details', header: 'Details', width: '6rem', render: (row) => <Button label="Details" variant="secondary" size="sm" aria-label={`Details for ${row.action} ${row._id}`} onClick={() => setSelectedLog(row)} /> },
               ]}
             />
@@ -249,22 +250,22 @@ export const AuditLogsRoute = () => {
             <Grid columns={{ minWidth: 220, max: 2 }} gap={3} width="100%">
               <Field label="Timestamp">{formatDateTimeWithSeconds(selectedLog.timestamp)}</Field>
               <Field label="Action">
-                <StatusBadge label={codeLabel(selectedLog.action)} variant={getActionVariant(selectedLog.action)} showIcon={false} />
+                <StatusBadge label={codeLabel(selectedLog.action)} variant={getActionVariant(selectedLog.action)} />
               </Field>
               <Field label="Status">
                 <StatusBadge status={selectedLog.success ? 'SUCCESS' : 'FAILED'} label={selectedLog.success ? 'Success' : 'Failed'} />
               </Field>
               <Field label="Resource type">{selectedLog.resourceType ? codeLabel(selectedLog.resourceType) : '-'}</Field>
-              <Field label="Resource ID">{safeStr(selectedLog.resourceId)}</Field>
+              <Field label="Resource ID"><Text type="code" maxLines={1} hasTruncateTooltip>{safeStr(selectedLog.resourceId)}</Text></Field>
               <Field label="User email">{safeStr(selectedLog.userEmail) || 'System'}</Field>
               <Field label="User role">{roleLabel(selectedLog.userRole)}</Field>
-              <Field label="Organization ID">{safeStr(selectedLog.orgId)}</Field>
-              <Field label="User ID">{safeStr(selectedLog.userId)}</Field>
-              <Field label="IP address">{safeStr(selectedLog.ipAddress)}</Field>
+              <Field label="Organization ID"><Text type="code" maxLines={1} hasTruncateTooltip>{safeStr(selectedLog.orgId)}</Text></Field>
+              <Field label="User ID"><Text type="code" maxLines={1} hasTruncateTooltip>{safeStr(selectedLog.userId)}</Text></Field>
+              <Field label="IP address"><Text type="code" maxLines={1} hasTruncateTooltip>{safeStr(selectedLog.ipAddress)}</Text></Field>
               <Field label="User agent">{safeStr(selectedLog.userAgent)}</Field>
               {selectedLog.errorMessage && (
                 <Field label="Error message">
-                  <StatusBadge label={safeStr(selectedLog.errorMessage)} variant="error" showIcon={false} />
+                  <StatusBadge label={safeStr(selectedLog.errorMessage)} variant="error" />
                 </Field>
               )}
             </Grid>

@@ -24,4 +24,31 @@ describe('StatPillRow', () => {
     fireEvent.click(failed);
     expect(onFilterChange).toHaveBeenCalledWith('FAILED');
   });
+
+  it('renders a decorative sparkline only when a real trend is supplied', () => {
+    const { container, rerender } = render(
+      <ThemeProvider>
+        <StatPillRow
+          items={[{ title: 'Delivered', value: 4, tone: 'var(--color-text-success)', filterValue: 'DELIVERED', trend: [1, 2, 4] }]}
+          activeFilter={undefined}
+          onFilterChange={vi.fn()}
+        />
+      </ThemeProvider>
+    );
+
+    expect(container.querySelector('svg.stat-filters__sparkline')).toHaveAttribute('aria-hidden', 'true');
+    expect(container.querySelectorAll('.stat-filters__sparkline-line')).toHaveLength(1);
+
+    rerender(
+      <ThemeProvider>
+        <StatPillRow
+          items={[{ title: 'Delivered', value: 4, tone: 'var(--color-text-success)', filterValue: 'DELIVERED' }]}
+          activeFilter={undefined}
+          onFilterChange={vi.fn()}
+        />
+      </ThemeProvider>
+    );
+
+    expect(container.querySelector('svg.stat-filters__sparkline')).toBeNull();
+  });
 });

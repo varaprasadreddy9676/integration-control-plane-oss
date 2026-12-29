@@ -137,7 +137,7 @@ export const EventAuditDrawer = ({ event, open, onClose }: EventAuditDrawerProps
               {steps.map((entry, index) => (
                 <li key={`${entry.stage}-${entry.ts}-${index}`} data-testid="event-audit-timeline-item">
                   <Stack direction="horizontal" gap={2} align="center" wrap="wrap">
-                    <StatusBadge label={eventStatusLabel(entry.stage)} variant={stageTone(entry.stage)} showIcon={false} size="small" />
+                    <StatusBadge status={entry.stage} label={eventStatusLabel(entry.stage)} variant={stageTone(entry.stage)} size="small" />
                     <Text type="supporting" color="secondary">{formatDateTimeWithSeconds(entry.ts)}</Text>
                     {entry.deltaMs !== null && entry.deltaMs >= 0 && <Text type="supporting" color="secondary">{`+${formatDuration(entry.deltaMs)}`}</Text>}
                   </Stack>

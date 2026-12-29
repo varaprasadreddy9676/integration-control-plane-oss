@@ -26,9 +26,8 @@ export const DeliveryStagesView = ({ stages = [] }: { stages?: StageConfig[] }) 
                 <StatusBadge
                   label={stage.enabled === false ? 'Off' : 'On'}
                   variant={stage.enabled === false ? 'neutral' : 'success'}
-                  showIcon={false}
                 />
-                {stage.shadow && <StatusBadge label="Being compared" variant="info" showIcon={false} />}
+                {stage.shadow && <StatusBadge label="Being compared" variant="info" />}
                 {scheduleSummary(stage) && <Text type="secondary">{scheduleSummary(stage)}</Text>}
               </Space>
             ))}
