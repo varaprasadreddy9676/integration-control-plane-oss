@@ -122,6 +122,9 @@ export const DeliverySettingsSectionEnhanced = ({ uiConfig, spacing }: DeliveryS
             <Form.Item name="retryCount">
               <InputNumber />
             </Form.Item>
+            <Form.Item name="retryDelaySeconds">
+              <InputNumber />
+            </Form.Item>
           </div>
         </div>
       )}
@@ -176,6 +179,16 @@ export const DeliverySettingsSectionEnhanced = ({ uiConfig, spacing }: DeliveryS
                 size="middle"
                 placeholder={String(uiConfig?.validationRules.retry.default ?? 3)}
               />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item
+              name="retryDelaySeconds"
+              label="Wait between tries"
+              extra="Leave empty for automatic waits (10, 20, 40 seconds and so on)."
+              rules={[{ type: 'number', min: 1, max: 3600, message: 'Use 1 to 3600 seconds' }]}
+            >
+              <InputNumber min={1} max={3600} className="console-width-full" addonAfter="seconds" size="middle" placeholder="Automatic" />
             </Form.Item>
           </Col>
         </Row>

@@ -109,6 +109,7 @@ function mapIntegrationFromMongo(doc) {
     isActive: !!doc.isActive,
     timeoutMs: doc.timeoutMs,
     retryCount: doc.retryCount,
+    retryDelaySeconds: doc.retryDelaySeconds ?? null,
     transformationMode: doc.transformationMode || 'NONE',
     transformation: doc.transformation, // Already an object in MongoDB
     authType: doc.outgoingAuthType,

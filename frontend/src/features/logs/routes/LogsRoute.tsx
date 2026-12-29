@@ -28,7 +28,7 @@ import { exportDoneMessage, unitLabel } from '../utils/countUnits';
 import { describeReplay, newOperationKey, summariseReplays, type ReplayResponse } from '../utils/replayOutcome';
 import { extractIntegrationRevisionStamp, matchIntegrationRevision } from '../utils/revisionMatch';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
-import { outcomeLabel } from '../utils/outcomeLabel';
+import { outcomeLabel, requestKind, REQUEST_TITLES } from '../utils/outcomeLabel';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ObjectInspector } from '../../../components/common/ObjectInspector';
 import { OperationReceipt, useOperationReceipts } from '../../../components/common/OperationReceipt';
@@ -76,7 +76,7 @@ import { getCallerInfo } from '../../../utils/caller';
 import { CallerCard } from '../components/CallerCard';
 import { createExportProgress } from '../../../utils/export-progress';
 import { useDesignTokens, withAlpha, spacingToNumber, cssVar } from '../../../design-system/utils';
-import { generateCurlCommand } from '../../../utils/curl';
+import { generateCurlCommand, revealHeader } from '../../../utils/curl';
 import { usePermissions } from '../../../hooks/usePermissions';
 import activityTracker, { ACTIVITY_EVENTS } from '../../../services/activity-tracker';
 import { DeliveryTraceTimeline } from '../components/DeliveryTraceTimeline';
@@ -1772,7 +1772,9 @@ const DeliveryWorkspace = () => {
     // targetUrl/payload, so generateCurlCommand would just produce a
     // meaningless `curl -X POST "" -d '{}'`. Show the script's actual
     // console output instead (see 'script-logs' tab below).
-    const curlConfig = revealCredentials && revealedConfig ? revealedConfig : fullLog.integrationConfig;
+    // Keys revealed for one integration must never be filled into another one's command.
+    const revealedHere = revealCredentials && revealedConfig && String(revealedConfig.id) === String(fullLog.integrationConfigId);
+    const curlConfig = revealedHere ? revealedConfig : fullLog.integrationConfig;
     const curlCommand =
       !isScriptJobLog && !isSkippedLog && curlConfig
         ? generateCurlCommand(curlConfig, fullLog.requestPayload, fullLog.requestHeaders, {
@@ -1780,7 +1782,7 @@ const DeliveryWorkspace = () => {
             request: (fullLog as any).request,
             orgId: (fullLog as any).orgId,
             inboundRequestHeaders: (fullLog as any).inboundRequestHeaders,
-            revealCredentials,
+            revealCredentials: Boolean(revealedHere),
           })
         : null;
     const isInboundLog = fullLog.direction === 'INBOUND';
@@ -1808,14 +1810,19 @@ const DeliveryWorkspace = () => {
         );
         mergedHeaders[name] = resolved;
       });
+      if (revealedHere) {
+        Object.entries(mergedHeaders).forEach(([name, value]) => {
+          mergedHeaders[name] = revealHeader(name, value, revealedConfig);
+        });
+      }
       return generateCurlCommand(
         {
-          targetUrl: (revealCredentials && revealedConfig?.targetUrl) || fullLog.targetUrl,
+          targetUrl: (revealedHere && revealedConfig?.targetUrl) || fullLog.targetUrl,
           httpMethod: fullLog.httpMethod || 'POST',
         } as any,
         (fullLog.requestPayload || {}) as Record<string, unknown>,
         mergedHeaders,
-        { revealCredentials }
+        { revealCredentials: Boolean(revealedHere) }
       );
     })();
     const callerInfo = isInboundLog
@@ -2041,7 +2048,7 @@ const DeliveryWorkspace = () => {
                     ...(showScriptTab || isSkippedLog
                       ? []
                       : [
-                          { key: 'request', label: 'Request', value: formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body), copy: 'Copy request body', viewer: 'Request body' },
+                          { key: 'request', label: REQUEST_TITLES[requestKind(fullLog as any)].tab, value: formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body), copy: 'Copy request body', viewer: 'Request body' },
                           { key: 'response', label: 'Response', value: formattedResponseBody, copy: 'Copy response body', viewer: 'Response body' },
                         ].map((tab) => ({
                           key: tab.key,

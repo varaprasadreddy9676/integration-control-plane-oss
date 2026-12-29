@@ -194,6 +194,7 @@ export interface IntegrationConfig {
   isActive: boolean;
   timeoutMs: number;
   retryCount: number;
+  retryDelaySeconds?: number | null;
   transformationMode: TransformationMode;
   transformation?: {
     mode: TransformationMode;

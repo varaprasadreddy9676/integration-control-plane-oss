@@ -1,3 +1,4 @@
+const { normalizeRetryDelay } = require('../utils/retry-config');
 const { retryCountOrDefault } = require('../utils/retry-config');
 const { AbortController, uuidv4 } = require('../utils/runtime');
 const { requestFetchForOrg } = require('../services/destination-http-client');
@@ -822,7 +823,9 @@ async function ensureNextRecurringOccurrence(scheduled, pollCount, correlationId
 /**
  * Deliver a scheduled integration
  */
-function computeRetryDelaySeconds(attemptCount) {
+function computeRetryDelaySeconds(attemptCount, integration) {
+  const fixed = normalizeRetryDelay(integration?.retryDelaySeconds);
+  if (fixed) return fixed;
   let delaySeconds = 10 * 2 ** (attemptCount - 1);
   delaySeconds = Math.min(delaySeconds, 240);
   const jitter = Math.random() * 2;
@@ -964,7 +967,7 @@ async function deliverScheduledMultiAction(
   } else {
     const maxRetries = retryCountOrDefault(integration);
     if (retryable && attemptCount < maxRetries) {
-      const delaySeconds = computeRetryDelaySeconds(attemptCount);
+      const delaySeconds = computeRetryDelaySeconds(attemptCount, integration);
       result = {
         status: 'RETRYING',
         responseStatus: 500,
@@ -1206,7 +1209,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
 
       if (willRetry) {
         await executionLogger.updateStatus('retrying').catch(() => {});
-        const delaySeconds = computeRetryDelaySeconds(attemptCount);
+        const delaySeconds = computeRetryDelaySeconds(attemptCount, integration);
         return {
           status: 'RETRYING',
           responseStatus: checkFailure.responseStatus,
@@ -1271,7 +1274,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
 
           await executionLogger.updateStatus('retrying').catch(() => {});
 
-          const delaySeconds = computeRetryDelaySeconds(attemptCount);
+          const delaySeconds = computeRetryDelaySeconds(attemptCount, integration);
           return {
             status: 'RETRYING',
             responseStatus: 429,
@@ -1431,7 +1434,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     }, willRetry ? 'RETRYING' : deliveryStatus);
 
     if (willRetry) {
-      const delaySeconds = computeRetryDelaySeconds(attemptCount);
+      const delaySeconds = computeRetryDelaySeconds(attemptCount, integration);
 
       // Update status to retrying (don't create DLQ yet)
       await executionLogger.updateStatus('retrying').catch(() => {});
@@ -1514,7 +1517,7 @@ async function deliverScheduledIntegrationCore(scheduled, integration, pollCount
     }, willRetry ? 'RETRYING' : 'FAILED');
 
     if (willRetry) {
-      const delaySeconds = computeRetryDelaySeconds(attemptCount);
+      const delaySeconds = computeRetryDelaySeconds(attemptCount, integration);
 
       // Update status to retrying (don't create DLQ yet)
       await executionLogger.updateStatus('retrying').catch(() => {});
