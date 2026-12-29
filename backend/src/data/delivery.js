@@ -1,4 +1,5 @@
 'use strict';
+const { retryDelaySeconds } = require('../utils/retry-config');
 const { log, logError } = require('../logger');
 const mongodb = require('../mongodb');
 const { useMongo, fallbackDisabledError } = require('./helpers');
@@ -58,7 +59,7 @@ async function getFailedLogsForRetry(batchSize = 3) {
         .collection('integration_configs')
         .find(
           { _id: { $in: integrationIds.map((id) => mongodb.toObjectId(id) || id) } },
-          { projection: { _id: 1, retryCount: 1, timeoutMs: 1 } }
+          { projection: { _id: 1, retryCount: 1, retryDelaySeconds: 1, timeoutMs: 1 } }
         )
         .toArray();
       const integrationMap = new Map(integrationDocs.map((doc) => [doc._id.toString(), doc]));
@@ -66,11 +67,11 @@ async function getFailedLogsForRetry(batchSize = 3) {
       for (const logDoc of fairLogs) {
         if (claimed.length >= batchSize) break;
         const priorAttemptCount = Number(logDoc.attemptCount) || 0;
-        const delaySeconds = Math.min(10 * 2 ** Math.max(0, priorAttemptCount - 1), 240);
+        const integration = integrationMap.get(String(logDoc.integrationConfigId || ''));
+        const delaySeconds = retryDelaySeconds(priorAttemptCount, integration);
         const lastAttempt = logDoc.lastAttemptAt || logDoc.updatedAt || logDoc.createdAt;
         if (lastAttempt && Date.now() < new Date(lastAttempt).getTime() + delaySeconds * 1000) continue;
         const owner = `${process.pid}:${uuidv4()}`;
-        const integration = integrationMap.get(String(logDoc.integrationConfigId || ''));
         const attemptCount = priorAttemptCount;
         const deliveryLeaseMs = Math.max(leaseMs, (Number(integration?.timeoutMs) || 0) + 30_000);
         // Claim and charge the attempt in one conditional write before any network call.

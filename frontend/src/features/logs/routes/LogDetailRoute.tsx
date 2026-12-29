@@ -36,7 +36,7 @@ import { describeReplay, newOperationKey } from '../utils/replayOutcome';
 import { extractIntegrationRevisionStamp, matchIntegrationRevision } from '../utils/revisionMatch';
 import { wasNotSent } from '../utils/recovery';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
-import { outcomeLabel, recipientLabel } from '../utils/outcomeLabel';
+import { outcomeLabel, recipientLabel, requestKind, REQUEST_TITLES } from '../utils/outcomeLabel';
 import { useObjectLink } from '../../../utils/object-links';
 
 const { Panel } = Collapse;
@@ -1119,7 +1119,7 @@ export const LogDetailRoute = () => {
               collapsible="header"
               header={
                   <Title level={5} accessibilityLevel={2} className="console-margin-none">
-                    What was sent
+                    {REQUEST_TITLES[requestKind(data as any)].section}
                   </Title>
               }
               extra={
@@ -1139,7 +1139,7 @@ export const LogDetailRoute = () => {
             >
               <Space direction="vertical" className="console-width-full" size="middle">
                 <div>
-                  <Title level={5} accessibilityLevel={3}>Message</Title>
+                  <Title level={5} accessibilityLevel={3}>{REQUEST_TITLES[requestKind(data as any)].body}</Title>
                   <div className="console-position-relative">
                     <Button
                       size="small"

@@ -633,6 +633,7 @@ export const serializeIntegrationInput = (input: IntegrationConfig) => ({
   isActive: input.isActive,
   timeoutMs: input.timeoutMs,
   retryCount: input.retryCount,
+  retryDelaySeconds: input.retryDelaySeconds,
   transformationMode: input.transformationMode,
   transformation: input.transformation,
   responseTransformation: input.responseTransformation,

@@ -1,4 +1,5 @@
 'use strict';
+const { normalizeRetryDelay } = require('../utils/retry-config');
 const { log, logError } = require('../logger');
 const mongodb = require('../mongodb');
 const { generateSigningSecret } = require('../services/integration-signing');
@@ -471,6 +472,7 @@ async function addIntegration(orgId, payload) {
     // duplicate, template) gets the same timing even when it omits them.
     timeoutMs: numberOr(payload.timeoutMs, 30000),
     retryCount: numberOr(payload.retryCount, 3),
+    retryDelaySeconds: normalizeRetryDelay(payload.retryDelaySeconds),
     // Pause between actions of a multi-action integration; null = use the org/default value.
     actionDelayMs: normalizeActionDelay(payload.actionDelayMs),
     useStepsForActions: payload.useStepsForActions === true,
@@ -585,6 +587,9 @@ async function updateIntegration(orgId, id, patch, options = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(updateDoc, 'rateLimits')) {
     updateDoc.rateLimits = normalizeRateLimit(updateDoc.rateLimits);
+  }
+  if (Object.prototype.hasOwnProperty.call(updateDoc, 'retryDelaySeconds')) {
+    updateDoc.retryDelaySeconds = normalizeRetryDelay(updateDoc.retryDelaySeconds);
   }
   if (
     Object.prototype.hasOwnProperty.call(updateDoc, 'requestPolicy') ||

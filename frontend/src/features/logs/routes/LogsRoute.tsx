@@ -28,7 +28,7 @@ import { exportDoneMessage, unitLabel } from '../utils/countUnits';
 import { describeReplay, newOperationKey, summariseReplays, type ReplayResponse } from '../utils/replayOutcome';
 import { extractIntegrationRevisionStamp, matchIntegrationRevision } from '../utils/revisionMatch';
 import { ReplayConfirmModal } from '../components/ReplayConfirmModal';
-import { outcomeLabel } from '../utils/outcomeLabel';
+import { outcomeLabel, requestKind, REQUEST_TITLES } from '../utils/outcomeLabel';
 import { PageTemplate } from '../../../components/common/PageTemplate';
 import { ObjectInspector } from '../../../components/common/ObjectInspector';
 import { OperationReceipt, useOperationReceipts } from '../../../components/common/OperationReceipt';
@@ -2048,7 +2048,7 @@ const DeliveryWorkspace = () => {
                     ...(showScriptTab || isSkippedLog
                       ? []
                       : [
-                          { key: 'request', label: 'Request', value: formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body), copy: 'Copy request body', viewer: 'Request body' },
+                          { key: 'request', label: REQUEST_TITLES[requestKind(fullLog as any)].tab, value: formatForCodeBlock(fullLog.requestPayload ?? fullLog.request?.body), copy: 'Copy request body', viewer: 'Request body' },
                           { key: 'response', label: 'Response', value: formattedResponseBody, copy: 'Copy response body', viewer: 'Response body' },
                         ].map((tab) => ({
                           key: tab.key,

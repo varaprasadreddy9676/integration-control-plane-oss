@@ -40,3 +40,19 @@ export const recipientLabel = (log: OutcomeFields): string | null =>
       : log.recipientOutcome === 'unavailable'
         ? 'Recipient status unavailable'
         : null;
+
+/**
+ * What the request on a log really is. When nothing left the gateway, the log may hold only the
+ * event that was received, which must not be presented as what was sent.
+ */
+export const requestKind = (log: OutcomeFields & { requestPayload?: unknown; originalPayload?: unknown }): 'sent' | 'unsent-message' | 'unsent-event' => {
+  if (!['failed_before_send', 'skipped', 'held'].includes(String(log.gatewayOutcome))) return 'sent';
+  const request = JSON.stringify(log.requestPayload ?? null);
+  return request === 'null' || request === JSON.stringify(log.originalPayload ?? null) ? 'unsent-event' : 'unsent-message';
+};
+
+export const REQUEST_TITLES = {
+  sent: { section: 'What was sent', body: 'Message', tab: 'Request' },
+  'unsent-message': { section: 'Nothing was sent', body: 'Message that was not sent', tab: 'Not sent' },
+  'unsent-event': { section: 'Nothing was sent', body: 'Event received (no message left the gateway)', tab: 'Event received' },
+} as const;

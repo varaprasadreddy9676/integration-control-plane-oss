@@ -6,6 +6,7 @@
  * once (not per-org) since they operate on MongoDB execution_logs.
  */
 
+const { retryDelaySeconds } = require('../utils/retry-config');
 const config = require('../config');
 const _data = require('../data');
 const mongodb = require('../mongodb');
@@ -69,10 +70,15 @@ function startDeliveryWorker() {
       status: { $in: ['RETRYING', 'FAILED'] }, shouldRetry: true,
       triggerType: { $nin: ['SCHEDULE', 'SCHEDULED'] },
     }).sort({ lastAttemptAt: 1, _id: 1 }).limit(Math.min(1000, Math.max(batchSize * 4, batchSize * 16))).toArray();
+    // Each integration may set its own wait; the timer must use the same one as the claim.
+    const ids = [...new Set(candidates.map((row) => row.integrationConfigId).filter(Boolean).map(String))];
+    const settings = new Map((await db.collection('integration_configs')
+      .find({ _id: { $in: ids.map((id) => mongodb.toObjectId(id) || id) } }, { projection: { retryDelaySeconds: 1 } })
+      .toArray()).map((doc) => [String(doc._id), doc]));
     const now = Date.now();
     const dueAt = candidates.reduce((earliest, row) => {
       const last = row.lastAttemptAt || row.updatedAt || row.createdAt || new Date();
-      const delay = Math.min(10 * 2 ** Math.max(0, (Number(row.attemptCount) || 0) - 1), 240) * 1000;
+      const delay = retryDelaySeconds(row.attemptCount, settings.get(String(row.integrationConfigId))) * 1000;
       const at = new Date(last).getTime() + delay;
       // A pass that claimed nothing must not re-fire at once (another instance holds the row, or it raced):
       // only a time still ahead counts, so the timer can never spin.

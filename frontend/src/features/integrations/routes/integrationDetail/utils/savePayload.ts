@@ -69,6 +69,7 @@ export const buildIntegrationSavePayload = ({
   isActive: values.isActive,
   timeoutMs: values.timeoutMs,
   retryCount: values.retryCount,
+  retryDelaySeconds: values.retryDelaySeconds ?? null,
   rateLimits: values.rateLimits,
   preDeliveryChecks: buildPreDeliveryChecks(values.preDeliveryChecks),
   deliveryFollowUp: buildDeliveryFollowUp(values.deliveryFollowUp),
