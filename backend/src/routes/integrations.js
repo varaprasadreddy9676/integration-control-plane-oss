@@ -6,6 +6,7 @@
  */
 
 const express = require('express');
+const { evaluateResponseRules, validateResponseRules } = require('../services/response-rules');
 const {
   assertMayEditStages,
   stageFieldsForCreate,
@@ -92,6 +93,16 @@ const filterStreamHeaders = (headers = {}) => {
     filtered[key] = value;
   });
   return filtered;
+};
+
+/**
+ * A refusal the integration expects, such as "no such patient": a response rule
+ * with outcome SUCCESS matches it. The caller's reply does not change.
+ */
+const expectedRefusal = (config, status, body) => {
+  const bodyText = typeof body === 'string' ? body : JSON.stringify(body ?? '');
+  const rule = evaluateResponseRules(config.responseRules, { status, bodyText });
+  return rule?.outcome === 'SUCCESS' ? rule : null;
 };
 
 const readStreamBody = (stream, limit = 5000) =>
@@ -297,6 +308,8 @@ function validateInboundPayload(payload) {
   if (!payload?.name || !payload?.type) {
     return 'Missing required fields: name, type';
   }
+  const [ruleProblem] = validateResponseRules(payload.responseRules);
+  if (ruleProblem) return ruleProblem;
 
   const inboundAuthType = String(payload.inboundAuthType || 'NONE').toUpperCase();
   const inboundAuthConfig = payload.inboundAuthConfig || {};
@@ -2033,8 +2046,9 @@ const handleInboundRuntime = async (req, res) => {
         if (streamResponse.status >= 400) {
           // For errors, we need to read the stream body for logging
           const errorBody = await readStreamBody(streamResponse.data, 5000);
+          const expected = expectedRefusal(config, streamResponse.status, errorBody);
 
-          await persistIntegrationLogFn(config, 'FAILED', {
+          await persistIntegrationLogFn(config, expected ? 'SUCCESS' : 'FAILED', {
             request: {
               body: requestBody,
               query: queryParams,
@@ -2048,24 +2062,33 @@ const handleInboundRuntime = async (req, res) => {
               responseTime: httpDuration,
               response: errorBody,
             },
-            error: {
+            error: expected ? null : {
               error: 'UPSTREAM_ERROR',
               message: 'External API returned error',
             },
             correlationId,
           });
 
-          const upstreamError = new Error('External API returned error');
-          upstreamError.code = 'UPSTREAM_ERROR';
-          upstreamError.statusCode = streamResponse.status;
-          await executionLogger
-            .fail(upstreamError, {
-              createDLQ: true,
-              payload: inboundRuntimeReplayPayload,
-              metadata: inboundRuntimeReplayMetadata,
-              statusCode: streamResponse.status,
-            })
-            .catch(() => {});
+          if (expected) {
+            await executionLogger
+              .success({
+                response: { statusCode: streamResponse.status, body: maskSensitiveData(errorBody) },
+                metadata: { responseRule: expected.reason },
+              })
+              .catch(() => {});
+          } else {
+            const upstreamError = new Error('External API returned error');
+            upstreamError.code = 'UPSTREAM_ERROR';
+            upstreamError.statusCode = streamResponse.status;
+            await executionLogger
+              .fail(upstreamError, {
+                createDLQ: true,
+                payload: inboundRuntimeReplayPayload,
+                metadata: inboundRuntimeReplayMetadata,
+                statusCode: streamResponse.status,
+              })
+              .catch(() => {});
+          }
 
           return res.status(502).json({
             error: 'UPSTREAM_ERROR',
@@ -2431,8 +2454,9 @@ const handleInboundRuntime = async (req, res) => {
           },
         };
 
-        // Log failure
-        await persistIntegrationLogFn(config, 'FAILED', {
+        const expected = expectedRefusal(config, upstreamResponse.status, upstreamResponse.data);
+
+        await persistIntegrationLogFn(config, expected ? 'SUCCESS' : 'FAILED', {
           request: {
             body: requestBody,
             query: queryParams,
@@ -2447,25 +2471,29 @@ const handleInboundRuntime = async (req, res) => {
             response: maskSensitiveData(upstreamResponse.data),
           },
           attempts: attemptsUsed,
-          error: error,
+          error: expected ? null : error,
           correlationId,
         });
 
-        const upstreamError = new Error('External API returned error');
-        upstreamError.code = 'UPSTREAM_ERROR';
-        upstreamError.statusCode = upstreamResponse.status;
-        await executionLogger
-          .fail(upstreamError, {
-            createDLQ: true,
-            payload: inboundRuntimeReplayPayload,
-            metadata: inboundRuntimeReplayMetadata,
-            statusCode: upstreamResponse.status,
-            response: {
+        const upstreamReply = { statusCode: upstreamResponse.status, body: maskSensitiveData(upstreamResponse.data) };
+        if (expected) {
+          await executionLogger
+            .success({ response: upstreamReply, metadata: { responseRule: expected.reason } })
+            .catch(() => {});
+        } else {
+          const upstreamError = new Error('External API returned error');
+          upstreamError.code = 'UPSTREAM_ERROR';
+          upstreamError.statusCode = upstreamResponse.status;
+          await executionLogger
+            .fail(upstreamError, {
+              createDLQ: true,
+              payload: inboundRuntimeReplayPayload,
+              metadata: inboundRuntimeReplayMetadata,
               statusCode: upstreamResponse.status,
-              body: maskSensitiveData(upstreamResponse.data),
-            },
-          })
-          .catch(() => {});
+              response: upstreamReply,
+            })
+            .catch(() => {});
+        }
 
         return res.status(502).json(error);
       }
