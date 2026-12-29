@@ -105,7 +105,7 @@ export function IntegrationHealthSummary({
 
   return (
     <Stack direction="horizontal" align="center" gap={2} wrap="wrap">
-      <StatusBadge label={state.label} variant={state.variant} showIcon={false} size="small" />
+      <StatusBadge label={state.label} variant={state.variant} size="small" />
       {evidence && (
         <Text as="span" type="supporting" color="secondary">
           {evidence}

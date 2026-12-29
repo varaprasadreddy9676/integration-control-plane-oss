@@ -255,7 +255,7 @@ export const ApiKeysRoute = () => {
                   key: 'status',
                   header: 'Status',
                   width: '6rem',
-                  render: (key) => (key.revokedAt ? <StatusBadge label="Revoked" variant="neutral" showIcon={false} size="small" /> : <StatusBadge label="Active" variant="success" showIcon={false} size="small" />),
+                  render: (key) => (key.revokedAt ? <StatusBadge label="Revoked" variant="neutral" size="small" /> : <StatusBadge label="Active" variant="success" size="small" />),
                 },
                 {
                   key: 'actions',

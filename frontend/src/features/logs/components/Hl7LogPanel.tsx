@@ -385,7 +385,6 @@ export function Hl7LogPanel({
           <StatusBadge
             label={outcome.transportResult}
             variant={outcome.transportTone}
-            showIcon={false}
           />
         </Descriptions.Item>
         <Descriptions.Item label="ACK">
@@ -393,7 +392,6 @@ export function Hl7LogPanel({
             <StatusBadge
               label={outcome.ackResult}
               variant={outcome.ackTone}
-              showIcon={false}
             />
             {(hl7Meta.ackMessageControlId || response?.ackMessageControlId) && (
               <Text code>

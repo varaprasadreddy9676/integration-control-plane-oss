@@ -509,7 +509,7 @@ export const IntegrationsRoute = ({ hideHeader = false, isActive = true }: Integ
                   .join(' · ')}
               >
                 <span>
-                  <StatusBadge label={`${needsAttention.length} need attention`} variant="warning" size="small" showIcon={false} />
+                  <StatusBadge label={`${needsAttention.length} need attention`} variant="warning" size="small" />
                 </span>
               </Tooltip>
             )}

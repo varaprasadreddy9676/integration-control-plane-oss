@@ -322,7 +322,7 @@ export const DeliveryFollowUpView = ({ form }: { form: any }) => {
     <Space direction="vertical" size={12} className="console-width-full">
       <Space wrap>
         <Text strong>Follow up on each accepted message</Text>
-        <StatusBadge label={on ? 'On' : 'Off'} variant={on ? 'success' : 'neutral'} showIcon={false} />
+        <StatusBadge label={on ? 'On' : 'Off'} variant={on ? 'success' : 'neutral'} />
       </Space>
       {on ? (
         <>

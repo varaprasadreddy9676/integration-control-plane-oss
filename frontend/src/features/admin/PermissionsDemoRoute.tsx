@@ -73,7 +73,7 @@ export const PermissionsDemoRoute = () => {
       header,
       width: '5.5rem',
       // Words, not colour or an icon alone, so the matrix reads the same for everyone.
-      render: (row: PermissionRow) => (row[key] ? <StatusBadge label="Allowed" variant="success" size="small" showIcon={false} /> : <Text color="secondary">Not allowed</Text>),
+      render: (row: PermissionRow) => (row[key] ? <StatusBadge label="Allowed" variant="success" size="small" /> : <Text color="secondary">Not allowed</Text>),
     })),
   ];
 

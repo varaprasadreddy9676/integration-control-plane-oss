@@ -834,7 +834,6 @@ const ScheduledJobFullForm = () => {
                       label={scriptVarStateLabel(varState)}
                       variant={varState === 'replaced' ? 'warning' : varState === 'stored' ? 'success' : 'neutral'}
                       size="small"
-                      showIcon={false}
                     />
                   </div>
                   <Form.Item {...restField} name={[name, 'secretKey']} hidden>

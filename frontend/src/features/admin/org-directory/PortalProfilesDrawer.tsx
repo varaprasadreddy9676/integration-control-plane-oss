@@ -293,7 +293,7 @@ export function PortalProfilesDrawer({ org, onClose }: { org: AdminOrgSummary | 
                   render: (row) => (
                     <Stack direction="horizontal" gap={1} align="center" wrap="wrap">
                       <Text>{row.name}</Text>
-                      {!row.isActive && <StatusBadge label="Inactive" variant="neutral" showIcon={false} size="small" />}
+                      {!row.isActive && <StatusBadge label="Inactive" variant="neutral" size="small" />}
                     </Stack>
                   ),
                 },

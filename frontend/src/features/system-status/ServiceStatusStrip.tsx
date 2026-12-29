@@ -4,6 +4,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../app/auth-context';
+import { StatusBadge } from '../../components/common/StatusBadge';
 import { useRealtimeState } from '../../hooks/useRealtimeInvalidation';
 import { deriveOverallServiceState, deriveServiceRows, overallServiceLabel, type OverallServiceState, type ServiceState } from './service-health';
 import { useGatewayHealth } from './useGatewayHealth';
@@ -31,8 +32,7 @@ export function ServiceStatusStrip({ placement = 'dashboard', role }: { placemen
           <Stack direction="horizontal" vAlign="center" gap={1.5}>
             <Text as="h2" type="label" weight="semibold">Services</Text>
             <span className="service-status__overall" aria-live="polite" aria-atomic="true">
-              <StatusDot variant={dotVariant(overall)} label={overallServiceLabel[overall]} />
-              <Text as="span" type="label" weight="semibold">{overallServiceLabel[overall]}</Text>
+              <StatusBadge label={overallServiceLabel[overall]} variant={dotVariant(overall)} size="small" />
             </span>
           </Stack>
           {placement === 'dashboard' && isAdmin && (
@@ -51,8 +51,7 @@ export function ServiceStatusStrip({ placement = 'dashboard', role }: { placemen
                   <div className="service-status__row-main">
                     <Text as="span" type="label" weight="medium">{name}</Text>
                     <span className="service-status__value">
-                      <StatusDot variant={dotVariant(state)} label={`${name}: ${row?.label || errorLabel}`} />
-                      <Text as="span" type="supporting">{row?.label || errorLabel}</Text>
+                      <StatusBadge label={row?.label || errorLabel} variant={dotVariant(state)} size="small" />
                     </span>
                   </div>
                   {placement === 'system-status' && row && (

@@ -33,7 +33,7 @@ const LABELS: Record<string, string> = {
 };
 
 const resultBadge = (ok: boolean) =>
-  ok ? <StatusBadge label="Passed" variant="success" size="small" showIcon={false} /> : <StatusBadge label="Failed" variant="error" size="small" showIcon={false} />;
+  ok ? <StatusBadge label="Passed" variant="success" size="small" /> : <StatusBadge label="Failed" variant="error" size="small" />;
 
 export const HealthCheckRoute = () => {
   const { user } = useAuth();

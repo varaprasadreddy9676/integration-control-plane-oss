@@ -278,7 +278,7 @@ export const LookupsRoute = () => {
       header: 'Status',
       render: (row: Lookup) => (
         <Stack direction="horizontal" gap={2} align="center">
-          <StatusBadge status={row.isActive ? 'SUCCESS' : 'SKIPPED'} label={row.isActive ? 'Active' : 'Inactive'} showIcon={false} size="small" />
+          <StatusBadge status={row.isActive ? 'SUCCESS' : 'SKIPPED'} label={row.isActive ? 'Active' : 'Inactive'} size="small" />
           <Switch
             label={`${row.isActive ? 'Deactivate' : 'Activate'} mapping ${row.source.id}`}
             isLabelHidden

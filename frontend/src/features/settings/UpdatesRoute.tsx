@@ -60,10 +60,10 @@ function describe(version?: UpdateVersion | null): string {
 }
 
 function stepBadge(status: UpdateStep['status'] | undefined) {
-  if (status === 'done') return <StatusBadge label="Done" variant="success" size="small" showIcon={false} />;
-  if (status === 'running') return <StatusBadge label="Working" variant="info" size="small" showIcon={false} />;
-  if (status === 'failed') return <StatusBadge label="Failed" variant="error" size="small" showIcon={false} />;
-  return <StatusBadge label="Waiting" variant="neutral" size="small" showIcon={false} />;
+  if (status === 'done') return <StatusBadge label="Done" variant="success" size="small" />;
+  if (status === 'running') return <StatusBadge label="Working" variant="info" size="small" />;
+  if (status === 'failed') return <StatusBadge label="Failed" variant="error" size="small" />;
+  return <StatusBadge label="Waiting" variant="neutral" size="small" />;
 }
 
 type AgentWork = 'update.check' | 'update.apply' | 'restart.backend';
@@ -316,9 +316,9 @@ export const UpdatesRoute = () => {
           <Text>Running now: {describe(data?.current)}</Text>
           <Text>Latest: {describe(data?.latest)}</Text>
           <Stack direction="horizontal" gap={2} wrap="wrap" align="center">
-            {upToDate && <StatusBadge label="Up to date" variant="success" size="small" showIcon={false} />}
+            {upToDate && <StatusBadge label="Up to date" variant="success" size="small" />}
             {behind !== null && behind > 0 && (
-              <StatusBadge label={`${behind} new ${behind === 1 ? 'change' : 'changes'}`} variant="info" size="small" showIcon={false} />
+              <StatusBadge label={`${behind} new ${behind === 1 ? 'change' : 'changes'}`} variant="info" size="small" />
             )}
           </Stack>
           {data?.checkedAt && <Text>Last checked: {formatDateTime(data.checkedAt)}</Text>}

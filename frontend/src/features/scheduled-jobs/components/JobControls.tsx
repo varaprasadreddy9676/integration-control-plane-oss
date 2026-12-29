@@ -43,7 +43,6 @@ export function JobState({ active }: { active: boolean }) {
       label={active ? 'Active' : 'Off'}
       variant={active ? 'success' : 'neutral'}
       size="small"
-      showIcon={false}
     />
   );
 }

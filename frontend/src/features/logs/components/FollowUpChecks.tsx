@@ -68,11 +68,10 @@ const Check = ({ entry }: { entry: FollowUpCheck }) => (
           <StatusBadge
             label={followUpStatusLabel(entry.status)}
             variant={followUpStatusVariant(entry.status)}
-            showIcon={false}
           />
         )}
-        {entry.outcome === 'ERROR' && <StatusBadge label="Script error" variant="error" showIcon={false} />}
-        {entry.outcome === 'SKIPPED' && <StatusBadge label="Stopped" variant="neutral" showIcon={false} />}
+        {entry.outcome === 'ERROR' && <StatusBadge label="Script error" variant="error" />}
+        {entry.outcome === 'SKIPPED' && <StatusBadge label="Stopped" variant="neutral" />}
       </Space>
 
       {entry.httpCalls.length === 0 && <Text type="secondary">The script made no request.</Text>}

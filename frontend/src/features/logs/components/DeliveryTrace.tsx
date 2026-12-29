@@ -321,7 +321,7 @@ const StepRow = ({ step, isFirstAttempt }: { step: TraceStep; isFirstAttempt: bo
         {step.isRetry && <Text className="dt-badge">retry {step.executionAttempt}</Text>}
         {durationText(step.durationMs) && <Text className="dt-muted">{durationText(step.durationMs)}</Text>}
         <Text className="dt-step__status">
-          <StatusBadge label={label} variant={tone} size="small" showIcon={false} />
+          <StatusBadge label={label} variant={tone} size="small" />
         </Text>
         <span className="dt-caret" aria-hidden="true">{open ? '\u2212' : '+'}</span>
       </button>
@@ -384,7 +384,7 @@ const AttemptBlock = ({
         </Text>
         <strong>Attempt {attempt.attempt}</strong>
         {isLast && attempt.steps.length > 0 && <Text className="dt-muted">final</Text>}
-        <StatusBadge label={statusLabelOf(attempt.status)} variant={tone} size="small" showIcon={false} />
+        <StatusBadge label={statusLabelOf(attempt.status)} variant={tone} size="small" />
         {typeof attempt.responseStatus === 'number' ? <Text className="dt-muted">HTTP {attempt.responseStatus}</Text> : null}
         {durationText(attempt.durationMs) && <Text className="dt-muted">{durationText(attempt.durationMs)}</Text>}
         {attempt.startedAt && <Text className="dt-muted">{formatDateTimeWithSeconds(attempt.startedAt)}</Text>}

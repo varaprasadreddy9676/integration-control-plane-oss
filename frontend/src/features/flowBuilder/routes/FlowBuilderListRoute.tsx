@@ -211,7 +211,7 @@ export const FlowBuilderListRoute: React.FC = () => {
       key: 'isActive',
       width: '10%',
       render: (isActive: boolean) => (
-        <StatusBadge label={isActive ? 'Active' : 'Inactive'} variant={isActive ? 'success' : 'neutral'} showIcon={false} />
+        <StatusBadge label={isActive ? 'Active' : 'Inactive'} variant={isActive ? 'success' : 'neutral'} />
       ),
       filters: [
         { text: 'Active', value: true },

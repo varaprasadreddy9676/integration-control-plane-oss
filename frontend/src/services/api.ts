@@ -2224,6 +2224,25 @@ export const getEventAudit = async (filters?: {
 
 export const getEventAuditById = async (eventId: string): Promise<EventAuditRecord> => request(`/events/${eventId}`);
 
+export interface EventAuditTrendPoint {
+  at: string;
+  total: number;
+  delivered: number;
+  skipped: number;
+  failed: number;
+  stuck: number;
+}
+
+export interface EventAuditStats {
+  totalReceived: number;
+  delivered: number;
+  skipped: number;
+  failed: number;
+  stuck: number;
+  byEventType: Record<string, number>;
+  trend: EventAuditTrendPoint[];
+}
+
 export const getEventAuditStats = async (params?: {
   hoursBack?: number;
   status?: string;
@@ -2233,7 +2252,7 @@ export const getEventAuditStats = async (params?: {
   startDate?: string;
   endDate?: string;
   search?: string;
-}): Promise<any> => {
+}): Promise<EventAuditStats> => {
   const p = new URLSearchParams();
   if (params?.hoursBack) p.set('hoursBack', String(params.hoursBack));
   if (params?.status) p.set('status', params.status);

@@ -18,7 +18,7 @@ export const SecureBadge = ({ type = 'secure', tooltip }: SecureBadgeProps) => {
   return (
     <Tooltip content={description}>
       <span className="console-margin-left-2">
-        <StatusBadge label={text} variant={type === 'masked' ? 'neutral' : 'success'} showIcon={false} />
+        <StatusBadge label={text} variant={type === 'masked' ? 'neutral' : 'success'} />
       </span>
     </Tooltip>
   );

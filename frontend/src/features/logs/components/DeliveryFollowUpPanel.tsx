@@ -25,7 +25,6 @@ export const FollowUpTag = ({ followUp }: { followUp?: DeliveryFollowUp | null }
         <StatusBadge
           label={followUpStatusLabel(followUp.status)}
           variant={followUpStatusVariant(followUp.status, followUp.done)}
-          showIcon={false}
         />
       </span>
     </Tooltip>
@@ -48,7 +47,6 @@ export const DeliveryFollowUpPanel = ({ followUp }: { followUp?: DeliveryFollowU
           <StatusBadge
             label={followUpStatusLabel(followUp.status)}
             variant={followUpStatusVariant(followUp.status, followUp.done)}
-            showIcon={false}
           />
         </Space>
         {OWN_MEANING[followUp.status] && <Text type="secondary">{OWN_MEANING[followUp.status]}</Text>}

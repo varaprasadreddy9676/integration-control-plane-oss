@@ -8,7 +8,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
@@ -23,6 +22,7 @@ import { useAuth } from '../../app/auth-context';
 import { LoadingState } from '../../components/common/ConsoleStates';
 import { PageTemplate } from '../../components/common/PageTemplate';
 import { StatePanel } from '../../components/common/StatePanel';
+import { StatusBadge } from '../../components/common/StatusBadge';
 import { TitledCard } from '../../components/common/TitledCard';
 import { useIsMobile } from '../../hooks/use-mobile';
 import { useNotify } from '../../hooks/useNotify';
@@ -296,7 +296,7 @@ export const InstanceSettingsRoute = () => {
               {load === 'ready' && visible.map((setting) => (
                 <VStack key={setting.key} gap={2}>
                   {control(setting)}
-                  {setting.applies === 'restart' && !setting.awaitsRestart && <HStack><Badge label="Applies after restart" variant="neutral" /></HStack>}
+                  {setting.applies === 'restart' && !setting.awaitsRestart && <HStack><StatusBadge label="Applies after restart" variant="neutral" /></HStack>}
                   {setting.awaitsRestart && (
                     <Banner
                       status="warning"

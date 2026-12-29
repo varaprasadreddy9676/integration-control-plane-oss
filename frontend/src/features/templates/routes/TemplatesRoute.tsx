@@ -234,9 +234,9 @@ export const TemplatesRoute = () => {
       width: '6rem',
       render: (template: IntegrationTemplate) =>
         template.isActive ? (
-          <StatusBadge label="On" variant="success" size="small" showIcon={false} />
+          <StatusBadge label="On" variant="success" size="small" />
         ) : (
-          <StatusBadge label="Off" variant="neutral" size="small" showIcon={false} />
+          <StatusBadge label="Off" variant="neutral" size="small" />
         ),
     },
     {

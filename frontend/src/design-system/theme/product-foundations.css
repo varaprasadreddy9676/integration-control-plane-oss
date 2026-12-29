@@ -16,6 +16,53 @@ html[data-theme="dark"] body {
   color: var(--color-text-primary);
 }
 
+/* Shared status language: the ink is deliberately paired with its own soft
+   tint so the chip remains readable in both theme modes. */
+.astryx-badge.status-badge {
+  border: var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-background-muted);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.astryx-badge.status-badge--tone-info,
+.astryx-badge.status-badge--tone-blue {
+  border-color: color-mix(in srgb, var(--color-border-info) 45%, transparent);
+  background: var(--color-info-muted);
+  color: var(--color-text-info);
+}
+
+.astryx-badge.status-badge--tone-success,
+.astryx-badge.status-badge--tone-green {
+  border-color: color-mix(in srgb, var(--color-border-success) 45%, transparent);
+  background: var(--color-success-muted);
+  color: var(--color-text-success);
+}
+
+.astryx-badge.status-badge--tone-warning,
+.astryx-badge.status-badge--tone-orange {
+  border-color: color-mix(in srgb, var(--color-border-warning) 45%, transparent);
+  background: var(--color-warning-muted);
+  color: var(--color-text-warning);
+}
+
+.astryx-badge.status-badge--tone-error,
+.astryx-badge.status-badge--tone-red {
+  border-color: color-mix(in srgb, var(--color-border-error) 45%, transparent);
+  background: var(--color-error-muted);
+  color: var(--color-text-error);
+}
+
+.status-badge__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .app-shell {
   background: transparent;
 }

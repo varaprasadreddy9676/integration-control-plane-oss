@@ -57,7 +57,7 @@ export const CredentialCheckButton = ({ integrationId }: { integrationId?: strin
       {result && (
         <>
           <div className="cck-head">
-            <StatusBadge label={LABEL[result.outcome]} variant={VARIANT[result.outcome]} showIcon={false} />
+            <StatusBadge label={LABEL[result.outcome]} variant={VARIANT[result.outcome]} />
             {result.statusCode ? <span className="cck-muted">HTTP {result.statusCode}</span> : null}
             <span className="cck-muted">{result.durationMs} ms</span>
           </div>

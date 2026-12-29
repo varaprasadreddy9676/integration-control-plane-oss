@@ -11,7 +11,6 @@ export function InboundState({ active }: { active: boolean }) {
     <StatusBadge
       label={active ? 'Active' : 'Off'}
       variant={active ? 'success' : 'neutral'}
-      showIcon={false}
       size="small"
     />
   );

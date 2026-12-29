@@ -25,4 +25,15 @@ describe('StatusBadge', () => {
 
     expect(screen.getByText('Unknown')).toBeInTheDocument();
   });
+
+  it('keeps the semantic tone and dot on a status chip', () => {
+    const { container } = render(
+      <ThemeProvider>
+        <StatusBadge status="SUCCESS" />
+      </ThemeProvider>
+    );
+
+    expect(container.querySelector('.status-badge')).toHaveClass('status-badge--tone-success');
+    expect(container.querySelector('.status-badge__dot')).toHaveAttribute('aria-hidden', 'true');
+  });
 });

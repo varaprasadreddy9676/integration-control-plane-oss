@@ -404,6 +404,32 @@ function _evictStatsCache() {
  * @param {object} [filters] - Same filter shape accepted by buildEventAuditQuery
  *   { status, eventType, source, skipCategory, startDate, endDate, search, hoursBack }
  */
+const TREND_STEPS = 24;
+
+function trendWindow(receivedAt, hoursBack, now = Date.now()) {
+  const from = receivedAt?.$gte ? new Date(receivedAt.$gte) : new Date(now - hoursBack * 60 * 60 * 1000);
+  const end = receivedAt?.$lte || receivedAt?.$lt;
+  // A range that runs past now would draw an empty tail, as if traffic had stopped.
+  const to = new Date(Math.min(end ? new Date(end).getTime() : now, now));
+  return { from, to, stepMs: Math.max(1, Math.ceil((to.getTime() - from.getTime()) / TREND_STEPS)) };
+}
+
+/** Every step of the window, with zeros where nothing arrived. */
+function fillTrend(rows, window) {
+  const byStep = new Map(rows.map((row) => [Math.min(TREND_STEPS - 1, Number(row._id)), row]));
+  return Array.from({ length: TREND_STEPS }, (_unused, step) => {
+    const row = byStep.get(step) || {};
+    return {
+      at: new Date(window.from.getTime() + step * window.stepMs).toISOString(),
+      total: row.total || 0,
+      delivered: row.delivered || 0,
+      skipped: row.skipped || 0,
+      failed: row.failed || 0,
+      stuck: row.stuck || 0,
+    };
+  });
+}
+
 async function getEventAuditStats(orgId, filters = {}) {
   if (!useMongo()) {
     return fallbackDisabledError('getEventAuditStats:mongo');
@@ -459,6 +485,10 @@ async function getEventAuditStats(orgId, filters = {}) {
     const db = await mongodb.getDbSafe();
 
     // Single $facet pass — one index scan instead of 5 sequential aggregations
+    // The same window the totals cover, cut into equal steps for the trend lines.
+    const window = trendWindow(effectiveMatch.receivedAt, hoursBack);
+    const countOf = (status) => ({ $sum: { $cond: [{ $eq: ['$status', status] }, 1, 0] } });
+
     const [facetResult] = await db
       .collection('event_audit')
       .aggregate(
@@ -492,6 +522,18 @@ async function getEventAuditStats(orgId, filters = {}) {
               ],
               bySource: [{ $group: { _id: '$source', count: { $sum: 1 } } }],
               byEventType: [{ $group: { _id: '$eventType', count: { $sum: 1 } } }],
+              trend: [
+                {
+                  $group: {
+                    _id: { $floor: { $divide: [{ $subtract: ['$receivedAt', window.from] }, window.stepMs] } },
+                    total: { $sum: 1 },
+                    delivered: countOf('DELIVERED'),
+                    skipped: countOf('SKIPPED'),
+                    failed: countOf('FAILED'),
+                    stuck: countOf('STUCK'),
+                  },
+                },
+              ],
               // Percentiles via $bucket — avoids loading all docs into memory
               processingBuckets: [
                 { $match: { processingTimeMs: { $exists: true, $gt: 0 } } },
@@ -550,6 +592,7 @@ async function getEventAuditStats(orgId, filters = {}) {
       duplicateTypes: Object.fromEntries(duplicateTypes.map((r) => [r._id, r.count])),
       bySource: Object.fromEntries(bySource.map((r) => [r._id, r.count])),
       byEventType: Object.fromEntries(byEventType.map((r) => [r._id, r.count])),
+      trend: fillTrend(facetResult?.trend || [], window),
       processingMetrics: {
         avgProcessingTimeMs: result.avgProcessingTimeMs || 0,
         p50ProcessingTimeMs: p50,
@@ -918,6 +961,8 @@ async function getEventTypeSamplePayload(eventType, orgId) {
 }
 
 module.exports = {
+  trendWindow,
+  fillTrend,
   buildEventAuditQuery,
   saveProcessedEvent,
   isEventAlreadyProcessed,
