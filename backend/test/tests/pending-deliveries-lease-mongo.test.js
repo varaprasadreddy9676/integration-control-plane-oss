@@ -17,6 +17,7 @@ const data = require('../../src/data');
 const {
   processPendingDeliveries, startPendingDeliveriesWorker, stopPendingDeliveriesWorker,
 } = require('../../src/processor/pending-deliveries-worker');
+const { closeFinishedRequestLogs } = require('../../src/processor/communication-request-log');
 
 jest.setTimeout(30000);
 const MINUTE = 60000;
@@ -69,6 +70,42 @@ describeMongo('pending deliveries lease (MongoDB)', () => {
     expect(done.status).toBe('COMPLETED');
     expect(done).not.toHaveProperty('leaseUntil');
     expect(done).not.toHaveProperty('sendingAction');
+  });
+
+  const request = (job, extra = {}) => db.collection('execution_logs').insertOne({
+    orgId, traceId: job.traceId, integrationConfigId, direction: 'INBOUND', status: 'QUEUED', startedAt: new Date(Date.now() - 5000), createdAt: new Date(), ...extra,
+  });
+  const requestRow = (job) => db.collection('execution_logs').findOne({ traceId: job.traceId, direction: 'INBOUND' });
+
+  it('closes the request row with the result of the message', async () => {
+    const sent = await add();
+    await request(sent);
+    await processPendingDeliveries();
+    expect(await requestRow(sent)).toMatchObject({ status: 'SUCCESS', finishedAt: expect.any(Date) });
+
+    mockSend.mockResolvedValue({ status: 'FAILED' });
+    const failing = await add({ maxRetries: 2 });
+    await request(failing);
+    // The job goes back to PENDING after its first failure: the request is still open then.
+    mockSend.mockImplementationOnce(async () => ({ status: 'FAILED' }));
+    await processPendingDeliveries();
+    expect(await read(failing)).toMatchObject({ status: 'FAILED' });
+    expect(await requestRow(failing)).toMatchObject({ status: 'FAILED', shouldRetry: false, errorMessage: 'The message could not be sent' });
+  });
+
+  it('corrects old request rows from their jobs, sends nothing, and leaves the rest alone', async () => {
+    const at = new Date(Date.now() - 60 * MINUTE);
+    const done = await add({ status: 'COMPLETED', completedAt: at });
+    const failed = await add({ status: 'FAILED', completedAt: at, error: 'Invalid login' });
+    const waiting = await add();
+    const otherOrg = await add({ status: 'COMPLETED', completedAt: at });
+    await Promise.all([request(done), request(failed), request(waiting), request(otherOrg, { orgId: 9999 }), request({ traceId: 'no-job' })]);
+    expect(await closeFinishedRequestLogs()).toBe(2);
+    expect(await requestRow(done)).toMatchObject({ status: 'SUCCESS', finishedAt: at });
+    expect(await requestRow(failed)).toMatchObject({ status: 'FAILED', errorMessage: 'Invalid login' });
+    for (const job of [waiting, otherOrg, { traceId: 'no-job' }]) expect((await requestRow(job)).status).toBe('QUEUED');
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await closeFinishedRequestLogs()).toBe(0);
   });
 
   it('leaves the dead letter to the last attempt, so a message is not retried twice over', async () => {

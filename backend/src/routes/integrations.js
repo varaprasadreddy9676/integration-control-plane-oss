@@ -1687,6 +1687,8 @@ const handleInboundRuntime = async (req, res) => {
           maxRetries: config.retryCount ?? 3,
         };
 
+        // Before the job exists: the worker may finish it at once and must have the last word on the status.
+        await executionLogger.updateStatus('queued').catch(() => {});
         const result = await db.collection('pending_deliveries').insertOne(pendingDelivery);
 
         await executionLogger
@@ -1699,8 +1701,6 @@ const handleInboundRuntime = async (req, res) => {
             },
           })
           .catch(() => {});
-
-        await executionLogger.updateStatus('queued').catch(() => {});
 
         log('info', 'INBOUND COMMUNICATION job created', {
           jobId: result.insertedId.toString(),

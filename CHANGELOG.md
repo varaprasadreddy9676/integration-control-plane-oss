@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- An email or SMS request no longer stays "Queued" in the delivery logs after its message was sent or failed. Older rows are corrected when the gateway starts; nothing is sent again.
 - The Pause sending screen now shows the real state to administrators; the detailed health answer left it out.
 - Examples can be added in the sample organization; its own integrations broke a uniqueness rule and every attempt failed.
 - Clicking a column heading while a table is still loading no longer crashes the page.

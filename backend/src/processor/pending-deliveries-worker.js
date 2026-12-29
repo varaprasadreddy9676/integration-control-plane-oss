@@ -13,6 +13,7 @@ const {
   stopWorker,
 } = require('../worker-heartbeat');
 const { beginRun } = require('../services/self-restart');
+const { closeRequestLog, closeFinishedRequestLogs } = require('./communication-request-log');
 
 let workerTimer = null;
 let workerRunning = false;
@@ -140,6 +141,7 @@ async function markForReview(db, job, sending, reason, actionResults = job.actio
       $unset: RELEASE_LEASE,
     }
   );
+  await closeRequestLog(job._id);
   log('error', 'INBOUND COMMUNICATION job needs review', { jobId: job._id.toString(), traceId: job.traceId, error: errorMessage });
 }
 
@@ -418,6 +420,7 @@ async function processPendingDeliveries() {
         }
       } finally {
         clearInterval(renewal);
+        await closeRequestLog(job._id); // does nothing while the job is still to be retried
       }
     }
 
@@ -471,6 +474,8 @@ function startPendingDeliveriesWorker() {
   stopping = false;
   wakeup.start();
   schedule(0);
+  closeFinishedRequestLogs({ shouldStop: () => stopping })
+    .catch((error) => log('warn', 'Could not close old message request logs', { error: error.message }));
 }
 
 async function stopPendingDeliveriesWorker() {
