@@ -3144,20 +3144,24 @@ export const getLookups = async (filters?: {
   type?: string;
   orgUnitRid?: number;
   isActive?: boolean;
+  /** `parent`: organisation-wide mappings; `entity`: mappings for one unit. */
+  hierarchy?: 'parent' | 'entity';
   search?: string;
+  /** Rows in one answer, and which page of them (from 1). */
   limit?: number;
-  offset?: number;
-}): Promise<{ lookups: Lookup[]; total: number }> => {
+  page?: number;
+}): Promise<{ lookups: Lookup[]; total: number; summary: { total: number; active: number } | null }> => {
   const params = new URLSearchParams();
   if (filters?.type) params.set('type', filters.type);
   if (filters?.orgUnitRid !== undefined) params.set('orgUnitRid', filters.orgUnitRid.toString());
   if (filters?.isActive !== undefined) params.set('isActive', filters.isActive.toString());
+  if (filters?.hierarchy) params.set('hierarchy', filters.hierarchy);
   if (filters?.search) params.set('search', filters.search);
   if (filters?.limit) params.set('limit', filters.limit.toString());
-  if (filters?.offset) params.set('offset', filters.offset.toString());
+  if (filters?.page) params.set('page', filters.page.toString());
 
   const query = params.toString();
-  const response = await request<{ success: boolean; data: Lookup[]; count: number; pagination?: { total?: number } }>(
+  const response = await request<{ success: boolean; data: Lookup[]; count: number; pagination?: { total?: number }; summary?: { total: number; active: number } }>(
     `/lookups${query ? `?${query}` : ''}`
   );
 
@@ -3166,6 +3170,7 @@ export const getLookups = async (filters?: {
     lookups: response.data || [],
     // `count` is only the rows in this answer.
     total: response.pagination?.total ?? response.count ?? 0,
+    summary: response.summary ?? null,
   };
 };
 
@@ -5500,6 +5505,11 @@ export interface BackupDestination {
   accessKeyId?: string;
   /** Sent only when a new one is typed; the server never returns it. */
   secretAccessKey?: string;
+  /** Azure: the storage account and the container in it. */
+  account?: string;
+  container?: string;
+  /** Azure's secret, also sent only when a new one is typed. */
+  accountKey?: string;
   hasSecretKey?: boolean;
 }
 

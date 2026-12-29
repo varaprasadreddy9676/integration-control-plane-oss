@@ -40,7 +40,7 @@ describe('backups routes', () => {
     await mockDb.collection('backup_runs').insertOne({ _id: 'r1', status: 'ok', startedAt: new Date() });
     const res = await request(app(scheduler())).get('/backups').set('x-role', 'SUPER_ADMIN').expect(200);
     expect(res.body.settings.enabled).toBe(false);
-    expect(res.body.destinationTypes).toEqual(['local', 's3']);
+    expect(res.body.destinationTypes).toEqual(['local', 's3', 'azure']);
     expect(res.body.runs[0].status).toBe('ok');
   });
 

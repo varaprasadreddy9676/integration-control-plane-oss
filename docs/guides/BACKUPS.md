@@ -3,7 +3,9 @@
 Super admins set up backups in the console under **System, Backups** (API: `GET /api/v1/admin/backups`,
 `PUT /api/v1/admin/backups/settings`). Backups are **off** until you turn them on.
 
-## Keep backups in Amazon S3 or another storage
+## Keep backups in Amazon S3, Azure or another storage
+
+For Azure, follow [Azure Blob Storage](#azure-blob-storage) for steps 1 and 2.
 
 1. Create a bucket with your provider and keep it private.
 2. Create an access key that may list that bucket, and read, write and delete files in it. For Amazon S3 the policy is:
@@ -19,6 +21,7 @@ Super admins set up backups in the console under **System, Backups** (API: `GET 
 3. In **System, Backups**, turn on **Back up every night** and choose where to keep backups:
    - **Amazon S3**: bucket name, region, access key ID and secret access key. Leave both keys empty if the server already
      has an AWS role for the bucket.
+   - **Azure Blob Storage**: storage account name, container name and access key.
    - **Other S3-compatible storage** (Cloudflare R2, Wasabi, MinIO, DigitalOcean Spaces): the same, plus the storage
      address (your provider calls it the S3 endpoint). It must use `https`, except for a private address in your own network.
    - **This server only**: a folder. If the server is lost, these backups are lost with it.
@@ -26,9 +29,19 @@ Super admins set up backups in the console under **System, Backups** (API: `GET 
 5. Press **Back up now** and check that the result says the restore check passed.
 
 After a change of place, the next backup is a new full copy. Older backups stay where they are and are no longer
-cleaned up; delete them yourself once the new place holds enough copies. Azure Blob Storage is not supported.
+cleaned up; delete them yourself once the new place holds enough copies.
 
-The secret access key is stored encrypted with `GATEWAY_SECRET_KEY` and is never shown again.
+### Azure Blob Storage
+
+1. In the Azure portal, open or create a storage account and add a container to it. Keep the container private.
+2. Under **Security + networking, Access keys**, copy **Key** (not the connection string). Access with account keys must be
+   allowed for the account, and its network rules must let this server in.
+
+This key opens the whole storage account, so use an account that holds only backups. Sign-in with a Microsoft Entra
+identity or a SAS token is not supported. Leave **Storage address** empty, unless the account is in Azure Government, Azure
+in China or behind a private address.
+
+The secret access key or Azure key is stored encrypted with `GATEWAY_SECRET_KEY` and is never shown again.
 Keep a copy of `GATEWAY_SECRET_KEY` somewhere other than this server: without it, stored credentials cannot be read after a restore.
 
 ## What is saved, and why it stays small
@@ -46,7 +59,8 @@ check is shown as a warning and nothing is pruned that run.
 ## Settings
 `enabled`, `timeOfDay` (server time zone), `destination`, `keepStateCopies`, `keepLogDays`, `restoreCheck`.
 `destination` is `{ "type": "local", "path": "/backups" }` or
-`{ "type": "s3", "bucket", "region", "prefix", "endpoint", "accessKeyId", "secretAccessKey" }`. In Docker, `/backups` is a named volume;
+`{ "type": "s3", "bucket", "region", "prefix", "endpoint", "accessKeyId", "secretAccessKey" }` or
+`{ "type": "azure", "account", "container", "prefix", "endpoint", "accountKey" }`. In Docker, `/backups` is a named volume;
 set `BACKUP_HOST_DIR` to a folder (owned by uid 1001) or a mounted drive to keep backups elsewhere.
 `POST /admin/backups/test-destination` writes and reads back a small file. `POST /admin/backups/run` starts one now.
 

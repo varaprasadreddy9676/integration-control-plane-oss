@@ -70,10 +70,28 @@ function validateS3(input, saved) {
   return { ...next, secretAccessKeyEncrypted: secret ? encrypt(secret) : kept };
 }
 
+/** The Azure part of the settings. A new account key is encrypted; a blank one keeps the saved key for the same account. */
+function validateAzure(input, saved) {
+  const account = text(input.account).toLowerCase();
+  if (!/^[a-z0-9]{3,24}$/.test(account)) throw bad('Enter the storage account name only, such as mycompanybackups');
+  const container = text(input.container);
+  if (!/^(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*$/.test(container)) throw bad('Enter the container name only, in small letters, such as gateway-backups');
+  const prefix = text(input.prefix).replace(/^\/+|\/+$/g, '');
+  if (prefix && !/^[A-Za-z0-9._/-]+$/.test(prefix)) throw bad('The folder in the container can use letters, numbers, dots, dashes and slashes');
+  const endpoint = cleanEndpoint(input.endpoint);
+  const key = text(input.accountKey);
+  if (key && !/^[A-Za-z0-9+/]+={0,2}$/.test(key)) throw bad('Paste the access key only, not the connection string');
+  const sameAccount = saved?.type === 'azure' && saved.account === account && (saved.endpoint || null) === endpoint;
+  const kept = sameAccount ? saved.accountKeyEncrypted : null;
+  if (!key && !kept) throw bad('Enter the access key of the storage account');
+  return { type: 'azure', account, container, prefix, endpoint, accountKeyEncrypted: key ? encrypt(key) : kept };
+}
+
 /** Settings as the console may see them: says that a secret key is saved, never what it is. */
 function publicView(settings) {
-  const { secretAccessKeyEncrypted, ...destination } = settings.destination;
-  return { ...settings, destination: destination.type === 's3' ? { ...destination, hasSecretKey: Boolean(secretAccessKeyEncrypted) } : destination };
+  const { secretAccessKeyEncrypted, accountKeyEncrypted, ...destination } = settings.destination;
+  if (destination.type === 'local') return { ...settings, destination };
+  return { ...settings, destination: { ...destination, hasSecretKey: Boolean(secretAccessKeyEncrypted || accountKeyEncrypted) } };
 }
 
 /** Checks a full or partial settings object and returns the cleaned full object. */
@@ -93,6 +111,7 @@ function validate(input, current = defaults()) {
     next.destination = { type: 'local', path: destination.path.replace(/\/+$/, '') || '/' };
   }
   if (destination.type === 's3') next.destination = validateS3(destination, current.destination);
+  if (destination.type === 'azure') next.destination = validateAzure(destination, current.destination);
   return { enabled: next.enabled, timeOfDay: next.timeOfDay, destination: next.destination, keepStateCopies: next.keepStateCopies, keepLogDays: next.keepLogDays, restoreCheck: next.restoreCheck, logRetentionDays: next.logRetentionDays };
 }
 

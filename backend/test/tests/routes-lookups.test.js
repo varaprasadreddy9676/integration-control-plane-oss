@@ -167,13 +167,25 @@ describe('Lookups Routes', () => {
     });
 
     it('says when there are more lookups than this page', async () => {
-      mockCollection.countDocuments.mockResolvedValueOnce(2350).mockResolvedValueOnce(2350).mockResolvedValueOnce(1);
+      // Three counts a request: what matches, all of the type, and the active ones of those.
+      for (const count of [2350, 2400, 2300, 2350, 2400, 2300, 1, 1, 1]) mockCollection.countDocuments.mockResolvedValueOnce(count);
       const first = await request(app).get('/api/v1/lookups?orgId=1');
-      expect(first.body).toMatchObject({ count: 1, pagination: { page: 1, limit: 1000, total: 2350, hasMore: true } });
+      expect(first.body).toMatchObject({ count: 1, pagination: { page: 1, limit: 1000, total: 2350, hasMore: true }, summary: { total: 2400, active: 2300 } });
       const last = await request(app).get('/api/v1/lookups?orgId=1&page=3&limit=1000');
       expect(last.body.pagination).toEqual({ page: 3, limit: 1000, total: 2350, hasMore: false });
       const invalid = await request(app).get('/api/v1/lookups?orgId=1&page=-2&limit=abc');
       expect(invalid.body.pagination).toEqual({ page: 1, limit: 1000, total: 1, hasMore: false });
+    });
+
+    it('searches every mapping, not one page: the text and the unit filter are part of the query', async () => {
+      await request(app).get('/api/v1/lookups?orgId=1&search=a.b&hierarchy=parent&isActive=true');
+      const query = mockCollection.find.mock.calls.at(-1)[0];
+      expect(query.$text).toBeUndefined();
+      expect(query.isActive).toBe(true);
+      expect(query.$and).toEqual(expect.arrayContaining([
+        { orgUnitRid: { $in: [null] } },
+        { $or: expect.arrayContaining([{ 'source.label': /a\.b/i }, { 'target.id': /a\.b/i }]) },
+      ]));
     });
 
     it('accepts type filter', async () => {

@@ -189,6 +189,9 @@ POST   /api/v1/lookups/:id/reverse       Perform a reverse lookup
 `GET /api/v1/lookups` returns one page: `page` (from 1) and `limit` (1,000 unless given). `data` and `count` are
 that page. `pagination` says whether there is more: `{ "page": 1, "limit": 1000, "total": 2350, "hasMore": true }`.
 
+`search` finds text anywhere in a code, name or type, in upper or lower case, over every mapping. `hierarchy` is `parent`
+(mappings for the whole organization) or `entity` (mappings for one unit). `summary` counts all and active mappings of the chosen `type`.
+
 ---
 
 ## Statistics

@@ -59,7 +59,11 @@ describe('Lookup tables workspace', () => {
     HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute('open'); };
     vi.clearAllMocks();
     user.role = 'ORG_ADMIN';
-    api.getLookups.mockResolvedValue({ lookups: rows, total: rows.length });
+    // Answers like the server: it does the searching, over every mapping.
+    api.getLookups.mockImplementation(async ({ search }: { search?: string } = {}) => {
+      const found = rows.filter((row) => !search || JSON.stringify([row.source, row.target, row.type]).toLowerCase().includes(search.toLowerCase()));
+      return { lookups: found, total: found.length, summary: { total: rows.length, active: 1 } };
+    });
     api.getLookupTypes.mockResolvedValue({ types: ['VISIT_TYPE', 'PAYMENT_MODE'] });
   });
 
@@ -73,9 +77,10 @@ describe('Lookup tables workspace', () => {
       target: { value: 'ambulatory' },
     });
 
+    expect(await screen.findByText('1 of 2 mappings match')).toBeInTheDocument();
     expect(screen.getByText('AMB')).toBeInTheDocument();
     expect(screen.queryByText('CASH')).not.toBeInTheDocument();
-    expect(screen.getByText('Showing 1 of 2 mappings')).toBeInTheDocument();
+    expect(api.getLookups).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'ambulatory', page: 1 }));
   });
 
   it('shows an explicit no-match state with a clear-filter action', async () => {
@@ -124,11 +129,27 @@ describe('Lookup tables workspace', () => {
     await waitFor(() => expect(api.bulkDeleteLookups).toHaveBeenCalledWith(['mapping-1', 'mapping-2']));
   });
 
-  it('says so when only the first part of the mappings is loaded', async () => {
-    api.getLookups.mockResolvedValue({ lookups: rows, total: 2500 });
+  it('pages through every mapping on the server, and a new search starts at page 1', async () => {
+    api.getLookups.mockResolvedValue({ lookups: rows, total: 2500, summary: { total: 2500, active: 2400 } });
     await renderRoute();
-    expect(await screen.findByText('First 2 of 2,500 mappings')).toBeInTheDocument();
-    expect(screen.getByText('2,500')).toBeInTheDocument();
+    expect(await screen.findByText('1-2 of 2,500 mappings')).toBeInTheDocument();
+    expect(screen.getByText('2,400')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.getLookups).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 50 })));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search lookup mappings' }), { target: { value: 'op' } });
+    await waitFor(() => expect(api.getLookups).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'op', page: 1 })));
+    expect(api.getLookups).not.toHaveBeenCalledWith(expect.objectContaining({ search: 'op', page: 2 }));
+  });
+
+  it('goes back a page when the last page has become empty', async () => {
+    let total = 51;
+    api.getLookups.mockImplementation(async ({ page }: { page: number }) => ({ lookups: page === 1 || total > 50 ? rows : [], total }));
+    await renderRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.getLookups).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
+    total = 50;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh lookup tables' }));
+    expect(await screen.findByText('1-2 of 50 mappings')).toBeInTheDocument();
   });
 
   it('hides delete and selection from someone who may not delete', async () => {

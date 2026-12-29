@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Backups to Amazon S3 and S3-compatible storage** (Cloudflare R2, Wasabi, MinIO, DigitalOcean Spaces): set up on the Backups screen, tested before saving, with the secret key stored encrypted. See [Backups](docs/guides/BACKUPS.md).
+- **Backups to Azure Blob Storage**: choose it on the Backups screen and enter the storage account, container and access key. See [Backups](docs/guides/BACKUPS.md).
 - People can change their own password from the user menu. One password rule now applies wherever a password is set.
 - **Backup failure alerts**: a failed scheduled backup, or a copy whose restore check does not match, raises an alert (Alert Center and alert channels), and an all-clear follows when backups work again. The Backups screen says which organization receives them (Instance settings can change it).
 - **Health check in the console** (Settings, Health check): runs the post-restart check (workers, sources, credentials, unfinished events, a test delivery to the gateway's own destination) in about 20 seconds, shows each line in plain words, and keeps the results so they are still there after the restart.
@@ -34,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Custom role permissions were never enforced, so the Roles page is now read-only and says so. The unused Versions page is gone; its links open the integration's History.
 - Emailing dashboard figures needs the `analytics:export` permission, and a PDF can no longer be attached (it never arrived).
 - Delivery recovery now uses atomic retry claims, preserves event identity and accepted outcomes, and interleaves retry claims across tenants.
+- Searching and filtering lookup tables now covers every mapping, a page at a time, instead of only the first 1,000. `GET /api/v1/lookups` finds `search` anywhere in a code, name or type (it matched whole words before), accepts `hierarchy`, and returns a `summary`.
 - Demo bootstrap retains its generated one-time administrator while using the new shared secrets volume and authenticated replica-set startup.
 
 

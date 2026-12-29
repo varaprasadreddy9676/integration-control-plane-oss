@@ -97,6 +97,30 @@ describe('Backups screen', () => {
     expect(api.testBackupDestination).toHaveBeenCalledWith(destination);
   });
 
+  it('sets up Azure Blob Storage with its own words, and keeps a saved key', async () => {
+    api.testBackupDestination.mockResolvedValue({ ok: true, message: 'Wrote, read and removed a test file' });
+    api.updateBackupSettings.mockResolvedValue({ settings: overview.settings });
+    await renderRoute();
+    await screen.findByText('Done');
+    await choosePlace(/^Azure Blob Storage$/);
+    expect(screen.queryByLabelText(/Bucket name/)).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Storage account name/), 'mybackups');
+    await userEvent.type(screen.getByLabelText(/Container name/), 'gateway');
+    await userEvent.type(screen.getByLabelText(/^Access key/), 'a2V5');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const destination = { type: 'azure', account: 'mybackups', container: 'gateway', prefix: '', endpoint: null, accountKey: 'a2V5' };
+    await waitFor(() => expect(api.updateBackupSettings).toHaveBeenCalledWith(expect.objectContaining({ destination })));
+    expect(api.testBackupDestination).toHaveBeenCalledWith(destination);
+  });
+
+  it('shows where Azure backups are kept and that a key is saved', async () => {
+    const destination = { type: 'azure', account: 'mybackups', container: 'gateway', prefix: 'icp', endpoint: null, hasSecretKey: true };
+    api.getBackups.mockResolvedValue({ ...overview, settings: { ...overview.settings, enabled: true, destination }, alertOrgId: 33 });
+    await renderRoute();
+    expect(await screen.findByText(/Azure Blob Storage, account mybackups, container gateway, folder icp/)).toBeInTheDocument();
+    expect(screen.getByText('A key is saved. Leave this empty to keep it.')).toBeInTheDocument();
+  });
+
   it('does not save a place that does not work', async () => {
     api.testBackupDestination.mockResolvedValue({ ok: false, message: 'There is no bucket with this name.' });
     await renderRoute();

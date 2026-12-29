@@ -12,7 +12,7 @@
 | Sub-Processor / Category | Purpose | Data Processed | Repo / Doc Reference | DPA / BAA Required? | Status / Notes |
 |---|---|---|---|---|---|
 | **Cloud Hosting & Compute Provider** *(e.g., AWS / customer cloud)* | Host backend API, workers, Nginx frontend, MongoDB, and optional ClickHouse | All runtime data, logs, and encrypted configs | `docker-compose.yml`, `docs/guides/DOCKER.md` | Yes (DPA + BAA for ePHI) | `[Provider Name & Region]` |
-| **Offsite Backup Storage** *(e.g., AWS S3 / S3-compatible)* | Store backups when configured by the operator | Data selected by the operator | `docs/design/deployment-and-data-protection.md` | Yes (DPA + BAA for ePHI) | `[Bucket Region & Encryption Config]` |
+| **Offsite Backup Storage** *(e.g., AWS S3 / S3-compatible, Azure Blob Storage)* | Store backups when configured by the operator | Data selected by the operator | `docs/design/deployment-and-data-protection.md` | Yes (DPA + BAA for ePHI) | `[Bucket Region & Encryption Config]` |
 | **Managed Database / Analytics Hosting** *(if externalized)* | Managed MongoDB (`MONGODB_URI`) or ClickHouse (`CLICKHOUSE_URL`) | Configuration, queues, execution/delivery logs | `backend/src/config.js`, `docker-compose.prod.yml` | Yes (DPA + BAA for ePHI) | `[Self-managed or Atlas/Cloud Vendor]` |
 
 ---

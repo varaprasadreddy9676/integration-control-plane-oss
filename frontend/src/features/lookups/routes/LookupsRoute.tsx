@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
@@ -41,6 +41,7 @@ import { exportDoneMessage } from '../../logs/utils/countUnits';
 import { RelativeTime } from '../../../components/common/RelativeTime';
 
 const PAGE_SIZE = 50;
+const SEARCH_PAUSE_MS = 300;
 const FIRST_PROBLEMS = 10;
 
 const mappingCount = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'mapping' : 'mappings'}`;
@@ -67,6 +68,22 @@ export const LookupsRoute = () => {
   const mayDelete = permissions.deleteLookups();
   const [typeFilter, setTypeFilter] = useState<string | undefined>();
 
+  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>();
+  const [hierarchyFilter, setHierarchyFilter] = useState<'parent' | 'entity' | undefined>();
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  // What the server is asked for: the typed text once typing pauses.
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchQuery.trim()), SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // A page number belongs to the filters it was chosen under: other filters start at page 1 again.
+  const filterKey = JSON.stringify([orgId, typeFilter, statusFilter, hierarchyFilter, search]);
+  const [pageOf, setPageOf] = useState({ filterKey, page: 1 });
+  const page = pageOf.filterKey === filterKey ? pageOf.page : 1;
+  const setPage = (next: number) => setPageOf({ filterKey, page: next });
+
   const {
     data: lookupsData,
     refetch,
@@ -74,9 +91,18 @@ export const LookupsRoute = () => {
     isError,
     error,
   } = useQuery({
-    // The server sends 1,000 mappings at most. Asking for one type makes it far more likely that all of it fits.
-    queryKey: ['lookups', orgId, typeFilter ?? null],
-    queryFn: () => getLookups(typeFilter ? { type: typeFilter } : undefined),
+    // The server searches, filters and pages, so every mapping is covered however many there are.
+    queryKey: ['lookups', orgId, filterKey, page],
+    queryFn: () => getLookups({
+      type: typeFilter,
+      isActive: statusFilter && statusFilter === 'active',
+      hierarchy: hierarchyFilter,
+      search: search || undefined,
+      page,
+      limit: PAGE_SIZE,
+    }),
+    // Keep the rows on screen while the next ones load, but never those of another organization.
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === orgId ? previous : undefined),
     staleTime: 60_000,
   });
 
@@ -86,11 +112,7 @@ export const LookupsRoute = () => {
     staleTime: 5 * 60 * 1000,
   });
 
-  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>();
-  const [hierarchyFilter, setHierarchyFilter] = useState<'parent' | 'entity' | undefined>();
-  const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
   const [pending, setPending] = useState<
     | { kind: 'delete'; record: Lookup }
     | { kind: 'toggle'; record: Lookup; checked: boolean; origin?: Element }
@@ -107,6 +129,9 @@ export const LookupsRoute = () => {
   const notify = useNotify();
   const isNarrow = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches === true;
 
+  // Every page and filter already loaded may have changed, not only the one on screen.
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['lookups', orgId] });
+
   // Refetch on navigate (sidebar click)
   useEffect(() => {
     refetch();
@@ -114,43 +139,19 @@ export const LookupsRoute = () => {
 
   useEffect(() => {
     setSelectedRowKeys([]);
-    setPage(1);
-  }, [typeFilter, statusFilter, hierarchyFilter, searchQuery]);
+  }, [filterKey]);
 
-  const lookups = lookupsData?.lookups || [];
-  const total = Math.max(lookupsData?.total ?? 0, lookups.length);
-  const isPartial = total > lookups.length;
+  const pageRows = lookupsData?.lookups || [];
+  const matching = Math.max(lookupsData?.total ?? 0, pageRows.length);
+  // Every mapping of the chosen type, whatever the search and the other filters leave out.
+  const total = lookupsData?.summary?.total ?? matching;
   const types = typesData?.types || [];
 
-  const filtered = useMemo(() => {
-    return lookups.filter((item) => {
-      // Filter by type
-      if (typeFilter && item.type !== typeFilter) return false;
-
-      // Filter by status
-      if (statusFilter === 'active' && !item.isActive) return false;
-      if (statusFilter === 'inactive' && item.isActive) return false;
-
-      // Filter by hierarchy level
-      if (hierarchyFilter === 'parent' && item.orgUnitRid != null) return false;
-      if (hierarchyFilter === 'entity' && item.orgUnitRid == null) return false;
-
-      // Search across source, target, type
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        const matchesSource = item.source?.id?.toLowerCase().includes(query);
-        const matchesTarget = item.target?.id?.toLowerCase().includes(query);
-        const matchesType = item.type?.toLowerCase().includes(query);
-        const matchesSourceLabel = item.source.label?.toLowerCase().includes(query);
-        const matchesTargetLabel = item.target.label?.toLowerCase().includes(query);
-
-        if (!matchesSource && !matchesTarget && !matchesType && !matchesSourceLabel && !matchesTargetLabel)
-          return false;
-      }
-
-      return true;
-    });
-  }, [lookups, typeFilter, statusFilter, hierarchyFilter, searchQuery]);
+  const lastPage = Math.max(1, Math.ceil(matching / PAGE_SIZE));
+  // Deleting the last rows of the last page leaves it empty: go back to the page that is now the last.
+  useEffect(() => {
+    if (lookupsData && page > lastPage) setPage(lastPage);
+  }, [lookupsData, page, lastPage]);
 
   const runPending = async () => {
     if (!pending) return;
@@ -172,7 +173,7 @@ export const LookupsRoute = () => {
         setSelectedRowKeys([]);
         queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
       }
-      refetch();
+      refresh();
     } catch (err) {
       const fallback = pending.kind === 'toggle' ? 'Failed to update mapping' : pending.kind === 'delete' ? 'Failed to delete mapping' : 'Bulk delete failed';
       notify.error(err instanceof Error ? err.message : fallback);
@@ -212,7 +213,7 @@ export const LookupsRoute = () => {
       setImportOpen(false);
       setImportFile(null);
       setImportResult(result);
-      refetch();
+      refresh();
       queryClient.invalidateQueries({ queryKey: ['lookup-types'] });
     } catch (error) {
       const details = (error as { details?: { errors?: LookupImportResult['errors']; parseErrors?: LookupImportResult['errors'] } }).details;
@@ -237,14 +238,10 @@ export const LookupsRoute = () => {
     setStatusFilter(undefined);
     setHierarchyFilter(undefined);
     setSearchQuery('');
+    setSearch('');
   };
 
   const hasFilters = typeFilter || statusFilter || hierarchyFilter || searchQuery;
-  const activeCount = lookups.filter((item) => item.isActive).length;
-
-  const lastPage = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, lastPage);
-  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   const allShownSelected = pageRows.length > 0 && pageRows.every((row) => selectedRowKeys.includes(row.id));
   const toggleRow = (id: string, checked: boolean) =>
     setSelectedRowKeys((prev) => (checked ? [...prev, id] : prev.filter((key) => key !== id)));
@@ -346,12 +343,12 @@ export const LookupsRoute = () => {
           <strong>{isLoading || isError ? '—' : total.toLocaleString()}</strong>
         </div>
         <div className="lookup-summary-item">
-          <span>Showing</span>
-          <strong>{isLoading || isError ? '—' : filtered.length.toLocaleString()}</strong>
+          <span>{hasFilters ? 'Matching the filters' : 'Showing'}</span>
+          <strong>{isLoading || isError ? '—' : matching.toLocaleString()}</strong>
         </div>
         <div className="lookup-summary-item">
-          <span>{isPartial ? `Active in the first ${lookups.length.toLocaleString()}` : 'Active'}</span>
-          <strong>{isLoading || isError ? '—' : activeCount.toLocaleString()}</strong>
+          <span>Active</span>
+          <strong>{isLoading || isError ? '—' : (lookupsData?.summary?.active ?? 0).toLocaleString()}</strong>
         </div>
         <div className="lookup-summary-item">
           <span>Mapping types</span>
@@ -359,24 +356,16 @@ export const LookupsRoute = () => {
         </div>
       </section>
 
-      <FilterBar rightSlot={<ListActions onReset={clearFilters} onRefresh={() => refetch()} refreshLabel="Refresh lookup tables" />}>
+      <FilterBar rightSlot={<ListActions onReset={clearFilters} onRefresh={() => refresh()} refreshLabel="Refresh lookup tables" />}>
         <SearchInput value={searchQuery} onChange={setSearchQuery} isNarrow={isNarrow} label="Search lookup mappings" placeholder="Search mappings" width={280} />
         <Selector label="Filter by mapping type" isLabelHidden placeholder="All types" hasClear value={typeFilter ?? null} options={types.map((type) => ({ label: type, value: type }))} onChange={(value) => setTypeFilter(value ?? undefined)} />
         <Selector label="Filter by status" isLabelHidden placeholder="Any status" hasClear value={statusFilter ?? null} options={[{ label: 'Active', value: 'active' }, { label: 'Inactive', value: 'inactive' }]} onChange={(value) => setStatusFilter((value as 'active' | 'inactive' | null) ?? undefined)} />
         <Selector label="Filter by who the mapping applies to" isLabelHidden placeholder="All or one unit" hasClear value={hierarchyFilter ?? null} options={[{ label: 'Whole organization', value: 'parent' }, { label: 'One unit', value: 'entity' }]} onChange={(value) => setHierarchyFilter((value as 'parent' | 'entity' | null) ?? undefined)} />
       </FilterBar>
 
-      {isPartial && (
-        <Banner
-          status="warning"
-          title={`First ${lookups.length.toLocaleString()} of ${total.toLocaleString()} mappings`}
-          description={`Search and the other filters only look at these ${lookups.length.toLocaleString()}. ${typeFilter ? 'Use Export to get all mappings of this type.' : 'Choose a mapping type to load the mappings of that type, or use Export to get them all.'}`}
-        />
-      )}
-
       {hasFilters && !isLoading && !isError && (
         <div className="lookup-filter-status" role="status">
-          Showing {filtered.length.toLocaleString()} of {lookups.length.toLocaleString()} mappings
+          {matching.toLocaleString()} of {mappingCount(total)} match
         </div>
       )}
 
@@ -401,7 +390,7 @@ export const LookupsRoute = () => {
           />
         ) : isLoading ? (
           <LoadingState />
-        ) : filtered.length === 0 ? (
+        ) : pageRows.length === 0 ? (
           !hasFilters ? (
             <StatePanel
               glyph="searching"
@@ -422,12 +411,12 @@ export const LookupsRoute = () => {
             <RowTable<Lookup> label="Lookup mappings" columns={columns} rows={pageRows} rowKey={(row) => row.id} />
             <Stack direction="horizontal" justify="between" align="center" wrap="wrap" gap={2}>
               <Text type="supporting" color="secondary">
-                {(currentPage - 1) * PAGE_SIZE + 1}-{(currentPage - 1) * PAGE_SIZE + pageRows.length} of {filtered.length} mappings
+                {((page - 1) * PAGE_SIZE + 1).toLocaleString()}-{((page - 1) * PAGE_SIZE + pageRows.length).toLocaleString()} of {mappingCount(matching)}
               </Text>
               {lastPage > 1 && (
                 <Stack direction="horizontal" gap={2}>
-                  <Button label="Previous" variant="secondary" size="sm" isDisabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} />
-                  <Button label="Next" variant="secondary" size="sm" isDisabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)} />
+                  <Button label="Previous" variant="secondary" size="sm" isDisabled={page <= 1} onClick={() => setPage(page - 1)} />
+                  <Button label="Next" variant="secondary" size="sm" isDisabled={page >= lastPage} onClick={() => setPage(page + 1)} />
                 </Stack>
               )}
             </Stack>

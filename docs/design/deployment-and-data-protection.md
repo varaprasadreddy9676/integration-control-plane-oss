@@ -24,7 +24,7 @@ install, configure or remember, including backups, restores and upgrades. Everyt
 7. **No UI-only recovery.** Disasters happen when the app is down. Every recovery action works from the command line; the UI is a
    convenience on top, never the only way.
 8. **Extension points, not special cases.** Backup destinations, scopes and notifications are interfaces with implementations.
-   Adding Azure or Google storage is a new module, not a change to the core (design rule 0.1.2).
+   Adding Google storage is a new module, as Azure was, not a change to the core (design rule 0.1.2).
 9. **Nothing here names a vendor, industry or tenant** except where a product (MongoDB, ClickHouse, S3 protocol) is the subject.
 
 ---
@@ -145,6 +145,7 @@ interface Destination { id, type, test(), put(name, stream, size), get(name), li
 |---|---|---|
 | `local` | sub-folder under the mounted backup volume | The host path is fixed in compose; the UI can only choose a sub-folder. Path traversal is rejected. |
 | `s3` | endpoint, bucket, prefix, region, access key, secret, path-style flag | Any S3-compatible service. Multipart upload; the sample least-privilege policy in the guide allows only the bucket prefix. |
+| `azure` | storage account, container, prefix, account key, endpoint | Azure Blob Storage, uploaded in blocks. |
 | `sftp` | host, port, user, key or password, remote path, host-key fingerprint | Host key pinned; unknown host keys are refused. |
 
 Rules for every destination:
@@ -441,7 +442,7 @@ D1–D4 deliver a complete, safe product before any UI exists.
 | `mongodump --oplog` for bundled installs | Point-in-time consistent without stopping the app | Volume snapshot (not safe for a live database), stopping the app (downtime) |
 | Application-level encryption with a separate passphrase | Works for any destination; independent rotation and escrow | Relying on destination-side encryption alone |
 | Manifest written last, key check value, signatures | A partial set can never look complete; wrong-key restores are refused before they start | Trusting the presence of the archive |
-| Destinations behind an interface | Azure, Google and others are additions, not changes | S3-only |
+| Destinations behind an interface | Google and others are additions, not changes | S3-only |
 | CLI first, UI on top | Recovery must work with the app down | UI-only recovery |
 | Default-on daily local backup | A customer who never visits the page is still protected; the page then nudges toward off-machine | Opt-in backups |
 | Collection registry that fails the build | Prevents the quiet failure of new data missing from backups | A written list |

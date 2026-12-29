@@ -42,7 +42,7 @@ import {
 } from '../../services/api';
 import { formatDateTime } from '../../utils/format';
 
-type Place = 's3' | 's3-compatible' | 'local';
+type Place = 's3' | 'azure' | 's3-compatible' | 'local';
 
 export interface BackupForm {
   enabled: boolean;
@@ -55,6 +55,9 @@ export interface BackupForm {
   endpoint: string;
   accessKeyId: string;
   secretAccessKey: string;
+  account: string;
+  container: string;
+  accountKey: string;
   keepStateCopies: number | null;
   keepLogDays: number | null;
   restoreCheck: boolean;
@@ -64,12 +67,13 @@ export interface BackupForm {
 
 const EMPTY_FORM: BackupForm = {
   enabled: false, timeOfDay: '02:00', place: 'local', folder: '/backups',
-  bucket: '', region: '', prefix: '', endpoint: '', accessKeyId: '', secretAccessKey: '',
+  bucket: '', region: '', prefix: '', endpoint: '', accessKeyId: '', secretAccessKey: '', account: '', container: '', accountKey: '',
   keepStateCopies: 14, keepLogDays: 30, restoreCheck: true, removeOldLogs: false, logRetentionDays: 90,
 };
 
 const PLACES: { value: Place; label: string }[] = [
   { value: 's3', label: 'Amazon S3' },
+  { value: 'azure', label: 'Azure Blob Storage' },
   { value: 's3-compatible', label: 'Other S3-compatible storage (Cloudflare R2, Wasabi, MinIO, DigitalOcean Spaces)' },
   { value: 'local', label: 'This server only' },
 ];
@@ -88,18 +92,30 @@ export function describeServerTime(time: string, serverOffset: number | undefine
 const RECENT = 5;
 
 function placeOf(destination: BackupDestination): Place {
+  if (destination.type === 'azure') return 'azure';
   if (destination.type !== 's3') return 'local';
   return destination.endpoint ? 's3-compatible' : 's3';
 }
 
 function describePlace(destination: BackupDestination): string {
-  if (destination.type !== 's3') return `This server only (${destination.path ?? ''})`;
   const folder = destination.prefix ? `, folder ${destination.prefix}` : '';
+  if (destination.type === 'azure') return `Azure Blob Storage, account ${destination.account}, container ${destination.container}${folder}`;
+  if (destination.type !== 's3') return `This server only (${destination.path ?? ''})`;
   return `${destination.endpoint ? 'S3-compatible storage' : 'Amazon S3'}, bucket ${destination.bucket}${folder}`;
 }
 
 function destinationOf(form: BackupForm): BackupDestination {
   if (form.place === 'local') return { type: 'local', path: form.folder };
+  if (form.place === 'azure') {
+    return {
+      type: 'azure',
+      account: form.account,
+      container: form.container,
+      prefix: form.prefix,
+      endpoint: form.endpoint || null,
+      ...(form.accountKey ? { accountKey: form.accountKey } : {}),
+    };
+  }
   return {
     type: 's3',
     bucket: form.bucket,
@@ -172,6 +188,8 @@ export const BackupsRoute = () => {
       prefix: destination.prefix ?? '',
       endpoint: destination.endpoint ?? '',
       accessKeyId: destination.accessKeyId ?? '',
+      account: destination.account ?? '',
+      container: destination.container ?? '',
       keepStateCopies: data.settings.keepStateCopies,
       keepLogDays: data.settings.keepLogDays,
       restoreCheck: data.settings.restoreCheck,
@@ -234,8 +252,12 @@ export const BackupsRoute = () => {
   const placeChanged = () => {
     const saved = data?.settings.destination;
     if (!saved) return true;
-    if (form.place !== placeOf(saved) || form.secretAccessKey) return true;
+    if (form.place !== placeOf(saved) || form.secretAccessKey || form.accountKey) return true;
     if (form.place === 'local') return form.folder !== (saved.path ?? '');
+    if (form.place === 'azure') {
+      return form.account !== saved.account || form.container !== saved.container || form.prefix !== (saved.prefix ?? '')
+        || form.endpoint !== (saved.endpoint ?? '');
+    }
     return form.bucket !== saved.bucket || form.region !== (saved.region ?? '') || form.prefix !== (saved.prefix ?? '')
       || form.endpoint !== (saved.endpoint ?? '') || form.accessKeyId !== (saved.accessKeyId ?? '');
   };
@@ -322,7 +344,8 @@ export const BackupsRoute = () => {
   const lastRunBad = lastRun && lastRun.status !== 'ok';
   const onServerOnly = settings?.destination.type === 'local';
   const hasRestorePoints = Boolean(data?.restorePoints?.length);
-  const savedSecret = Boolean(settings?.destination.hasSecretKey) && form.accessKeyId === settings?.destination.accessKeyId;
+  const savedSecret = Boolean(settings?.destination.hasSecretKey) && form.place === placeOf(settings?.destination ?? { type: 'local' })
+    && (form.place === 'azure' ? form.account === settings?.destination.account : form.accessKeyId === settings?.destination.accessKeyId);
 
   return (
     <PageTemplate {...header}>
@@ -346,7 +369,7 @@ export const BackupsRoute = () => {
           <Banner
             status="warning"
             title="Your backups are only on this server"
-            description="If the server is lost, the backups are lost with it. Choose Amazon S3 or another storage below to keep them somewhere else."
+            description="If the server is lost, the backups are lost with it. Choose Amazon S3, Azure or another storage below to keep them somewhere else."
           />
         )}
         {settings?.enabled && !data?.alertOrgId && (
@@ -357,12 +380,21 @@ export const BackupsRoute = () => {
         <TitledCard title="Backup settings">
           <Switch label="Back up every night" value={form.enabled} onChange={(value) => patch({ enabled: value })} />
           <TextInput label="Time" placeholder="02:00" status={TIME.test(form.timeOfDay) ? undefined : { type: 'error', message: 'Use 24-hour time, like 02:00' }} description={describeServerTime(form.timeOfDay, data?.serverUtcOffsetMinutes)} value={form.timeOfDay} onChange={(value) => patch({ timeOfDay: value })} />
-          <Selector label="Where to keep backups" value={form.place} options={PLACES} onChange={(value) => patchPlace({ place: value as Place })} />
+          <Selector label="Where to keep backups" value={form.place} options={PLACES} onChange={(value) => patchPlace({ place: value as Place, endpoint: '' })} />
 
           {form.place === 'local' && (
             <TextInput label="Folder on the server" placeholder="/backups" value={form.folder} onChange={(value) => patchPlace({ folder: value })} />
           )}
-          {form.place !== 'local' && (
+          {form.place === 'azure' && (
+            <>
+              <TextInput label="Storage account name" description="Shown at the top of the storage account in the Azure portal." placeholder="mycompanybackups" value={form.account} onChange={(value) => patchPlace({ account: value })} />
+              <TextInput label="Container name" description="Create the container first, and keep it private." placeholder="gateway-backups" value={form.container} onChange={(value) => patchPlace({ container: value })} />
+              <TextInput label="Access key" type="password" description={savedSecret ? 'A key is saved. Leave this empty to keep it.' : 'In the Azure portal: Security + networking, Access keys. Stored encrypted and never shown again.'} value={form.accountKey} onChange={(value) => patchPlace({ accountKey: value })} />
+              <TextInput label="Folder in the container (optional)" placeholder="integration-gateway" value={form.prefix} onChange={(value) => patchPlace({ prefix: value })} />
+              <TextInput label="Storage address (optional)" description="Leave this empty, unless you use Azure Government, Azure in China or a private address." placeholder="https://mycompanybackups.blob.core.usgovcloudapi.net" value={form.endpoint} onChange={(value) => patchPlace({ endpoint: value })} />
+            </>
+          )}
+          {(form.place === 's3' || form.place === 's3-compatible') && (
             <>
               {form.place === 's3-compatible' && (
                 <TextInput label="Storage address" description="Your provider calls this the S3 endpoint." placeholder="https://storage.example.com" value={form.endpoint} onChange={(value) => patchPlace({ endpoint: value })} />

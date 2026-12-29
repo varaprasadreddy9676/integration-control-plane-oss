@@ -266,14 +266,18 @@ router.get(
       orgUnitRid: req.query.orgUnitRid !== undefined ? parseInt(req.query.orgUnitRid, 10) : undefined,
       category: req.query.category,
       isActive: req.query.isActive !== undefined ? req.query.isActive === 'true' : undefined,
+      hierarchy: ['parent', 'entity'].includes(req.query.hierarchy) ? req.query.hierarchy : undefined,
       search: req.query.search,
       page: parsePositiveInt(req.query.page) || 1,
       limit: parsePositiveInt(req.query.limit) || 1000,
     };
 
-    const [lookups, total] = await Promise.all([
-      listLookups(parseInt(orgId, 10), filters),
-      countLookups(parseInt(orgId, 10), filters),
+    const org = parseInt(orgId, 10);
+    const [lookups, total, all, active] = await Promise.all([
+      listLookups(org, filters),
+      countLookups(org, filters),
+      countLookups(org, { type: filters.type }),
+      countLookups(org, { type: filters.type, isActive: true }),
     ]);
 
     res.json({
@@ -282,6 +286,8 @@ router.get(
       count: lookups.length,
       // hasMore: this is not the whole list.
       pagination: { page: filters.page, limit: filters.limit, total, hasMore: filters.page * filters.limit < total },
+      // Every mapping of the chosen type (or of all types), whatever the other filters leave out.
+      summary: { total: all, active },
     });
   })
 );
