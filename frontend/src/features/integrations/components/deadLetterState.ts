@@ -44,6 +44,8 @@ function stoppedState(entry: EntryFacts): DeadLetterState {
       return { ...STOPPED, next: 'The last retry failed too', advice };
     case 'permanent_failure':
       return { ...STOPPED, next: 'The partner refused the last try', advice: 'Read what the partner answered in the delivery, fix the cause, then retry.' };
+    case 'retries_disabled':
+      return { ...STOPPED, variant: 'neutral', next: 'Automatic retries are off for this integration', advice: 'Retry it yourself if it is safe to send again.' };
     case 'credential_error':
       return { ...STOPPED, next: 'Sign-in failed, so it is not tried again by itself', advice: 'Check the sign-in details in the integration, then retry.' };
     case 'outcome_unknown':

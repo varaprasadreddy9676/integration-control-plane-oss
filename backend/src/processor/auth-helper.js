@@ -205,14 +205,49 @@ function buildOAuth1AuthHeader(method, url, authConfig, additionalParams = {}) {
  * Fetch custom token with configurable endpoint and body
  * Returns token metadata for caching: { token, expiresAt }
  */
+function addConfiguredHeaders(headers, configured, authType) {
+  if (!configured || typeof configured !== 'object') throw new Error(`${authType} auth requires headers object`);
+  for (const [key, value] of Object.entries(configured)) {
+    if (!key) throw new Error(`${authType}: all header names must be non-empty strings`);
+    if (value === undefined || value === null) throw new Error(`${authType}: header "${key}" has undefined/null value`);
+    headers[key] = String(value);
+  }
+}
+
+/** The address and headers of a custom sign-in, with any configured fields. */
+function tokenRequestParts(endpoint, extraHeaders, extraQuery) {
+  const fields = (value, name) => {
+    if (value == null) return [];
+    if (typeof value !== 'object' || Array.isArray(value) || Object.entries(value).some(([key, entry]) => !key || typeof entry !== 'string')) {
+      throw new Error(`${name} must be an object of names and text values`);
+    }
+    return Object.entries(value);
+  };
+  const headerFields = fields(extraHeaders, 'tokenRequestHeaders');
+  const queryFields = fields(extraQuery, 'tokenRequestQuery');
+  const headers = { 'Content-Type': 'application/json' };
+  if (!headerFields.length && !queryFields.length) return { url: endpoint, headers, configured: false };
+  const url = new URL(endpoint);
+  if (url.protocol !== 'https:') throw new Error('Custom sign-in headers or query fields require HTTPS');
+  queryFields.forEach(([name, value]) => url.searchParams.set(name, value));
+  headerFields.forEach(([name, value]) => { headers[name.toLowerCase() === 'content-type' ? 'Content-Type' : name.toLowerCase()] = value; });
+  return { url: url.href, headers, configured: true };
+}
+
 async function fetchCustomToken(authConfig) {
-  const { tokenEndpoint, tokenRequestMethod, tokenRequestBody, tokenResponsePath, tokenExpiresInPath } = authConfig;
+  const {
+    tokenEndpoint, tokenRequestMethod, tokenRequestBody, tokenRequestHeaders, tokenRequestQuery,
+    tokenSuccessValue, tokenResponsePath, tokenExpiresInPath,
+  } = authConfig;
+  // Session sign-in: the endpoint only confirms the caller; no token comes back to send on.
+  const sessionOnly = authConfig.tokenMode === 'session';
 
   if (!tokenEndpoint) {
     throw new Error('CUSTOM auth requires tokenEndpoint');
   }
 
-  const method = tokenRequestMethod || 'POST';
+  const method = (tokenRequestMethod || 'POST').toUpperCase();
+  const { url: tokenUrl, headers: requestHeaders, configured } = tokenRequestParts(tokenEndpoint, tokenRequestHeaders, tokenRequestQuery);
 
   // Handle requestBody - can be string (JSON) or object
   let requestBody = tokenRequestBody || {};
@@ -233,12 +268,12 @@ async function fetchCustomToken(authConfig) {
     log('debug', 'Fetching new custom token', { tokenEndpoint });
 
     const response = await fetchWithTimeout(
-      tokenEndpoint,
+      tokenUrl,
       {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: requestHeaders,
+        // Configured sign-in values must never follow a redirect to another address.
+        ...(configured ? { redirect: 'error' } : {}),
         body: method !== 'GET' ? JSON.stringify(requestBody) : undefined,
       },
       10000,
@@ -246,8 +281,9 @@ async function fetchCustomToken(authConfig) {
     );
 
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Custom token endpoint returned ${response.status}: ${errorText}`);
+      // A sign-in sent as configured fields can be echoed back, so its answer is not quoted.
+      const errorText = configured ? '' : `: ${await response.text()}`;
+      throw new Error(`Custom token endpoint returned ${response.status}${errorText}`);
     }
 
     const data = await response.json();
@@ -255,6 +291,12 @@ async function fetchCustomToken(authConfig) {
     // Extract token from response using path (e.g., "data.token" or "access_token")
     const tokenPath = tokenResponsePath || 'access_token';
     const token = extractValueByPath(data, tokenPath);
+    if (sessionOnly) {
+      if (tokenSuccessValue == null || token == null || String(token) !== String(tokenSuccessValue)) {
+        throw new Error('Custom session endpoint did not confirm authentication');
+      }
+      return null;
+    }
 
     if (!token) {
       log('error', 'Failed to extract token from response', {
@@ -284,6 +326,8 @@ async function fetchCustomToken(authConfig) {
       cached: false,
     };
   } catch (err) {
+    // Query fields hold credentials, so neither the address nor the cause is repeated.
+    if (tokenRequestQuery) throw new Error('Custom session or token authentication failed');
     // Wrap network/fetch errors with more context
     if (err.name === 'AbortError' || err.code === 'ETIMEDOUT') {
       throw new Error(`Token endpoint request timed out: ${tokenEndpoint}`);
@@ -365,6 +409,12 @@ async function buildAuthHeaders(integration, method = 'POST', targetUrl = null, 
     case 'CUSTOM':
       // Custom token endpoint with configurable body and token caching
       try {
+        // Fixed headers the destination wants on every call, next to the token or session.
+        if (authConfig.headers) addConfiguredHeaders(headers, authConfig.headers, 'CUSTOM');
+        if (authConfig.tokenMode === 'session') {
+          await fetchCustomToken(authConfig);
+          break;
+        }
         const tokenRequest = { integration, authConfig, authType, fetchToken: fetchCustomToken };
         const tokenData = await getToken({ ...tokenRequest, fresh: freshToken });
         // Apply token to configured header or default to Authorization
@@ -381,19 +431,7 @@ async function buildAuthHeaders(integration, method = 'POST', targetUrl = null, 
 
     case 'CUSTOM_HEADERS':
       // Multiple custom headers (e.g., for CleverTap, custom APIs)
-      if (!authConfig.headers || typeof authConfig.headers !== 'object') {
-        throw new Error('CUSTOM_HEADERS auth requires headers object');
-      }
-      // Validate no empty header names
-      for (const [key, value] of Object.entries(authConfig.headers)) {
-        if (!key || typeof key !== 'string') {
-          throw new Error('CUSTOM_HEADERS: all header names must be non-empty strings');
-        }
-        if (value === undefined || value === null) {
-          throw new Error(`CUSTOM_HEADERS: header "${key}" has undefined/null value`);
-        }
-        headers[key] = String(value);
-      }
+      addConfiguredHeaders(headers, authConfig.headers, 'CUSTOM_HEADERS');
       if (authConfig.dynamicHeaders) {
         const dynamic = authConfig.dynamicHeaders;
         if (!dynamic.key || !dynamic.salt) {

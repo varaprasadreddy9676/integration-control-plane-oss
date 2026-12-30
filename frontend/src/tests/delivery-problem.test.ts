@@ -40,7 +40,7 @@ describe('where a dead letter stands', () => {
     expect(deadLetterState({ status: 'pending', manualRetryRequestedAt: at, nextRetryAt: at, error })).toMatchObject({ label: 'Queued', canRetry: false });
   });
 
-  it.each(['max_retries_exceeded', 'manual_abandon', 'manual_retry_failed', 'permanent_failure', 'credential_error', 'outcome_unknown', 'destination_changed', 'scheduled_message_changed', 'non_replayable_payload', 'auto_abandon'])(
+  it.each(['max_retries_exceeded', 'manual_abandon', 'manual_retry_failed', 'permanent_failure', 'credential_error', 'retries_disabled', 'outcome_unknown', 'destination_changed', 'scheduled_message_changed', 'non_replayable_payload', 'auto_abandon'])(
     'says what to do when it stopped: %s',
     (resolutionMethod) => {
       const state = deadLetterState({ status: 'abandoned', resolutionMethod, error });

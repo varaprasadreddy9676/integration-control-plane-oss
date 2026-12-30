@@ -34,6 +34,8 @@ const SECRET_FIELDS = new Set(
     'privateKey',
     'private_key',
     'tokenRequestBody',
+    'tokenRequestHeaders',
+    'tokenRequestQuery',
     '_cachedToken',
     '_tokenRefreshToken',
     '_tokenSettingsKey', // derived from the client secret
