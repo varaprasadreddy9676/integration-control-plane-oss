@@ -153,6 +153,7 @@ async function requestFetchForOrg(url, options = {}, orgId) {
     method: options.method || 'GET', url, headers: options.headers || {}, body: options.body,
     timeoutMs: options.timeoutMs, maxResponseBytes: options.maxResponseBytes,
     signal: options.signal, resolve: options.resolve, policy: options.policy,
+    ...(options.redirect === 'error' ? { maxRedirects: 0 } : {}),
   }, orgId);
   // The whole of what scripts and rules read from a reply's headers, not only get().
   const headers = {

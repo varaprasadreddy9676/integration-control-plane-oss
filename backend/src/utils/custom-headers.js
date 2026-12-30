@@ -1,5 +1,7 @@
 'use strict';
 
+const { SECRET_MASK } = require('./integration-secrets');
+
 /**
  * Merge integration customHeaders into outbound headers, substituting {{placeholder}}
  * values from the inbound request headers (case-insensitive lookup).
@@ -42,7 +44,7 @@ function resolveReplayCustomHeaders(customHeaders, callerHeaders, previouslySent
   for (const [name, value] of Object.entries(resolved)) {
     const blank = value === '' || value === null || value === undefined;
     const earlier = sentLower[name.toLowerCase()];
-    if (blank && earlier !== undefined && earlier !== '') resolved[name] = earlier;
+    if (blank && earlier !== undefined && earlier !== '' && earlier !== SECRET_MASK) resolved[name] = earlier;
   }
   return resolved;
 }

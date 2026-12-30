@@ -594,6 +594,10 @@ async function retryIntegration(dlqEntry) {
   // Based on direction, use the appropriate delivery mechanism
   switch (dlqEntry.direction) {
     case 'OUTBOUND':
+      // Retries set to 0 means never send again by itself (for example, a tax document that must not be issued twice).
+      if (integration.retryCount === 0 && !dlqEntry.manualRetryRequestedAt) {
+        return parkForReview(dlqEntry, 'retries_disabled', 'Automatic retries are off for this integration: retry it yourself if it is safe to send again', {});
+      }
       return await retryOutboundIntegration(dlqEntry, integration);
     case 'INBOUND':
       return await retryInboundIntegration(dlqEntry, integration);

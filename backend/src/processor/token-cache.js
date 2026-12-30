@@ -33,7 +33,9 @@ function tokenSettingsKey(authType, authConfig = {}) {
   const settings =
     authType === 'OAUTH2'
       ? [config.tokenUrl || config.tokenEndpoint, config.clientId, config.clientSecret, config.scope]
-      : [config.tokenEndpoint, config.tokenRequestMethod, config.tokenRequestBody, config.tokenResponsePath, config.tokenExpiresInPath];
+      : [config.tokenEndpoint, config.tokenRequestMethod, config.tokenRequestBody, config.tokenResponsePath, config.tokenExpiresInPath,
+        // Added only when set, so tokens already cached for other integrations stay valid.
+        ...[config.tokenRequestHeaders, config.tokenRequestQuery].filter((value) => value != null)];
   return crypto.createHash('sha256').update(JSON.stringify([authType, ...settings.map((value) => value ?? null)])).digest('hex');
 }
 

@@ -382,6 +382,10 @@ function validateStages(stages, { send, runners, parts = requestParts('http') })
       if (!Array.isArray(origins) || origins.length === 0 || origins.some((origin) => !isOrigin(origin))) {
         add(`${at}.auth.allowedOrigins`, 'allowedOrigins lists origins like https://api.example.com');
       }
+      if (isPlainObject(auth) && auth.tokenExchange !== undefined
+          && (fromIntegration || !require('./credentials').validTokenExchange(auth.tokenExchange, origins))) {
+        add(`${at}.auth.tokenExchange`, 'Use an org credential and a HTTPS token endpoint at the only allowed origin.');
+      }
     }
 
     const runner = stage.runner;
