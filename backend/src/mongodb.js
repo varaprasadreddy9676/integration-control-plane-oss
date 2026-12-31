@@ -234,6 +234,13 @@ async function ensureIndexes() {
       { key: { isActive: 1 }, name: 'active_idx' },
     ]);
 
+    // Password setup links contain only a one-way token hash and expire automatically.
+    await safeCreateIndexes(db.collection('password_links'), [
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: 'password_links_expiry_ttl' },
+      { key: { tokenHash: 1 }, name: 'password_links_token_hash_idx' },
+      { key: { userId: 1, createdAt: -1 }, name: 'password_links_user_created_idx' },
+    ]);
+
     // API keys (personal access tokens) indexes
     await safeCreateIndexes(db.collection('api_keys'), [
       { key: { keyHash: 1 }, name: 'key_hash_unique_idx', unique: true },

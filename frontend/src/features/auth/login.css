@@ -233,6 +233,27 @@
   width: 100%;
 }
 
+.login-root--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.login-forgot-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.login-back-row {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border-default);
+}
+
+.login-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .login-access-note {
   margin: 0;
   padding-top: var(--space-3);

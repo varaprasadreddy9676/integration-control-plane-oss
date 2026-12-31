@@ -513,6 +513,30 @@ async function request<T>(path: string, requestOptions: RequestOptions = {}): Pr
   throw lastError || new Error('Request failed after all retries');
 }
 
+export const getPasswordEmailsEnabled = async (): Promise<boolean> => {
+  const response = await request<{ enabled?: boolean }>('/auth/password-emails', {
+    retries: 0,
+  });
+  return response?.enabled === true;
+};
+
+export const requestForgotPassword = async (email: string): Promise<{ message: string }> =>
+  request<{ message: string }>('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+    retries: 0,
+  });
+
+export const setPasswordWithToken = async (
+  token: string,
+  password: string
+): Promise<{ message: string }> =>
+  request<{ message: string }>('/auth/set-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+    retries: 0,
+  });
+
 export const createPortalSession = async (data: {
   orgId: number;
   role?: 'VIEWER' | 'INTEGRATION_EDITOR';
@@ -3543,15 +3567,19 @@ export const listAdminUsers = async (
 
 export const createAdminUser = async (payload: {
   email: string;
-  password: string;
+  password?: string;
+  sendInvite?: boolean;
   role: string;
   orgId?: number | null;
-}): Promise<AdminUser> => {
-  const response = await request<{ user: AdminUser }>('/admin/users', {
+}): Promise<AdminUser & { inviteSent?: boolean }> => {
+  const response = await request<{ user: AdminUser; inviteSent?: boolean }>('/admin/users', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-  return response.user;
+  return {
+    ...response.user,
+    ...(typeof response.inviteSent === 'boolean' ? { inviteSent: response.inviteSent } : {}),
+  };
 };
 
 export const updateAdminUser = async (id: string, payload: Partial<AdminUser>): Promise<AdminUser> => {
@@ -3568,6 +3596,14 @@ export const resetAdminUserPassword = async (id: string, password: string): Prom
     body: JSON.stringify({ password }),
   });
 };
+
+export const sendAdminPasswordResetLink = async (
+  id: string
+): Promise<{ message: string; linkSent: boolean }> =>
+  request<{ message: string; linkSent: boolean }>(`/admin/users/${id}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ sendLink: true }),
+  });
 
 export const setAdminUserActive = async (id: string, isActive: boolean): Promise<AdminUser> => {
   const response = await request<{ user: AdminUser }>(`/admin/users/${id}/disable`, {

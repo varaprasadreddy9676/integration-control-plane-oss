@@ -169,6 +169,19 @@ const auditAuth = {
     };
   },
 
+  passwordSet: async (req, userId) => {
+    await logAudit({
+      action: ACTION_TYPES.PASSWORD_CHANGED,
+      resourceType: RESOURCE_TYPES.USER,
+      resourceId: userId,
+      user: null,
+      ipAddress: getIpAddress(req),
+      userAgent: req.headers['user-agent'],
+      success: true,
+      metadata: { method: 'password_link' },
+    });
+  },
+
   logout: async (req) => {
     await logAudit({
       action: ACTION_TYPES.LOGOUT,

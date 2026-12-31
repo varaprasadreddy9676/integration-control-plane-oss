@@ -6,6 +6,7 @@
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const data = require('../data');
 const mongodb = require('../mongodb');
 const { log } = require('../logger');
@@ -17,6 +18,7 @@ const { passwordChangeFields } = require('../utils/password-change');
 const { passwordError } = require('../utils/password-rule');
 const { ROLES, getAllPermissions, getAllRoles, getUserPermissions } = require('../rbac/permissions');
 const { auditUser, auditAdmin } = require('../middleware/audit');
+const accountEmails = require('../services/account-emails');
 
 const router = express.Router();
 
@@ -25,6 +27,12 @@ function assertMayManage(req, user) {
   if (user.role === 'SUPER_ADMIN' && req.user.role !== 'SUPER_ADMIN') {
     throw new ForbiddenError('Only a super admin can manage super admin accounts');
   }
+}
+
+function emailNotAvailable() {
+  const error = new ValidationError('Account emails are not available');
+  error.code = 'EMAIL_NOT_AVAILABLE';
+  return error;
 }
 
 // All routes require JWT authentication
@@ -200,13 +208,16 @@ router.post(
       }
     }
     const { email, password, name, role, orgId, permissions } = req.body;
+    const sendInvite = req.body?.sendInvite === true;
 
     // Validation
-    if (!email || !password) {
+    if (!email || (!sendInvite && !password)) {
       throw new ValidationError('Email and password are required');
     }
-    const weakPassword = passwordError(password);
-    if (weakPassword) throw new ValidationError(weakPassword);
+    if (!sendInvite) {
+      const weakPassword = passwordError(password);
+      if (weakPassword) throw new ValidationError(weakPassword);
+    }
 
     if (typeof role !== 'string' || !ROLES[role]) {
       throw new ValidationError('Invalid role');
@@ -244,8 +255,11 @@ router.post(
       throw new ValidationError('User with this email already exists');
     }
 
-    // Hash password
-    const passwordHash = await bcrypt.hash(password, 10);
+    if (sendInvite && !accountEmails.isPasswordEmailEnabled()) throw emailNotAvailable();
+    const passwordHash = await bcrypt.hash(
+      sendInvite ? crypto.randomBytes(32).toString('base64url') : password,
+      10
+    );
 
     // Create user
     const newUser = {
@@ -279,7 +293,7 @@ router.post(
       orgId: newUser.orgId,
     });
 
-    res.status(201).json({
+    const response = {
       id: createdId,
       email: newUser.email,
       name: newUser.name,
@@ -287,7 +301,9 @@ router.post(
       orgId: newUser.orgId,
       permissions: newUser.permissions,
       isActive: newUser.isActive,
-    });
+    };
+    if (sendInvite) response.inviteSent = await accountEmails.sendPasswordLink(result, 'invite');
+    res.status(201).json(response);
   })
 );
 

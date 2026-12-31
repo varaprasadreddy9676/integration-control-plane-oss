@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { LoginRoute, validateLogin } from '../features/auth/LoginRoute';
 import { ThemeProvider } from '../app/theme-provider';
 
-const { loginMock, navigateMock, ssoConfigMock, ssoStartUrlMock } = vi.hoisted(() => ({
+const { loginMock, navigateMock, ssoConfigMock, ssoStartUrlMock, passwordEmailsEnabledMock } = vi.hoisted(() => ({
   loginMock: vi.fn(),
   navigateMock: vi.fn(),
   ssoConfigMock: vi.fn(),
   ssoStartUrlMock: vi.fn((provider: string, redirect: string) => `/api/v1/auth/sso/start?provider=${provider}&redirect=${encodeURIComponent(redirect)}`),
+  passwordEmailsEnabledMock: vi.fn(),
 }));
 
 vi.mock('../app/auth-context', () => ({ useAuth: () => ({ login: loginMock }) }));
@@ -17,6 +18,9 @@ vi.mock('../services/auth-api', () => ({
   getSsoStartUrl: ssoStartUrlMock,
   getDemoLoginEnabled: () => Promise.resolve(false),
   demoLogin: vi.fn(),
+}));
+vi.mock('../services/api', () => ({
+  getPasswordEmailsEnabled: passwordEmailsEnabledMock,
 }));
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -29,6 +33,7 @@ describe('LoginRoute', () => {
     localStorage.clear();
     sessionStorage.clear();
     ssoConfigMock.mockResolvedValue({ providers: [] });
+    passwordEmailsEnabledMock.mockResolvedValue(false);
   });
 
   it('shows authentication failures in the sign-in form', async () => {
@@ -117,5 +122,21 @@ describe('LoginRoute', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(navigateMock).not.toHaveBeenCalledWith('/setup', expect.anything());
     fetchMock.mockRestore();
+  });
+
+  it('hides the Forgot password? link when password emails are disabled', async () => {
+    passwordEmailsEnabledMock.mockResolvedValue(false);
+    render(<ThemeProvider><LoginRoute /></ThemeProvider>);
+    await waitFor(() => expect(passwordEmailsEnabledMock).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Forgot password? link when password emails are enabled', async () => {
+    passwordEmailsEnabledMock.mockResolvedValue(true);
+    render(<ThemeProvider><LoginRoute /></ThemeProvider>);
+    const link = await screen.findByRole('link', { name: 'Forgot password?' });
+    expect(link).toHaveAttribute('href', '/forgot-password');
+    await userEvent.setup().click(link);
+    expect(navigateMock).toHaveBeenCalledWith('/forgot-password');
   });
 });

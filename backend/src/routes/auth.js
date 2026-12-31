@@ -13,6 +13,10 @@ const { auditAuth, auditAdmin } = require('../middleware/audit');
 const profileData = require('../data/portal-access-profiles');
 const { getOidcClient } = require('../services/oidc-client');
 const ssoProviders = require('../services/sso-providers');
+const { passwordError } = require('../utils/password-rule');
+const { passwordChangeFields } = require('../utils/password-change');
+const accountEmails = require('../services/account-emails');
+const { resolveClientIp } = require('../utils/client-ip');
 
 const router = express.Router();
 
@@ -20,6 +24,9 @@ const SSO_STATE_TTL_MS = 10 * 60 * 1000;
 const SSO_EXCHANGE_TTL_MS = 60 * 1000;
 const ssoProviderPromises = new Map();
 let ssoIndexesPromise = null;
+const forgotPasswordAttempts = new Map();
+const FORGOT_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
+const FORGOT_PASSWORD_MAX = 10;
 
 function environmentProvider() { return ssoProviders.envProvider(config); }
 async function listSsoProviders() {
@@ -362,6 +369,73 @@ function signAccessToken(payload) {
 
   return jwt.sign(payload, jwtSecret, { expiresIn });
 }
+
+function forgotPasswordRateLimited(ip) {
+  const now = Date.now();
+  // Forget addresses whose window has ended, so the list cannot grow without limit.
+  for (const [address, seen] of forgotPasswordAttempts) if (now >= seen.resetAt) forgotPasswordAttempts.delete(address);
+  const entry = forgotPasswordAttempts.get(ip) || { count: 0, resetAt: now + FORGOT_PASSWORD_WINDOW_MS };
+  if (now >= entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + FORGOT_PASSWORD_WINDOW_MS;
+  }
+  entry.count += 1;
+  forgotPasswordAttempts.set(ip, entry);
+  return entry.count > FORGOT_PASSWORD_MAX;
+}
+
+function invalidPasswordLinkError() {
+  const error = new ValidationError('This password link is invalid or expired');
+  error.code = 'LINK_INVALID';
+  return error;
+}
+
+router.get('/password-emails', (_req, res) => {
+  res.json({ enabled: accountEmails.isPasswordEmailEnabled() });
+});
+
+router.post('/forgot-password', asyncHandler(async (req, res) => {
+  // Send the generic response before doing any lookup so account existence does
+  // not affect the observable response path.
+  res.json({ message: 'If an account exists for that address, we have emailed a link.' });
+
+  const ip = resolveClientIp(req) || 'unknown';
+  if (forgotPasswordRateLimited(ip)) return;
+
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const user = await data.getUserByEmail(email);
+    if (!user || user.isActive === false) return;
+    await accountEmails.sendForgotPasswordLink(user);
+  } catch (error) {
+    // The generic response is already sent. Keep failure logs free of link data.
+    log('warn', 'Forgot-password processing failed', { errorName: error?.name || 'Error' });
+  }
+}));
+
+router.post('/set-password', asyncHandler(async (req, res) => {
+  const { token, password } = req.body || {};
+  const weakPassword = passwordError(password);
+  if (weakPassword) throw new ValidationError(weakPassword);
+
+  const link = await accountEmails.consumePasswordLink(token);
+  if (!link) throw invalidPasswordLinkError();
+
+  const user = await data.getUserById(link.userId);
+  if (!user || user.isActive === false) throw invalidPasswordLinkError();
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const updated = await data.updateUser(user._id, {
+    passwordHash,
+    ...passwordChangeFields(req, user._id),
+    keptSessionHash: null,
+  });
+  if (!updated) throw invalidPasswordLinkError();
+  await accountEmails.deletePasswordLinks(user._id);
+  if (typeof auditAuth.passwordSet === 'function') await auditAuth.passwordSet(req, user._id.toString());
+
+  res.json({ message: 'Password set. You can sign in now.' });
+}));
 
 // POST /api/v1/auth/login
 router.post(

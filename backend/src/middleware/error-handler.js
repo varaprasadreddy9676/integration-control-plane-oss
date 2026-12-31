@@ -25,7 +25,7 @@ function errorHandler(err, req, res, _next) {
   // Handle different error types
   if (err.name === 'ValidationError') {
     statusCode = 400;
-    errorCode = 'VALIDATION_ERROR';
+    errorCode = err.code || 'VALIDATION_ERROR';
     message = err.message || 'Validation failed';
     details = err.details || err.errors;
   } else if (err.name === 'UnauthorizedError' || err.statusCode === 401) {
