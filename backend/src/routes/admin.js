@@ -23,6 +23,8 @@ const { createExportJobStore, exportSettings, parseBooleanQuery, writeFileChunk 
 const { applyCursorHint } = require('../utils/index-hints');
 const { passwordChangeFields } = require('../utils/password-change');
 const accountEmails = require('../services/account-emails');
+const mfa = require('../services/mfa');
+const { logAudit } = require('../services/audit-logger');
 
 const router = express.Router();
 const { asyncThreshold: ADMIN_AUDIT_EXPORT_ASYNC_THRESHOLD, ttlMs: ADMIN_AUDIT_EXPORT_JOB_TTL_MS } = exportSettings('ADMIN_AUDIT');
@@ -44,6 +46,7 @@ const sanitizeUser = (user) => ({
   lastLoginAt: user.lastLoginAt || null,
   createdAt: user.createdAt || null,
   updatedAt: user.updatedAt || null,
+  mfaEnabled: user.mfa?.enabled === true,
 });
 
 // Only a super admin may create, change or sign out another super admin.
@@ -734,6 +737,31 @@ router.post(
 
     await auditAdmin.passwordReset(req, id);
     res.json({ message: 'Password reset successfully' });
+  })
+);
+
+// POST /api/v1/admin/users/:id/reset-mfa
+router.post(
+  '/users/:id/reset-mfa',
+  asyncHandler(async (req, res) => {
+    const existing = await data.getUserById(req.params.id);
+    if (!existing) throw new NotFoundError('User not found');
+    assertMayManageSuperAdmin(req, existing.role);
+    // Your own is turned off with your password and a code, not from here.
+    if (String(req.user.id) === String(req.params.id)) throw new ValidationError('Turn your own two-step sign-in off from the account menu');
+    const reset = await mfa.reset(req.params.id, passwordChangeFields(req, req.params.id));
+    if (!reset) throw new NotFoundError('User not found');
+    auth.clearUserStatusCache?.();
+    await logAudit({
+      action: 'mfa_reset',
+      resourceType: 'user',
+      resourceId: String(req.params.id),
+      user: { id: req.user.id, email: req.user.email, role: req.user.role, orgId: req.user.orgId || null },
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      success: true,
+    });
+    res.json({ ok: true });
   })
 );
 

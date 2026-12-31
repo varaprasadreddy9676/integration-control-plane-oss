@@ -22,6 +22,7 @@ import {
   createAdminUser,
   getPasswordEmailsEnabled,
   listAdminUsers,
+  resetAdminUserMfa,
   resetAdminUserPassword,
   sendAdminPasswordResetLink,
   setAdminUserActive,
@@ -93,6 +94,7 @@ export const UserManagementRoute = () => {
   const [newPassword, setNewPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [disabling, setDisabling] = useState<any | null>(null);
+  const [resettingMfa, setResettingMfa] = useState<any | null>(null);
   const [busy, setBusy] = useState(false);
 
   const filterPayload = useMemo(
@@ -198,6 +200,21 @@ export const UserManagementRoute = () => {
     }
   };
 
+  const resetMfa = async (record: any) => {
+    if (!record) return;
+    setBusy(true);
+    try {
+      await resetAdminUserMfa(record.id);
+      notify.success('Two-step sign-in reset');
+      await refetch();
+    } catch (err: any) {
+      notify.error(err?.message || 'Could not reset two-step sign-in');
+    } finally {
+      setBusy(false);
+      setResettingMfa(null);
+    }
+  };
+
   const resetPassword = async () => {
     if (!newPassword) {
       setPasswordError('Password is required');
@@ -299,6 +316,7 @@ export const UserManagementRoute = () => {
                   { key: 'role', header: 'Role', render: (row) => <Text>{roleLabel(row.role)}</Text> },
                   { key: 'org', header: 'Organization', render: (row) => <Text>{isGlobalRole(row.role) ? 'All organizations' : nameOf(row.orgId)}</Text> },
                   { key: 'status', header: 'Status', width: '7rem', render: (row) => <StatusBadge label={row.isActive ? 'Active' : 'Disabled'} variant={row.isActive ? 'success' : 'neutral'} size="small" /> },
+                  { key: 'mfa', header: 'Two-step sign-in', width: '9rem', render: (row) => <StatusBadge label={row.mfaEnabled ? 'On' : 'Off'} variant={row.mfaEnabled ? 'success' : 'neutral'} size="small" /> },
                   {
                     key: 'actions',
                     header: 'Actions',
@@ -307,6 +325,16 @@ export const UserManagementRoute = () => {
                       <Stack direction="horizontal" gap={1} wrap="wrap">
                         <Button label="Edit" variant="ghost" size="sm" onClick={() => openEdit(row)} aria-label={`Edit ${row.email}`} />
                         <Button label="Reset password" variant="ghost" size="sm" aria-label={`Reset password for ${row.email}`} onClick={() => { setResetting(row); setNewPassword(''); setPasswordError(''); }} />
+                        {row.mfaEnabled && (
+                          <Button
+                            label="Reset two-step sign-in"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Reset two-step sign-in for ${row.email}`}
+                            isDisabled={busy}
+                            onClick={() => setResettingMfa(row)}
+                          />
+                        )}
                         <Button
                           label={row.isActive ? 'Disable' : 'Enable'}
                           variant={row.isActive ? 'destructive' : 'ghost'}
@@ -394,6 +422,17 @@ export const UserManagementRoute = () => {
         destructive
         isBusy={busy}
         onConfirm={() => setActive(disabling, false)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(resettingMfa)}
+        onClose={() => setResettingMfa(null)}
+        title="Reset two-step sign-in?"
+        description={`This turns off two-step sign-in and clears backup codes for ${resettingMfa?.email ?? 'this person'}. They will be asked to set it up again if required.`}
+        actionLabel="Reset two-step sign-in"
+        destructive
+        isBusy={busy}
+        onConfirm={() => resetMfa(resettingMfa)}
       />
     </PageTemplate>
   );

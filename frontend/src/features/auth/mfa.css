@@ -1,0 +1,79 @@
+/* Shared styles for two-step sign-in setup and backup codes.
+   Uses theme tokens and relative units only so light/dark modes and phone widths work consistently. */
+
+.mfa-qr-frame {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3);
+  border: thin solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-subtle);
+}
+
+.mfa-qr-image {
+  display: block;
+  width: 12rem;
+  height: 12rem;
+  max-width: 100%;
+  border-radius: var(--radius-control);
+  border: thin solid var(--color-border-default);
+}
+
+.mfa-secret-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: thin solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-subtle);
+}
+
+.mfa-secret-code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--console-type-body);
+  letter-spacing: 0.08em;
+  word-break: break-all;
+  user-select: all;
+  color: var(--color-text-primary);
+}
+
+.mfa-backup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+  border: thin solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-subtle);
+}
+
+.mfa-backup-code {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
+  font-family: var(--font-mono);
+  font-size: var(--console-type-body);
+  letter-spacing: 0.04em;
+  text-align: center;
+  user-select: all;
+  color: var(--color-text-primary);
+}
+
+.mfa-hint {
+  margin: 0;
+  font-size: var(--console-type-caption);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 30rem) {
+  .mfa-backup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

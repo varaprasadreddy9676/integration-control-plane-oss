@@ -1,6 +1,13 @@
 import { createContext, useContext, useMemo, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { exchangeSsoCode, login as loginRequest, impersonate as impersonateRequest, type LoginResponse } from '../services/auth-api';
+import {
+  exchangeSsoCode,
+  login as loginRequest,
+  impersonate as impersonateRequest,
+  type LoginResponse,
+  type MfaChallengeResponse,
+  type MfaSetupChallengeResponse,
+} from '../services/auth-api';
 import {
   type AuthUser,
   getAuthToken,
@@ -14,11 +21,13 @@ import {
   clearImpersonationBackup
 } from '../utils/auth-storage';
 
+export type LoginChallenge = MfaChallengeResponse | MfaSetupChallengeResponse;
+
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginChallenge | void>;
   loginWithSsoCode: (code: string) => Promise<void>;
   loginWithToken: (response: LoginResponse) => void;
   logout: () => void;
@@ -65,9 +74,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setUser(authUser);
   };
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<LoginChallenge | void> => {
     const response = await loginRequest(email, password);
-    storeLoginResponse(response.accessToken, response.user as AuthUser);
+    if ('mfaRequired' in response && response.mfaRequired) {
+      return { mfaRequired: true, mfaToken: response.mfaToken };
+    }
+    if ('mfaSetupRequired' in response && response.mfaSetupRequired) {
+      return { mfaSetupRequired: true, mfaToken: response.mfaToken };
+    }
+    if ('accessToken' in response && response.accessToken) {
+      storeLoginResponse(response.accessToken, response.user as AuthUser);
+    }
   };
 
   const logout = () => {

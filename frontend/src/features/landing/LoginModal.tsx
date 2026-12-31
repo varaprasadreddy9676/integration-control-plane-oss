@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { useAuth } from '../../app/auth-context';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
+import { verifyMfaLogin } from '../../services/api';
+import { getMfaVerifyErrorInfo } from '../auth/mfa-helpers';
 import { ProviderMark } from '../auth/ProviderMark';
 
 interface LoginModalProps {
@@ -20,6 +22,10 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaLocked, setMfaLocked] = useState(false);
+  const [mfaSetupNotice, setMfaSetupNotice] = useState(false);
   const [sso, setSso] = useState<{ providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }> }>({ providers: [] });
   const [demoEnabled, setDemoEnabled] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -73,6 +79,15 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
     window.location.assign(getSsoStartUrl(providerId, redirect));
   };
 
+  const resetMfa = (message: string | null = null) => {
+    setMfaToken(null);
+    setMfaCode('');
+    setMfaLocked(false);
+    setMfaSetupNotice(false);
+    setPassword('');
+    setError(message);
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
@@ -80,7 +95,20 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
     try {
       localStorage.removeItem('integration_gateway_entity_rid');
       sessionStorage.removeItem('integration_gateway_entity_rid');
-      await login(email, password);
+      const challenge = await login(email, password);
+      if (challenge && 'mfaRequired' in challenge && challenge.mfaRequired) {
+        setPassword('');
+        setMfaToken(challenge.mfaToken);
+        setMfaCode('');
+        setMfaLocked(false);
+        return;
+      }
+      if (challenge && 'mfaSetupRequired' in challenge && challenge.mfaSetupRequired) {
+        setPassword('');
+        setMfaToken(null);
+        setMfaSetupNotice(true);
+        return;
+      }
       const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
       sessionStorage.removeItem('auth_redirect');
       onClose();
@@ -92,12 +120,97 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
     }
   };
 
+  const handleMfaVerify = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = mfaCode.trim();
+    if (!trimmed) {
+      setError('Enter the 6-digit code or a backup code.');
+      return;
+    }
+    if (!mfaToken) {
+      resetMfa('Your sign-in timed out. Sign in again to continue.');
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    try {
+      const response = await verifyMfaLogin(mfaToken, trimmed);
+      setMfaToken(null);
+      setMfaCode('');
+      loginWithToken(response);
+      const redirect = sessionStorage.getItem('auth_redirect') || '/dashboard';
+      sessionStorage.removeItem('auth_redirect');
+      onClose();
+      navigate(redirect, { replace: true });
+    } catch (err: unknown) {
+      const info = getMfaVerifyErrorInfo(err);
+      if (info.expired) {
+        resetMfa(info.message);
+        return;
+      }
+      if (info.locked) setMfaLocked(true);
+      setError(info.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return createPortal(
     <div className="pl-login-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="pl-login" role="dialog" aria-modal="true" aria-labelledby="pl-login-title">
         <button type="button" className="pl-login-close" onClick={onClose} aria-label="Close sign-in">
           <X size={18} />
         </button>
+        {mfaToken ? (
+          <>
+            <h2 id="pl-login-title">Two-step sign-in</h2>
+            <p className="pl-login-lead">Enter the code from your authenticator app. Use a backup code if you do not have it.</p>
+            {error && (
+              <p className="pl-login-error" role="alert">
+                {error}
+              </p>
+            )}
+            <form onSubmit={handleMfaVerify}>
+              <label htmlFor="pl-login-mfa-code">Verification code</label>
+              <input
+                id="pl-login-mfa-code"
+                type="text"
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                placeholder="123456"
+                value={mfaCode}
+                disabled={loading || mfaLocked}
+                onChange={(event) => {
+                  setMfaCode(event.target.value);
+                  setError(null);
+                }}
+              />
+              <button type="submit" className="pl-primary pl-login-submit" disabled={loading || mfaLocked}>
+                {loading ? 'Checking…' : 'Verify'}
+              </button>
+              <button type="button" className="pl-secondary pl-login-submit" onClick={() => resetMfa()}>
+                Back to sign in
+              </button>
+            </form>
+          </>
+        ) : mfaSetupNotice ? (
+          <>
+            <h2 id="pl-login-title">Set up two-step sign-in</h2>
+            <p className="pl-login-lead">Your account requires two-step sign-in. Open the sign-in page to set it up.</p>
+            <button
+              type="button"
+              className="pl-primary pl-login-submit"
+              onClick={() => {
+                resetMfa();
+                onClose();
+                navigate('/login');
+              }}
+            >
+              Open sign-in page
+            </button>
+          </>
+        ) : (
+        <>
         <h2 id="pl-login-title">Sign in</h2>
         <p className="pl-login-lead">Open the console for your organization.</p>
         {demoEnabled && (
@@ -157,6 +270,8 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
               Continue with {provider.label.replace(/^Continue with\s+/i, '')}
             </button>)}
           </div>
+        )}
+        </>
         )}
       </section>
     </div>,

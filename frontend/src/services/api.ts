@@ -537,6 +537,119 @@ export const setPasswordWithToken = async (
     retries: 0,
   });
 
+// ── Two-step sign-in (MFA / TOTP) ────────────────────────────────────────────
+
+export interface MfaStatus {
+  enabled: boolean;
+  required: boolean;
+  backupCodesLeft: number;
+  available: boolean;
+}
+
+export interface MfaSetupResponse {
+  secret: string;
+  otpauthUrl: string;
+}
+
+export interface MfaAuthUser {
+  id: string;
+  email: string;
+  role: string;
+  orgId?: number | null;
+  isActive?: boolean;
+  isDemo?: boolean;
+}
+
+export interface MfaLoginSuccess {
+  accessToken: string;
+  user: MfaAuthUser;
+  impersonatedBy?: string | null;
+}
+
+export interface MfaEnableResponse {
+  backupCodes: string[];
+  accessToken?: string;
+  user?: MfaAuthUser;
+}
+
+/**
+ * Calls an MFA endpoint without retries, console logging, or clearing stored
+ * auth on 401 (a wrong/expired MFA code must not wipe session state or log secrets).
+ */
+async function mfaRequest<T>(
+  path: string,
+  options: { method?: string; body?: unknown; includeAuth?: boolean } = {}
+): Promise<T> {
+  const { method = 'GET', body, includeAuth = false } = options;
+  const authToken = includeAuth ? getAuthToken() : null;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+  };
+  const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    cache: 'no-store',
+  });
+  const data = await safeParseResponse(response);
+  if (!response.ok) {
+    const errorBody = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+    const message =
+      (typeof errorBody?.error === 'string' && errorBody.error) ||
+      (typeof errorBody?.message === 'string' && errorBody.message) ||
+      `Request failed with status ${response.status}`;
+    throw new APIError(
+      message,
+      response.status,
+      typeof errorBody?.code === 'string' ? errorBody.code : undefined,
+      errorBody
+    );
+  }
+  return data as T;
+}
+
+export const verifyMfaLogin = (mfaToken: string, code: string): Promise<MfaLoginSuccess> =>
+  mfaRequest<MfaLoginSuccess>('/auth/mfa/verify', {
+    method: 'POST',
+    body: { mfaToken, code },
+    includeAuth: false,
+  });
+
+export const getMfaStatus = (): Promise<MfaStatus> =>
+  mfaRequest<MfaStatus>('/auth/mfa', {
+    method: 'GET',
+    includeAuth: true,
+  });
+
+export const startMfaSetup = (mfaToken?: string): Promise<MfaSetupResponse> =>
+  mfaRequest<MfaSetupResponse>('/auth/mfa/setup', {
+    method: 'POST',
+    body: mfaToken ? { mfaToken } : {},
+    includeAuth: !mfaToken,
+  });
+
+export const enableMfa = (code: string, mfaToken?: string): Promise<MfaEnableResponse> =>
+  mfaRequest<MfaEnableResponse>('/auth/mfa/enable', {
+    method: 'POST',
+    body: mfaToken ? { code, mfaToken } : { code },
+    includeAuth: !mfaToken,
+  });
+
+export const disableMfa = (password: string, code: string): Promise<{ ok: true }> =>
+  mfaRequest<{ ok: true }>('/auth/mfa/disable', {
+    method: 'POST',
+    body: { password, code },
+    includeAuth: true,
+  });
+
+export const regenerateMfaBackupCodes = (code: string): Promise<{ backupCodes: string[] }> =>
+  mfaRequest<{ backupCodes: string[] }>('/auth/mfa/backup-codes', {
+    method: 'POST',
+    body: { code },
+    includeAuth: true,
+  });
+
 export const createPortalSession = async (data: {
   orgId: number;
   role?: 'VIEWER' | 'INTEGRATION_EDITOR';
@@ -3541,6 +3654,7 @@ export interface AdminUser {
   orgId?: number | null;
   isActive: boolean;
   lastLoginAt?: string | null;
+  mfaEnabled?: boolean;
 }
 
 export const listAdminUsers = async (
@@ -3596,6 +3710,12 @@ export const resetAdminUserPassword = async (id: string, password: string): Prom
     body: JSON.stringify({ password }),
   });
 };
+
+export const resetAdminUserMfa = async (id: string): Promise<{ ok: true }> =>
+  request<{ ok: true }>(`/admin/users/${encodeURIComponent(id)}/reset-mfa`, {
+    method: 'POST',
+    retries: 0,
+  });
 
 export const sendAdminPasswordResetLink = async (
   id: string
