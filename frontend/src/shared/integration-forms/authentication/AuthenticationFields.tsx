@@ -1,4 +1,5 @@
 import { Row, Col, Form, Input, Select, Space } from "@/components/common/controls";
+import { SECRET_MASK } from '../../../utils/credentials';
 import { HelpPopover } from './OAuth2Help';
 import type { AuthenticationFieldsProps } from '../types';
 import { Button } from '../../../components/common/LegacyButton';
@@ -366,7 +367,8 @@ export const AuthenticationFields = ({
                 { required: true, message: 'Request body is required' },
                 {
                   validator: (_, value) => {
-                    if (!value) return Promise.resolve();
+                    // The hidden form of a saved body: the server puts the stored one back.
+                    if (!value || value === SECRET_MASK) return Promise.resolve();
                     try {
                       JSON.parse(value);
                       return Promise.resolve();

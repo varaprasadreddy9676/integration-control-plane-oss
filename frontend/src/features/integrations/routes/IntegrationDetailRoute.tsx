@@ -1,4 +1,5 @@
 import { sendLiveTestTo } from '../../testing/testLabels';
+import { authConfigToSave } from '../../../utils/auth-config';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Typography } from '@/components/common/LegacyTypography';
 import { useParams, useLocation } from 'react-router-dom';
@@ -538,7 +539,16 @@ const firstTime = addHours(now(), 1);
       // Actions always come from the store: fields of an action registered on
       // another tab (its stages, on the Delivery tab) would submit as partial actions.
       const store = form.getFieldsValue(true);
-      const values = { ...store, ...submittedValues, actions: store.actions ?? submittedValues.actions };
+      const values = {
+        ...store,
+        ...submittedValues,
+        actions: store.actions ?? submittedValues.actions,
+        outgoingAuthConfig: authConfigToSave(
+          (submittedValues.outgoingAuthType ?? store.outgoingAuthType) === (effectiveIntegration || existingIntegration)?.outgoingAuthType,
+          store.outgoingAuthConfig,
+          submittedValues.outgoingAuthConfig
+        ),
+      };
       const urlPattern = /^https?:\/\/.+/i;
       const isMultiActionSubmit = isMultiAction;
       const formActions = form.getFieldValue('actions');
