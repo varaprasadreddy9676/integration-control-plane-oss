@@ -1,5 +1,6 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -17,7 +18,15 @@ import { RowTable } from '../../components/common/RowTable';
 import { StatePanel } from '../../components/common/StatePanel';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { useNotify } from '../../hooks/useNotify';
-import { createAdminUser, listAdminUsers, resetAdminUserPassword, setAdminUserActive, updateAdminUser } from '../../services/api';
+import {
+  createAdminUser,
+  getPasswordEmailsEnabled,
+  listAdminUsers,
+  resetAdminUserPassword,
+  sendAdminPasswordResetLink,
+  setAdminUserActive,
+  updateAdminUser,
+} from '../../services/api';
 import { roleLabel } from '../../utils/labels';
 import { OrganizationSelector, useOrganizations } from './components/OrganizationSelector';
 
@@ -43,6 +52,7 @@ const PAGE_SIZES = ['10', '25', '50'].map((value) => ({ label: `${value} per pag
 export interface UserForm {
   email: string;
   password: string;
+  sendInvite?: boolean;
   role: string;
   orgId: number | null;
   isActive: boolean;
@@ -52,12 +62,12 @@ export interface UserForm {
 export function validateUser(form: UserForm, isNew: boolean): Partial<Record<keyof UserForm, string>> {
   const errors: Partial<Record<keyof UserForm, string>> = {};
   if (!form.email.trim()) errors.email = 'Email is required';
-  if (isNew && !form.password) errors.password = 'Password is required';
+  if (isNew && !form.sendInvite && !form.password) errors.password = 'Password is required';
   if (!isGlobalRole(form.role) && !form.orgId) errors.orgId = 'Choose the organization this person works in';
   return errors;
 }
 
-const EMPTY_USER: UserForm = { email: '', password: '', role: 'ORG_ADMIN', orgId: null, isActive: true };
+const EMPTY_USER: UserForm = { email: '', password: '', sendInvite: false, role: 'ORG_ADMIN', orgId: null, isActive: true };
 
 export const UserManagementRoute = () => {
   const { user } = useAuth();
@@ -78,6 +88,7 @@ export const UserManagementRoute = () => {
   const [form, setForm] = useState<UserForm>(EMPTY_USER);
   const [errors, setErrors] = useState<Partial<Record<keyof UserForm, string>>>({});
   const [saving, setSaving] = useState(false);
+  const [sendingLink, setSendingLink] = useState(false);
   const [resetting, setResetting] = useState<any | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
@@ -96,6 +107,13 @@ export const UserManagementRoute = () => {
     [filterOrg, filterRole, filterStatus, search, page, pageSize]
   );
 
+  const { data: passwordEmailsEnabled = false } = useQuery({
+    queryKey: ['passwordEmailsEnabled'],
+    queryFn: getPasswordEmailsEnabled,
+    enabled: isAdmin,
+    staleTime: 60 * 1000,
+  });
+
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['adminUsers', filterPayload],
     queryFn: () => listAdminUsers(filterPayload),
@@ -110,13 +128,13 @@ export const UserManagementRoute = () => {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(EMPTY_USER);
+    setForm({ ...EMPTY_USER, sendInvite: passwordEmailsEnabled });
     setErrors({});
     setFormOpen(true);
   };
   const openEdit = (record: any) => {
     setEditing(record);
-    setForm({ email: record.email, password: '', role: record.role, orgId: record.orgId ?? null, isActive: record.isActive });
+    setForm({ email: record.email, password: '', sendInvite: false, role: record.role, orgId: record.orgId ?? null, isActive: record.isActive });
     setErrors({});
     setFormOpen(true);
   };
@@ -126,7 +144,8 @@ export const UserManagementRoute = () => {
   };
 
   const save = async () => {
-    const found = validateUser(form, !editing);
+    const useInvite = !editing && passwordEmailsEnabled && Boolean(form.sendInvite);
+    const found = validateUser({ ...form, sendInvite: useInvite }, !editing);
     setErrors(found);
     if (Object.keys(found).length) return;
     setSaving(true);
@@ -140,6 +159,18 @@ export const UserManagementRoute = () => {
           ...(isGlobalRole(form.role) ? {} : { orgId: form.orgId }),
         });
         notify.success('User updated');
+      } else if (useInvite) {
+        const created = await createAdminUser({
+          email: form.email,
+          sendInvite: true,
+          role: form.role,
+          orgId: form.orgId,
+        });
+        if (created.inviteSent === false) {
+          notify.warning('User created, but the invite email could not be sent.');
+        } else {
+          notify.success('User created and invite email sent.');
+        }
       } else {
         await createAdminUser({ email: form.email, password: form.password, role: form.role, orgId: form.orgId });
         notify.success('User created');
@@ -181,6 +212,24 @@ export const UserManagementRoute = () => {
       notify.error(err?.message || 'Failed to reset password');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const sendResetLink = async () => {
+    if (!resetting) return;
+    setSendingLink(true);
+    try {
+      const result = await sendAdminPasswordResetLink(resetting.id);
+      if (result.linkSent === false) {
+        notify.warning(result.message || 'The reset link email could not be sent.');
+      } else {
+        notify.success(result.message || 'Reset link emailed.');
+      }
+      setResetting(null);
+    } catch (err: any) {
+      notify.error(err?.message || 'Could not email a reset link');
+    } finally {
+      setSendingLink(false);
     }
   };
 
@@ -290,7 +339,14 @@ export const UserManagementRoute = () => {
         <Stack gap={3} padding={4}>
           <Text type="large">{editing ? 'Edit user' : 'Create user'}</Text>
           <TextInput label="Email" isRequired placeholder="user@example.com" value={form.email} status={errors.email ? { type: 'error', message: errors.email } : undefined} onChange={(value) => patch({ email: value })} />
-          {!editing && (
+          {!editing && passwordEmailsEnabled && (
+            <CheckboxInput
+              label="Email them a link to set their password"
+              value={Boolean(form.sendInvite)}
+              onChange={(checked) => patch({ sendInvite: checked, ...(checked ? { password: '' } : {}) })}
+            />
+          )}
+          {!editing && !(passwordEmailsEnabled && form.sendInvite) && (
             <TextInput label="Password" isRequired type="password" description="12 to 128 characters, with an uppercase letter, a lowercase letter, a number and a symbol." value={form.password} status={errors.password ? { type: 'error', message: errors.password } : undefined} onChange={(value) => patch({ password: value })} />
           )}
           <Selector label="Role" value={form.role} options={roleOptions(assignableRoles(user?.role, editing?.role))} onChange={(value) => patch({ role: value })} />
@@ -312,9 +368,19 @@ export const UserManagementRoute = () => {
           <Text type="large">Reset password</Text>
           <Text color="secondary">{resetting?.email}</Text>
           <TextInput label="New password" isRequired type="password" description="12 to 128 characters, with an uppercase letter, a lowercase letter, a number and a symbol." value={newPassword} status={passwordError ? { type: 'error', message: passwordError } : undefined} onChange={(value) => { setNewPassword(value); setPasswordError(''); }} />
+          {passwordEmailsEnabled && (
+            <Button
+              label="Email a reset link instead"
+              variant="secondary"
+              width="100%"
+              isLoading={sendingLink}
+              isDisabled={saving}
+              onClick={() => void sendResetLink()}
+            />
+          )}
           <Stack direction="horizontal" gap={2} justify="end">
-            <Button label="Cancel" variant="secondary" onClick={() => setResetting(null)} />
-            <Button label="Reset" variant="primary" isLoading={saving} onClick={() => void resetPassword()} />
+            <Button label="Cancel" variant="secondary" isDisabled={saving || sendingLink} onClick={() => setResetting(null)} />
+            <Button label="Reset" variant="primary" isLoading={saving} isDisabled={sendingLink} onClick={() => void resetPassword()} />
           </Stack>
         </Stack>
       </Dialog>

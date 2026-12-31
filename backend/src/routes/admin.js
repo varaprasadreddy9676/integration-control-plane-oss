@@ -1,5 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const data = require('../data');
 const { log } = require('../logger');
 const auth = require('../middleware/auth');
@@ -21,6 +22,7 @@ const { passwordError } = require('../utils/password-rule');
 const { createExportJobStore, exportSettings, parseBooleanQuery, writeFileChunk } = require('../services/export-jobs');
 const { applyCursorHint } = require('../utils/index-hints');
 const { passwordChangeFields } = require('../utils/password-change');
+const accountEmails = require('../services/account-emails');
 
 const router = express.Router();
 const { asyncThreshold: ADMIN_AUDIT_EXPORT_ASYNC_THRESHOLD, ttlMs: ADMIN_AUDIT_EXPORT_JOB_TTL_MS } = exportSettings('ADMIN_AUDIT');
@@ -57,6 +59,12 @@ const assertMayGrantAdmin = (req, role) => {
   if (String(role) === 'ADMIN' && req.user?.role !== 'SUPER_ADMIN') {
     throw new ForbiddenError('Only a super admin can give someone the Admin role');
   }
+};
+
+const emailNotAvailable = () => {
+  const error = new ValidationError('Account emails are not available');
+  error.code = 'EMAIL_NOT_AVAILABLE';
+  return error;
 };
 
 const assertNotLastActiveSuperAdmin = async (targetUser) => {
@@ -551,8 +559,9 @@ router.post(
   '/users',
   asyncHandler(async (req, res) => {
     const { email, password, role, orgId } = req.body || {};
+    const sendInvite = req.body?.sendInvite === true;
 
-    if (!email || !password || !role) {
+    if (!email || !role || (!sendInvite && !password)) {
       throw new ValidationError('email, password, and role are required');
     }
     assertMayManageSuperAdmin(req, role);
@@ -572,9 +581,14 @@ router.post(
       throw new ValidationError('User already exists');
     }
 
-    const weakPassword = passwordError(password);
-    if (weakPassword) throw new ValidationError(weakPassword);
-    const passwordHash = await bcrypt.hash(password, 10);
+    if (sendInvite && !accountEmails.isPasswordEmailEnabled()) throw emailNotAvailable();
+    if (!sendInvite) {
+      const weakPassword = passwordError(password);
+      if (weakPassword) throw new ValidationError(weakPassword);
+    }
+    const passwordHash = sendInvite
+      ? await bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10)
+      : await bcrypt.hash(password, 10);
     const created = await data.createUser({
       email: normalizedEmail,
       passwordHash,
@@ -590,7 +604,9 @@ router.post(
     });
 
     await auditUser.created(req, created);
-    res.status(201).json({ user: sanitizeUser(created) });
+    const response = { user: sanitizeUser(created) };
+    if (sendInvite) response.inviteSent = await accountEmails.sendPasswordLink(created, 'invite');
+    res.status(201).json(response);
   })
 );
 
@@ -689,17 +705,24 @@ router.post(
   '/users/:id/reset-password',
   asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { password } = req.body || {};
-
-    if (!password) {
-      throw new ValidationError('password is required');
-    }
+    const { password, sendLink } = req.body || {};
 
     const existing = await data.getUserById(id);
     if (!existing) {
       throw new NotFoundError('User not found');
     }
     assertMayManageSuperAdmin(req, existing.role);
+
+    if (sendLink === true) {
+      const linkSent = accountEmails.isPasswordEmailEnabled()
+        ? await accountEmails.sendPasswordLink(existing, 'reset')
+        : false;
+      return res.json({ message: linkSent ? 'Password reset link sent.' : 'The reset link could not be sent.', linkSent });
+    }
+
+    if (!password) {
+      throw new ValidationError('password is required');
+    }
 
     const weakPassword = passwordError(password);
     if (weakPassword) throw new ValidationError(weakPassword);

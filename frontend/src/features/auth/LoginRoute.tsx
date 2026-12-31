@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useBranding } from '../../app/branding-provider';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { Link } from '@astryxdesign/core/Link';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
@@ -11,6 +12,8 @@ import { useAuth } from '../../app/auth-context';
 import { landingPath } from '../../app/landing';
 import { getAuthUser } from '../../utils/auth-storage';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
+import { getPasswordEmailsEnabled } from '../../services/api';
+import { withBasePath } from '../../utils/base-path';
 
 import { resolveApiBase } from '../../utils/api-base';
 import { ProviderMark } from './ProviderMark';
@@ -148,10 +151,12 @@ export const LoginRoute = () => {
   };
 
   const [demoEnabled, setDemoEnabled] = useState(false);
+  const [passwordEmailsEnabled, setPasswordEmailsEnabled] = useState(false);
 
   useEffect(() => {
     let active = true;
     getDemoLoginEnabled().then((enabled) => { if (active) setDemoEnabled(enabled); }).catch(() => { if (active) setDemoEnabled(false); });
+    getPasswordEmailsEnabled().then((enabled) => { if (active) setPasswordEmailsEnabled(enabled === true); }).catch(() => { if (active) setPasswordEmailsEnabled(false); });
     return () => { active = false; };
   }, []);
 
@@ -260,6 +265,19 @@ export const LoginRoute = () => {
                 setFieldErrors((prev) => ({ ...prev, password: undefined }));
               }}
             />
+            {passwordEmailsEnabled && (
+              <div className="login-forgot-row">
+                <Link
+                  href={withBasePath('/forgot-password', import.meta.env.BASE_URL)}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigate('/forgot-password');
+                  }}
+                >
+                  Forgot password?
+                </Link>
+              </div>
+            )}
             <Button
               label="Sign in"
               type="submit"

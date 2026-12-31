@@ -100,6 +100,8 @@ const DocsPage = lazy(() => n(import('../features/landing/DocsPage'), 'DocsPage'
 const LandingPage = lazy(() => n(import('../features/landing/LandingPage'), 'LandingPage'));
 const LoginRoute = lazy(() => n(import('../features/auth/LoginRoute'), 'LoginRoute'));
 const LoginSsoRoute = lazy(() => n(import('../features/auth/LoginSsoRoute'), 'LoginSsoRoute'));
+const ForgotPasswordRoute = lazy(() => n(import('../features/auth/ForgotPasswordRoute'), 'ForgotPasswordRoute'));
+const SetPasswordRoute = lazy(() => n(import('../features/auth/SetPasswordRoute'), 'SetPasswordRoute'));
 const SetupWizard = lazy(() => import('../features/setup/SetupWizard').then((m) => ({ default: m.SetupWizard })));
 const PortalLaunchRoute = lazy(() => n(import('../features/auth/PortalLaunchRoute'), 'PortalLaunchRoute'));
 const DashboardRoute = lazy(() => n(import('../features/dashboard/DashboardRoute'), 'DashboardRoute'));
@@ -395,6 +397,8 @@ export const App = () => {
   const activeKey = getActiveNavigationKey(location.pathname, navGroups, location.search) ?? '';
 
   const isLoginRoute = location.pathname.startsWith('/login');
+  const isForgotPasswordRoute = location.pathname === '/forgot-password' || location.pathname === '/forgot-password/';
+  const isSetPasswordRoute = location.pathname === '/set-password' || location.pathname === '/set-password/';
   const isSetupRoute = location.pathname === '/setup';
   const isLandingRoute = location.pathname === '/';
   const isDocsRoute = location.pathname.startsWith('/docs');
@@ -638,10 +642,10 @@ export const App = () => {
   ];
 
   useEffect(() => {
-    if (!isAuthenticated && !isLoginRoute && !isLandingRoute && !isDocsRoute) {
+    if (!isAuthenticated && !isLoginRoute && !isLandingRoute && !isDocsRoute && !isForgotPasswordRoute && !isSetPasswordRoute) {
       sessionStorage.setItem('auth_redirect', `${location.pathname}${location.search}`);
     }
-  }, [isAuthenticated, isLoginRoute, location.pathname, location.search]);
+  }, [isAuthenticated, isLoginRoute, isLandingRoute, isDocsRoute, isForgotPasswordRoute, isSetPasswordRoute, location.pathname, location.search]);
 
   // Toggle sidebar (for hamburger button)
   const toggleSidebar = () => {
@@ -997,6 +1001,26 @@ export const App = () => {
         <Routes>
           <Route path="/portal/launch" element={<PortalLaunchRoute />} />
         </Routes>
+      </ErrorBoundary>
+    );
+  }
+
+  if (isForgotPasswordRoute) {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<RouteFallback />}>
+          <ForgotPasswordRoute />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
+  if (isSetPasswordRoute) {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<RouteFallback />}>
+          <SetPasswordRoute />
+        </Suspense>
       </ErrorBoundary>
     );
   }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../app/theme-provider';
@@ -23,6 +24,8 @@ const api = vi.hoisted(() => ({
   listAdminUsers: vi.fn(),
   createAdminUser: vi.fn(),
   resetAdminUserPassword: vi.fn(),
+  sendAdminPasswordResetLink: vi.fn(),
+  getPasswordEmailsEnabled: vi.fn(),
   setAdminUserActive: vi.fn(),
   updateAdminUser: vi.fn(),
   listAdminOrgSummaries: vi.fn(),
@@ -105,6 +108,7 @@ describe('settings workspaces', () => {
     }]);
     api.listApiKeys.mockResolvedValue(apiKeys);
     api.listAdminUsers.mockResolvedValue({ users: [], total: 0 });
+    api.getPasswordEmailsEnabled.mockResolvedValue(false);
     api.getApiBaseUrl.mockReturnValue('https://example.test');
   });
 
@@ -188,5 +192,88 @@ describe('settings workspaces', () => {
         expect.objectContaining({ search: 'admin@example.com', page: 1 })
       );
     });
+  });
+
+  it('creates a user with sendInvite and no password when account emails are enabled', async () => {
+    api.getPasswordEmailsEnabled.mockResolvedValue(true);
+    api.createAdminUser.mockResolvedValue({
+      id: 'u-new',
+      email: 'new@example.test',
+      role: 'ADMIN',
+      orgId: null,
+      isActive: true,
+      inviteSent: true,
+    });
+    await renderRoute('users');
+    await waitFor(() => expect(api.getPasswordEmailsEnabled).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create user' }));
+    const dialog = await screen.findByRole('dialog');
+    const inviteCheckbox = within(dialog).getByRole('checkbox', {
+      name: 'Email them a link to set their password',
+    });
+    expect(inviteCheckbox).toBeChecked();
+    expect(within(dialog).queryByLabelText(/^Password/)).not.toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Email/ }), { target: { value: 'new@example.test' } });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Role' }));
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'Admin' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(api.createAdminUser).toHaveBeenCalledTimes(1));
+    const payload = api.createAdminUser.mock.calls[0][0];
+    expect(payload).toEqual({
+      email: 'new@example.test',
+      sendInvite: true,
+      role: 'ADMIN',
+      orgId: null,
+    });
+    expect(payload).not.toHaveProperty('password');
+    expect(await screen.findByText('User created and invite email sent.')).toBeInTheDocument();
+  });
+
+  it('warns when a created user invite email could not be sent', async () => {
+    api.getPasswordEmailsEnabled.mockResolvedValue(true);
+    api.createAdminUser.mockResolvedValue({
+      id: 'u-new',
+      email: 'new@example.test',
+      role: 'ADMIN',
+      orgId: null,
+      isActive: true,
+      inviteSent: false,
+    });
+    await renderRoute('users');
+    await waitFor(() => expect(api.getPasswordEmailsEnabled).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create user' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Email/ }), { target: { value: 'new@example.test' } });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Role' }));
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'Admin' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+    expect(
+      await screen.findByText('User created, but the invite email could not be sent.')
+    ).toBeInTheDocument();
+  });
+
+  it('offers Email a reset link instead in the Reset password dialog when enabled', async () => {
+    api.getPasswordEmailsEnabled.mockResolvedValue(true);
+    api.listAdminUsers.mockResolvedValue({
+      users: [{ id: 'u1', email: 'pat@example.test', role: 'VIEWER', orgId: 33, isActive: true }],
+      total: 1,
+    });
+    api.sendAdminPasswordResetLink.mockResolvedValue({
+      message: 'Reset link emailed.',
+      linkSent: true,
+    });
+    await renderRoute('users');
+    await waitFor(() => expect(api.getPasswordEmailsEnabled).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset password for pat@example.test' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Email a reset link instead' }));
+
+    await waitFor(() => expect(api.sendAdminPasswordResetLink).toHaveBeenCalledWith('u1'));
+    expect(await screen.findByText('Reset link emailed.')).toBeInTheDocument();
   });
 });
