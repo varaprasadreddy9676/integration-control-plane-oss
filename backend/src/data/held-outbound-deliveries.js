@@ -6,7 +6,7 @@ const { useMongo, normalizeOrgId, scheduledOrgQuery, fallbackDisabledError } = r
 const { normalizeLifecycleRules, normalizeSubjectExtraction } = require('../services/lifecycle-config');
 const { normalizeConditionConfig, findConditionRule } = require('../services/condition-config');
 const { normalizeEventSubject, matchSubjects } = require('../processor/event-normalizer');
-const { redactBase64 } = require('../utils/payload-sanitizer');
+const { hasStrippedBase64 } = require('../utils/payload-sanitizer');
 
 function stableStringify(value) {
   if (Array.isArray(value)) {
@@ -56,8 +56,9 @@ async function createHeldOutboundDelivery(data) {
       eventType: data.eventType,
       targetUrl: data.targetUrl,
       httpMethod: data.httpMethod,
-      payload: redactBase64(data.payload),
-      originalPayload: redactBase64(data.originalPayload || data.payload),
+      // Kept whole: these are what is sent when the delivery is released.
+      payload: data.payload,
+      originalPayload: data.originalPayload || data.payload,
       status: 'HELD',
       subject,
       subjectExtraction: normalizeSubjectExtraction(data.subjectExtraction) || null,
@@ -240,6 +241,20 @@ async function findHeldOutboundDeliveriesByMatch(orgId, criteria) {
   }
 }
 
+function refuseStripped(db, held, eventType) {
+  return db.collection('held_outbound_deliveries').updateOne(
+    { _id: held._id, status: 'HELD' },
+    {
+      $set: {
+        lastReleaseEventType: eventType,
+        lastReleaseError: 'Part of this message was not kept when it was held. Send it again from the system it came from.',
+        updatedAt: new Date(),
+      },
+      $inc: { releaseAttemptCount: 1 },
+    }
+  );
+}
+
 async function releaseHeldDeliveriesByMatch(orgId, criteria) {
   const normalizedOrgId = normalizeOrgId(orgId);
   if (!normalizedOrgId) return { releasedCount: 0, failedCount: 0, matchedCount: 0 };
@@ -264,6 +279,14 @@ async function releaseHeldDeliveriesByMatch(orgId, criteria) {
       });
 
       if (!held) {
+        continue;
+      }
+
+      // Held before copies were kept whole: sending it would send the placeholder.
+      if (hasStrippedBase64([held.payload, held.originalPayload])) {
+        failedCount += 1;
+        // eslint-disable-next-line no-await-in-loop
+        await refuseStripped(db, held, criteria.eventType);
         continue;
       }
 
@@ -352,6 +375,14 @@ async function scheduleHeldDeliveriesByMatch(orgId, criteria) {
       });
 
       if (!held) {
+        continue;
+      }
+
+      // Held before copies were kept whole: sending it would send the placeholder.
+      if (hasStrippedBase64([held.payload, held.originalPayload])) {
+        failedCount += 1;
+        // eslint-disable-next-line no-await-in-loop
+        await refuseStripped(db, held, criteria.eventType);
         continue;
       }
 

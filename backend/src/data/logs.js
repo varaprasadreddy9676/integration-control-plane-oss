@@ -1562,7 +1562,8 @@ async function recordLog(orgId, logPayload) {
           (logPayload.errorMessage || errorCategory
             ? { message: logPayload.errorMessage || null, category: errorCategory }
             : null),
-        originalPayload: truncateLargeStrings(logPayload.originalPayload || {}),
+        // Kept whole (size-capped below): a retry sends it. The display copies stay stripped.
+        originalPayload: logPayload.originalPayload || {},
         requestPayload: truncateLargeStrings(logPayload.requestPayload || {}),
         targetUrl: logPayload.targetUrl,
         httpMethod: logPayload.httpMethod,

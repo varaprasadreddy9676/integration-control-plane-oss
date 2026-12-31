@@ -1,7 +1,6 @@
 const { getDbSafe, toObjectId } = require('../mongodb');
 const { log } = require('../logger');
 const { uuidv4 } = require('../utils/runtime');
-const { redactBase64 } = require('../utils/payload-sanitizer');
 const { parsePositiveInt } = require('../utils/org-context');
 const { boundStoredDocument } = require('../utils/bounded-body');
 const { redactForStorage } = require('../stages/redaction');
@@ -64,8 +63,8 @@ async function createDLQEntry(failureData) {
     orgId: failureData.orgId,
     direction: failureData.direction, // 'OUTBOUND' | 'INBOUND' | 'SCHEDULED'
 
-    // Original payload (base64 images redacted to keep document size manageable)
-    payload: redactBase64(failureData.payload),
+    // Kept whole: a retry sends this copy. boundStoredDocument caps its size, and a capped copy is refused.
+    payload: failureData.payload,
 
     // Error details
     error: {

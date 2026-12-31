@@ -20,6 +20,7 @@ const { normalizeStage } = require('./config');
 const { findStage } = require('./targets');
 const { fromLog } = require('./delivery-shape');
 const { hasUnsafeReplayValue } = require('../utils/replay-payload-safety');
+const { hasStrippedBase64 } = require('../utils/payload-sanitizer');
 
 class ReplayError extends Error {
   constructor(status, message, { code = 'REPLAY_REFUSED', details } = {}) {
@@ -121,6 +122,8 @@ async function replayRun(orgId, runId, { useCurrentRevision = false, user = null
       originalPayload = event && event.payload;
     }
     if (!originalPayload || isTruncated(originalPayload)) assertReplayable(logDoc);
+    // The audit copy is stripped of large base64 text; it cannot stand in for the message.
+    else if (hasStrippedBase64(originalPayload)) throw new ReplayError(409, REDACTED_REPLAY_MESSAGE, { code: 'REPLAY_REDACTED' });
     originalPayloadAvailable = true;
     logDoc = {
       ...logDoc,

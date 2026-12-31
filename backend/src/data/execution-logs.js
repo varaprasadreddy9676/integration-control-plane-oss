@@ -329,6 +329,8 @@ async function updateExecutionLog(logRef, updates, { integrationConfigId = null 
 
   const updateDoc = boundStoredDocument({
     ...truncateLargeStrings(updates),
+    // What a retry sends is not stripped.
+    ...(updates?.originalPayload !== undefined ? { originalPayload: updates.originalPayload } : {}),
     updatedAt: new Date(),
   });
 
