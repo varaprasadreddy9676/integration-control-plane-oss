@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { authConfigToSave } from '../../../utils/auth-config';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { JobActions, JobState, JobSwitch } from '../components/JobControls';
@@ -786,7 +787,12 @@ const ScheduledJobFullForm = () => {
   const handleCancel = () => (dirty ? setDiscardOpen(true) : leave());
 
   const handleSubmit = (values: any) => {
-    if (!readOnly && (isCreate || dirty)) saveMutation.mutate(values);
+    const outgoingAuthConfig = authConfigToSave(
+      values.outgoingAuthType === job?.outgoingAuthType,
+      form.getFieldValue('outgoingAuthConfig'),
+      values.outgoingAuthConfig
+    );
+    if (!readOnly && (isCreate || dirty)) saveMutation.mutate({ ...values, outgoingAuthConfig });
   };
 
   const canTestDataSource = () => {
