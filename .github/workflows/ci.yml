@@ -192,6 +192,8 @@ jobs:
         env:
           # The audit makes ~1,500 requests; the default limit would only slow it down.
           API_RATE_LIMIT_ENABLED: "false"
+          # The audit signs in with a password and has no phone.
+          MFA_ON_BY_DEFAULT: "false"
         run: |
           ./scripts/init-env.sh
           docker compose up -d --build mongodb backend
