@@ -1,6 +1,9 @@
 'use strict';
 
+const { hasStrippedBase64 } = require('./payload-sanitizer');
+
 function hasUnsafeReplayValue(value, seen = new WeakSet()) {
+  if (hasStrippedBase64(value)) return true;
   if (typeof value === 'string') return /\[REDACTED(?:\]|:fingerprint:)|\.\.\.\[truncated|\[truncated\]/i.test(value);
   if (!value || typeof value !== 'object') return false;
   if (seen.has(value)) return false;

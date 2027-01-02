@@ -70,4 +70,12 @@ function redactBase64(value) {
   return value;
 }
 
-module.exports = { redactBase64 };
+/** True when a stored copy lost data to redactBase64, so it must not be sent as if it were the message. */
+function hasStrippedBase64(value, seen = new WeakSet()) {
+  if (typeof value === 'string') return /\[BASE64_REDACTED: \d+ chars\]/.test(value);
+  if (!value || typeof value !== 'object' || seen.has(value)) return false;
+  seen.add(value);
+  return Object.values(value).some((child) => hasStrippedBase64(child, seen));
+}
+
+module.exports = { redactBase64, hasStrippedBase64 };
