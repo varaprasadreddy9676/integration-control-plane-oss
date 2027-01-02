@@ -80,7 +80,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return { mfaRequired: true, mfaToken: response.mfaToken };
     }
     if ('mfaSetupRequired' in response && response.mfaSetupRequired) {
-      return { mfaSetupRequired: true, mfaToken: response.mfaToken };
+      return { mfaSetupRequired: true, mfaToken: response.mfaToken, canSkip: response.canSkip };
     }
     if ('accessToken' in response && response.accessToken) {
       storeLoginResponse(response.accessToken, response.user as AuthUser);

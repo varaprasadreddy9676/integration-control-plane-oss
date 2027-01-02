@@ -60,6 +60,8 @@ export interface MfaChallengeResponse {
 
 export interface MfaSetupChallengeResponse {
   mfaSetupRequired: true;
+  /** False when the server does not allow going without it. */
+  canSkip?: boolean;
   mfaToken: string;
 }
 

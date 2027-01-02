@@ -322,16 +322,27 @@ async function enable(userId, code, sessionFields = {}) {
         },
         updatedAt: new Date(),
       },
+      $unset: { mfaOptOut: '' },
     }
   );
   return { backupCodes, user: await getUser(userId) };
+}
+
+/** The person chose not to use it: they are not asked again. */
+async function optOut(userId) {
+  const db = await mongodb.getDbSafe();
+  await db.collection('users').updateOne(
+    { _id: mongodb.toObjectId(userId) || userId },
+    { $set: { mfaOptOut: true, updatedAt: new Date() } }
+  );
 }
 
 async function disable(userId, sessionFields = {}) {
   const db = await mongodb.getDbSafe();
   const result = await db.collection('users').updateOne(
     { _id: mongodb.toObjectId(userId) || userId },
-    { $unset: { mfa: '' }, $set: { ...sessionFields, updatedAt: new Date() } }
+    // Turning it off is the person's choice, so sign-in does not ask them to set it up again.
+    { $unset: { mfa: '' }, $set: { ...sessionFields, mfaOptOut: true, updatedAt: new Date() } }
   );
   return (result.matchedCount || result.n || 0) > 0;
 }
@@ -351,9 +362,10 @@ async function reset(userId, sessionFields = {}) {
   if (typeof db.collection('mfa_challenges').deleteMany === 'function') {
     await db.collection('mfa_challenges').deleteMany({ userId: mongodb.toObjectId(userId) || userId });
   }
+  // A reset is for a lost device: they are asked to set it up again.
   const result = await db.collection('users').updateOne(
     { _id: mongodb.toObjectId(userId) || userId },
-    { $unset: { mfa: '' }, $set: { ...sessionFields, updatedAt: new Date() } }
+    { $unset: { mfa: '', mfaOptOut: '' }, $set: { ...sessionFields, updatedAt: new Date() } }
   );
   return (result.matchedCount || result.n || 0) > 0;
 }
@@ -379,6 +391,7 @@ module.exports = {
   startSetup,
   verifyCode,
   enable,
+  optOut,
   disable,
   replaceBackupCodes,
   reset,

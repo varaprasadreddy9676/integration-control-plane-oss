@@ -622,6 +622,10 @@ export const getMfaStatus = (): Promise<MfaStatus> =>
     includeAuth: true,
   });
 
+/** Don't use two-step sign-in for this account; signs in. */
+export const skipMfaSetup = (mfaToken: string): Promise<MfaLoginSuccess> =>
+  mfaRequest<MfaLoginSuccess>('/auth/mfa/skip', { method: 'POST', body: { mfaToken }, includeAuth: false });
+
 export const startMfaSetup = (mfaToken?: string): Promise<MfaSetupResponse> =>
   mfaRequest<MfaSetupResponse>('/auth/mfa/setup', {
     method: 'POST',

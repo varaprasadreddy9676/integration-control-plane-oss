@@ -12,7 +12,7 @@ import { useAuth } from '../../app/auth-context';
 import { landingPath } from '../../app/landing';
 import { getAuthUser } from '../../utils/auth-storage';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
-import { getPasswordEmailsEnabled, type MfaEnableResponse, verifyMfaLogin } from '../../services/api';
+import { getPasswordEmailsEnabled, type MfaEnableResponse, skipMfaSetup, verifyMfaLogin } from '../../services/api';
 import { withBasePath } from '../../utils/base-path';
 
 import { resolveApiBase } from '../../utils/api-base';
@@ -113,6 +113,7 @@ export const LoginRoute = () => {
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [step, setStep] = useState<'credentials' | 'mfa_verify' | 'mfa_setup'>('credentials');
   const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [canSkipMfa, setCanSkipMfa] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaLocked, setMfaLocked] = useState(false);
   const [sso, setSso] = useState<{ providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }> }>({ providers: [] });
@@ -219,6 +220,7 @@ export const LoginRoute = () => {
         setPassword('');
         setMfaToken(challenge.mfaToken);
         setMfaLocked(false);
+        setCanSkipMfa('canSkip' in challenge && challenge.canSkip === true);
         setStep('mfa_setup');
         return;
       }
@@ -258,6 +260,21 @@ export const LoginRoute = () => {
         setMfaLocked(true);
       }
       setError(info.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMfaSkip = async () => {
+    if (!mfaToken) return;
+    setLoading(true);
+    try {
+      const response = await skipMfaSetup(mfaToken);
+      setMfaToken(null);
+      loginWithToken(response);
+      finishSignIn(response.user);
+    } catch (err: any) {
+      resetToCredentials(err?.message || 'Sign-in failed. Try again.');
     } finally {
       setLoading(false);
     }
@@ -348,7 +365,9 @@ export const LoginRoute = () => {
                   Set up two-step sign-in
                 </Heading>
                 <Text className="login-description">
-                  Your account requires an authenticator app before you can continue.
+                  {canSkipMfa
+                    ? 'A code from an app on your phone protects your account, even if your password leaks. You can turn this on or off later from the account menu.'
+                    : 'Your account requires an authenticator app before you can continue.'}
                 </Text>
               </header>
 
@@ -361,6 +380,9 @@ export const LoginRoute = () => {
                 onExpired={(message) => resetToCredentials(message)}
                 onComplete={handleMfaSetupComplete}
               />
+              {canSkipMfa && (
+                <Button label="Don't use two-step sign-in" variant="ghost" width="100%" isLoading={loading} onClick={() => void handleMfaSkip()} />
+              )}
             </>
           ) : (
             <>

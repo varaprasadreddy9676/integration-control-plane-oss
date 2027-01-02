@@ -30,7 +30,7 @@ async function main() {
   }
   await mongodb.getDb().collection('users').updateOne(
     { _id: user._id },
-    { $unset: { mfa: '' }, $set: { passwordChangedAt: new Date(), keptSessionHash: null, updatedAt: new Date() } }
+    { $unset: { mfa: '', mfaOptOut: '' }, $set: { passwordChangedAt: new Date(), keptSessionHash: null, updatedAt: new Date() } }
   );
   await mongodb.getDb().collection('mfa_challenges').deleteMany({ userId: user._id });
   console.log(`MFA reset for ${email}. All sessions must sign in again.`);
