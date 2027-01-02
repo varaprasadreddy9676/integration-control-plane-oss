@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
   getApiBaseUrl: vi.fn(),
   listAdminUsers: vi.fn(),
   createAdminUser: vi.fn(),
+  resetAdminUserMfa: vi.fn(),
   resetAdminUserPassword: vi.fn(),
   sendAdminPasswordResetLink: vi.fn(),
   getPasswordEmailsEnabled: vi.fn(),

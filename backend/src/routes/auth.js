@@ -17,6 +17,9 @@ const { passwordError } = require('../utils/password-rule');
 const { passwordChangeFields } = require('../utils/password-change');
 const accountEmails = require('../services/account-emails');
 const { resolveClientIp } = require('../utils/client-ip');
+const mongodb = require('../mongodb');
+const mfa = require('../services/mfa');
+const { logAudit } = require('../services/audit-logger');
 
 const router = express.Router();
 
@@ -27,6 +30,10 @@ let ssoIndexesPromise = null;
 const forgotPasswordAttempts = new Map();
 const FORGOT_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 const FORGOT_PASSWORD_MAX = 10;
+const mfaAttempts = new Map();
+const MFA_WINDOW_MS = 15 * 60 * 1000;
+// Generous: a whole office can share one address. The per-person lock does the guarding.
+const MFA_MAX = 200;
 
 function environmentProvider() { return ssoProviders.envProvider(config); }
 async function listSsoProviders() {
@@ -359,6 +366,81 @@ function buildUserResponse(user) {
   };
 }
 
+function mfaRateLimited(ip) {
+  const now = Date.now();
+  for (const [key, entry] of mfaAttempts) if (now >= entry.resetAt) mfaAttempts.delete(key);
+  const entry = mfaAttempts.get(ip) || { count: 0, resetAt: now + MFA_WINDOW_MS };
+  if (now >= entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + MFA_WINDOW_MS;
+  }
+  entry.count += 1;
+  mfaAttempts.set(ip, entry);
+  return entry.count > MFA_MAX;
+}
+
+function checkMfaRateLimit(req) {
+  if (mfaRateLimited(resolveClientIp(req) || 'unknown')) {
+    const error = new Error('Too many MFA requests');
+    error.statusCode = 429;
+    error.code = 'RATE_LIMIT_EXCEEDED';
+    error.name = 'RateLimitError';
+    throw error;
+  }
+}
+
+function auditMfa(req, action, user, metadata = {}, success = true, errorMessage = null) {
+  return logAudit({
+    action,
+    resourceType: 'user',
+    resourceId: user?._id?.toString?.() || user?.id || null,
+    user: user ? { id: user._id?.toString?.() || user.id, email: user.email, role: user.role, orgId: user.orgId || null } : null,
+    orgId: user?.orgId || null,
+    metadata,
+    ipAddress: resolveClientIp(req),
+    userAgent: req.headers['user-agent'],
+    success,
+    errorMessage,
+  });
+}
+
+/** Starts a signed-in session for a user who has passed every step. */
+async function startSession(req, res, user) {
+  const accessToken = signAccessToken({
+    sub: user._id.toString(),
+    email: user.email,
+    role: user.role,
+    orgId: user.orgId || null,
+  });
+  await data.setUserLastLogin(user._id);
+  await auditAuth.login(true, user)(req, res);
+  log('info', 'User login success', {
+    userId: user._id.toString(),
+    role: user.role,
+    orgId: user.orgId || null,
+  });
+  return { accessToken, user: buildUserResponse(user) };
+}
+
+/** A person's own console session: not an API key, a portal visit or someone impersonating them. */
+function ownSession(req, _res, next) {
+  if (req.authType !== 'jwt' || req.user?.impersonated || req.user?.impersonatedBy || req.user?.isPortalSession) {
+    return next(new ForbiddenError('Sign in as yourself to manage two-step sign-in'));
+  }
+  return next();
+}
+
+function authOrMfaToken(req, res, next) {
+  if (req.body?.mfaToken) return next();
+  return auth(req, res, (error) => (error ? next(error) : ownSession(req, res, next)));
+}
+
+async function getMfaRequiredFor(db) {
+  const settings = require('../services/instance-settings');
+  const values = await settings.getEffectiveValues(db);
+  return values.mfaRequiredFor || 'off';
+}
+
 function signAccessToken(payload) {
   const jwtSecret = config.security?.jwtSecret;
   const expiresIn = config.security?.jwtExpiresIn || '12h';
@@ -443,7 +525,6 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email, password } = req.body || {};
     let user = null;
-    let accessToken = null;
 
     try {
       if (!email || !password) {
@@ -467,24 +548,12 @@ router.post(
         throw new ValidationError('orgId is required for organization-scoped users');
       }
 
-      const tokenPayload = {
-        sub: user._id.toString(),
-        email: user.email,
-        role: user.role,
-        orgId: user.orgId || null,
-      };
-
-      accessToken = signAccessToken(tokenPayload);
-      await data.setUserLastLogin(user._id);
-
-      // Audit successful login
-      await auditAuth.login(true, user)(req, res);
-
-      log('info', 'User login success', {
-        userId: user._id.toString(),
-        role: user.role,
-        orgId: user.orgId || null,
-      });
+      const mfaState = mfa.status(user, await getMfaRequiredFor(await mongodb.getDbSafe()));
+      // Never demand a set-up this server cannot store.
+      if (mfaState.enabled || (mfaState.required && mfaState.available)) {
+        const mfaToken = await mfa.createChallenge(user._id, mfaState.enabled ? 'verify' : 'setup');
+        return res.json(mfaState.enabled ? { mfaRequired: true, mfaToken } : { mfaSetupRequired: true, mfaToken });
+      }
     } catch (error) {
       // Audit failed login if we have user info
       if (user && error.statusCode === 401) {
@@ -493,12 +562,125 @@ router.post(
       throw error;
     }
 
-    res.json({
-      accessToken,
-      user: buildUserResponse(user),
-    });
+    return res.json(await startSession(req, res, user));
   })
 );
+
+// POST /api/v1/auth/mfa/verify
+router.post('/mfa/verify', asyncHandler(async (req, res) => {
+  const { mfaToken, code } = req.body || {};
+  const challenge = await mfa.findChallenge(mfaToken, 'verify');
+  if (!challenge) {
+    checkMfaRateLimit(req);
+    throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA sign-in has expired');
+  }
+  const user = await mfa.getUser(challenge.userId);
+  if (!user || user.isActive === false) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA sign-in has expired');
+  if (user.mfa?.lockedUntil && new Date(user.mfa.lockedUntil).getTime() > Date.now()) throw mfa.mfaError(429, 'MFA_LOCKED', 'MFA code checks are temporarily locked');
+  checkMfaRateLimit(req);
+  try {
+    const result = await mfa.verifyCode(challenge.userId, code);
+    if (!(await mfa.consumeChallenge(challenge))) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA sign-in has expired');
+    if (result.kind === 'backup') await auditMfa(req, 'mfa_backup_code_used', result.user);
+    await auditMfa(req, 'mfa_verified', result.user);
+    return res.json(await startSession(req, res, result.user));
+  } catch (error) {
+    if (error.code === 'MFA_CODE_INVALID') {
+      await mfa.useChallengeAttempt(challenge);
+      await auditMfa(req, 'mfa_failed_code', user, {}, false, error.code);
+    }
+    throw error;
+  }
+}));
+
+// GET /api/v1/auth/mfa
+router.get('/mfa', auth, ownSession, asyncHandler(async (req, res) => {
+  const user = await mfa.getUser(req.user.id);
+  res.json(mfa.status(user || req.user, await getMfaRequiredFor(await mongodb.getDbSafe())));
+}));
+
+// POST /api/v1/auth/mfa/setup
+router.post('/mfa/setup', authOrMfaToken, asyncHandler(async (req, res) => {
+  checkMfaRateLimit(req);
+  let user;
+  if (req.body?.mfaToken) {
+    const challenge = await mfa.findChallenge(req.body.mfaToken, 'setup');
+    if (!challenge) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA setup has expired');
+    user = await mfa.getUser(challenge.userId);
+    if (!user || user.isActive === false) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA setup has expired');
+  } else {
+    user = await mfa.getUser(req.user.id);
+  }
+  res.json(await mfa.startSetup(user._id, user.email));
+}));
+
+// POST /api/v1/auth/mfa/enable
+router.post('/mfa/enable', authOrMfaToken, asyncHandler(async (req, res) => {
+  checkMfaRateLimit(req);
+  const { code, mfaToken } = req.body || {};
+  let user;
+  let challenge = null;
+  if (mfaToken) {
+    challenge = await mfa.findChallenge(mfaToken, 'setup');
+    if (!challenge) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA setup has expired');
+    user = await mfa.getUser(challenge.userId);
+  } else {
+    user = await mfa.getUser(req.user.id);
+  }
+  if (!user || user.isActive === false) throw mfa.mfaError(400, 'MFA_CODE_INVALID', 'MFA code is invalid');
+  try {
+    const result = await mfa.enable(user._id, code, passwordChangeFields(req, user._id));
+    auth.clearUserStatusCache?.();
+    if (challenge && !(await mfa.consumeChallenge(challenge))) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA setup has expired');
+    await auditMfa(req, 'mfa_enabled', result.user);
+    const response = { backupCodes: result.backupCodes };
+    if (challenge) {
+      Object.assign(response, await startSession(req, res, result.user));
+    }
+    res.json(response);
+  } catch (error) {
+    if (error.code === 'MFA_CODE_INVALID') {
+      if (challenge) await mfa.useChallengeAttempt(challenge);
+      await auditMfa(req, 'mfa_failed_code', user, {}, false, error.code);
+    }
+    throw error;
+  }
+}));
+
+// POST /api/v1/auth/mfa/disable
+router.post('/mfa/disable', auth, ownSession, asyncHandler(async (req, res) => {
+  checkMfaRateLimit(req);
+  const { password, code } = req.body || {};
+  const user = await mfa.getUser(req.user.id);
+  if (mfa.isRequiredForUser(user || req.user, await getMfaRequiredFor(await mongodb.getDbSafe()))) throw mfa.mfaError(403, 'MFA_REQUIRED_BY_POLICY', 'MFA is required by policy');
+  if (!user || user.isActive === false || !(await bcrypt.compare(password || '', user.passwordHash || ''))) throw new UnauthorizedError('Invalid credentials');
+  try {
+    const result = await mfa.verifyCode(user._id, code);
+    await mfa.disable(user._id, passwordChangeFields(req, user._id));
+    auth.clearUserStatusCache?.();
+    if (result.kind === 'backup') await auditMfa(req, 'mfa_backup_code_used', result.user);
+    await auditMfa(req, 'mfa_disabled', user);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error.code === 'MFA_CODE_INVALID') await auditMfa(req, 'mfa_failed_code', user, {}, false, error.code);
+    throw error;
+  }
+}));
+
+// POST /api/v1/auth/mfa/backup-codes
+router.post('/mfa/backup-codes', auth, ownSession, asyncHandler(async (req, res) => {
+  checkMfaRateLimit(req);
+  const user = await mfa.getUser(req.user.id);
+  try {
+    await mfa.verifyCode(user?._id, req.body?.code, { allowBackup: false });
+    const backupCodes = await mfa.replaceBackupCodes(user._id);
+    await auditMfa(req, 'mfa_backup_codes_regenerated', user);
+    res.json({ backupCodes });
+  } catch (error) {
+    if (error.code === 'MFA_CODE_INVALID') await auditMfa(req, 'mfa_failed_code', user, {}, false, error.code);
+    throw error;
+  }
+}));
 
 // GET /api/v1/auth/me
 router.get(

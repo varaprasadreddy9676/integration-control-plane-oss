@@ -31,6 +31,7 @@ const registry = {
   realtimeEnabled: { label: 'Realtime updates enabled', description: 'Refreshes open console pages by themselves when something changes.', path: 'realtime.enabled', type: 'boolean', applies: 'live', default: !['false', '0'].includes(String(process.env.REALTIME_SSE || '').toLowerCase()) },
   realtimeMaxConnections: { label: 'Realtime connection cap', description: 'How many open console pages can refresh by themselves at the same time.', path: 'realtime.maxConnections', type: 'integer', min: 1, max: 100000, applies: 'live', default: Number(process.env.REALTIME_MAX_CONNECTIONS) || 1000 },
   realtimeMaxConnectionsPerOrg: { label: 'Realtime connections per organization', description: 'The same limit for each organization.', path: 'realtime.maxConnectionsPerOrg', type: 'integer', min: 1, max: 10000, applies: 'live', default: Number(process.env.REALTIME_MAX_CONNECTIONS_PER_ORG) || 100 },
+  mfaRequiredFor: { label: 'Require two-step sign-in', description: 'Who must use an authenticator-app code when signing in with a password: nobody (off), administrators, or everyone. Scripts that sign in with those passwords stop working; give them API keys first.', path: 'security.mfaRequiredFor', type: 'enum', values: ['off', 'admins', 'everyone'], applies: 'live', default: 'off' },
 };
 
 function getPath(object, path) { return path.split('.').reduce((value, key) => value?.[key], object); }

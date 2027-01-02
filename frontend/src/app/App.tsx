@@ -33,6 +33,7 @@ import { isFeatureEnabled } from '../utils/featureFlags';
 import { canOpenPage, canReadAddress } from '../utils/permissions';
 import { StatePanel } from '../components/common/StatePanel';
 import { ChangePasswordDialog } from '../features/auth/ChangePasswordDialog';
+import { TwoStepSignInDialog } from '../features/auth/TwoStepSignInDialog';
 import { landingPath } from './landing';
 import { portalHome, portalViews } from './portal-views';
 import { OrgSwitcher, orgLabel } from './OrgSwitcher';
@@ -245,6 +246,7 @@ export const App = () => {
   }, [isPortalSession, user]);
   const portalStart = isPortalSession ? portalHome(portalAllowedViews) : null;
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [mfaOpen, setMfaOpen] = useState(false);
   const canChangePassword = !isPortalSession && !isImpersonating && !user?.isDemo;
   const { mode, setMode, toggleMode, pack, setPack } = useThemeMode();
   const { branding } = useBranding();
@@ -516,6 +518,12 @@ export const App = () => {
     label: 'Change password',
     onClick: () => setPasswordOpen(true),
   };
+  const mfaMenuItem = {
+    key: 'mfa',
+    icon: <GatewayIcon name="SafetyCertificateOutlined" />,
+    label: 'Two-step sign-in',
+    onClick: () => setMfaOpen(true),
+  };
   const mobileMoreMenuItems = [
     { key: 'user', label: user?.email ?? 'Account', disabled: true },
     ...(canCreate ? [{ type: 'group' as const, label: 'Create', children: createMenuItems }] : []),
@@ -537,7 +545,7 @@ export const App = () => {
           },
         ]
       : []),
-    ...(canChangePassword ? [passwordMenuItem] : []),
+    ...(canChangePassword ? [passwordMenuItem, mfaMenuItem] : []),
     {
       key: 'theme',
       icon: mode === 'dark' ? <GatewayIcon name="SunOutlined" /> : <GatewayIcon name="MoonOutlined" />,
@@ -629,7 +637,7 @@ export const App = () => {
             label: 'My permissions',
             onClick: () => navigate('/admin/permissions'),
           },
-          ...(canChangePassword ? [passwordMenuItem] : []),
+          ...(canChangePassword ? [passwordMenuItem, mfaMenuItem] : []),
           { type: 'divider' as const },
         ]
       : []),
@@ -671,6 +679,7 @@ export const App = () => {
       <ToastHost />
       <SendingPausedBanner paused={gatewayHealth?.sending?.paused === true} />
       {passwordOpen && user && <ChangePasswordDialog userId={user.id} onClose={() => setPasswordOpen(false)} />}
+      {mfaOpen && user && <TwoStepSignInDialog onClose={() => setMfaOpen(false)} />}
       {cmdPaletteOpen && (
         <Suspense fallback={null}>
           <CommandPalette

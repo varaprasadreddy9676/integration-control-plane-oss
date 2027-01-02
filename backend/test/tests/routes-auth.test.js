@@ -72,6 +72,8 @@ const TEST_JWT_SECRET = 'test-secret-12345';
 // Override config before loading auth route
 jest.mock('../../src/config', () => ({
   api: { basePrefix: '/api/v1' },
+  // Sign-in reads the two-step setting, which loads the server settings list.
+  http: {}, limits: {}, logging: {}, rateLimit: {}, memory: {}, stages: {}, logs: { clickhouse: {} },
   security: {
     jwtSecret: 'test-secret-12345',
     jwtExpiresIn: '12h',

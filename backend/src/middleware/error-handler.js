@@ -30,11 +30,11 @@ function errorHandler(err, req, res, _next) {
     details = err.details || err.errors;
   } else if (err.name === 'UnauthorizedError' || err.statusCode === 401) {
     statusCode = 401;
-    errorCode = 'UNAUTHORIZED';
+    errorCode = err.code || 'UNAUTHORIZED';
     message = err.message || 'Unauthorized';
   } else if (err.name === 'ForbiddenError' || err.statusCode === 403) {
     statusCode = 403;
-    errorCode = 'FORBIDDEN';
+    errorCode = err.code || 'FORBIDDEN';
     message = err.message || 'Forbidden';
   } else if (err.name === 'NotFoundError' || err.statusCode === 404) {
     statusCode = 404;
@@ -47,7 +47,7 @@ function errorHandler(err, req, res, _next) {
     details = err.details || undefined;
   } else if (err.name === 'RateLimitError' || err.statusCode === 429) {
     statusCode = 429;
-    errorCode = 'RATE_LIMIT_EXCEEDED';
+    errorCode = err.code || 'RATE_LIMIT_EXCEEDED';
     message = err.message || 'Too many requests';
   } else if (err.statusCode >= 400 && err.statusCode < 600) {
     // Use error's status code if it's a valid HTTP status
@@ -66,7 +66,7 @@ function errorHandler(err, req, res, _next) {
     statusCode,
     errorCode,
     query: req.query,
-    body: req.method !== 'GET' ? sanitizeBody(req.body) : undefined,
+    body: req.method !== 'GET' ? sanitizeBody(req.body, req.path) : undefined,
     userAgent: req.headers['user-agent'],
     ip: req.ip || req.connection.remoteAddress,
     // ClickHouse's own reason (out of memory, bad query): for our log only, never the caller.
@@ -106,19 +106,21 @@ function generateRequestId() {
 /**
  * Sanitize request body to remove sensitive data before logging
  */
-function sanitizeBody(body) {
+function sanitizeBody(body, path = '') {
   if (!body || typeof body !== 'object') {
     return body;
   }
 
   const sanitized = { ...body };
-  const sensitiveFields = ['password', 'passphrase', 'backupPassphrase', 'secret', 'token', 'apiKey', 'api_key', 'authorization', 'setupCode', 'setup_code'];
+  const sensitiveFields = ['password', 'passphrase', 'backupPassphrase', 'secret', 'token', 'mfaToken', 'apiKey', 'api_key', 'authorization', 'setupCode', 'setup_code'];
 
   for (const field of sensitiveFields) {
     if (field in sanitized) {
       sanitized[field] = '[REDACTED]';
     }
   }
+
+  if (String(path).includes('/auth/mfa') && 'code' in sanitized) sanitized.code = '[REDACTED]';
 
   return sanitized;
 }

@@ -12,10 +12,12 @@ import { useAuth } from '../../app/auth-context';
 import { landingPath } from '../../app/landing';
 import { getAuthUser } from '../../utils/auth-storage';
 import { demoLogin, getDemoLoginEnabled, getSsoConfig, getSsoStartUrl } from '../../services/auth-api';
-import { getPasswordEmailsEnabled } from '../../services/api';
+import { getPasswordEmailsEnabled, type MfaEnableResponse, verifyMfaLogin } from '../../services/api';
 import { withBasePath } from '../../utils/base-path';
 
 import { resolveApiBase } from '../../utils/api-base';
+import { MfaSetupPanel } from './MfaSetupPanel';
+import { getMfaVerifyErrorInfo } from './mfa-helpers';
 import { ProviderMark } from './ProviderMark';
 import './login.css';
 
@@ -109,6 +111,10 @@ export const LoginRoute = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const [step, setStep] = useState<'credentials' | 'mfa_verify' | 'mfa_setup'>('credentials');
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaLocked, setMfaLocked] = useState(false);
   const [sso, setSso] = useState<{ providers: Array<{ id: string; type: 'google' | 'microsoft' | 'github' | 'oidc'; label: string }> }>({ providers: [] });
 
   const [ssoFailed, setSsoFailed] = useState(false);
@@ -176,6 +182,21 @@ export const LoginRoute = () => {
     }
   };
 
+  const resetToCredentials = useCallback((message: string | null = null) => {
+    setStep('credentials');
+    setMfaToken(null);
+    setMfaCode('');
+    setMfaLocked(false);
+    setPassword('');
+    setError(message);
+  }, []);
+
+  const finishSignIn = useCallback((userOverride?: Parameters<typeof landingPath>[0]) => {
+    const redirect = landingPath(userOverride ?? getAuthUser(), sessionStorage.getItem('auth_redirect'));
+    sessionStorage.removeItem('auth_redirect');
+    navigate(redirect, { replace: true });
+  }, [navigate]);
+
   const handleSubmit = async (values: { email: string; password: string }) => {
     const found = validateLogin(values);
     setFieldErrors(found);
@@ -185,15 +206,71 @@ export const LoginRoute = () => {
     try {
       localStorage.removeItem('integration_gateway_entity_rid');
       sessionStorage.removeItem('integration_gateway_entity_rid');
-      await login(values.email.trim(), values.password);
-      const redirect = landingPath(getAuthUser(), sessionStorage.getItem('auth_redirect'));
-      sessionStorage.removeItem('auth_redirect');
-      navigate(redirect, { replace: true });
+      const challenge = await login(values.email.trim(), values.password);
+      if (challenge && 'mfaRequired' in challenge && challenge.mfaRequired) {
+        setPassword('');
+        setMfaToken(challenge.mfaToken);
+        setMfaCode('');
+        setMfaLocked(false);
+        setStep('mfa_verify');
+        return;
+      }
+      if (challenge && 'mfaSetupRequired' in challenge && challenge.mfaSetupRequired) {
+        setPassword('');
+        setMfaToken(challenge.mfaToken);
+        setMfaLocked(false);
+        setStep('mfa_setup');
+        return;
+      }
+      finishSignIn();
     } catch (err: any) {
       setError(err?.message || 'Sign-in failed');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleMfaVerify = async () => {
+    const trimmed = mfaCode.trim();
+    if (!trimmed) {
+      setError('Enter the 6-digit code or a backup code.');
+      return;
+    }
+    if (!mfaToken) {
+      resetToCredentials('Your sign-in timed out. Sign in again to continue.');
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    try {
+      const response = await verifyMfaLogin(mfaToken, trimmed);
+      setMfaToken(null);
+      setMfaCode('');
+      loginWithToken(response);
+      finishSignIn(response.user);
+    } catch (err: unknown) {
+      const info = getMfaVerifyErrorInfo(err);
+      if (info.expired) {
+        resetToCredentials(info.message);
+        return;
+      }
+      if (info.locked) {
+        setMfaLocked(true);
+      }
+      setError(info.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMfaSetupComplete = (result: MfaEnableResponse) => {
+    setMfaToken(null);
+    if (result.accessToken && result.user) {
+      loginWithToken({ accessToken: result.accessToken, user: result.user });
+      finishSignIn(result.user);
+      return;
+    }
+    resetToCredentials('Two-step sign-in is now on. Sign in again to continue.');
   };
 
   return (
@@ -208,113 +285,194 @@ export const LoginRoute = () => {
             <Text className="login-mobile-brand-name">Integration Gateway</Text>
           </div>
 
-          <header className="login-heading">
-            <Heading id="login-title" level={1} className="login-title">
-              Sign in
-            </Heading>
-            <Text className="login-description">Access your organization's integration workspace.</Text>
-          </header>
+          {step === 'mfa_verify' ? (
+            <>
+              <header className="login-heading">
+                <Heading id="login-title" level={1} className="login-title">
+                  Two-step sign-in
+                </Heading>
+                <Text className="login-description">Enter the code from your authenticator app.</Text>
+              </header>
 
-          {error && <Banner status="error" title={error} />}
-          {ssoErrorCode && (
-            <Banner
-              status="error"
-              title={ssoErrorMessages[ssoErrorCode] || 'Sign-in could not be completed. Please try again or contact your administrator.'}
-            />
-          )}
+              {error && <Banner status="error" role="alert" title={error} />}
 
-          {demoEnabled && (
-            <div className="console-margin-bottom-4">
-              <Button label="Explore the demo" variant="primary" width="100%" isLoading={loading} onClick={handleDemoLogin} />
-              <Text className="console-margin-top-2">Read-only, sample data. No sign-up.</Text>
-              <div className="pl-login-divider"><span>or sign in</span></div>
-            </div>
-          )}
+              <form
+                className="login-form"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleMfaVerify();
+                }}
+              >
+                <TextInput
+                  label="Verification code"
+                  placeholder="123456"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  description="Use a backup code if you do not have your authenticator app."
+                  startIcon={<GatewayIcon name="SafetyCertificateOutlined" aria-hidden="true" />}
+                  value={mfaCode}
+                  isDisabled={loading || mfaLocked}
+                  onChange={(value) => {
+                    setMfaCode(value);
+                    setError(null);
+                  }}
+                />
+                <Button
+                  label="Verify"
+                  type="submit"
+                  variant="primary"
+                  isLoading={loading}
+                  isDisabled={mfaLocked}
+                  width="100%"
+                  className="login-submit"
+                />
+              </form>
 
-          <form
-            className="login-form"
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleSubmit({ email, password });
-            }}
-          >
-            <TextInput
-              label="Email"
-              placeholder="name@company.com"
-              autoComplete="username"
-              inputMode="email"
-              startIcon={<GatewayIcon name="MailOutlined" aria-hidden="true" />}
-              value={email}
-              status={fieldErrors.email ? { type: 'error', message: fieldErrors.email } : undefined}
-              onChange={(value) => {
-                setEmail(value);
-                setFieldErrors((prev) => ({ ...prev, email: undefined }));
-              }}
-            />
-            <TextInput
-              label="Password"
-              type="password"
-              placeholder="Password"
-              autoComplete="current-password"
-              startIcon={<GatewayIcon name="LockOutlined" aria-hidden="true" />}
-              value={password}
-              status={fieldErrors.password ? { type: 'error', message: fieldErrors.password } : undefined}
-              onChange={(value) => {
-                setPassword(value);
-                setFieldErrors((prev) => ({ ...prev, password: undefined }));
-              }}
-            />
-            {passwordEmailsEnabled && (
-              <div className="login-forgot-row">
+              <div className="login-back-row">
                 <Link
-                  href={withBasePath('/forgot-password', import.meta.env.BASE_URL)}
+                  href={withBasePath('/login', import.meta.env.BASE_URL)}
                   onClick={(event) => {
                     event.preventDefault();
-                    navigate('/forgot-password');
+                    resetToCredentials();
                   }}
                 >
-                  Forgot password?
+                  Back to sign in
                 </Link>
               </div>
-            )}
-            <Button
-              label="Sign in"
-              type="submit"
-              variant={demoEnabled ? 'secondary' : 'primary'}
-              isLoading={loading}
-              width="100%"
-              className="login-submit"
-            />
-          </form>
+            </>
+          ) : step === 'mfa_setup' && mfaToken ? (
+            <>
+              <header className="login-heading">
+                <Heading id="login-title" level={1} className="login-title">
+                  Set up two-step sign-in
+                </Heading>
+                <Text className="login-description">
+                  Your account requires an authenticator app before you can continue.
+                </Text>
+              </header>
 
-          {sso.providers.length > 0 && (
-            <div className="login-sso">
-              <div className="login-sso-divider"><span>or</span></div>
-              <div className="login-sso-buttons">
-                {sso.providers.map((provider) => <Button
-                    key={provider.id}
-                    label={`Continue with ${provider.label.replace(/^Continue with\s+/i, '')}`}
-                    variant="secondary"
-                    width="100%"
-                    icon={<ProviderMark type={provider.type} />}
-                    onClick={() => startSso(provider.id)}
-                    className="login-sso-button"
-                  />)}
-              </div>
-            </div>
+              <MfaSetupPanel
+                key={mfaToken}
+                mfaToken={mfaToken}
+                submitLabel="Continue"
+                cancelLabel="Back to sign in"
+                onCancel={() => resetToCredentials()}
+                onExpired={(message) => resetToCredentials(message)}
+                onComplete={handleMfaSetupComplete}
+              />
+            </>
+          ) : (
+            <>
+              <header className="login-heading">
+                <Heading id="login-title" level={1} className="login-title">
+                  Sign in
+                </Heading>
+                <Text className="login-description">Access your organization's integration workspace.</Text>
+              </header>
+
+              {error && <Banner status="error" title={error} />}
+              {ssoErrorCode && (
+                <Banner
+                  status="error"
+                  title={ssoErrorMessages[ssoErrorCode] || 'Sign-in could not be completed. Please try again or contact your administrator.'}
+                />
+              )}
+
+              {demoEnabled && (
+                <div className="console-margin-bottom-4">
+                  <Button label="Explore the demo" variant="primary" width="100%" isLoading={loading} onClick={handleDemoLogin} />
+                  <Text className="console-margin-top-2">Read-only, sample data. No sign-up.</Text>
+                  <div className="pl-login-divider"><span>or sign in</span></div>
+                </div>
+              )}
+
+              <form
+                className="login-form"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSubmit({ email, password });
+                }}
+              >
+                <TextInput
+                  label="Email"
+                  placeholder="name@company.com"
+                  autoComplete="username"
+                  inputMode="email"
+                  startIcon={<GatewayIcon name="MailOutlined" aria-hidden="true" />}
+                  value={email}
+                  status={fieldErrors.email ? { type: 'error', message: fieldErrors.email } : undefined}
+                  onChange={(value) => {
+                    setEmail(value);
+                    setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                  }}
+                />
+                <TextInput
+                  label="Password"
+                  type="password"
+                  placeholder="Password"
+                  autoComplete="current-password"
+                  startIcon={<GatewayIcon name="LockOutlined" aria-hidden="true" />}
+                  value={password}
+                  status={fieldErrors.password ? { type: 'error', message: fieldErrors.password } : undefined}
+                  onChange={(value) => {
+                    setPassword(value);
+                    setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                  }}
+                />
+                {passwordEmailsEnabled && (
+                  <div className="login-forgot-row">
+                    <Link
+                      href={withBasePath('/forgot-password', import.meta.env.BASE_URL)}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        navigate('/forgot-password');
+                      }}
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
+                )}
+                <Button
+                  label="Sign in"
+                  type="submit"
+                  variant={demoEnabled ? 'secondary' : 'primary'}
+                  isLoading={loading}
+                  width="100%"
+                  className="login-submit"
+                />
+              </form>
+
+              {sso.providers.length > 0 && (
+                <div className="login-sso">
+                  <div className="login-sso-divider"><span>or</span></div>
+                  <div className="login-sso-buttons">
+                    {sso.providers.map((provider) => <Button
+                        key={provider.id}
+                        label={`Continue with ${provider.label.replace(/^Continue with\s+/i, '')}`}
+                        variant="secondary"
+                        width="100%"
+                        icon={<ProviderMark type={provider.type} />}
+                        onClick={() => startSso(provider.id)}
+                        className="login-sso-button"
+                      />)}
+                  </div>
+                </div>
+              )}
+
+              {ssoFailed && (
+                <Banner
+                  status="warning"
+                  title="Other ways to sign in did not load"
+                  description="You can still sign in with your email and password."
+                  endContent={<Button label="Try again" variant="secondary" size="sm" onClick={loadSso} />}
+                />
+              )}
+
+              <Text className="login-access-note">Need access? Contact your system administrator.</Text>
+            </>
           )}
-
-          {ssoFailed && (
-            <Banner
-              status="warning"
-              title="Other ways to sign in did not load"
-              description="You can still sign in with your email and password."
-              endContent={<Button label="Try again" variant="secondary" size="sm" onClick={loadSso} />}
-            />
-          )}
-
-          <Text className="login-access-note">Need access? Contact your system administrator.</Text>
         </section>
       </div>
     </main>

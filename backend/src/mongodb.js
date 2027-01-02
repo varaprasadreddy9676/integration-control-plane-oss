@@ -241,6 +241,11 @@ async function ensureIndexes() {
       { key: { userId: 1, createdAt: -1 }, name: 'password_links_user_created_idx' },
     ]);
 
+    await safeCreateIndexes(db.collection('mfa_challenges'), [
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: 'mfa_challenges_ttl' },
+      { key: { tokenHash: 1 }, name: 'mfa_challenges_token_hash_idx' },
+    ]);
+
     // API keys (personal access tokens) indexes
     await safeCreateIndexes(db.collection('api_keys'), [
       { key: { keyHash: 1 }, name: 'key_hash_unique_idx', unique: true },

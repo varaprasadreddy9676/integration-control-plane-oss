@@ -53,6 +53,18 @@ export interface LoginResponse {
   impersonatedBy?: string | null;
 }
 
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  mfaToken: string;
+}
+
+export interface MfaSetupChallengeResponse {
+  mfaSetupRequired: true;
+  mfaToken: string;
+}
+
+export type LoginResult = LoginResponse | MfaChallengeResponse | MfaSetupChallengeResponse;
+
 async function handleResponse(response: Response, defaultErrorMessage: string) {
   let data;
   const contentType = response.headers.get('content-type');
@@ -78,7 +90,7 @@ async function handleResponse(response: Response, defaultErrorMessage: string) {
   return data;
 }
 
-export async function login(email: string, password: string): Promise<LoginResponse> {
+export async function login(email: string, password: string): Promise<LoginResult> {
   const response = await fetch(`${API_BASE_URL}/auth/login`, {
     method: 'POST',
     headers: {

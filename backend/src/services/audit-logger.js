@@ -194,6 +194,15 @@ function buildSearchableText(auditLog) {
   return searchParts.join(' ');
 }
 
+const AUDIT_SENSITIVE_KEYS = new Set(['mfa', 'passwordHash', 'secretEnc', 'pendingSecretEnc', 'backupCodeHashes', 'tokenHash', 'mfaToken']);
+function redactSensitive(value) {
+  if (Array.isArray(value)) return value.map(redactSensitive);
+  if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !AUDIT_SENSITIVE_KEYS.has(key))
+    .map(([key, entry]) => [key, redactSensitive(entry)]));
+}
+
 /**
  * Log an audit event
  * @param {Object} params Audit log parameters
@@ -242,13 +251,13 @@ async function logAudit({
       // Changes tracking
       changes: changes
         ? {
-            before: changes.before || null,
-            after: changes.after || null,
+            before: redactSensitive(changes.before || null),
+            after: redactSensitive(changes.after || null),
           }
         : null,
 
       // Additional context
-      metadata: metadata || {},
+      metadata: redactSensitive(metadata || {}),
 
       // Request information
       ipAddress,

@@ -94,6 +94,7 @@ router.get(
       isActive: user.isActive !== false,
       createdAt: user.createdAt,
       lastLogin: user.lastLogin,
+      mfaEnabled: user.mfa?.enabled === true,
     }));
 
     res.json({
@@ -187,6 +188,7 @@ router.get(
       createdAt: user.createdAt,
       lastLogin: user.lastLogin,
       updatedAt: user.updatedAt,
+      mfaEnabled: user.mfa?.enabled === true,
     });
   })
 );
