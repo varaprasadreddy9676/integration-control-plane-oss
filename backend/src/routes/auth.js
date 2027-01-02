@@ -435,11 +435,12 @@ function authOrMfaToken(req, res, next) {
   return auth(req, res, (error) => (error ? next(error) : ownSession(req, res, next)));
 }
 
-async function getMfaRequiredFor(db) {
-  const settings = require('../services/instance-settings');
-  const values = await settings.getEffectiveValues(db);
-  return values.mfaRequiredFor || 'off';
+async function getMfaSettings(db) {
+  const values = await require('../services/instance-settings').getEffectiveValues(db);
+  return { requiredFor: values.mfaRequiredFor || 'off', onByDefault: values.mfaOnByDefault !== false };
 }
+
+const getMfaRequiredFor = async (db) => (await getMfaSettings(db)).requiredFor;
 
 function signAccessToken(payload) {
   const jwtSecret = config.security?.jwtSecret;
@@ -548,11 +549,15 @@ router.post(
         throw new ValidationError('orgId is required for organization-scoped users');
       }
 
-      const mfaState = mfa.status(user, await getMfaRequiredFor(await mongodb.getDbSafe()));
-      // Never demand a set-up this server cannot store.
-      if (mfaState.enabled || (mfaState.required && mfaState.available)) {
-        const mfaToken = await mfa.createChallenge(user._id, mfaState.enabled ? 'verify' : 'setup');
-        return res.json(mfaState.enabled ? { mfaRequired: true, mfaToken } : { mfaSetupRequired: true, mfaToken });
+      const mfaSettings = await getMfaSettings(await mongodb.getDbSafe());
+      const mfaState = mfa.status(user, mfaSettings.requiredFor);
+      if (mfaState.enabled) {
+        return res.json({ mfaRequired: true, mfaToken: await mfa.createChallenge(user._id, 'verify') });
+      }
+      // Asked to set it up, unless they turned it off for their own account. Never when this server cannot store it.
+      const asked = mfaState.required || (mfaSettings.onByDefault && user.mfaOptOut !== true);
+      if (asked && mfaState.available) {
+        return res.json({ mfaSetupRequired: true, canSkip: !mfaState.required, mfaToken: await mfa.createChallenge(user._id, 'setup') });
       }
     } catch (error) {
       // Audit failed login if we have user info
@@ -591,6 +596,20 @@ router.post('/mfa/verify', asyncHandler(async (req, res) => {
     }
     throw error;
   }
+}));
+
+// POST /api/v1/auth/mfa/skip - "don't use it for my account", from the set-up step at sign-in
+router.post('/mfa/skip', asyncHandler(async (req, res) => {
+  checkMfaRateLimit(req);
+  const challenge = await mfa.findChallenge(req.body?.mfaToken, 'setup');
+  const user = challenge ? await mfa.getUser(challenge.userId) : null;
+  if (!user || user.isActive === false) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA setup has expired');
+  if (mfa.isRequiredForUser(user, await getMfaRequiredFor(await mongodb.getDbSafe()))) throw mfa.mfaError(403, 'MFA_REQUIRED_BY_POLICY', 'MFA is required by policy');
+  // One who has it on cannot skip their own code this way.
+  if (user.mfa?.enabled === true || !(await mfa.consumeChallenge(challenge))) throw mfa.mfaError(401, 'MFA_EXPIRED', 'MFA setup has expired');
+  await mfa.optOut(user._id);
+  await auditMfa(req, 'mfa_skipped', user);
+  res.json(await startSession(req, res, user));
 }));
 
 // GET /api/v1/auth/mfa

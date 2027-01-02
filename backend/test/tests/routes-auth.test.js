@@ -5,6 +5,8 @@
  * Tests POST /api/v1/auth/login and GET /api/v1/auth/me
  */
 
+// These cover password sign-in itself; the default two-step prompt is covered in mfa-default.test.js.
+process.env.MFA_ON_BY_DEFAULT = 'false';
 const express = require('express');
 const request = require('supertest');
 

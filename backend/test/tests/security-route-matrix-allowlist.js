@@ -12,6 +12,7 @@ module.exports = [
   { mount: '/api/v1/auth', method: 'POST', path: '/mfa/verify' },
   { mount: '/api/v1/auth', method: 'POST', path: '/mfa/setup' },
   { mount: '/api/v1/auth', method: 'POST', path: '/mfa/enable' },
+  { mount: '/api/v1/auth', method: 'POST', path: '/mfa/skip' },
   { mount: '/api/v1/auth', method: 'GET', path: '/sso/config' },
   { mount: '/api/v1/auth', method: 'GET', path: '/sso/start' },
   { mount: '/api/v1/auth', method: 'GET', path: '/sso/callback' },
